@@ -392,3 +392,56 @@ func TestSDMaxVRAMVideoScratch(t *testing.T) {
 		}
 	}
 }
+
+// A video set that can keep and continue videos (SetCanContinue) gets the
+// folders of its four files as --model-dir and its work folders, but only
+// on a build with DGL; other video sets start as before.
+func TestLaunchSpecContinuableVideo(t *testing.T) {
+	models := t.TempDir()
+	set := continueTestSet()
+	set.Complete = true
+	for i, c := range set.Components {
+		set.Components[i].Path = filepath.Join(models, strings.TrimPrefix(c.Path, "/models/gen-models/"))
+	}
+	ltx23 := set
+	ltx23.Recipe = "ltx23-distilled"
+	dgl := "--steps N\n  --dgl-dir DIR  Web UI script directory\n"
+	old := "--steps N\n  --hires-upscalers-dir DIR\n"
+	dirs := []string{
+		filepath.Dir(set.Components[0].Path), // distilled/
+		filepath.Dir(set.Components[1].Path), // text_encoders/
+		filepath.Dir(set.Components[2].Path), // vae/ (both VAEs)
+	}
+	for _, tc := range []struct {
+		name string
+		set  ModelSet
+		help string
+		want []string
+	}{
+		{"LTX-2.5 on a DGL build", set, dgl, dirs},
+		{"LTX-2.5 on an old build", set, old, nil},
+		{"LTX-2.3 (not tested for continuing) on a DGL build", ltx23, dgl, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := t.TempDir()
+			build := builder.BuildResult{ID: "sd-b", Profile: "rocm", BinaryPath: fakeSDServer(t, tc.help)}
+			cfg, err := LaunchSpec(Instance{ID: "v", Port: 8090, ReservedMiB: 20480}, tc.set, build, "", data, LaunchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for i, a := range cfg.Args {
+				if a == "--model-dir" && i+1 < len(cfg.Args) {
+					got = append(got, cfg.Args[i+1])
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("--model-dir = %q, want %q", got, tc.want)
+			}
+			_, err = os.Stat(filepath.Join(InstanceDir(data, "v"), "output"))
+			if (tc.want != nil) != (err == nil) {
+				t.Errorf("output folder made = %v, want %v", err == nil, tc.want != nil)
+			}
+		})
+	}
+}

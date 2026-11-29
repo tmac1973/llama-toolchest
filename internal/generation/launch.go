@@ -150,6 +150,16 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 			return cfg, fmt.Errorf("model set %s: %w", set.ID, err)
 		}
 		p.MaxVRAM = sdMaxVRAM(set.Kind, inst, opts)
+		// Kept and continued videos run a DGL script on the instance
+		// (RenderContinue), which loads the set's files by path and reads
+		// and writes in the instance's work folders. Builds without DGL
+		// cannot run it; their instances start as before.
+		if SetCanContinue(set) && BuildHasDGL(build) {
+			if _, _, err := DGLWorkDirs(dataDir, inst.ID); err != nil {
+				return cfg, err
+			}
+			p.ModelDirs = modelDirs(set, ContinueSlots)
+		}
 		cfg.Name, cfg.HealthURL = "sd-server:"+inst.ID, base+"/v1/models"
 	case KindUpscale:
 		p.UpscalerDir = filepath.Join(InstanceDir(dataDir, inst.ID), "upscalers")
@@ -241,8 +251,9 @@ type argPaths struct {
 	// UpscalerDir and AceModelsDir are the instance's folders of links for
 	// an upscaler or an ace set.
 	UpscalerDir, AceModelsDir string
-	// ModelDirs are the --model-dir folders of a video upscaler set, or
-	// of an upscaler set on a build with DGL.
+	// ModelDirs are the --model-dir folders of a video upscaler set, of
+	// an upscaler set on a build with DGL, or of a video set that can keep
+	// and continue videos (SetCanContinue) on a build with DGL.
 	ModelDirs []string
 }
 
@@ -273,6 +284,9 @@ func buildArgs(set ModelSet, setArgs, extra []string, p argPaths) (args []string
 		}
 		if p.LoraDir != "" {
 			add("--lora-model-dir", p.LoraDir)
+		}
+		for _, d := range p.ModelDirs {
+			add("--model-dir", d)
 		}
 		if err := CheckLoraArgs(set, append(slices.Clone(setArgs), extra...)); err != nil {
 			return nil, nil, err

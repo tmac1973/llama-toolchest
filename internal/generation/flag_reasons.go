@@ -38,7 +38,7 @@ var FlagReasons = map[string]string{
 	"--hires-upscalers-dir": "A folder with a link to the set's ESRGAN file. sd-server loads it for each upscale. Only builds before master-1119 (no DGL) get it.",
 	"--models":              "A folder with links to the set's four files. ace-server loads the models it finds there.",
 	"--max-batch":           "ace-server makes one song at a time. Toolchest queues the others.",
-	"--model-dir":           "The folder of one of the upscaler set's files. The upscale script loads the files by path, and sd-server lets it load models only from these folders.",
+	"--model-dir":           "The folder of one of the set's files. A DGL script (upscaling, or keeping and continuing a video) loads the files by path, and sd-server lets it load models only from these folders.",
 }
 
 // ToolchestFlags are the flags toolchest adds to every instance of a kind
