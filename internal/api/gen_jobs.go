@@ -489,7 +489,9 @@ func (s *Server) clearVUpscaleWork() {
 	dirs := []string{s.vupscaleIncomingDir()}
 	if s.gen != nil {
 		for _, inst := range s.gen.Instances() {
-			if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindVUpscale {
+			// Video upscalers, and video sets that keep and continue
+			// videos, use the folders for their DGL scripts.
+			if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil && (set.Kind == generation.KindVUpscale || generation.SetCanContinue(set)) {
 				base := generation.InstanceDir(s.cfg.DataDir, inst.ID)
 				dirs = append(dirs, filepath.Join(base, "input"), filepath.Join(base, "output"))
 			}

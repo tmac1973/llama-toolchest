@@ -57,7 +57,7 @@ func samplesF32(t *testing.T, v *mjpegAVI, from, n int64) []float32 {
 }
 
 func TestWriteAVIPartsCopy(t *testing.T) {
-	for _, name := range []string{"mjpeg-pcm-64x48-8f.avi", "mjpeg-f32-64x48-8f.avi"} {
+	for _, name := range []string{"mjpeg-pcm-64x48-8f.avi", "mjpeg-f32-64x64-8f.avi"} {
 		t.Run(name, func(t *testing.T) {
 			dst := filepath.Join(t.TempDir(), "out.avi")
 			if err := WriteAVIParts(dst, []AVIPart{{fixture(name), 0, 8}}, true, 0); err != nil {
@@ -65,7 +65,7 @@ func TestWriteAVIPartsCopy(t *testing.T) {
 			}
 			src, _ := readParts(t, fixture(name))
 			got, info := readParts(t, dst)
-			if info.Frames != 8 || !info.HasAudio || info.Width != 64 || info.Height != 48 || info.FPSNum != 16 || info.FPSDen != 1 {
+			if info.Frames != 8 || !info.HasAudio || info.Width != src.width || info.Height != src.height || info.FPSNum != 16 || info.FPSDen != 1 {
 				t.Errorf("info = %+v", info)
 			}
 			for i := range 8 {
@@ -90,10 +90,10 @@ func TestWriteAVIPartsCopy(t *testing.T) {
 // from 0 (sd.cpp refuses gaps as dropped frames).
 func TestWriteAVIPartsCut(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "tail.avi")
-	if err := WriteAVIParts(dst, []AVIPart{{fixture("mjpeg-f32-64x48-8f.avi"), 5, 8}}, false, 0); err != nil {
+	if err := WriteAVIParts(dst, []AVIPart{{fixture("mjpeg-f32-64x64-8f.avi"), 5, 8}}, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	src, _ := readParts(t, fixture("mjpeg-f32-64x48-8f.avi"))
+	src, _ := readParts(t, fixture("mjpeg-f32-64x64-8f.avi"))
 	got, info := readParts(t, dst)
 	if info.Frames != 3 || info.HasAudio {
 		t.Errorf("info = %+v", info)
@@ -108,7 +108,7 @@ func TestWriteAVIPartsCut(t *testing.T) {
 // A join: all of A, then B from frame 3 (its first 3 frames are the held
 // part), with a crossfade into the audio B has just before frame 3.
 func TestWriteAVIPartsJoin(t *testing.T) {
-	name := fixture("mjpeg-f32-64x48-8f.avi")
+	name := fixture("mjpeg-f32-64x64-8f.avi")
 	dst := filepath.Join(t.TempDir(), "joined.avi")
 	fade := 20 * time.Millisecond
 	if err := WriteAVIParts(dst, []AVIPart{{name, 0, 8}, {name, 3, 8}}, true, fade); err != nil {
@@ -168,7 +168,7 @@ func TestWriteAVIPartsPCM16Join(t *testing.T) {
 
 func TestWriteAVIPartsRefusals(t *testing.T) {
 	dir := t.TempDir()
-	pcm, f32 := fixture("mjpeg-pcm-64x48-8f.avi"), fixture("mjpeg-f32-64x48-8f.avi")
+	pcm, f32 := fixture("mjpeg-pcm-64x48-8f.avi"), fixture("mjpeg-f32-64x64-8f.avi")
 	cases := []struct {
 		name  string
 		parts []AVIPart
@@ -178,7 +178,7 @@ func TestWriteAVIPartsRefusals(t *testing.T) {
 		{"no parts", nil, false, "no parts"},
 		{"frames out of range", []AVIPart{{f32, 4, 9}}, false, "do not fit"},
 		{"empty range", []AVIPart{{f32, 4, 4}}, false, "do not fit"},
-		{"audio formats differ", []AVIPart{{pcm, 0, 8}, {f32, 0, 8}}, true, "another format"},
+		{"sizes differ", []AVIPart{{pcm, 0, 8}, {f32, 0, 8}}, true, "64x48"},
 		{"not MJPEG", []AVIPart{{fixture("vp8-key-64x48-9f.webm"), 0, 1}}, false, ""},
 		{"AAC audio", []AVIPart{{fixture("mjpeg-aac.avi"), 0, 4}}, true, "PCM or 32-bit float"},
 	}

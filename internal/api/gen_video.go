@@ -110,11 +110,14 @@ func setSampleSteps(m map[string]any, key string, steps int) {
 }
 
 // vidProgress is where a generating video job is: the sampling pass (a
-// Wan2.2 A14B pair has two) and the step within it.
+// Wan2.2 A14B pair has two) and the step within it. A kept or continuing
+// video runs a DGL script, which also reports its stage and detail.
 type vidProgress struct {
-	Pass       int `json:"pass"`
-	Step       int `json:"step"`
-	TotalSteps int `json:"total_steps"`
+	Pass       int    `json:"pass"`
+	Step       int    `json:"step"`
+	TotalSteps int    `json:"total_steps"`
+	Stage      string `json:"stage,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 // vidResult is a finished video.

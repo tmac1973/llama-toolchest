@@ -64,6 +64,8 @@ func newFakeDGL(t *testing.T) *fakeDGL {
 var (
 	outputPathRE = regexp.MustCompile(`output_path = "([^"]+)"`)
 	inputPathRE  = regexp.MustCompile(`input_path = "([^"]+)"`)
+	latentPathRE = regexp.MustCompile(`(?m)^\s*latent_path = "([^"]+)"`)
+	tailPathRE   = regexp.MustCompile(`tail_path = "([^"]+)"`)
 )
 
 func (f *fakeDGL) serve(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +85,11 @@ func (f *fakeDGL) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.sources = append(f.sources, body.Source)
 		if m := inputPathRE.FindStringSubmatch(body.Source); m != nil && f.workDir != "" {
+			in, _ := os.ReadFile(filepath.Join(f.workDir, m[1]))
+			f.inputs = append(f.inputs, in)
+		}
+		// A continuation's tail clip, as the script would load it.
+		if m := tailPathRE.FindStringSubmatch(body.Source); m != nil && f.workDir != "" {
 			in, _ := os.ReadFile(filepath.Join(f.workDir, m[1]))
 			f.inputs = append(f.inputs, in)
 		}
@@ -122,6 +129,10 @@ func (f *fakeDGL) serve(w http.ResponseWriter, r *http.Request) {
 						out = []byte("upscaled video")
 					}
 					_ = os.WriteFile(p, out, 0o644)
+				}
+				// The continuation script also saves its latent.
+				if m := latentPathRE.FindStringSubmatch(f.sources[len(f.sources)-1]); m != nil {
+					_ = os.WriteFile(filepath.Join(f.workDir, m[1]), []byte("latent"), 0o644)
 				}
 			}
 			_, _ = w.Write([]byte(`{"id":"job1","status":"completed","error":null,"result":` + f.result + `}`))
