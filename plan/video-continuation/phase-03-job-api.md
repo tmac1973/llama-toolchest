@@ -23,6 +23,15 @@ Both work in JSON and multipart forms.
 - `continue_from`: unknown → 404 `source_not_found`; not succeeded → 409 `source_not_ready`; kept no latent → 409 `source_not_kept` ("send the first job with keep_latent"); different instance set, size or fps → 400 `source_mismatch`, naming both values.
 - The measured-size check (`checkMeasuredSize`) uses this job's frames, as today.
 
+## AVI work in Go (moved here from Phase 01)
+
+`video::load` cannot read a joined video or a Full clip (256 MiB limit), so toolchest does the file work. In `internal/videofile`:
+
+- `CutAVI(src, dst, from, count)` — copy MJPEG frames `[from, from+count)` and the matching PCM samples into a new AVI. Used for the tail clip a continue job loads (no sound needed there).
+- `JoinAVI(dst, parts, crossfade)` — write one AVI from the source's joined video and the new clip with its held frames cut off; the PCM of the last `crossfade` (20 ms) before the cut is mixed with the new clip's held sound at the same time, as the prototype did.
+- Both check that the parts share size, fps, sample rate and channels.
+- Each job keeps three files: `<id>.clip.avi` (its own full clip, held part included; the tail of the next job comes from here), `<id>.avi` (the joined video so far; for a kept first job the same as its clip, so link it) and `<id>.npy`.
+
 ## Running
 
 - `videoJob` gets a `Continue *videoContinue` (source ID, overlap) and private paths: `latentPath`, `segmentPath`.

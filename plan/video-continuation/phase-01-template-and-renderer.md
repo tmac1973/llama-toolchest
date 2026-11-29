@@ -2,6 +2,8 @@
 
 **Depends on:** — · **Enables:** Phase 03
 
+> **Changed while building (see overview, point 9):** the script does not join and does not load the source's video. Continue mode takes `tail_path` (a short AVI of the source's last `overlap_frames` frames, cut by toolchest), the source latent and the source's own frame count; both modes write the job's full clip (AVI with sound, `trim_audio = true`) and its latent, and return the clip's width, height and frames. Joining and the crossfade move to Phase 03 (Go). The text below is kept for the record.
+
 ## Goal
 
 An embedded DGL template, `ltx-continue.dgl.tmpl`, and a Go renderer that fills it in for one job. The template has two modes:
