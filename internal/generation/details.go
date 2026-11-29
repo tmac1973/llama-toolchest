@@ -137,6 +137,11 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 		// The command of a build with DGL (UpscaleUsesDGL), as every
 		// stable-diffusion.cpp build from master-1116 has.
 		p.ModelDirs = modelDirs(set, []string{UpscalerSlot})
+	case KindVideo:
+		// The command of a build with DGL, which continuing needs.
+		if SetCanContinue(set) {
+			p.ModelDirs = modelDirs(set, ContinueSlots)
+		}
 	}
 	if set.Kind == KindSD || set.Kind == KindVideo {
 		p.MaxVRAM = markerVRAM

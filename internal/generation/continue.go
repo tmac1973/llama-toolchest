@@ -21,6 +21,11 @@ import (
 // audio rate and hold are LTX-2.x's, and only LTX-2.5 has been tried.
 var continueRecipes = []string{"ltx25-dev"}
 
+// ContinueSlots are the slots of the files the continuation script loads
+// by path. sd-server lets a DGL script load models only from under a
+// --model-dir, so an instance of a continuable set gets their folders.
+var ContinueSlots = []string{"diffusion_model", "llm", "vae", "audio_vae"}
+
 // ContinueOverlapStep is the step of a continuation's held frames: the LTX
 // VAE packs 1 + 8k frames into 1 + k latents.
 const ContinueOverlapStep = 8
