@@ -51,6 +51,37 @@ That text model is only published as a 26 GB bf16 file. The set converts it to Q
 
 LTX-2.5 needs stable-diffusion.cpp master-833 or newer. stable-diffusion.cpp does not support two LTX-2.5 features: multishot scenes, and choosing the length from the prompt. Always send `frames` or `seconds`, or the set's default length is used.
 
+## Continuing a video { #continue }
+
+A video model makes a few seconds at a time, so a longer video is a chain of clips. The usual way to chain them is to start each clip from the last frame of the one before. One frame carries the picture but not the motion: in our tests a man walking across the shot stopped at the join, and his voice started over. With the LTX-2.5 set, toolchest can instead continue a clip from its last second.
+
+The first clip is sent with `keep_latent: true`. Toolchest then makes it with its own script rather than sd-server's video route, and keeps the model's final latent next to the video. A later request with `continue_from` set to that job's ID holds the first clip's last 25 frames (`overlap_frames`) and its sound for the same second, and makes the rest. In the same test the man kept walking at the same pace, and in two of three tries the join could not be heard. The continuation keeps its own latent too, so a chain can go on as long as you like.
+
+```bash
+curl $BASE/v1/videos/jobs -H "Content-Type: application/json" -d '{
+  "model": "ltx25-distilled", "keep_latent": true, "frames": 97,
+  "prompt": "A man in a yellow jacket walks along a park path, static camera. He says: \"I think I left the keys near the old fountain, I really need to find them before it gets dark.\""}'
+# {"id": "7c2e…", …}
+curl $BASE/v1/videos/jobs -H "Content-Type: application/json" -d '{
+  "model": "ltx25-distilled", "continue_from": "7c2e…", "frames": 97,
+  "prompt": "The man keeps walking along the park path at the same pace. He finishes his sentence: \"…before it gets dark. Maybe they fell out of my pocket.\""}'
+# {"id": "91ab…", …}
+curl $BASE/v1/videos/jobs/91ab…/video -o walk.avi       # both clips, joined
+curl $BASE/v1/videos/jobs/91ab…/segment -o walk-2.avi   # the new part alone
+```
+
+**Describe the held second in the prompt too.** The model plans the whole clip, held part included. If the continuation's prompt starts a new sentence, the model puts its first words in the held second, where they are thrown away, and the new sound starts in the middle of the sentence. Start a spoken line with the words the last clip ends on, as above. Keep the new speech short enough for the new part. In one of our tries the speech after the join felt rushed.
+
+What to know:
+
+- **The result** of a continuation is the whole video so far, with a 20 ms sound crossfade at each join. `video.segment_url` gives the new part alone, for tools that join clips themselves.
+- **AVI only.** These jobs are made by a DGL script, and DGL writes sound only into AVI (MJPEG with PCM). `output_format` defaults to `avi`; `webm` and `webp` are refused.
+- **Same settings along a chain.** A continuation must use the same model, size and fps as the clip it continues. Its length may differ. It takes no start image; a kept first clip may have one. Neither can end on an image.
+- **Lengths** are rounded down to 1 + 8k frames (97, 105, 113, 121). `overlap_frames` must be 1 + 8k too, and fewer than the new clip's frames.
+- **A clip made without `keep_latent` cannot be continued.** stable-diffusion.cpp has no encoder for LTX sound, so the held sound must come from the kept latent, not from a video file.
+- **Files.** A kept job's latent is about 3 MB at 768×512. It is deleted with its job, like the video (50 video jobs, 24 hours). A continuation takes its own copy of what it needs when it is accepted, so deleting the earlier job does not break a continuation that is waiting.
+- **Which models:** only LTX-2.5 for now, on stable-diffusion.cpp builds with DGL. Its instance starts with `--model-dir` for the set's folders, because sd-server only lets a DGL script load models from there. Other models will follow once each has been tested.
+
 ## Speech-to-video { #speech-to-video }
 
 Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing along with an audio track. A set for it needs one more file than the other Wan sets, the *Audio encoder* (wav2vec2 Large English), and it has the `start_image` and `audio` capabilities.
