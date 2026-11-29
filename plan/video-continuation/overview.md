@@ -26,6 +26,7 @@ These are fixed by the tests on asmodean (2026-11-29, sd.cpp master-1142, R9700)
 6. **sd-server's DGL route reads models only from under `--model-dir`.** Video instances start without it today.
 7. **Weights are partly shared** between sd-server's own route and DGL jobs in the same server (most of the DiT was reused; the text model and VAE were loaded again). Phase 05 measures what this costs.
 8. **DGL writes sound only into AVI** (MJPEG + PCM16). `video::save` to WebM refuses audio. Kept and continue jobs therefore return AVI.
+9. **`video::load` reads at most 256 MiB of frames** (about 92 frames at 1280×720, 217 at 768×512). A DGL job therefore cannot load a joined video, nor even a Full clip. The script only does the model work: it takes a short clip of the source's last frames and the source's latent, and writes its own full clip and latent. Toolchest cuts the tail clip out of the source's AVI and joins the clips (with the crossfade) in Go. MJPEG frames are independent JPEG images, so cutting and joining AVI needs no video codec. (Found while building Phase 01.)
 
 ## Decisions
 

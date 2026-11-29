@@ -1,0 +1,104 @@
+# version: 0.0.0
+# llama-toolchest LTX-2.5 video job that keeps its latent, so a later job
+# can continue it (issue #740). Based on stable-diffusion.cpp
+# src/api/templates/video_ltx.dgl (master-1142) and the prototype in #740.
+#
+# keep:     a first clip, from text or from a start image, as sd-server's own
+#           LTX route makes it.
+# continue: the first latents hold the source's last frames (tail_path, which
+#           toolchest cuts from the source's clip) and the source's sound
+#           latents for the same time (from its kept latent). The rest is
+#           made new. Toolchest cuts the held part off and joins the clips.
+#
+# Both save the clip with its sound (AVI) and the final latent (.npy), and
+# return the clip's shape.
+
+var {
+    model_path = "/models/gen-models/unsloth--LTX-2.5-GGUF/distilled/ltx-2.5-22b-distilled-UD-Q4_K_XL.gguf"
+    text_path = "/models/gen-models/unsloth--LTX-2.5-GGUF/text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"
+    vae_path = "/models/gen-models/unsloth--LTX-2.5-GGUF/vae/ltx-2.5-video-vae-conv-bf16.safetensors"
+    audio_vae_path = "/models/gen-models/unsloth--LTX-2.5-GGUF/vae/ltx-2.5-audio-vae-bf16.safetensors"
+
+    prompt = "A man in a yellow jacket walks along a park path. He says: \"I think I left the keys near the old fountain.\""
+    seed = 42
+    width = 768
+    height = 512
+    frames = 97
+    fps = 24
+    steps = 8
+    method = "euler"
+    scheduler = "ltx2"
+
+    start_image_path = "input/job1.png"
+    strength = 0.75
+
+    output_path = "output/job1.avi"
+    latent_path = "output/job1.npy"
+}
+
+# LTX-2.x audio latents are [16 frequency bins, T, 8 channels, 1], 25 per
+# second of video.
+fn audio_latents(frame_count, fps) {
+    return math::floor(frame_count * 25 / fps)
+}
+
+# Audio rides in extra channels after the video's. Masks pad with 1 (made
+# new), latents with 0.
+fn pack_av(video, audio, pad_value) {
+    shape = tensor::shape(video)
+    count = tensor::numel(audio)
+    tail_channels = math::ceil_div(count, shape[0] * shape[1] * shape[2])
+    tail_shape = [shape[0], shape[1], shape[2], tail_channels, 1]
+    flat = tensor::reshape(audio, [count])
+    padded = tensor::pad(flat, [0, math::product(tail_shape) - count], value = pad_value)
+    return tensor::concat([video, tensor::reshape(padded, tail_shape)], axis = 3)
+}
+
+fn unpack_audio(packed, channels, audio_shape) {
+    tail = packed[:, :, :, channels:]
+    flat = tensor::reshape(tail, [tensor::numel(tail)])
+    return tensor::reshape(flat[:math::product(audio_shape)], audio_shape)
+}
+
+fn fit_canvas(input, width, height, mode) {
+    shape = tensor::shape(input)
+    crop_width = math::min(shape[1], math::floor(shape[2] * width / height))
+    crop_height = math::min(shape[2], math::floor(shape[1] * height / width))
+    start = [math::floor((shape[1] - crop_width) / 2), math::floor((shape[2] - crop_height) / 2)]
+    cropped = tensor::crop(input, axes = [1, 2], start = start, size = [crop_width, crop_height])
+    return tensor::interpolate(cropped, size = [width, height], axes = [1, 2], mode = mode)
+}
+
+fn main() {
+    model = load_dit(model_path, family = "ltxav", tensor_type_rules = "^text_encoders\\.llm\\.=q8_0", flash_attn_mode = "on")
+    text = load_text_encoder(text_path, family = "ltxav", tensor_type_rules = "^text_encoders\\.llm\\.=q8_0", backend = "cpu", projection_path = "/models/gen-models/unsloth--LTX-2.5-GGUF/distilled/ltx-2.5-22b-distilled-UD-Q4_K_XL.gguf")
+    vae = load_vae(vae_path, family = "ltxav", tensor_type_rules = "^text_encoders\\.llm\\.=q8_0")
+    audio_vae = load_audio_vae(audio_vae_path, family = "ltxav", tensor_type_rules = "^text_encoders\\.llm\\.=q8_0")
+
+    video_shape = tensor::shape(tensor::zeros(latent_shape(vae, width = width, height = height, frames = frames)))
+    audio_shape = audio_latent_shape(audio_vae, frames = frames, fps = fps)
+    condition = encode_prompt(text, prompt, width = width, height = height)
+    predict = predictor(model, condition, audio_length = audio_shape[1], fps = fps)
+    rng = make_rng("cuda", seed = seed)
+
+    video_base = tensor::zeros(video_shape)
+    first_pixels = tensor::unsqueeze(image::to_f32(fit_canvas(image::load(start_image_path), width, height, mode = "nearest"), channels = 3), axis = 2)
+    first_latent = vae_to_dit_latents(vae, vae_encode(vae, first_pixels, rng = rng, tiling = tiling(enabled = false, temporal_tiling = true)))
+    video_conditioned = tensor::replace_slice(video_base, first_latent, axis = 2, start = 0)
+    video_mask = tensor::index_fill(tensor::full([video_shape[0], video_shape[1], video_shape[2], 1, 1], 1), axis = 2, indices = [0], value = 1 - strength)
+    base = pack_av(video_conditioned, tensor::zeros(audio_shape), 0)
+    packed_shape = tensor::shape(base)
+    mask = tensor::concat([tensor::broadcast_to(video_mask, video_shape),
+                           tensor::full([packed_shape[0], packed_shape[1], packed_shape[2], packed_shape[3] - video_shape[3], 1], 1)], axis = 3)
+    sigmas = make_sigmas(predict, latent = base, steps = steps, scheduler = scheduler)
+    start = add_noise(predict, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = predict, method = method, rng = rng, base = base, denoise_mask = mask, mask_input = true)
+
+    tensor::save(latent_path, latent)
+    video_latent = latent[:, :, :video_shape[2], :video_shape[3]]
+    pixels = vae_decode(vae, dit_to_vae_latents(vae, video_latent), tiling = tiling(enabled = false, temporal_tiling = true))
+    sound = audio_vae_decode(audio_vae, unpack_audio(latent, video_shape[3], audio_shape))
+    video::save(output_path, {frames = pixels, fps_num = fps, fps_den = 1}, audio = sound, trim_audio = true)
+    shape = tensor::shape(pixels)
+    return { width = shape[1], height = shape[2], frames = shape[3] }
+}
