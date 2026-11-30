@@ -2030,9 +2030,11 @@ components:
             Image sets: `alpha` (can draw on a transparent background),
             `edit` (can edit images). Video sets: `text` (a prompt alone is
             enough), `start_image`, `end_image`, `audio` (speech-to-video:
-            needs an `audio` track, and a start image). A catalog set always shows
-            the current catalog's list, also when it was downloaded before
-            a change to it.
+            needs an `audio` track, and a start image), `continue` (can keep
+            a job's latent and continue it: `keep_latent` and
+            `continue_from`; LTX-2.5 on a stable-diffusion.cpp build with
+            DGL). A catalog set always shows the current catalog's list,
+            also when it was downloaded before a change to it.
         gpu:
           type: integer
         reserved_mib:
@@ -2160,6 +2162,21 @@ components:
             measured_pixel_frames:
               type: integer
               description: The largest frames × width × height this instance will take.
+            continue:
+              type: object
+              description: Only with the `continue` capability. How kept and continued videos work on this instance.
+              properties:
+                overlap_frames:
+                  type: integer
+                  description: The source frames a continuation holds when the request gives no `overlap_frames` (25).
+                overlap_step:
+                  type: integer
+                  description: "`overlap_frames` must be 1 + a multiple of this (8)."
+                formats:
+                  type: array
+                  items:
+                    type: string
+                  description: The output formats of kept and continued videos (`avi`).
 
     QueuePosition:
       type: integer

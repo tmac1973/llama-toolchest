@@ -45,6 +45,11 @@ const (
 	CapStartImage = "start_image"
 	CapEndImage   = "end_image"
 	CapAudio      = "audio"
+	// CapContinue says a video instance can keep a job's latent and
+	// continue it (issue #740). It is never stored on a set: /v1/models
+	// adds it when the set's recipe can continue (SetCanContinue) and the
+	// instance's build has DGL.
+	CapContinue = "continue"
 )
 
 // RecipeSizeMultiple returns a video recipe's size multiple, or 0 for an

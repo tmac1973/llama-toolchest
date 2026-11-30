@@ -133,9 +133,13 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	if err != nil {
 		return nil
 	}
-	caps := set.CurrentCapabilities()
+	caps := slices.Clone(set.CurrentCapabilities())
 	if caps == nil {
 		caps = []string{}
+	}
+	canContinue := s.canContinue(inst, set)
+	if canContinue {
+		caps = append(caps, generation.CapContinue)
 	}
 	// api lists the route groups that serve this model, so a client can
 	// tell what this build supports without trying each route.
@@ -219,6 +223,15 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		video["measured_frames"] = limit.Frames
 		video["measured_size"] = fmt.Sprintf("%dx%d", limit.Width, limit.Height)
 		video["measured_pixel_frames"] = generation.PixelFrames(limit.Frames, limit.Width, limit.Height)
+		// continue says how keep_latent and continue_from work here: the
+		// held frames by default, their step (1 + 8k), and the formats.
+		if canContinue {
+			video["continue"] = map[string]any{
+				"overlap_frames": generation.DefaultContinueOverlap,
+				"overlap_step":   generation.ContinueOverlapStep,
+				"formats":        []string{"avi"},
+			}
+		}
 		meta["video"] = video
 	}
 	return map[string]any{

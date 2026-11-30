@@ -676,6 +676,11 @@ func (s *Server) createVideoJob(w http.ResponseWriter, r *http.Request) (*videoJ
 	}
 	id := newGenJobID()
 	var cont *videoContinue
+	if req.KeepLatent && !s.canContinue(inst, set) {
+		writeRequestError(w, &requestError{http.StatusServiceUnavailable, "backend_unavailable",
+			fmt.Sprintf("keeping and continuing videos needs a stable-diffusion.cpp build with DGL (master-1116 or newer) for instance %s. Build a newer stable-diffusion.cpp on the Builds page, or pick a newer build for the instance", inst.ID)})
+		return nil, false
+	}
 	if req.KeepLatent {
 		if cont, verr = s.prepareContinue(id, in, inst, req); verr != nil {
 			writeRequestError(w, verr)

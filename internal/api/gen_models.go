@@ -189,6 +189,9 @@ func (s *Server) genModelsView(store *generation.Store) genModelsData {
 	}
 	for _, e := range generation.Catalog() {
 		row := genCatalogRow{CatalogEntry: e, SizeGB: float64(e.TotalBytes()) / 1e9, Tags: catalogTags(e.Kind, e.Capabilities)}
+		if generation.SetCanContinue(generation.ModelSet{Kind: e.Kind, Recipe: e.Recipe}) {
+			row.Tags = append(row.Tags, genTag{"continue", "Can continue a video it made. Motion and sound continue. Needs a build with DGL."})
+		}
 		if i := slices.IndexFunc(data.Sets, func(m genSetRow) bool { return m.ID == e.ID }); i >= 0 {
 			set := data.Sets[i]
 			row.Installed, row.Downloading, row.Percent = set.Complete, set.Downloading, set.Percent

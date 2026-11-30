@@ -80,7 +80,7 @@ What to know:
 - **Lengths** are rounded down to 1 + 8k frames (97, 105, 113, 121). `overlap_frames` must be 1 + 8k too, and fewer than the new clip's frames.
 - **A clip made without `keep_latent` cannot be continued.** stable-diffusion.cpp has no encoder for LTX sound, so the held sound must come from the kept latent, not from a video file.
 - **Files.** A kept job's latent is about 3 MB at 768×512. It is deleted with its job, like the video (50 video jobs, 24 hours). A continuation takes its own copy of what it needs when it is accepted, so deleting the earlier job does not break a continuation that is waiting.
-- **Which models:** only LTX-2.5 for now, on stable-diffusion.cpp builds with DGL. Its instance starts with `--model-dir` for the set's folders, because sd-server only lets a DGL script load models from there. Other models will follow once each has been tested.
+- **Which models:** only LTX-2.5 for now, on stable-diffusion.cpp builds with DGL. `/v1/models` lists `continue` in such an instance's `capabilities`, and the Generation page tags the catalog set. On a build without DGL, `keep_latent` is refused with `backend_unavailable`. Its instance starts with `--model-dir` for the set's folders, because sd-server only lets a DGL script load models from there. Other models will follow once each has been tested.
 
 ## Speech-to-video { #speech-to-video }
 

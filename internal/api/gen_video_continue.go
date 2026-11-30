@@ -147,6 +147,18 @@ func (s *Server) prepareContinue(id string, in videoInput, inst generation.Insta
 	return c, nil
 }
 
+// canContinue says whether the instance can keep and continue videos: its
+// set's recipe can (generation.SetCanContinue) and its build has DGL. As
+// for video upscalers, an instance whose build is not found is not refused
+// here: it cannot start, and starting it says why.
+func (s *Server) canContinue(inst generation.Instance, set generation.ModelSet) bool {
+	if !generation.SetCanContinue(set) {
+		return false
+	}
+	b := s.resolveBackendBuild(string(generation.KindVideo), inst.BuildID)
+	return b == nil || generation.BuildHasDGL(*b)
+}
+
 // probeFile reads a clip's Info from a file.
 func probeFile(path string) (videofile.Info, error) {
 	f, err := os.Open(path)
