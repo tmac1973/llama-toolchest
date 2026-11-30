@@ -1,0 +1,272 @@
+package radiance
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
+	"go.yaml.in/yaml/v3"
+)
+
+// SchemaVersion is the radiance.json format this build reads and writes.
+const SchemaVersion = 1
+
+// Store errors that callers check for.
+var (
+	ErrNotFound = errors.New("not found")
+	ErrIDTaken  = errors.New("name already in use")
+)
+
+type storeFile struct {
+	SchemaVersion int        `json:"schema_version"`
+	Instances     []Instance `json:"instances"`
+}
+
+// Store persists Radiance instances to <data>/config/radiance.json, mode
+// 0600 because each instance holds its API key. Nothing is written until
+// the first change.
+type Store struct {
+	path string
+
+	mu   sync.RWMutex
+	data storeFile
+}
+
+// StorePath returns where the store lives under a data directory.
+func StorePath(dataDir string) string {
+	return filepath.Join(dataDir, "config", "radiance.json")
+}
+
+// Load reads the store under dataDir. A missing file is an empty store.
+func Load(dataDir string) (*Store, error) {
+	s := &Store{path: StorePath(dataDir), data: storeFile{SchemaVersion: SchemaVersion}}
+	if err := jsonstore.Load(s.path, SchemaVersion, &s.data); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) saveLocked() error {
+	return jsonstore.Save(s.path, "Radiance store", s.data)
+}
+
+// Instances returns a copy of all instances.
+func (s *Store) Instances() []Instance {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Instance, len(s.data.Instances))
+	for i, inst := range s.data.Instances {
+		out[i] = inst.clone()
+	}
+	return out
+}
+
+// Instance returns the instance with the given ID.
+func (s *Store) Instance(id string) (Instance, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if i := s.indexLocked(id); i >= 0 {
+		return s.data.Instances[i].clone(), nil
+	}
+	return Instance{}, fmt.Errorf("Radiance instance %q: %w", id, ErrNotFound)
+}
+
+// ModelOwner returns the instance that serves the model name.
+func (s *Store) ModelOwner(name string) (Instance, bool) {
+	if name == "" {
+		return Instance{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, inst := range s.data.Instances {
+		for _, m := range inst.Models {
+			if m.Name == name {
+				return inst.clone(), true
+			}
+		}
+	}
+	return Instance{}, false
+}
+
+// Add stores a new instance; its ID must be free. An empty APIKey gets a
+// new random key.
+func (s *Store) Add(inst Instance) (Instance, error) {
+	if inst.APIKey == "" {
+		inst.APIKey = newAPIKey()
+	}
+	if err := validateInstance(inst); err != nil {
+		return Instance{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.indexLocked(inst.ID) >= 0 {
+		return Instance{}, fmt.Errorf("Radiance instance %q: %w", inst.ID, ErrIDTaken)
+	}
+	if err := s.nameClashLocked(inst); err != nil {
+		return Instance{}, err
+	}
+	s.data.Instances = append(s.data.Instances, inst.clone())
+	return inst.clone(), s.saveLocked()
+}
+
+// Update replaces the stored instance with the same ID. The stored API
+// key is kept when inst has none.
+func (s *Store) Update(inst Instance) (Instance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.indexLocked(inst.ID)
+	if i < 0 {
+		return Instance{}, fmt.Errorf("Radiance instance %q: %w", inst.ID, ErrNotFound)
+	}
+	if inst.APIKey == "" {
+		inst.APIKey = s.data.Instances[i].APIKey
+	}
+	if err := validateInstance(inst); err != nil {
+		return Instance{}, err
+	}
+	if err := s.nameClashLocked(inst); err != nil {
+		return Instance{}, err
+	}
+	s.data.Instances[i] = inst.clone()
+	return inst.clone(), s.saveLocked()
+}
+
+// Delete removes an instance. Its config folder is the caller's to
+// delete.
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.indexLocked(id)
+	if i < 0 {
+		return fmt.Errorf("Radiance instance %q: %w", id, ErrNotFound)
+	}
+	s.data.Instances = slices.Delete(s.data.Instances, i, i+1)
+	return s.saveLocked()
+}
+
+func (s *Store) indexLocked(id string) int {
+	return slices.IndexFunc(s.data.Instances, func(inst Instance) bool { return inst.ID == id })
+}
+
+// nameClashLocked refuses a model name that another instance serves.
+// Clashes with router models, forks, generation instances and endpoints
+// are the API's to check: the store does not know them.
+func (s *Store) nameClashLocked(inst Instance) error {
+	for _, other := range s.data.Instances {
+		if other.ID == inst.ID {
+			continue
+		}
+		for _, m := range inst.Models {
+			if slices.ContainsFunc(other.Models, func(o ModelEntry) bool { return o.Name == m.Name }) {
+				return fmt.Errorf("model name %q is already served by Radiance instance %q", m.Name, other.ID)
+			}
+		}
+	}
+	return nil
+}
+
+var idPattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
+
+// toolchestKeys are the top-level config keys toolchest writes itself.
+var toolchestKeys = []string{"server", "cards"}
+
+// validateInstance checks what the store can check alone. GPUs that
+// exist, a free port and free GPUs depend on the host and are the
+// caller's.
+func validateInstance(inst Instance) error {
+	if !idPattern.MatchString(inst.ID) {
+		return fmt.Errorf("instance name %q may only have lowercase letters, digits, '.', '_' and '-'", inst.ID)
+	}
+	if len(inst.GPUs) == 0 {
+		return errors.New("choose at least one GPU")
+	}
+	for i, g := range inst.GPUs {
+		if g < 0 {
+			return fmt.Errorf("GPU %d does not exist", g)
+		}
+		if slices.Contains(inst.GPUs[:i], g) {
+			return fmt.Errorf("GPU %d is listed twice", g)
+		}
+	}
+	if inst.Port < 0 || inst.Port > 65535 {
+		return fmt.Errorf("port %d is not a port number", inst.Port)
+	}
+	if strings.TrimSpace(inst.Image) == "" {
+		return errors.New("choose an image")
+	}
+	if inst.APIKey == "" {
+		return errors.New("the instance has no API key")
+	}
+	top, err := parseYAMLMap(inst.ExtraYAML)
+	if err != nil {
+		return fmt.Errorf("instance YAML: %w", err)
+	}
+	for _, k := range toolchestKeys {
+		if _, ok := top[k]; ok {
+			return fmt.Errorf("instance YAML may not set %q: llama-toolchest sets it", k)
+		}
+	}
+	if len(inst.Models) == 0 {
+		return errors.New("add at least one model")
+	}
+	for i, m := range inst.Models {
+		if !endpoints.ValidModelName(m.Name) {
+			return fmt.Errorf("model name %q may not be empty or have spaces or commas", m.Name)
+		}
+		if slices.ContainsFunc(inst.Models[:i], func(o ModelEntry) bool { return o.Name == m.Name }) {
+			return fmt.Errorf("model name %q is used twice", m.Name)
+		}
+		if err := validFile(m.File); err != nil {
+			return fmt.Errorf("model %s: %w", m.Name, err)
+		}
+		if m.TP < 1 || m.TP > len(inst.GPUs) {
+			return fmt.Errorf("model %s: tp must be from 1 to %d, the number of GPUs", m.Name, len(inst.GPUs))
+		}
+		if m.MaxModelLen < 0 {
+			return fmt.Errorf("model %s: max model length may not be negative", m.Name)
+		}
+		if _, err := parseYAMLMap(m.ExtraYAML); err != nil {
+			return fmt.Errorf("model %s YAML: %w", m.Name, err)
+		}
+	}
+	return nil
+}
+
+// validFile checks a model file path relative to <models>/rad/.
+func validFile(f string) error {
+	switch {
+	case f == "":
+		return errors.New("choose a model file")
+	case path.IsAbs(f) || strings.HasPrefix(f, `\`):
+		return fmt.Errorf("file %q must be relative to the rad folder", f)
+	case path.Clean(f) != f || f == "." || strings.HasPrefix(f, "../") || f == "..":
+		return fmt.Errorf("file %q is not a clean path inside the rad folder", f)
+	}
+	return nil
+}
+
+// parseYAMLMap reads a YAML mapping; empty text is an empty mapping.
+func parseYAMLMap(text string) (map[string]any, error) {
+	out := map[string]any{}
+	if strings.TrimSpace(text) == "" {
+		return out, nil
+	}
+	var v any
+	if err := yaml.Unmarshal([]byte(text), &v); err != nil {
+		return nil, err
+	}
+	switch m := v.(type) {
+	case nil:
+		return out, nil
+	case map[string]any:
+		return m, nil
+	}
+	return nil, errors.New("must be a mapping of keys to values")
+}
