@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -306,6 +307,21 @@ func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
 	go m.pollPing(ctx, in, r, p)
 }
 
+// p2pText is the P2P log line without Radiance's log prefix: the level,
+// the model in brackets and the subsystem, as in
+// "I[inkling] device: the 2 cards reach each other's memory directly".
+func p2pText(line string) string {
+	line = strings.TrimSpace(line)
+	if first, rest, ok := strings.Cut(line, " "); ok && logLevelTag.MatchString(first) {
+		line = strings.TrimSpace(rest)
+	}
+	return strings.TrimPrefix(line, "device: ")
+}
+
+// logLevelTag matches the level letter that starts a Radiance log line,
+// with the model it is about: "I", "W[inkling-tp2]".
+var logLevelTag = regexp.MustCompile(`^[A-Z](\[[^\]]*\])?$`)
+
 // followLogs copies the container's log lines to the instance log,
 // keeping the last lines for a failure message and the P2P line.
 func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
@@ -316,7 +332,7 @@ func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 			r.tail = r.tail[len(r.tail)-tailLines:]
 		}
 		if in.run == r && strings.Contains(line, p2pPhrase) {
-			in.status.P2P = strings.TrimSpace(line)
+			in.status.P2P = p2pText(line)
 		}
 		in.mu.Unlock()
 		in.logs.Broadcast(line)

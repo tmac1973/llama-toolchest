@@ -472,3 +472,16 @@ func TestStopAll(t *testing.T) {
 		t.Errorf("%d containers left", n)
 	}
 }
+
+// The status shows the P2P line without Radiance's log prefix.
+func TestP2PText(t *testing.T) {
+	for in, want := range map[string]string{
+		"I[inkling-tp2] device: the 2 cards reach each other's memory directly (peer to peer)": "the 2 cards reach each other's memory directly (peer to peer)",
+		"I device: cards 0,1 reach each other's memory directly (xGMI)":                        "cards 0,1 reach each other's memory directly (xGMI)",
+		"  cards 0,1 reach each other's memory directly (xGMI)  ":                              "cards 0,1 reach each other's memory directly (xGMI)",
+	} {
+		if got := p2pText(in); got != want {
+			t.Errorf("p2pText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
