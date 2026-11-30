@@ -27,8 +27,8 @@ func writeHeadGGUF(t *testing.T, arch string, keys map[string]uint32, tensorName
 }
 
 // The kinds are told apart the way llama.cpp tells them apart: by the
-// architecture, then by the Markov head (DSpark) or the lilicorr.* keys
-// (LiliCorr) on a "dflash" file.
+// architecture, then by the Markov head (DSpark), the selector (DFlash2)
+// or the lilicorr.* keys (LiliCorr) on a "dflash" file, in that order.
 func TestDraftHeadKind(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -41,6 +41,9 @@ func TestDraftHeadKind(t *testing.T) {
 		{"plain dflash", "dflash", nil, []string{"fc.weight"}, "dflash"},
 		{"dspark", "dflash", nil, []string{"fc.weight", "markov_w1.weight"}, "dspark"},
 		{"lilicorr", "dflash", map[string]uint32{"lilicorr.candidate_topk": 8}, []string{"fc.weight", "lilicorr.token_proj.weight"}, "lilicorr"},
+		{"dflash2", "dflash", nil, []string{"fc.weight", "selector_hidden.weight", "selector_predecessor.weight"}, "dflash2"},
+		{"markov wins over selector", "dflash", nil, []string{"markov_w1.weight", "selector_hidden.weight"}, "dspark"},
+		{"selector wins over lilicorr", "dflash", map[string]uint32{"lilicorr.candidate_topk": 8}, []string{"selector_hidden.weight"}, "dflash2"},
 		{"chat model", "qwen3", nil, []string{"blk.0.attn_q.weight"}, ""},
 	}
 	for _, tc := range tests {
@@ -57,10 +60,12 @@ func TestDraftHeadKind(t *testing.T) {
 }
 
 // A head whose kind is known is matched on it, whatever its name says; a
-// head without one falls back to its name. LiliCorr runs as draft-dflash.
+// head without one falls back to its name. DFlash2 and LiliCorr run as
+// draft-dflash.
 func TestHeadsForMode(t *testing.T) {
 	cands := []DraftCandidate{
 		{ID: "lili", Filename: "Nemotron-LiliCorr-Q8_0.gguf", DraftHead: "lilicorr"},
+		{ID: "ripple", Filename: "Ripple-65B-Preview-DFlash2-Q8_0.gguf", DraftHead: "dflash2"},
 		{ID: "spark", Filename: "Model-DFlash-Q8_0.gguf", DraftHead: "dspark"}, // misnamed: metadata wins
 		{ID: "unread", Filename: "Model-LiliCorr-F16.gguf"},                    // no kind recorded: name decides
 		{ID: "chat", Filename: "granite-4.2-3b-IQ4_NL.gguf"},
@@ -72,8 +77,8 @@ func TestHeadsForMode(t *testing.T) {
 		}
 		return out
 	}
-	if got := ids("draft-dflash"); len(got) != 2 || got[0] != "lili" || got[1] != "unread" {
-		t.Errorf("draft-dflash heads = %v, want [lili unread]", got)
+	if got := ids("draft-dflash"); len(got) != 3 || got[0] != "lili" || got[1] != "ripple" || got[2] != "unread" {
+		t.Errorf("draft-dflash heads = %v, want [lili ripple unread]", got)
 	}
 	if got := ids("draft-dspark"); len(got) != 1 || got[0] != "spark" {
 		t.Errorf("draft-dspark heads = %v, want [spark]", got)

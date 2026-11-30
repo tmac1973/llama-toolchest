@@ -182,11 +182,13 @@ type GGUFMeta struct {
 	// pooling applies the head tensors the file has, and with neither
 	// returns the raw hidden state as the score (see Model.RerankHeadMissing).
 	HasClassifierHead bool `json:"has_classifier_head,omitempty"`
-	// HasMarkovHead records the markov_w1.weight tensor, and LiliCorr the
-	// lilicorr.candidate_topk key. Both only mean something on a "dflash"
-	// file: they are how llama.cpp tells its three kinds of DFlash head
+	// HasMarkovHead records the markov_w1.weight tensor, HasSelectorHead
+	// the selector_hidden.weight tensor, and LiliCorr the
+	// lilicorr.candidate_topk key. They only mean something on a "dflash"
+	// file: they are how llama.cpp tells its four kinds of DFlash head
 	// apart (see DraftHeadKind).
-	HasMarkovHead bool `json:"has_markov_head,omitempty"`
+	HasMarkovHead   bool `json:"has_markov_head,omitempty"`
+	HasSelectorHead bool `json:"has_selector_head,omitempty"`
 	// HasNextNTensors records the MTP block's projection tensor
 	// (blk.N.nextn.eh_proj.weight) in the tensor table, and NextNChecked
 	// that the whole table — every shard of a split model — was read, so
@@ -835,6 +837,7 @@ keys:
 	meta.HasOutputTensor = scan.HasOutput
 	meta.HasClassifierHead = scan.HasClassifier
 	meta.HasMarkovHead = scan.HasMarkovHead
+	meta.HasSelectorHead = scan.HasSelectorHead
 	meta.HasNextNTensors, meta.NextNChecked = scan.HasNextN, scan.complete
 	meta.ExpertBytes = scan.ExpertBytes
 	meta.ExpertLayerFirst, meta.ExpertLayers = scan.expertLayerSpan()
@@ -1336,6 +1339,10 @@ var classifierTensorNames = map[string]bool{"cls.weight": true, "cls.output.weig
 // DSpark head; llama.cpp checks for the same tensor.
 const markovHeadTensorName = "markov_w1.weight"
 
+// selectorHeadTensorName is the selector that makes a DFlash file a
+// DFlash2 head (llama.cpp v1.1.0, src/models/dflash.cpp).
+const selectorHeadTensorName = "selector_hidden.weight"
+
 // nextnTensorSuffix ends the MTP block's projection tensor,
 // blk.N.nextn.eh_proj.weight — the one llama.cpp looks for to decide a
 // file has MTP layers, and aborts without.
@@ -1363,6 +1370,7 @@ type tensorScan struct {
 	HasOutput       bool // an output.weight tensor; see GGUFMeta.HasOutputTensor
 	HasClassifier   bool // a classification head tensor; see GGUFMeta.HasClassifierHead
 	HasMarkovHead   bool // a markov_w1.weight tensor; see GGUFMeta.HasMarkovHead
+	HasSelectorHead bool // a selector_hidden.weight tensor; see GGUFMeta.HasSelectorHead
 	HasNextN        bool // an MTP projection tensor; see GGUFMeta.HasNextNTensors
 	// ExpertBytes sums the expert tensors; expertLayerSet holds the layer
 	// numbers they belong to.
@@ -1500,6 +1508,9 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 		}
 		if name == markovHeadTensorName {
 			scan.HasMarkovHead = true
+		}
+		if name == selectorHeadTensorName {
+			scan.HasSelectorHead = true
 		}
 		if strings.HasPrefix(name, blockTensorPrefix) && strings.HasSuffix(name, nextnTensorSuffix) {
 			scan.HasNextN = true
