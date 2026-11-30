@@ -318,32 +318,36 @@ func (s *Server) runVideoContinue(ctx context.Context, id string, inst generatio
 	return res, nil
 }
 
-// continueSteps turns the script's progress into the job's. Only the
-// sampling stage counts steps; sd-server reports other counts too (tensors
-// while loading). A continuation samples one step per call (split), so its
-// steps are counted against the set's step count.
+// continueSteps turns the script's progress into the job's. Only sampling
+// counts steps; sd-server reports other counts too (tensors while loading).
+// A continuation samples one step per call (split). Each call finishes in
+// a moment and is followed by other stages, so the job counts the calls
+// that start, and shows the step running against the set's step count,
+// also between calls.
 type continueSteps struct {
-	split    bool
-	total    int
-	done     int
-	complete bool // the last report was a finished one-step call
+	split   bool
+	total   int
+	started int
+	inCall  bool
 }
 
 func (c *continueSteps) next(p dglProgress) *vidProgress {
 	vp := &vidProgress{Stage: p.Stage, Detail: p.Detail}
-	if p.Stage != "sampling" || p.Completed == nil || p.Total == nil {
-		return vp
-	}
+	sampling := (p.Stage == "sampling" || p.Detail == "sampling") && p.Completed != nil && p.Total != nil
 	if !c.split {
-		vp.Step, vp.TotalSteps = *p.Completed, *p.Total
+		if sampling {
+			vp.Step, vp.TotalSteps = *p.Completed, *p.Total
+		}
 		return vp
 	}
-	finished := *p.Completed >= *p.Total
-	if finished && !c.complete {
-		c.done++
+	running := sampling && *p.Completed < *p.Total
+	if running && !c.inCall {
+		c.started++
 	}
-	c.complete = finished
-	vp.Step, vp.TotalSteps = c.done, c.total
+	c.inCall = running
+	if c.started > 0 {
+		vp.Step, vp.TotalSteps = c.started, c.total
+	}
 	return vp
 }
 

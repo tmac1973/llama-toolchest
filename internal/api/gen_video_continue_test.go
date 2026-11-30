@@ -238,17 +238,28 @@ func TestContinueSteps(t *testing.T) {
 	if p := kept.next(dglProgress{Stage: "sampling", Completed: n(3), Total: n(8)}); p.Step != 3 || p.TotalSteps != 8 {
 		t.Errorf("kept sampling = %+v", p)
 	}
-	// A continuation: eight one-step calls, each seen several times.
+	// A continuation: eight one-step calls. Each is seen running, several
+	// times; the finished report is mostly missed; other stages come
+	// between them and keep the count.
 	cont := &continueSteps{split: true, total: 8}
-	var last *vidProgress
-	for range 8 {
-		cont.next(dglProgress{Stage: "sampling", Completed: n(0), Total: n(1)})
-		cont.next(dglProgress{Stage: "sampling", Completed: n(1), Total: n(1)})
-		last = cont.next(dglProgress{Stage: "sampling", Completed: n(1), Total: n(1)})
-		cont.next(dglProgress{Stage: "executing"})
+	if p := cont.next(dglProgress{Stage: "loading", Completed: n(10), Total: n(10)}); p.Step != 0 || p.TotalSteps != 0 {
+		t.Errorf("before sampling = %+v", p)
 	}
-	if last.Step != 8 || last.TotalSteps != 8 {
-		t.Errorf("continuation = %+v, want 8/8", last)
+	for i := range 8 {
+		cont.next(dglProgress{Stage: "sampling", Completed: n(0), Total: n(1)})
+		p := cont.next(dglProgress{Stage: "sampling", Completed: n(0), Total: n(1)})
+		if p.Step != i+1 || p.TotalSteps != 8 {
+			t.Fatalf("call %d running = %+v", i+1, p)
+		}
+		if i%2 == 0 {
+			cont.next(dglProgress{Stage: "sampling", Completed: n(1), Total: n(1)})
+		}
+		if p := cont.next(dglProgress{Stage: "preparing"}); p.Step != i+1 {
+			t.Fatalf("between calls = %+v", p)
+		}
+	}
+	if p := cont.next(dglProgress{Stage: "vae_decode"}); p.Step != 8 || p.TotalSteps != 8 {
+		t.Errorf("after sampling = %+v, want 8/8", p)
 	}
 }
 
