@@ -423,10 +423,15 @@ type radianceDownloadJSON struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// JSON is the download's state in the API.
+func (v radianceDLView) JSON() radianceDownloadJSON {
+	return radianceDownloadJSON{Repo: v.Target.Repo, File: v.Target.File, Path: v.Target.Key(),
+		State: v.State, Percent: v.Percent, SizeBytes: v.SizeBytes, Error: v.Error}
+}
+
 func (s *Server) writeRadianceDownloadView(w http.ResponseWriter, r *http.Request, v radianceDLView) {
 	if !isHTMX(r) {
-		respondJSON(w, radianceDownloadJSON{Repo: v.Target.Repo, File: v.Target.File, Path: v.Target.Key(),
-			State: v.State, Percent: v.Percent, SizeBytes: v.SizeBytes, Error: v.Error})
+		respondJSON(w, v.JSON())
 		return
 	}
 	if v.State == "done" {
@@ -488,7 +493,19 @@ func (s *Server) handleRadianceRepoFiles(w http.ResponseWriter, r *http.Request)
 		view.Whole = &v
 	}
 	if !isHTMX(r) {
-		respondJSON(w, view)
+		out := struct {
+			Repo  string                 `json:"repo"`
+			Files []radianceDownloadJSON `json:"files"`
+			Whole *radianceDownloadJSON  `json:"whole,omitempty"`
+		}{Repo: view.Repo, Files: []radianceDownloadJSON{}}
+		for _, f := range view.Files {
+			out.Files = append(out.Files, f.JSON())
+		}
+		if view.Whole != nil {
+			j := view.Whole.JSON()
+			out.Whole = &j
+		}
+		respondJSON(w, out)
 		return
 	}
 	respondHTML(w)
@@ -586,7 +603,25 @@ func (s *Server) handleRadianceModels(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := s.radianceModelsView()
 	if !isHTMX(r) {
-		respondJSON(w, rows)
+		type modelJSON struct {
+			Path        string                `json:"path"`
+			SizeBytes   int64                 `json:"size_bytes"`
+			IsDir       bool                  `json:"is_dir"`
+			UsedBy      []string              `json:"used_by"`
+			Running     []string              `json:"running"`
+			Downloading *radianceDownloadJSON `json:"downloading,omitempty"`
+		}
+		out := []modelJSON{}
+		for _, row := range rows {
+			m := modelJSON{Path: row.Path, SizeBytes: row.SizeBytes, IsDir: row.IsDir,
+				UsedBy: append([]string{}, row.UsedBy...), Running: append([]string{}, row.Running...)}
+			if row.Downloading != nil {
+				j := row.Downloading.JSON()
+				m.Downloading = &j
+			}
+			out = append(out, m)
+		}
+		respondJSON(w, out)
 		return
 	}
 	respondHTML(w)

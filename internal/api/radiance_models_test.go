@@ -309,3 +309,28 @@ func TestRadianceStarterRowDownload(t *testing.T) {
 		t.Errorf("save after the download: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The model list in the API uses the same snake_case keys as the rest
+// of the API.
+func TestRadianceModelsJSON(t *testing.T) {
+	s, _ := radianceModelServer(t)
+	cfg := s.cfgCopy()
+	dir := filepath.Join(cfg.ModelsPath(), "rad", "o--r")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "inkling.rad"), []byte("rad"), 0o644)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+	rec := radianceAPI(s, "GET", "/api/radiance/models", "")
+	var got []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+		t.Fatalf("list: %v %s", err, rec.Body)
+	}
+	if got[0]["path"] != "o--r/inkling.rad" || got[0]["size_bytes"] != float64(3) || fmt.Sprint(got[0]["used_by"]) != "[main]" {
+		t.Errorf("model = %v", got[0])
+	}
+	rec = radianceAPI(s, "GET", "/api/radiance/models/repo?repo="+url.QueryEscape(radCkptRepo), "")
+	if body := rec.Body.String(); !strings.Contains(body, `"whole":{`) || !strings.Contains(body, `"files":[]`) {
+		t.Errorf("repo: %s", body)
+	}
+}

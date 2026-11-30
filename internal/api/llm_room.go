@@ -357,9 +357,11 @@ func (s *Server) neverFits(m *models.Model) (busyBlocked bool, err error) {
 		if len(busy[g.Index]) > 0 {
 			why = append(why, "answering a request or loading: "+strings.Join(busy[g.Index], ", "))
 		}
-		what := "reserved for generation backends"
+		// The names in brackets say what each holder is: a generation
+		// backend, a fork or a Radiance instance.
+		what := "reserved for generation backends, forks and Radiance instances"
 		if evict {
-			what = "reserved for generation backends that are kept running or are forks"
+			what = "reserved for generation backends that are kept running, forks and Radiance instances"
 		}
 		why = append(why, fmt.Sprintf("%s %s (%s)", mibText(g.ReservedMiB), what, strings.Join(kept, ", ")))
 		msg := fmt.Sprintf("%s does not fit: GPU %d has %s for models and needs %s, even with every idle model unloaded; %s",
