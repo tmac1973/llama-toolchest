@@ -1,5 +1,7 @@
 # Phase 05 — Memory: Measure and the reservation
 
+> **Done 2026-11-29.** Results in [memory-test.md](memory-test.md): continuations fit in the reservation Measure sets for normal jobs, on the whole card and in a 23 GiB budget, so Measure is unchanged. A Full continuation in a tight budget is about three times slower (the per-step hold streams the weights each step); the fix is upstream.
+
 **Depends on:** 03
 
 ## Goal
