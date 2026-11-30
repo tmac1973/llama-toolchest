@@ -333,6 +333,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if r.Form.Has("auto_start_touched") {
 			s.cfg.AutoStart = r.FormValue("auto_start") == "on"
 		}
+		if r.Form.Has("ui_agent_touched") {
+			s.cfg.UIAgent = r.FormValue("ui_agent") == "on"
+		}
 		if r.Form.Has("generation_touched") {
 			s.cfg.GenerationEnabled = r.FormValue("generation_enabled") == "on"
 		}

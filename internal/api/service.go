@@ -510,6 +510,7 @@ func (s *Server) startRouterWith(opt routerOptions) error {
 	eviction := s.cfg.EffectiveEviction()
 	port := s.cfg.LlamaPort
 	extraEnv := s.cfg.RuntimeEnvPairs()
+	uiAgent := s.cfg.UIAgent
 	s.cfgMu.Unlock()
 	if kv := s.promptCacheRouterEnv(); kv != "" {
 		extraEnv = append(extraEnv, kv)
@@ -571,6 +572,7 @@ func (s *Server) startRouterWith(opt routerOptions) error {
 		PresetPath:            presetPath,
 		ModelsMax:             modelsMax,
 		ModelsMemoryMarginMiB: marginMiB,
+		UIAgent:               uiAgent && s.targetFor(build).UIAgentOption(),
 		Port:                  port,
 		ExtraEnv:              extraEnv,
 	}); err != nil {

@@ -70,6 +70,8 @@ type Settings struct {
 	// backups made before it, and no longer written.
 	RouterMemory *bool `json:"router_memory,omitempty"`
 	AutoStart    *bool `json:"auto_start,omitempty"`
+	// UIAgent is config.UIAgent, the Llama Chat agent mode.
+	UIAgent *bool `json:"ui_agent,omitempty"`
 	// VRAMMarginMiB and VRAMMarginByGPU are the GPU memory margin
 	// (config.VRAMMarginMiB). The per-GPU values go by GPU index, so on
 	// other hardware they may land on another card; the topology warning
@@ -140,6 +142,7 @@ func Assemble(cfg *config.Config, b *builder.Builder, reg *models.Registry, gpus
 		ModelsMax:        ptr(cfg.ModelsMax),
 		Eviction:         ptr(cfg.Eviction),
 		AutoStart:        ptr(cfg.AutoStart),
+		UIAgent:          ptr(cfg.UIAgent),
 		LogLevel:         ptr(cfg.LogLevel),
 		VRAMMarginMiB:    ptr(cfg.VRAMMarginAll()),
 		VRAMMarginByGPU:  maps.Clone(cfg.VRAMMarginByGPU),

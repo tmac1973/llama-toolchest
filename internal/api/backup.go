@@ -176,6 +176,10 @@ func (s *Server) restoreDeps() backup.Deps {
 				s.cfg.AutoStart = *in.AutoStart
 				changed = append(changed, "auto_start")
 			}
+			if in.UIAgent != nil && s.cfg.UIAgent != *in.UIAgent {
+				s.cfg.UIAgent = *in.UIAgent
+				changed = append(changed, "ui_agent")
+			}
 			if in.LogLevel != nil && *in.LogLevel != "" && s.cfg.LogLevel != *in.LogLevel {
 				s.cfg.LogLevel = *in.LogLevel
 				changed = append(changed, "log_level")
