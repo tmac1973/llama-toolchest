@@ -104,16 +104,16 @@ To keep both loaded, give the big model a smaller context. Then it leaves room f
 
 ## When llama.cpp gives way { #gives-way }
 
-The router knows only its own models. It cannot see the VRAM of generation backends or llama.cpp forks. So the llama.cpp mode cannot run with them.
+The router knows only its own models. It cannot see the VRAM of generation backends, llama.cpp forks or Radiance instances. So the llama.cpp mode cannot run with them.
 
 ```mermaid
 flowchart TD
-    A["Saved mode: llama.cpp"] --> B{"Generation backends or<br/>llama.cpp forks turned on<br/>in Settings?"}
+    A["Saved mode: llama.cpp"] --> B{"Generation backends,<br/>llama.cpp forks or Radiance<br/>turned on in Settings?"}
     B -- yes --> C["llama-toolchest decides<br/>The card shows llama.cpp as not available"]
     B -- no --> D["llama.cpp decides"]
 ```
 
-This depends on the switches in Settings, not on running instances. Your llama.cpp choice stays saved. When generation backends and forks are off again, llama.cpp decides again.
+This depends on the switches in Settings, not on running instances. Your llama.cpp choice stays saved. When generation backends, forks and Radiance are all off again, llama.cpp decides again.
 
 ## Split Mode tensor { #split-tensor }
 

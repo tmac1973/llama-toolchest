@@ -1,6 +1,6 @@
 {{/* Settings → Eviction (evictionView, eviction.go). The card fetches
      itself again after every settings save (settingsSaved), because the
-     generation and forks switches change it too. */}}
+     generation, forks and Radiance switches change it too. */}}
 {{define "eviction_card"}}
 <article id="eviction"
          hx-get="/api/settings/eviction"

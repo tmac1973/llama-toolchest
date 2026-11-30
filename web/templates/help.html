@@ -65,6 +65,7 @@
         <a href="#generation">Image, video and music</a>
         <a href="#forks">llama.cpp forks</a>
         <a href="#endpoints">External endpoints</a>
+        <a href="#radiance">Radiance</a>
         <a href="#settings">Settings</a>
         <a href="#api">Using the API</a>
         <a href="#troubleshooting">Troubleshooting</a>
@@ -94,7 +95,7 @@
     </dl>
 
     <h2 id="eviction">Eviction</h2>
-    <p>Eviction is how toolchest makes room on a GPU for a new model. <strong>Off</strong>: the llama-server router keeps up to <em>Max loaded models</em>, of any size. <strong>llama.cpp</strong>: the router unloads idle models by VRAM; it cannot run with generation backends or forks. <strong>llama-toolchest</strong>: toolchest unloads idle LLMs on the GPUs that are short, and keeps the generation reservations free. Set it in <a href="/settings#eviction">Settings → Eviction</a>; a new mode applies at the next server start.</p>
+    <p>Eviction is how toolchest makes room on a GPU for a new model. <strong>Off</strong>: the llama-server router keeps up to <em>Max loaded models</em>, of any size. <strong>llama.cpp</strong>: the router unloads idle models by VRAM; it cannot run with generation backends, forks or Radiance. <strong>llama-toolchest</strong>: toolchest unloads idle LLMs on the GPUs that are short, and keeps the generation reservations free. Set it in <a href="/settings#eviction">Settings → Eviction</a>; a new mode applies at the next server start.</p>
     <p class="help-more"><a href="{{docsURL "gpu/eviction#modes"}}" target="_blank" rel="noopener">More in the docs</a>: a diagram of each mode, and the rules for small models.</p>
     <h3 id="eviction-reservations">Why generation models need reservations</h3>
     <p>A generation backend takes its memory only when a job starts, so toolchest keeps that room free for it. <a class="help-more" href="{{docsURL "gpu/reservations#what"}}" target="_blank" rel="noopener">More in the docs</a></p>
@@ -173,6 +174,10 @@
     <h2 id="endpoints">External endpoints</h2>
     <p>Send requests for some model names to another OpenAI-compatible server, such as a Radiance container you run yourself. Add the server's URL, its API key and the model names in <a href="/settings#endpoints">Settings</a>. Requests for those names go to the server unchanged, and the names show in <code>/v1/models</code> while it answers. Toolchest does not start the server and does not reserve its GPUs.</p>
     <p class="help-more"><a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a></p>
+
+    <h2 id="radiance">Radiance (experimental)</h2>
+    <p>Radiance is an inference server for AMD GPUs, with its own model format. Turn it on in <a href="/settings#radiance">Settings</a>. The switch shows only on machines with AMD GPUs. Later releases run Radiance instances for you. Until then, run Radiance yourself and add it as an external endpoint.</p>
+    <p class="help-more"><a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="settings">Settings</h2>
     <p>Auto-start, the runtime environment of llama-server, eviction, the GPU memory margin, the default model name, generation backends, backup and restore, the server URL, the API key, tokens for model hosts, and the models folder.</p>

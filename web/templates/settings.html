@@ -373,6 +373,39 @@ if (location.hash === '#vram-margin' || location.hash === '#default-model' || lo
     </script>
 </article>
 
+{{if .RadianceSupported}}
+<article id="radiance">
+    <header>Radiance</header>
+    <p>Runs Radiance, an inference server for AMD GPUs, in its own
+       container on whole GPUs. Each instance serves several models in
+       Radiance's own format. While this is off, nothing about it is shown
+       or run. <a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
+    {{with .RadianceNote}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
+    <form hx-put="/api/settings"
+          hx-target="#radiance-status"
+          hx-swap="innerHTML"
+          hx-trigger="change"
+          hx-on::before-request="history.replaceState(null, '', '#radiance')">
+        <input type="hidden" name="radiance_touched" value="1">
+        <label title="Run Radiance instances in containers. Each instance uses whole GPUs. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+            <input type="checkbox" role="switch" name="radiance_enabled"
+                   {{if .RadianceEnabled}}checked{{end}}>
+            Radiance (experimental)
+        </label>
+    </form>
+    <div id="radiance-status"></div>
+    <script>
+    // The switch above reloads the page at #radiance; go back to this
+    // card, as the forks card does.
+    if (location.hash === '#radiance') {
+        window.addEventListener('load', function() {
+            document.getElementById('radiance').scrollIntoView();
+        });
+    }
+    </script>
+</article>
+{{end}}
+
 <style>
     #endpoints details.endpoint { margin-bottom: 0.75rem; }
     #endpoints .endpoint-models { margin-bottom: 0.75rem; }

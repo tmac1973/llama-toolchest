@@ -37,6 +37,7 @@ nav = [
     { "Image, video and music" = "guides/generation.md" },
     { "llama.cpp forks" = "guides/forks.md" },
     { "External endpoints" = "guides/endpoints.md" },
+    { "Radiance" = "guides/radiance.md" },
     { "Settings" = "guides/settings.md" },
   ] },
   { "API" = "api.md" },

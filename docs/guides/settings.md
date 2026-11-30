@@ -39,6 +39,10 @@ Turns on image, video and music generation. See [Image, video and music generati
 
 Sends requests for some model names to an OpenAI-compatible server that llama-toolchest does not run, such as a Radiance container. Each endpoint has a base URL, an optional API key and its model names. The endpoints are kept in `<data>/config/endpoints.json`, not in the config file, and the backup does not include them yet. See [External endpoints](endpoints.md).
 
+## Radiance { #radiance }
+
+Turns on Radiance, an inference server for AMD GPUs, run in its own containers on whole GPUs. The switch shows only on machines with AMD GPUs, and with eviction set to llama.cpp, toolchest decides what to unload while it is on. See [Radiance](radiance.md).
+
 ## Server URL { #server-url }
 
 The address for the API and chat links. Change it if you open the UI from another machine.

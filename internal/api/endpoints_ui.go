@@ -47,8 +47,8 @@ type endpointRow struct {
 	endpoints.Endpoint
 	Form      endpointForm
 	Reachable bool
-	Problem    string
-	States     []endpointModelRow
+	Problem   string
+	States    []endpointModelRow
 }
 
 // endpointModelRow is one routed name and its state at the endpoint.
