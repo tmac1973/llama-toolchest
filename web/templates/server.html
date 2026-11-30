@@ -126,8 +126,8 @@
     /* Pico keeps a dialog's article narrow; the model table needs the room. */
     #engine-notes-dialog > article { max-width: none; width: 100%; }
     /* The instance logs use most of the window: long lines, many of them. */
-    #fork-log-dialog > article, #gen-log-dialog > article { max-width: none; width: 100%; }
-    #fork-log, #gen-log { height: 75vh; max-height: none; overflow: auto; font-size: 0.8rem; }
+    #fork-log-dialog > article, #gen-log-dialog > article, #radiance-log-dialog > article { max-width: none; width: 100%; }
+    #fork-log, #gen-log, #radiance-log { height: 75vh; max-height: none; overflow: auto; font-size: 0.8rem; }
     #engine-notes-body { max-height: 70vh; overflow-y: auto; font-size: 0.85rem; }
     .engine-notes-periods { width: auto; margin-bottom: 0.6rem; }
     .engine-notes-periods button { padding: 0.25rem 0.75rem; font-size: 0.8rem; }
@@ -375,6 +375,21 @@
         <p><small>Clients reach a fork instance through the normal API address, with the instance name as the model. Autotune, Autoconfigure and benchmarks do not cover fork instances.</small></p>
     </article>
     {{end}}
+
+    {{if .RadianceOn}}
+    <article id="radiance">
+        <header style="display:flex;justify-content:space-between;align-items:center;">
+            <span title="Radiance inference servers, each in its own container on one or more whole AMD GPUs. One instance can serve several models.">Radiance (experimental)</span>
+            <button type="button" class="outline" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;"
+                    hx-get="/api/radiance/instances/form" hx-target="#radiance-form" hx-swap="innerHTML"
+                    hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Add Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }"
+                    data-error-label="Form not loaded">Add instance</button>
+        </header>
+        <div id="radiance-instances" hx-get="/api/radiance/instances"
+             hx-trigger="load, every 5s, radianceInstancesChanged from:body" hx-swap="innerHTML">Loading…</div>
+        <p><small>Clients reach a Radiance instance's models through the normal API address, with the model name as the model. <a href="{{docsURL "guides/radiance#instances"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+    </article>
+    {{end}}
 </div>
 
 {{if .ForksEnabled}}
@@ -477,6 +492,101 @@ function openForkLog(id) {
 }
 document.getElementById('fork-log-dialog').addEventListener('close', function() {
     if (forkLogSSE) { forkLogSSE.close(); forkLogSSE = null; }
+});
+</script>
+{{end}}
+
+{{if .RadianceOn}}
+<dialog id="radiance-form-dialog" style="max-width:860px;width:95vw;">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            <span id="radiance-form-title">Add Radiance instance</span>
+        </header>
+        <div id="radiance-form"></div>
+    </article>
+</dialog>
+<dialog id="radiance-log-dialog" style="max-width:1600px;width:95vw;">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            <span id="radiance-log-title">Instance log</span>
+        </header>
+        <pre id="radiance-log"></pre>
+    </article>
+</dialog>
+<script>
+// The Radiance dialog: model entry rows are added from <template>s, the
+// tp choices follow the number of chosen GPUs, and "Other" choices show
+// their text fields.
+function radianceTPMax(gpuCount) {
+    return Math.max(1, gpuCount);
+}
+// radianceTPValue is the tp a row keeps when at most max is allowed.
+function radianceTPValue(selected, max) {
+    var n = parseInt(selected, 10) || 1;
+    return String(Math.min(Math.max(n, 1), max));
+}
+function radianceLimitTP() {
+    var form = document.getElementById('radiance-edit-form');
+    if (!form) return;
+    var max = radianceTPMax(form.querySelectorAll('input.radiance-gpu:checked').length);
+    form.querySelectorAll('select.radiance-tp').forEach(function(sel) {
+        for (var i = 0; i < sel.options.length; i++) {
+            sel.options[i].hidden = parseInt(sel.options[i].value, 10) > max;
+        }
+        sel.value = radianceTPValue(sel.value, max);
+    });
+}
+function radianceAddEntry(templateID) {
+    var tpl = document.getElementById(templateID);
+    if (!tpl) return;
+    document.getElementById('radiance-entries').appendChild(tpl.content.cloneNode(true));
+    radianceLimitTP();
+    var form = document.getElementById('radiance-edit-form');
+    if (form) form.dispatchEvent(new Event('change'));
+}
+function radianceRemoveEntry(btn) {
+    var form = document.getElementById('radiance-edit-form');
+    btn.closest('.radiance-entry').remove();
+    if (form) form.dispatchEvent(new Event('change'));
+}
+function radianceFileChanged(sel) {
+    var other = sel.parentElement.querySelector('input[name="model_file_other"]');
+    if (other) other.hidden = sel.value !== 'other';
+}
+function radianceImageChanged() {
+    var sel = document.getElementById('radiance-image-tag');
+    document.getElementById('radiance-image-other').hidden = sel.value !== 'other';
+}
+document.getElementById('radiance-form').addEventListener('htmx:afterSwap', function(e) {
+    if (e.target.id === 'radiance-form') radianceLimitTP();
+});
+document.body.addEventListener('radianceFormDone', function() {
+    document.getElementById('radiance-form-dialog').close();
+});
+// Streams one Radiance instance's log into the dialog while it is open.
+var radianceLogSSE = null;
+function openRadianceLog(id) {
+    var dlg = document.getElementById('radiance-log-dialog');
+    var pre = document.getElementById('radiance-log');
+    document.getElementById('radiance-log-title').textContent = id + ' log';
+    pre.textContent = '';
+    if (radianceLogSSE) radianceLogSSE.close();
+    radianceLogSSE = new LiveStream('/api/radiance/instances/' + encodeURIComponent(id) + '/logs');
+    radianceLogSSE.onopen = function() { pre.textContent = ''; };
+    radianceLogSSE.onmessage = function(e) {
+        pre.textContent += e.data;
+        pre.scrollTop = pre.scrollHeight;
+    };
+    radianceLogSSE.onerror = function() {
+        this.close();
+        if (!pre.textContent) pre.textContent = 'This instance has not run yet. Start it to see its log.';
+    };
+    dlg.showModal();
+}
+document.getElementById('radiance-log-dialog').addEventListener('close', function() {
+    if (radianceLogSSE) { radianceLogSSE.close(); radianceLogSSE = null; }
 });
 </script>
 {{end}}

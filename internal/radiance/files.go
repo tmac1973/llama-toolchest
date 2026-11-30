@@ -1,0 +1,74 @@
+package radiance
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// ModelFile is a model Radiance can load from <models>/rad/: a .rad file,
+// or a checkpoint folder (one that holds a config.json).
+type ModelFile struct {
+	// Path is relative to <models>/rad/, as a model entry's File.
+	Path      string
+	SizeBytes int64
+	IsDir     bool
+}
+
+// ListModelFiles finds the models under <modelsDir>/rad/, one and two
+// levels down: downloads put them in <Owner>--<repo>/. Sorted by path.
+func ListModelFiles(modelsDir string) []ModelFile {
+	root := filepath.Join(modelsDir, "rad")
+	var out []ModelFile
+	var walk func(dir, rel string, depth int)
+	walk = func(dir, rel string, depth int) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			p := filepath.Join(dir, e.Name())
+			r := joinRel(rel, e.Name())
+			switch {
+			case e.IsDir() && isCheckpoint(p):
+				out = append(out, ModelFile{Path: r, SizeBytes: dirSize(p), IsDir: true})
+			case e.IsDir() && depth < 2:
+				walk(p, r, depth+1)
+			case !e.IsDir() && strings.HasSuffix(e.Name(), ".rad"):
+				if info, err := e.Info(); err == nil {
+					out = append(out, ModelFile{Path: r, SizeBytes: info.Size()})
+				}
+			}
+		}
+	}
+	walk(root, "", 1)
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+func joinRel(rel, name string) string {
+	if rel == "" {
+		return name
+	}
+	return rel + "/" + name
+}
+
+func isCheckpoint(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "config.json"))
+	return err == nil
+}
+
+func dirSize(dir string) int64 {
+	var n int64
+	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
+}

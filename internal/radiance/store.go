@@ -239,6 +239,15 @@ func validateInstance(inst Instance) error {
 	return nil
 }
 
+// Validate checks what the store checks on a save, apart from the key
+// and name clashes with other instances.
+func Validate(inst Instance) error {
+	if inst.APIKey == "" {
+		inst.APIKey = "unset"
+	}
+	return validateInstance(inst)
+}
+
 // validFile checks a model file path relative to <models>/rad/.
 func validFile(f string) error {
 	switch {

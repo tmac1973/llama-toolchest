@@ -1,0 +1,226 @@
+{{/* The Server page's Radiance section (#746). Data: radianceSectionView,
+     radianceFormView, radianceSaveView and the warnings
+     (internal/api/radiance_ui.go). The dialog's script is in server.html. */}}
+{{define "radiance_section"}}
+{{- if .StoreErr}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>The Radiance instances file could not be read: {{.StoreErr}} It is left as it is; fix or remove <code>config/radiance.json</code> in the data folder.</small></article>
+{{- else if .EngineErr}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);">
+    <small>llama-toolchest cannot reach the container engine, so it cannot run Radiance containers. {{.EngineErr}}</small>
+    {{- if .InContainer}}
+    <small style="display:block;margin-top:0.25rem;">Run <code>./setup.sh install</code> and answer yes to “Let llama-toolchest start Radiance containers?”, or run it with <code>--radiance-socket</code>.</small>
+    {{- end}}
+    <small style="display:block;margin-top:0.25rem;"><a href="{{docsURL "guides/radiance#engine-access"}}" target="_blank" rel="noopener">How to give toolchest access</a></small>
+</article>
+{{- else if .PlacementErr}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>{{.PlacementErr}}</small></article>
+{{- end}}
+{{- if not .Rows}}
+<p><small>No Radiance instances yet. Press Add instance to run Radiance on one or more whole GPUs.</small></p>
+{{- else}}
+<table role="grid">
+    <thead>
+        <tr>
+            <th title="The instance's name. Clients use its model names, not this name.">Instance</th>
+            <th title="Radiance uses each of these GPUs whole while it runs.">GPUs</th>
+            <th title="The Radiance image the instance runs.">Image</th>
+            <th>State</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    {{- range .Rows}}
+        {{- $id := .ID}}{{$active := .Active}}
+        <tr>
+            <td>{{.ID}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .AllowIOURing}} <small title="SELinux labels are off for this container, so Radiance can use io_uring.">io_uring</small>{{end}}</td>
+            <td>{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
+            <td><kbd>{{.ImageLabel}}</kbd>{{with .UpdateTag}} <small style="display:block;color:var(--pico-ins-color);" title="Docker Hub has a newer Radiance image. Edit the instance to change to it.">update available: {{.}}</small>{{end}}</td>
+            <td{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
+                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="Getting the image and starting Radiance. The first pull of an image can take several minutes.">starting…</span>
+                {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
+                {{- if and (gt (len .GPUs) 1) .Status.P2P}}<small style="display:block;color:var(--pico-muted-color);" title="What Radiance says about direct memory access between the GPUs. Without it, data between GPUs goes through host memory, which is slower.">{{.Status.P2P}}</small>{{end}}
+            </td>
+            <td>
+                <span style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                {{- if .Active}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/radiance/instances/{{$id}}/stop" hx-target="#radiance-instances" data-error-label="Not stopped">Stop</button>
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/radiance/instances/{{$id}}/restart" hx-target="#radiance-instances" hx-confirm="Restart {{$id}}? Its models unload." data-error-label="Not restarted">Restart</button>
+                {{- else}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/radiance/instances/{{$id}}/start" hx-target="#radiance-instances" title="Start Radiance. It uses each of its GPUs whole, so they must be empty." data-error-label="Not started">Start</button>
+                {{- end}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" data-id="{{$id}}" onclick="openRadianceLog(this.dataset.id)">Logs</button>
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-get="/api/radiance/instances/form?id={{$id}}" hx-target="#radiance-form" hx-swap="innerHTML"
+                            hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Edit Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }"
+                            data-error-label="Form not loaded">Edit</button>
+                {{- with .PrevImage}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/radiance/instances/{{$id}}/rollback" hx-target="#radiance-instances" hx-confirm="Go back to {{.}}?{{if $active}} The instance restarts, and its models unload.{{end}}" title="Go back to the image before the last change: {{.}}." data-error-label="Not rolled back">Roll back</button>
+                {{- end}}
+                {{- if not .Active}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-delete="/api/radiance/instances/{{$id}}" hx-confirm="Delete Radiance instance {{$id}}? Its model files are kept." hx-target="#radiance-instances" data-error-label="Not deleted">Delete</button>
+                {{- end}}
+                </span>
+            </td>
+        </tr>
+        {{- if eq .Status.State "running"}}
+        <tr>
+            <td></td>
+            <td colspan="4">
+                {{- with .FleetErr}}<small style="color:var(--pico-muted-color);">Models: {{.}}</small>
+                {{- else}}
+                <table style="margin:0;font-size:0.8rem;">
+                    <thead><tr>
+                        <th>Model</th>
+                        <th title="resident: serving. parked: kept in host memory or on disk, quick to bring back. cold: not loaded; the first request loads it.">State</th>
+                        <th title="GPU memory the model holds on each of its GPUs.">VRAM per GPU</th>
+                        <th title="Requests being answered now.">In flight</th>
+                        <th title="Requests waiting for the model.">Waiting</th>
+                    </tr></thead>
+                    <tbody>
+                    {{- range .Fleet}}
+                        <tr><td>{{.ID}}</td><td>{{.State}}{{with .Doing}} <small>({{.}})</small>{{end}}</td><td>{{if .ChargeBytes}}{{printf "%.1f" .VRAMGiB}} GiB{{else}}–{{end}}</td><td>{{.InFlight}}</td><td>{{.Waiting}}</td></tr>
+                    {{- end}}
+                    </tbody>
+                </table>
+                {{- end}}
+            </td>
+        </tr>
+        {{- end}}
+    {{- end}}
+    </tbody>
+</table>
+{{- end}}
+{{end}}
+
+{{define "radiance_form"}}
+{{- /* Adds or edits an instance. The save checks the config with
+     Radiance first, which may pull the image; the progress replaces
+     the form (radiance_save) until it is done. */}}
+<form id="radiance-edit-form" {{if .Editing}}hx-put="/api/radiance/instances/{{.Inst.ID}}"{{else}}hx-post="/api/radiance/instances"{{end}} hx-target="#radiance-form" hx-swap="innerHTML"
+      data-error-label="{{if .Editing}}Instance not changed{{else}}Instance not added{{end}}">
+    {{- with .Error}}
+    <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;">{{.}}</small></article>
+    {{- end}}
+    <div class="grid">
+        <label title="The instance's name, also part of its container's name. Lowercase letters, digits, '.', '_' and '-'.{{if .Editing}} It cannot change.{{end}}">Name
+            {{- if .Editing}}
+            <input type="text" value="{{.Inst.ID}}" disabled>
+            {{- else}}
+            <input type="text" name="id" required pattern="[a-z0-9._-]+" placeholder="e.g. main" value="{{.Inst.ID}}">
+            {{- end}}
+        </label>
+        <label title="The Radiance image. Pick a Docker Hub tag, or Other image for a local build such as radiance:2.4.1.">Image
+            <select name="image_tag" id="radiance-image-tag" onchange="radianceImageChanged()">
+                {{- range .Tags}}<option value="{{.Name}}"{{if eq .Name $.ImageTag}} selected{{end}}>{{.Name}}{{if not .Updated.IsZero}} ({{.Updated.Format "2006-01-02"}}){{end}}</option>{{end}}
+                <option value="other"{{if eq .ImageTag "other"}} selected{{end}}>Other image…</option>
+            </select>
+            <input type="text" name="image_other" id="radiance-image-other" placeholder="e.g. radiance:2.4.1" value="{{.OtherImage}}"{{if ne .ImageTag "other"}} hidden{{end}}>
+            {{- with .TagsErr}}<small>{{.}}</small>{{end}}
+        </label>
+    </div>
+    <fieldset>
+        <legend title="Radiance uses each chosen GPU whole. A GPU in use by something else cannot be chosen.">GPUs</legend>
+        {{- range .GPUs}}
+        <label{{with .Busy}} title="{{.}}"{{end}}>
+            <input type="checkbox" name="gpu" value="{{.Index}}" class="radiance-gpu" onchange="radianceLimitTP()"{{if .Checked}} checked{{end}}{{if and .Busy (not .Checked)}} disabled{{end}}>
+            {{.Index}}: {{.Name}}{{with .Busy}} <small>(in use)</small>{{end}}
+        </label>
+        {{- end}}
+    </fieldset>
+    <label title="Turns off SELinux labels for this container, so Radiance can use io_uring. Faster for some models (Flash-Next). Leave off unless you need it.">
+        <input type="checkbox" role="switch" name="allow_io_uring"{{if .Inst.AllowIOURing}} checked{{end}}>
+        Allow io_uring
+    </label>
+    <label>
+        <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
+        Start with llama-toolchest
+    </label>
+
+    <h6 style="margin:1rem 0 0.25rem;">Models</h6>
+    <div id="radiance-entries">
+        {{- range .Entries}}{{template "radiance_entry_row" ($.Row .)}}{{end}}
+    </div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.75rem;">
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-entry-new')">Add model</button>
+        <select id="radiance-starter" style="margin:0;width:auto;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good entries with the settings upstream uses.">
+            {{- range .Starters}}<option value="{{.ID}}">{{.Title}}{{if not .Downloaded}} (not downloaded){{end}}</option>{{end}}
+        </select>
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-starter-' + document.getElementById('radiance-starter').value)">Add from starter</button>
+    </div>
+    <template id="radiance-entry-new">{{template "radiance_entry_row" .BlankRow}}</template>
+    {{- range .Starters}}
+    <template id="radiance-starter-{{.ID}}">{{template "radiance_entry_row" ($.StarterRow .)}}</template>
+    {{- end}}
+
+    <details>
+        <summary title="YAML merged into Radiance's config file: memory, scheduler, defaults... llama-toolchest sets server and cards itself.">Instance YAML</summary>
+        <textarea name="extra_yaml" rows="4" placeholder="memory:&#10;  gpu-headroom-mib: 160">{{.Inst.ExtraYAML}}</textarea>
+    </details>
+    <div hx-post="/api/radiance/instances/warnings" hx-trigger="load, change from:#radiance-edit-form" hx-include="#radiance-edit-form" hx-target="this" hx-swap="innerHTML" id="radiance-warnings"></div>
+    <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
+</form>
+{{end}}
+
+{{define "radiance_entry_row"}}
+{{- $v := .View}}{{$e := .Entry}}
+<article class="radiance-entry" style="padding:0.5rem 0.75rem;margin:0 0 0.5rem;">
+    <input type="hidden" name="model_starter" value="{{$e.Starter}}">
+    <div class="grid">
+        <label title="The model name clients send. It must not be used by any other model, instance or endpoint.">Name
+            <input type="text" name="model_name" value="{{$e.Name}}" placeholder="e.g. inkling-2-mini">
+        </label>
+        <label title="A .rad file or a checkpoint folder under the rad folder of the models folder. Other: type a path relative to that folder.">Model file
+            <select name="model_file" onchange="radianceFileChanged(this)">
+                {{- range $v.Files}}<option value="{{.Path}}"{{if eq .Path $e.File}} selected{{end}}>{{.Path}} ({{fmtBytes .SizeBytes}})</option>{{end}}
+                <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
+            </select>
+            <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad"{{if $e.FileKnown}} hidden{{end}}>
+            {{- if and $e.Starter (not $e.FileKnown)}}<small style="color:var(--pico-del-color);">not downloaded</small>{{end}}
+        </label>
+    </div>
+    <div class="grid">
+        <label title="How many of the instance's GPUs the model is split over (tensor parallel).">TP
+            <select name="model_tp" class="radiance-tp">
+                {{- range $v.TPChoices}}<option value="{{.}}"{{if eq . $e.TP}} selected{{end}}>{{.}}</option>{{end}}
+            </select>
+        </label>
+        <label title="The context in tokens. Empty: Radiance's default.">Max model length
+            <input type="number" name="model_max_len" min="1" value="{{if $e.MaxModelLen}}{{$e.MaxModelLen}}{{end}}" placeholder="default">
+        </label>
+    </div>
+    <details>
+        <summary style="font-size:0.85rem;" title="YAML merged into this model's entry: kv-cache-dtype, max-num-seqs, host-pool-mib...">Extra YAML</summary>
+        <textarea name="model_yaml" rows="3" placeholder="kv-cache-dtype: i8">{{$e.ExtraYAML}}</textarea>
+    </details>
+    <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.75rem;" onclick="radianceRemoveEntry(this)">Remove</button>
+</article>
+{{end}}
+
+{{define "radiance_save"}}
+{{- /* A save in progress, polled until it is done. */}}
+<div {{if ne .Phase "done"}}hx-get="/api/radiance/instances/save/{{.Token}}" hx-trigger="every 1s" hx-target="#radiance-form" hx-swap="innerHTML"{{end}}>
+    {{- if eq .Phase "image"}}
+    <p aria-busy="true">Getting image {{.Image}}…</p>
+    {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
+    <p><small>The first pull of an image is about 1 GB and can take several minutes.</small></p>
+    {{- else if eq .Phase "check"}}
+    <p aria-busy="true">Checking the config…</p>
+    {{- else if .AskRestart}}
+    <p>{{.Message}} Restart {{.ID}} now to apply? Its models unload.</p>
+    <footer style="display:flex;gap:0.5rem;">
+        <button type="button" class="secondary" onclick="this.closest('dialog').close();">Later</button>
+        <button type="button" hx-post="/api/radiance/instances/{{.ID}}/restart" hx-swap="none"
+                hx-on::after-request="if (event.detail.successful) this.closest('dialog').close();" data-error-label="Not restarted">Restart</button>
+    </footer>
+    {{- else}}
+    <p>{{.Message}}</p>
+    {{- end}}
+</div>
+{{end}}
+
+{{define "radiance_warnings"}}
+{{- if .}}
+<article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-ins-color);">
+    <ul style="margin:0;">{{range .}}<li><small>{{.}}</small></li>{{end}}</ul>
+</article>
+{{- end}}
+{{end}}
