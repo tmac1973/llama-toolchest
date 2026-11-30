@@ -206,6 +206,13 @@ type Model struct {
 	// so an empty list (the template accepts none) is kept apart from
 	// nil after a save.
 	ReasoningLevelsKnown bool `json:"reasoning_levels_known,omitempty"`
+	// TTSVoices are the predefined voices a speech model reports in
+	// /props ("voices") once loaded, read once per build like the
+	// reasoning levels; TTSVoicesBuild is that build, "" when never
+	// read. Empty on a model without predefined voices and on builds
+	// that do not list them. See SetTTSVoices.
+	TTSVoices      []string `json:"tts_voices,omitempty"`
+	TTSVoicesBuild string   `json:"tts_voices_build,omitempty"`
 
 	// KV-cache scaling factors (see GGUFMeta). Persisted so VRAM estimates
 	// don't re-parse the GGUF on every render. Zero on records parsed before
@@ -389,6 +396,13 @@ type ModelConfig struct {
 	// no option for this: its -sys flag is for llama-cli only. "" adds
 	// nothing.
 	SystemPrompt string `json:"system_prompt,omitempty"`
+
+	// TTSVoice and TTSLang are a speech model's default voice and
+	// language, written as --tts-voice and --tts-lang. A request's own
+	// "voice" or "lang" wins. "" leaves the model's default. Voice names
+	// and languages depend on the model (llama.cpp docs/multimodal/tts.md).
+	TTSVoice string `json:"tts_voice,omitempty"`
+	TTSLang  string `json:"tts_lang,omitempty"`
 }
 
 // DefaultBatchSize and DefaultUBatchSize mirror llama.cpp's own defaults,
@@ -561,6 +575,9 @@ func (c *ModelConfig) EffectiveFlagsFor(kind ModelKind, t Target) string {
 			parts = append(parts, "--reasoning-preserve")
 		case "false":
 			parts = append(parts, "--no-reasoning-preserve")
+		}
+		for _, p := range ttsParams(c, t) {
+			parts = append(parts, "--"+p.Name, p.Value)
 		}
 		if c.MmprojPath != "" && !c.MmprojDisabled {
 			parts = append(parts, "--mmproj", c.MmprojPath)
@@ -989,6 +1006,24 @@ func (r *Registry) SetReasoningLevels(id string, levels []string, known bool, bu
 	m.ReasoningEffortLevels = slices.Clone(levels)
 	m.ReasoningLevelsKnown = known
 	m.ReasoningLevelsBuild = build
+	return r.save()
+}
+
+// SetTTSVoices records the predefined voices llama-server reported for a
+// speech model on build. Called from a background goroutine after the
+// model is loaded.
+func (r *Registry) SetTTSVoices(id string, voices []string, build string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.writableLocked(); err != nil {
+		return err
+	}
+	m, ok := r.data.Models[id]
+	if !ok {
+		return fmt.Errorf("model not found: %s", id)
+	}
+	m.TTSVoices = slices.Clone(voices)
+	m.TTSVoicesBuild = build
 	return r.save()
 }
 

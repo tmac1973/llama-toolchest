@@ -791,6 +791,12 @@ type modelConfigPanelData struct {
 	// launch flags carry (models.BalancedSplit). The saved GPU assignment
 	// does not show it, so the panel lists it under the picker.
 	EffectiveSplit      []models.CardSplit
+	// Speaks shows the speech defaults; TTSVoices are the model's
+	// predefined voices, once read from llama-server, and TTSOptions
+	// whether the active build takes --tts-voice / --tts-lang.
+	Speaks              bool
+	TTSVoices           []string
+	TTSOptions          bool
 	SamplingPresets     []models.SamplingPreset
 	SamplingPresetsJSON string
 	HasEmbeddedDefault  bool
@@ -1024,6 +1030,11 @@ func (s *Server) configPanelData(id string) (modelConfigPanelData, error) {
 			data.DefaultContext = c
 		}
 	}
+	if model != nil && kind == models.KindChat && model.Speaks(cfg) {
+		data.Speaks = true
+		data.TTSVoices = model.TTSVoices
+		data.TTSOptions = s.activeTarget().TTSOptions()
+	}
 	if model != nil {
 		data.SeededText, data.SeededTip = seededNote(model.Seeded)
 		if kind == models.KindChat && !hasBuiltinVision {
@@ -1201,6 +1212,14 @@ func (s *Server) handleUpdateModelConfig(w http.ResponseWriter, r *http.Request)
 		cfg.RepeatPenalty = parseOptionalFloat(r.FormValue("repeat_penalty"))
 		if r.Form.Has("system_prompt") {
 			cfg.SystemPrompt = strings.TrimSpace(r.FormValue("system_prompt"))
+		}
+		// One line each: they become preset values, where a line break
+		// would start a new key.
+		if r.Form.Has("tts_voice") {
+			cfg.TTSVoice = strings.Join(strings.Fields(r.FormValue("tts_voice")), " ")
+		}
+		if r.Form.Has("tts_lang") {
+			cfg.TTSLang = strings.Join(strings.Fields(r.FormValue("tts_lang")), " ")
 		}
 
 		if r.Form.Has("mmproj_path") {

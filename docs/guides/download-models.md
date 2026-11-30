@@ -21,7 +21,7 @@ Audio models use a projector file too. Toolchest reads from it what the model ca
 
 ## Speech models { #speech-models }
 
-*Get speech models* lists text-to-speech models that were checked with llama-server. *Download* gets two files into the same folder: the model and its projector. The projector holds the voice encoder, the audio code predictor and the decoder, so the model cannot speak without it. When both files are there, the model's Configure page shows the projector and the model has the *speech* badge.
+*Get speech models* lists text-to-speech models that were checked with llama-server. *Download* gets two files into the same folder: the model and its projector. The projector holds the voice encoder, the audio code predictor and the decoder, so the model cannot speak without it. When both files are there, the model's Configure page shows the projector and the model has the *speech* badge. Its Configure page also has a default voice and language, used when a request doesn't name them; see [Speech](model-config.md#speech-defaults).
 
 | Model | Files | Size | VRAM | Needs |
 | --- | --- | --- | --- | --- |

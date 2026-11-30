@@ -761,6 +761,35 @@
         <textarea name="system_prompt" rows="3"
                   placeholder="None. Requests go to the model unchanged.">{{.Config.SystemPrompt}}</textarea>
     </label>
+    {{if .Speaks}}
+    <h5 id="speech-defaults">Speech</h5>
+    <div class="grid">
+        <label title="Voice used when a /tts or /v1/audio/speech request does not name one. A request's own voice wins. Names depend on the model.">
+            Default voice
+            <input type="text" name="tts_voice" value="{{.Config.TTSVoice}}"
+                   {{if .TTSVoices}}list="tts-voices-{{.ModelID}}"{{end}}
+                   placeholder="Model default">
+            {{if .TTSVoices}}
+            <datalist id="tts-voices-{{.ModelID}}">
+                {{range .TTSVoices}}<option value="{{.}}">{{end}}
+            </datalist>
+            {{end}}
+        </label>
+        <label title="Language used when a request does not set lang. Some models use it to pick the language, others only for text normalization, others not at all.">
+            Default language
+            <input type="text" name="tts_lang" value="{{.Config.TTSLang}}"
+                   placeholder="Model default (for example en)">
+        </label>
+    </div>
+    {{if .TTSVoices}}
+    <small style="display: block; opacity: 0.7;">This model has {{len .TTSVoices}} predefined voices. Click the voice field to pick one.</small>
+    {{else}}
+    <small style="display: block; opacity: 0.7;">The list of predefined voices shows after the model has loaded once, if the model has any.</small>
+    {{end}}
+    {{if not .TTSOptions}}
+    <small style="display: block; color: var(--pico-del-color);">The active build is older than llama.cpp b12260 and does not take these settings. They are saved but not used.</small>
+    {{end}}
+    {{end}}
     {{end}}
 
     <label title="More llama-server command-line flags. See the llama.cpp documentation.">

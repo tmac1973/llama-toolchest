@@ -103,6 +103,9 @@ type Server struct {
 	// levels tracks the models whose reasoning effort levels are being read
 	// from llama-server (reasoning_levels.go).
 	levels reasoningLevelsReads
+	// voices does the same for the predefined voices of speech models
+	// (tts_voices.go).
+	voices reasoningLevelsReads
 	// promptCache records the LLM prompt caches saved before an eviction
 	// unload, until they are restored (see gen_prompt_cache.go).
 	promptCache promptCacheStore

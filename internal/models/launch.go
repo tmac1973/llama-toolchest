@@ -76,6 +76,9 @@ const (
 	// replay accepted draft tokens instead of keeping a recurrent state
 	// copy per draft token; see draftRecurrentGiB.
 	versionGDNReplay = 12676
+	// versionTTSOptions is b12260 (#31982), from which llama-server
+	// takes --tts-voice and --tts-lang as a speech model's defaults.
+	versionTTSOptions = 12260
 	// versionMoECacheCPUShare is b12191 (#30966), which added
 	// --moe-cache-cpu-share.
 	versionMoECacheCPUShare = 12191
@@ -177,6 +180,27 @@ func (t Target) MoECacheCPUShareOption() bool { return t.moeCacheCPUShareOption(
 
 // ContextPerSlotOption is contextPerSlotOption for the config form.
 func (t Target) ContextPerSlotOption() bool { return t.contextPerSlotOption() }
+
+// TTSOptions reports whether the build's llama-server takes --tts-voice
+// and --tts-lang. Older builds have them only for llama-tts, and an
+// option the server does not know stops the router.
+func (t Target) TTSOptions() bool { return t.newest(versionTTSOptions) }
+
+// ttsParams returns the speech defaults to write: --tts-voice and
+// --tts-lang when set and the build takes them.
+func ttsParams(c *ModelConfig, t Target) []specParam {
+	if !t.TTSOptions() {
+		return nil
+	}
+	var out []specParam
+	if c.TTSVoice != "" {
+		out = append(out, specParam{"tts-voice", c.TTSVoice})
+	}
+	if c.TTSLang != "" {
+		out = append(out, specParam{"tts-lang", c.TTSLang})
+	}
+	return out
+}
 
 // ReasoningPreserveOption reports whether the build takes
 // --reasoning-preserve. An older build gets nothing: an option it does
