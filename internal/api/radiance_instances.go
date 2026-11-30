@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,8 +64,9 @@ func (s *Server) radianceEnabled() bool {
 	return s.radianceOn() && s.radiance != nil
 }
 
-// radiancePlacement works out where Radiance containers run. Only the
-// container install is built so far (Phase 11 adds the host install).
+// radiancePlacement works out where Radiance containers run: beside
+// toolchest's own container on a container install, or on the host
+// network on a host install.
 func (s *Server) radiancePlacement(ctx context.Context) (radiance.Placement, error) {
 	if s.engine == nil {
 		return radiance.Placement{}, conflictf("%s", radianceEngineNeeded)
@@ -73,13 +75,13 @@ func (s *Server) radiancePlacement(ctx context.Context) (radiance.Placement, err
 	if err != nil {
 		return radiance.Placement{}, fmt.Errorf("find the llama-toolchest container: %w", err)
 	}
+	cfg := s.cfgCopy()
 	if !ok {
-		return radiance.Placement{}, conflictf("Radiance instances on a host install come in a later release; use an external endpoint.")
+		return radiance.NewHostPlacement(ctx, s.engine, cfg.DataDir, cfg.ModelsPath())
 	}
 	if self.NetworkMode == "host" {
 		return radiance.Placement{}, conflictf("Radiance instances need the llama-toolchest container on a bridge network, not the host network.")
 	}
-	cfg := s.cfgCopy()
 	return radiance.NewContainerPlacement(ctx, s.engine, cfg.DataDir, cfg.ModelsPath())
 }
 
@@ -236,6 +238,15 @@ func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radiance
 	if err != nil {
 		return nil, err
 	}
+	if p.Mode == radiance.PlaceHost && inst.Port == 0 {
+		// Added on a container install, or through the API without one.
+		if err := s.radiancePort(&inst, ""); err != nil {
+			return nil, err
+		}
+		if inst, err = s.radiance.Update(inst); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkRadianceGPUs(inst, true); err != nil {
 		return nil, err
 	}
@@ -372,16 +383,36 @@ func (s *Server) routeTarget(model string) (upstream, bool) {
 	return u, true
 }
 
-// radianceBaseURL is where toolchest reaches a running instance.
+// radianceBaseURL is where toolchest reaches a running instance: the
+// container's name on the Radiance network, or 127.0.0.1:<port> on a host
+// install. Neither needs an engine call.
 func (s *Server) radianceBaseURL(inst radiance.Instance) string {
-	// The container install's address needs no engine call: the
-	// container's name on the Radiance network (Phase 11 adds the host
-	// install's 127.0.0.1:<port>).
 	p := radiance.Placement{Mode: radiance.PlaceContainer}
-	if inst.Port > 0 {
+	if !s.inContainer() {
 		p.Mode = radiance.PlaceHost
 	}
 	return s.radianceMgr.BaseURL(inst, p)
+}
+
+// radiancePort gives inst its port on a host install, where each
+// instance listens on its own port of 127.0.0.1: raw when it names one,
+// else the port it has, else the lowest free port of the generation port
+// range. A container install's instances need none: their port is 0.
+func (s *Server) radiancePort(inst *radiance.Instance, raw string) error {
+	if s.inContainer() {
+		inst.Port = 0
+		return nil
+	}
+	used := s.instancePorts("", "")
+	for p, who := range used {
+		if who == inst.ID+" (Radiance)" {
+			delete(used, p)
+		}
+	}
+	if _, err := s.pickPort(raw, &inst.Port, used); err != nil {
+		return conflictf("%s", capitalize(err.Error()))
+	}
+	return nil
 }
 
 // radianceModels lists the model names of the starting and running
@@ -521,6 +552,14 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
 	return nil
 }
 
+// portText is a port as a form would send it: "" for none.
+func portText(port int) string {
+	if port == 0 {
+		return ""
+	}
+	return strconv.Itoa(port)
+}
+
 func decodeRadianceInstance(r *http.Request) (radiance.Instance, error) {
 	var inst radiance.Instance
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
@@ -541,6 +580,11 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	inst, err := decodeRadianceInstance(r)
+	if err == nil {
+		raw := portText(inst.Port)
+		inst.Port = 0
+		err = s.radiancePort(&inst, raw)
+	}
 	if err == nil {
 		err = s.checkRadianceInstance(inst)
 	}
@@ -567,6 +611,15 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	}
 	inst, err := decodeRadianceInstance(r)
 	inst.ID = chi.URLParam(r, "id")
+	if err == nil {
+		// No port in the body keeps the instance's own.
+		var old radiance.Instance
+		if old, err = s.radiance.Instance(inst.ID); err == nil {
+			raw := portText(inst.Port)
+			inst.Port = old.Port
+			err = s.radiancePort(&inst, raw)
+		}
+	}
 	if err == nil {
 		err = s.checkRadianceInstance(inst)
 	}

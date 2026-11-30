@@ -110,6 +110,17 @@ host install:
   `./setup.sh deps --host` reports both. Without pnpm the Builds page leaves
   the web UI option off, and the API still works.
 
+## Radiance instances
+
+[Radiance](guides/radiance.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+
+```ini
+[Service]
+Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=%t/podman/podman.sock
+```
+
+`%t` is your runtime folder (`/run/user/<uid>`); start the socket with `systemctl --user enable --now podman.socket`. Rootless Podman is the safer choice: Docker's socket (`/var/run/docker.sock`) needs the `docker` group on a user install, and that group is root access to the machine. Each instance listens on `127.0.0.1` at a port of the generation range. See [Host installs](guides/radiance.md#host-install).
+
 ## Switching to script-managed install later
 
 You can rerun `./setup.sh install --host` later if you'd rather have the script manage the config and service for you — it's safe to run on top of a manual install.

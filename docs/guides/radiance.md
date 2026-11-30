@@ -2,7 +2,7 @@
 
 [Radiance](https://codeberg.org/StillDeadcode/radiance) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
 
-llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#models) from Hugging Face. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
+llama-toolchest can run Radiance for you: in containers of its own, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#models) from Hugging Face. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
 
 ## Turn it on { #turn-on }
 
@@ -39,6 +39,18 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
   docker compose -f docker-compose.rocm.yml -f docker-compose.radiance.yml up -d
 ```
 
+### Host installs { #host-install }
+
+A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance still runs in containers. On AMD machines `install --host` asks the same question. With yes, setup.sh picks Podman when it is installed (else Docker), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
+
+- **Rootless Podman** is the recommended engine here too: the socket is your own user's.
+- **Docker** on a user install: your user must be in the `docker` group to reach the socket, and that group is root access to the machine. setup.sh does not add you. If you are not in it, it prints `sudo usermod -aG docker <you>` and leaves Radiance off; run setup.sh again after you log in again.
+- A system install runs as root, so it reaches Docker's or rootful Podman's socket without a group.
+
+A hand-run binary finds the socket on its own, in this order: `LLAMA_TOOLCHEST_ENGINE_SOCKET`, then Podman's user socket, `/run/podman/podman.sock` and `/var/run/docker.sock`.
+
+On a host install, Radiance containers run on the host network. Each instance listens on its own port of `127.0.0.1` (only processes on this machine reach it, and its API key guards it), taken from the generation port range like a generation instance's; the dialog has a **Port** field. The containers bind-mount the models folder and the instance's config folder read-only at their own paths; a models folder that is a symlink is mounted from its target. On a host where SELinux enforces (Fedora, RHEL), the containers run with SELinux labels off (`label=disable`), since the folders they read, usually in your home, are not labelled for containers. They keep the seccomp profile.
+
 ## Radiance instances { #instances }
 
 An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it.
@@ -52,6 +64,7 @@ If toolchest cannot reach the container engine, the section says why and how to 
 **Add instance** opens the dialog:
 
 - **Name**, used for the instance and its container. It cannot change later.
+- **Port** (host installs only): the port of `127.0.0.1` the instance listens on, in the generation port range. Empty gives the lowest free one.
 - **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`.
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
@@ -107,7 +120,7 @@ Scripts can manage instances through a small JSON API:
 | `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
 
-Each request answers `409` with the reason when Radiance is switched off, when no container engine socket answers (see [above](#engine-access)), or when a GPU is in use. Instances need a container install for now. A host install, or a toolchest container on the host network, is refused with a message.
+Each request answers `409` with the reason when Radiance is switched off, when no container engine socket answers (see [above](#engine-access)), or when a GPU is in use. A toolchest container on the host network is refused with a message. On a host install, a body may name a `port`; without one the instance gets the lowest free port of the generation range.
 
 ### Whole GPUs { #whole-gpus }
 

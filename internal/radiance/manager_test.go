@@ -491,3 +491,76 @@ func TestP2PText(t *testing.T) {
 		}
 	}
 }
+
+// A host install's containers run on the host network, listen on
+// 127.0.0.1 at the instance's port, and bind-mount the config and models
+// folders at their own paths; a symlinked models folder is mounted from
+// its target. SELinux labels go off when SELinux enforces.
+func TestHostPlacementSpec(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "disk", "models")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "models")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "data")
+	eng := radiancetest.NewFakeEngine(data)
+	eng.SelfOK = false
+	p, err := NewHostPlacement(context.Background(), eng, data, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.LabelDisable = true
+	inst := testInstance(0)
+	inst.Port = 8095
+	if p.BaseURL(inst) != "http://127.0.0.1:8095" {
+		t.Errorf("base URL %s", p.BaseURL(inst))
+	}
+	spec, config, err := BuildSpec(inst, p, []monitor.GPUInfo{{Index: 0, UniqueID: "00000000000000aa"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.NetworkMode != "host" {
+		t.Errorf("network %q", spec.NetworkMode)
+	}
+	want := []containerapi.Mount{
+		{Type: "bind", Source: real, Target: link, ReadOnly: true},
+		{Type: "bind", Source: ConfigDir(data, "main"), Target: ConfigDir(data, "main"), ReadOnly: true},
+	}
+	if !slices.Equal(spec.Mounts, want) {
+		t.Errorf("mounts %+v\nwant %+v", spec.Mounts, want)
+	}
+	if !slices.Contains(spec.SecurityOpt, "label=disable") {
+		t.Errorf("security %v", spec.SecurityOpt)
+	}
+	for _, line := range []string{"host: 127.0.0.1", "port: 8095", "model: " + link + "/rad/o--r/m.rad"} {
+		if !strings.Contains(string(config), line) {
+			t.Errorf("config has no %q:\n%s", line, config)
+		}
+	}
+
+	// Without SELinux enforcing, labels stay on unless the instance asks
+	// for io_uring.
+	p.LabelDisable = false
+	spec, _, _ = BuildSpec(inst, p, []monitor.GPUInfo{{Index: 0, UniqueID: "00000000000000aa"}})
+	if slices.Contains(spec.SecurityOpt, "label=disable") {
+		t.Errorf("security %v", spec.SecurityOpt)
+	}
+}
+
+func TestSELinuxEnforcing(t *testing.T) {
+	dir := t.TempDir()
+	for content, want := range map[string]bool{"1\n": true, "0\n": false} {
+		f := filepath.Join(dir, "enforce")
+		os.WriteFile(f, []byte(content), 0o644)
+		if got := selinuxEnforcing(f); got != want {
+			t.Errorf("%q: %v", content, got)
+		}
+	}
+	if selinuxEnforcing(filepath.Join(dir, "missing")) {
+		t.Error("no SELinux: enforcing")
+	}
+}

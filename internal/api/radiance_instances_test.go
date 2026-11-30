@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +36,9 @@ func radianceServer(t *testing.T) (*Server, *radiancetest.FakeEngine, *fakeEndpo
 // engine and fake Radiance.
 func setupRadiance(t *testing.T, s *Server) (*radiancetest.FakeEngine, *fakeEndpoint) {
 	t.Helper()
+	// A container install, as the fake engine's SelfOK says; host
+	// install tests set inContainerFn and SelfOK themselves.
+	s.inContainerFn = func() bool { return true }
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
 	s.cfg.RadianceEnabled = true
 	gpus := []monitor.GPUInfo{
@@ -283,14 +288,8 @@ func TestRadianceRefusals(t *testing.T) {
 	s, eng, _ := radianceServer(t)
 	radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON)
 
-	eng.SelfOK = false
-	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "host install come in a later release") {
-		t.Errorf("host install: %d %s", rec.Code, rec.Body)
-	}
-	eng.SelfOK = true
 	eng.SelfInfo.NetworkMode = "host"
-	rec = radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "bridge network") {
 		t.Errorf("host network: %d %s", rec.Code, rec.Body)
 	}
@@ -387,4 +386,57 @@ func TestRadianceStartUnloadsIdleLLMs(t *testing.T) {
 		t.Errorf("unloads = %v", u)
 	}
 	waitRadianceState(t, s, "main", process.StateRunning)
+}
+
+// On a host install each instance gets a port of the generation range,
+// the dialog has a Port field, and the container runs on the host
+// network with the folders at their own paths.
+func TestRadianceHostInstall(t *testing.T) {
+	s, eng, _ := radianceServer(t)
+	s.inContainerFn = func() bool { return false }
+	eng.SelfOK = false
+	cfg := s.cfgCopy()
+	start, _ := cfg.GenPorts(false)
+	if err := os.MkdirAll(cfg.ModelsPath(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"port":%d`, start)) {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	two := `{"id":"two","gpus":[1],"image":"radiance:1","models":[{"name":"other","file":"o--r/other.rad","tp":1}]}`
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", two); rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"port":%d`, start+1)) {
+		t.Errorf("second: %d %s", rec.Code, rec.Body)
+	}
+	// Saving again keeps the port; another instance's port is refused.
+	if rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", radianceMainJSON); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"port":%d`, start)) {
+		t.Errorf("edit: %d %s", rec.Code, rec.Body)
+	}
+	taken := strings.Replace(radianceMainJSON, `"id":"main",`, fmt.Sprintf(`"id":"main","port":%d,`, start+1), 1)
+	if rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", taken); rec.Code != http.StatusConflict {
+		t.Errorf("taken port: %d %s", rec.Code, rec.Body)
+	}
+
+	frec := httptest.NewRecorder()
+	s.handleRadianceForm(frec, htmxReq("GET", "/api/radiance/instances/form?id=main", nil))
+	if !strings.Contains(frec.Body.String(), `name="port"`) || !strings.Contains(frec.Body.String(), fmt.Sprintf(`value="%d"`, start)) {
+		t.Errorf("dialog has no port field")
+	}
+
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	spec, ok := eng.Spec(radiance.ContainerName("main"))
+	if !ok || spec.NetworkMode != "host" || len(spec.Mounts) != 2 || spec.Mounts[0].Target != cfg.ModelsPath() || !spec.Mounts[0].ReadOnly {
+		t.Errorf("spec %+v", spec)
+	}
+	if eng.Called("connect "+radiance.NetworkName+" llama-toolchest") != 0 {
+		t.Error("a host install joined the Radiance network")
+	}
+	b, err := os.ReadFile(radiance.ConfigPath(cfg.DataDir, "main"))
+	if err != nil || !strings.Contains(string(b), "host: 127.0.0.1") || !strings.Contains(string(b), fmt.Sprintf("port: %d", start)) {
+		t.Errorf("config %s %v", b, err)
+	}
 }

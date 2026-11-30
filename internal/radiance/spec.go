@@ -21,7 +21,8 @@ const (
 	// PlaceContainer: toolchest runs in a container and starts Radiance
 	// containers beside it on NetworkName.
 	PlaceContainer = "container"
-	// PlaceHost: toolchest runs on the host (Phase 11).
+	// PlaceHost: toolchest runs on the host, and Radiance containers run
+	// on the host network, each on its own port of 127.0.0.1.
 	PlaceHost = "host"
 )
 
@@ -65,6 +66,11 @@ type Placement struct {
 	Bind      string
 	DataDir   string
 	ModelsDir string
+	// LabelDisable turns SELinux labels off for every container: a host
+	// install on a host where SELinux enforces, since the containers read
+	// host folders (usually in the user's home) that are not labelled for
+	// containers.
+	LabelDisable bool
 }
 
 // BaseURL is where toolchest reaches the instance's server.
@@ -111,15 +117,67 @@ func NewContainerPlacement(ctx context.Context, eng Engine, dataDir, modelsDir s
 		Mode: PlaceContainer, SelfName: self.Name, Network: NetworkName, Self: self,
 		Engine: ver, Bind: "0.0.0.0", DataDir: dataDir, ModelsDir: modelsDir,
 	}
+	p.setGroups(ver, info)
+	return p, nil
+}
+
+// NewHostPlacement places Radiance containers for a toolchest that runs
+// on the host: on the host network, listening on 127.0.0.1, with the
+// config and models folders bind-mounted at their own paths.
+func NewHostPlacement(ctx context.Context, eng Engine, dataDir, modelsDir string) (Placement, error) {
+	ver, err := eng.Version(ctx)
+	if err != nil {
+		return Placement{}, err
+	}
+	info, err := eng.Info(ctx)
+	if err != nil {
+		return Placement{}, err
+	}
+	p := Placement{
+		Mode: PlaceHost, Network: "host", Engine: ver, Bind: "127.0.0.1",
+		DataDir: dataDir, ModelsDir: modelsDir, LabelDisable: selinuxEnforcing(selinuxEnforceFile),
+	}
+	p.setGroups(ver, info)
+	return p, nil
+}
+
+// setGroups gives the containers the GPU groups: the user's own groups
+// on rootless Podman, else the host's render and video GIDs.
+func (p *Placement) setGroups(ver containerapi.Version, info containerapi.EngineInfo) {
 	if ver.Engine == "podman" && info.Rootless {
 		p.KeepGroups = true
-	} else {
-		p.GroupAdd = hostGPUGroups(os.Getenv, "/etc/group")
-		if len(p.GroupAdd) == 0 {
-			slog.Warn("render/video group not found; Radiance may not see the GPU")
-		}
+		return
 	}
-	return p, nil
+	p.GroupAdd = hostGPUGroups(os.Getenv, "/etc/group")
+	if len(p.GroupAdd) == 0 {
+		slog.Warn("render/video group not found; Radiance may not see the GPU")
+	}
+}
+
+// selinuxEnforceFile says whether SELinux enforces: "1" when it does.
+var selinuxEnforceFile = "/sys/fs/selinux/enforce"
+
+func selinuxEnforcing(file string) bool {
+	b, err := os.ReadFile(file)
+	return err == nil && strings.TrimSpace(string(b)) == "1"
+}
+
+// mounts returns an instance's mounts for this placement.
+func (p Placement) mounts(id string) (MountPlan, error) {
+	if p.Mode == PlaceHost {
+		return PlanHostMounts(p.DataDir, p.ModelsDir, id)
+	}
+	return PlanMounts(p.Self, p.Engine, p.DataDir, p.ModelsDir, id)
+}
+
+// securityOpts are the containers' security options: the seccomp
+// profile, and labels off when the placement or the instance needs it.
+func (p Placement) securityOpts(inst Instance) []string {
+	opts := []string{seccompOpt}
+	if inst.AllowIOURing || p.LabelDisable {
+		opts = append(opts, "label=disable")
+	}
+	return opts
 }
 
 // hostGPUGroups returns the host's render and video GIDs: from
@@ -195,7 +253,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 	if err != nil {
 		return containerapi.CreateSpec{}, nil, err
 	}
-	mounts, err := PlanMounts(p.Self, p.Engine, p.DataDir, p.ModelsDir, inst.ID)
+	mounts, err := p.mounts(inst.ID)
 	if err != nil {
 		return containerapi.CreateSpec{}, nil, err
 	}
@@ -216,7 +274,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		Init:             true,
 		NetworkMode:      p.Network,
 		Devices:          []string{"/dev/kfd", "/dev/dri"},
-		SecurityOpt:      []string{seccompOpt},
+		SecurityOpt:      p.securityOpts(inst),
 		MemlockUnlimited: true,
 		Mounts:           mounts,
 		StopTimeout:      int(stopTimeout.Seconds()),
@@ -225,9 +283,6 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		spec.Annotations = map[string]string{keepGroupsAnnotation: "1"}
 	} else {
 		spec.GroupAdd = append([]string(nil), p.GroupAdd...)
-	}
-	if inst.AllowIOURing {
-		spec.SecurityOpt = append(spec.SecurityOpt, "label=disable")
 	}
 	return spec, config, nil
 }

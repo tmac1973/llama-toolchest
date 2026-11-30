@@ -236,6 +236,10 @@ type radianceFormView struct {
 	Starters []radianceStarterView
 	// Error is a refusal or a failed check, shown at the top.
 	Error string
+	// HostInstall shows the Port field: on a host install each instance
+	// has its own port, from PortStart–PortEnd.
+	HostInstall        bool
+	PortStart, PortEnd int
 }
 
 // radianceGPUChoice is one GPU checkbox. Busy names what holds it; Note
@@ -305,6 +309,10 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 		v.ImageTag, v.OtherImage = "other", inst.Image
 	}
 	cfg := s.cfgCopy()
+	if !s.inContainer() {
+		start, count := cfg.GenPorts(false)
+		v.HostInstall, v.PortStart, v.PortEnd = true, start, start+count-1
+	}
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
 		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File)})
@@ -506,6 +514,9 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		v.Error = capitalize(err.Error())
 		respondHTML(w)
 		s.renderPartial(w, "radiance_form", v)
+	}
+	if err == nil {
+		err = s.radiancePort(&inst, r.FormValue("port"))
 	}
 	if err != nil {
 		fail(err)

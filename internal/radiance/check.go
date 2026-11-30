@@ -67,7 +67,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 	if err != nil {
 		return err
 	}
-	mounts, err := PlanMounts(p.Self, p.Engine, p.DataDir, p.ModelsDir, inst.ID)
+	mounts, err := p.mounts(inst.ID)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 		Labels:      map[string]string{LabelCheck: inst.ID},
 		Init:        true,
 		NetworkMode: "none",
-		SecurityOpt: []string{seccompOpt},
+		SecurityOpt: p.securityOpts(Instance{}),
 		Mounts:      mounts,
 	})
 	if err != nil {

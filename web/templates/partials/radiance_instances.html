@@ -116,6 +116,11 @@
             <input type="text" name="image_other" id="radiance-image-other" placeholder="e.g. radiance:2.4.1" value="{{.OtherImage}}"{{if ne .ImageTag "other"}} hidden{{end}}>
             {{- with .TagsErr}}<small>{{.}}</small>{{end}}
         </label>
+        {{- if .HostInstall}}
+        <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: the lowest free port.">Port
+            <input type="number" name="port" placeholder="automatic"{{if .Inst.Port}} value="{{.Inst.Port}}"{{end}}>
+        </label>
+        {{- end}}
     </div>
     <fieldset>
         <legend title="Radiance uses each chosen GPU whole. A GPU in use by something else cannot be chosen.">GPUs</legend>
