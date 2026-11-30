@@ -1,0 +1,109 @@
+package containerapi
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// ImageExists reports whether the engine has the image ref locally.
+func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
+	err := c.doJSON(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, nil)
+	switch {
+	case err == nil:
+		return true, nil
+	case IsNotFound(err):
+		return false, nil
+	}
+	return false, err
+}
+
+// PullProgress is one progress line of an image pull.
+type PullProgress struct {
+	// ID is the layer, "" for lines about the whole image.
+	ID     string
+	Status string
+	// Current and Total are bytes of this layer; 0 when not sent.
+	Current, Total int64
+}
+
+// PullImage pulls ref, calling progress (when not nil) for every line the
+// engine sends. A ref without a registry gets docker.io, since Podman
+// refuses short names it cannot resolve without asking.
+func (c *Client) PullImage(ctx context.Context, ref string, progress func(PullProgress)) error {
+	name, tag := splitRef(QualifyRef(ref))
+	q := url.Values{"fromImage": {name}}
+	if tag != "" {
+		q.Set("tag", tag)
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/images/create", q, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return readPullStream(resp.Body, progress)
+}
+
+// readPullStream reads the JSON lines of an image pull. A line with an
+// error field ends the pull with that error.
+func readPullStream(r io.Reader, progress func(PullProgress)) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var msg struct {
+			ID             string `json:"id"`
+			Status         string `json:"status"`
+			Error          string `json:"error"`
+			ProgressDetail struct {
+				Current int64 `json:"current"`
+				Total   int64 `json:"total"`
+			} `json:"progressDetail"`
+		}
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			continue
+		}
+		if msg.Error != "" {
+			return fmt.Errorf("pulling the image: %s", msg.Error)
+		}
+		if progress != nil {
+			progress(PullProgress{ID: msg.ID, Status: msg.Status, Current: msg.ProgressDetail.Current, Total: msg.ProgressDetail.Total})
+		}
+	}
+	if err := sc.Err(); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("pulling the image: %w", err)
+	}
+	return nil
+}
+
+// QualifyRef puts docker.io/ in front of a ref that names no registry
+// ("stilldeadcode/radiance:2.4.1" → "docker.io/stilldeadcode/radiance:2.4.1").
+// A first part with a dot or a port, or "localhost", is a registry.
+func QualifyRef(ref string) string {
+	first, _, hasSlash := strings.Cut(ref, "/")
+	if hasSlash && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return ref
+	}
+	if !hasSlash {
+		return "docker.io/library/" + ref
+	}
+	return "docker.io/" + ref
+}
+
+// splitRef splits "name:tag" at the tag's colon, which comes after the
+// last slash (a registry port's colon does not).
+func splitRef(ref string) (name, tag string) {
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, ""
+}
