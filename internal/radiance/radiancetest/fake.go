@@ -1,0 +1,291 @@
+// Package radiancetest has an in-memory container engine for tests of
+// Radiance instances.
+package radiancetest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+)
+
+// FakeEngine is an in-memory container engine.
+type FakeEngine struct {
+	Mu          sync.Mutex
+	VersionInfo containerapi.Version
+	Rootless    bool
+	SelfInfo    containerapi.SelfInfo
+	// SelfOK false makes Self report no container (a host install).
+	SelfOK  bool
+	Images  map[string]bool
+	PullErr error
+	n       int
+	Ctrs    map[string]*fakeCtr
+	Calls   []string
+	// CheckExit and CheckLogs are a --check container's result.
+	CheckExit int
+	CheckLogs []string
+}
+
+type fakeCtr struct {
+	id, name string
+	spec     containerapi.CreateSpec
+	running  bool
+	started  time.Time
+	exit     chan int
+	logs     chan string
+	history  []string
+}
+
+// NewFakeEngine returns an engine whose own container (Podman 6.2) has
+// one volume mounted at dataDir, and which has the image radiance:1.
+func NewFakeEngine(dataDir string) *FakeEngine {
+	return &FakeEngine{
+		VersionInfo: containerapi.Version{Engine: "podman", Version: "6.2.0", APIVersion: "1.44", SupportsSubpath: true},
+		SelfOK:      true,
+		SelfInfo: containerapi.SelfInfo{ID: "self", Name: "llama-toolchest",
+			Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: dataDir}}},
+		Images: map[string]bool{"radiance:1": true},
+		Ctrs:   map[string]*fakeCtr{},
+	}
+}
+
+func (f *FakeEngine) call(s string) {
+	f.Mu.Lock()
+	f.Calls = append(f.Calls, s)
+	f.Mu.Unlock()
+}
+
+// Called counts the calls that start with prefix ("create ", "remove <name>").
+func (f *FakeEngine) Called(prefix string) int {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	n := 0
+	for _, c := range f.Calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *FakeEngine) find(ref string) *fakeCtr {
+	if c, ok := f.Ctrs[ref]; ok {
+		return c
+	}
+	for _, c := range f.Ctrs {
+		if c.name == ref {
+			return c
+		}
+	}
+	return nil
+}
+
+func notFound() error {
+	return &containerapi.APIError{Status: http.StatusNotFound, Message: "no such container"}
+}
+
+func (f *FakeEngine) Version(context.Context) (containerapi.Version, error) {
+	return f.VersionInfo, nil
+}
+func (f *FakeEngine) Info(context.Context) (containerapi.EngineInfo, error) {
+	return containerapi.EngineInfo{Rootless: f.Rootless}, nil
+}
+func (f *FakeEngine) Self(context.Context) (containerapi.SelfInfo, bool, error) {
+	return f.SelfInfo, f.SelfOK, nil
+}
+
+func (f *FakeEngine) ImageExists(_ context.Context, ref string) (bool, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	return f.Images[ref], nil
+}
+
+func (f *FakeEngine) PullImage(_ context.Context, ref string, progress func(containerapi.PullProgress)) error {
+	f.call("pull " + ref)
+	f.Mu.Lock()
+	err := f.PullErr
+	f.Mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, cur := range []int64{0, 5, 12, 50, 51, 100} {
+		progress(containerapi.PullProgress{ID: "abc", Status: "Downloading", Current: cur, Total: 100})
+	}
+	f.Mu.Lock()
+	f.Images[ref] = true
+	f.Mu.Unlock()
+	return nil
+}
+
+func (f *FakeEngine) Create(_ context.Context, spec containerapi.CreateSpec) (string, error) {
+	f.call("create " + spec.Name)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if f.find(spec.Name) != nil {
+		return "", errors.New("name in use")
+	}
+	f.n++
+	c := &fakeCtr{id: fmt.Sprintf("c%d", f.n), name: spec.Name, spec: spec, exit: make(chan int, 1), logs: make(chan string, 64)}
+	f.Ctrs[c.id] = c
+	return c.id, nil
+}
+
+func (f *FakeEngine) Start(_ context.Context, id string) error {
+	f.call("start " + id)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	c := f.find(id)
+	if c == nil {
+		return notFound()
+	}
+	c.running, c.started = true, time.Now()
+	if c.spec.Labels["llama-toolchest.check"] != "" {
+		c.history = f.CheckLogs
+		c.running = false
+		c.exit <- f.CheckExit
+	}
+	return nil
+}
+
+// exitCtr ends a container as if its process exited.
+func (f *FakeEngine) ExitCtr(id string, code int) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if c := f.find(id); c != nil && c.running {
+		c.running = false
+		c.exit <- code
+		close(c.logs)
+	}
+}
+
+// Emit sends a log line from a container.
+func (f *FakeEngine) Emit(id, line string) {
+	f.Mu.Lock()
+	c := f.find(id)
+	f.Mu.Unlock()
+	c.logs <- line
+}
+
+func (f *FakeEngine) Stop(_ context.Context, id string, _ time.Duration) error {
+	f.call("stop " + id)
+	f.ExitCtr(id, 143)
+	return nil
+}
+
+func (f *FakeEngine) Wait(ctx context.Context, id string) (int, error) {
+	f.Mu.Lock()
+	c := f.find(id)
+	f.Mu.Unlock()
+	if c == nil {
+		return -1, notFound()
+	}
+	select {
+	case code := <-c.exit:
+		c.exit <- code
+		return code, nil
+	case <-ctx.Done():
+		return -1, ctx.Err()
+	}
+}
+
+func (f *FakeEngine) Remove(_ context.Context, id string, _ bool) error {
+	f.Mu.Lock()
+	c := f.find(id)
+	f.Mu.Unlock()
+	if c == nil {
+		return nil
+	}
+	f.call("remove " + c.name)
+	f.ExitCtr(id, 137)
+	f.Mu.Lock()
+	delete(f.Ctrs, c.id)
+	f.Mu.Unlock()
+	return nil
+}
+
+func (f *FakeEngine) Inspect(_ context.Context, id string) (containerapi.ContainerInfo, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	c := f.find(id)
+	if c == nil {
+		return containerapi.ContainerInfo{}, notFound()
+	}
+	return containerapi.ContainerInfo{ID: c.id, Name: c.name, Image: c.spec.Image, Labels: c.spec.Labels, Running: c.running, StartedAt: c.started}, nil
+}
+
+func (f *FakeEngine) List(_ context.Context, key string) ([]containerapi.ContainerSummary, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	var out []containerapi.ContainerSummary
+	for _, c := range f.Ctrs {
+		if _, ok := c.spec.Labels[key]; ok {
+			st := "exited"
+			if c.running {
+				st = "running"
+			}
+			out = append(out, containerapi.ContainerSummary{ID: c.id, Name: c.name, Image: c.spec.Image, State: st, Labels: c.spec.Labels})
+		}
+	}
+	return out, nil
+}
+
+func (f *FakeEngine) Logs(ctx context.Context, id string, follow bool, _ time.Time) (<-chan string, error) {
+	f.Mu.Lock()
+	c := f.find(id)
+	f.Mu.Unlock()
+	if c == nil {
+		return nil, notFound()
+	}
+	if !follow {
+		out := make(chan string, len(c.history))
+		for _, l := range c.history {
+			out <- l
+		}
+		close(out)
+		return out, nil
+	}
+	return c.logs, nil
+}
+
+func (f *FakeEngine) EnsureNetwork(_ context.Context, name string) error {
+	f.call("network " + name)
+	return nil
+}
+
+func (f *FakeEngine) ConnectNetwork(_ context.Context, network, container string) error {
+	f.call("connect " + network + " " + container)
+	return nil
+}
+
+// Containers returns how many containers exist.
+func (f *FakeEngine) Containers() int {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	return len(f.Ctrs)
+}
+
+// Image returns a container's image, "" when it does not exist.
+func (f *FakeEngine) Image(ref string) string {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if c := f.find(ref); c != nil {
+		return c.spec.Image
+	}
+	return ""
+}
+
+// Spec returns a container's create spec.
+func (f *FakeEngine) Spec(ref string) (containerapi.CreateSpec, bool) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if c := f.find(ref); c != nil {
+		return c.spec, true
+	}
+	return containerapi.CreateSpec{}, false
+}

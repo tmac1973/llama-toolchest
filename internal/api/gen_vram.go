@@ -53,11 +53,12 @@ func (s *Server) genVRAMByGPU(exclude string) map[int]*genVRAM {
 // whose job has the GPU (genJobHasGPU): a job may be starting its backend,
 // which is not running yet, and an LLM load must not take the room first.
 //
-// A fork instance that is starting or running reserves its whole GPU
-// (forkVRAM), and is never stopped to make room.
+// A fork or Radiance instance that is starting or running reserves its
+// whole GPU (forkVRAM, radianceVRAM), and is never stopped to make room.
 func (s *Server) genVRAM(exclude string, activeOnly bool) map[int]*genVRAM {
 	out := map[int]*genVRAM{}
 	s.forkVRAM(out, exclude)
+	s.radianceVRAM(out, exclude)
 	if !s.generationOn() || s.gen == nil || s.genMgr == nil {
 		return out
 	}

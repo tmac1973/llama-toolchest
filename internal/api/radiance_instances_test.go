@@ -1,0 +1,336 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/generation"
+	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+)
+
+// radianceServer is a test server with Radiance on, two R9700s, a fake
+// engine, and every instance answering at a fake Radiance (the endpoint
+// fake: models "inkling" and "minicpm", key "remote-key").
+func radianceServer(t *testing.T) (*Server, *radiancetest.FakeEngine, *fakeEndpoint) {
+	t.Helper()
+	s := newTestServer(t)
+	s.bench = benchmark.NewStore(t.TempDir(), nil)
+	s.cfg.RadianceEnabled = true
+	gpus := []monitor.GPUInfo{
+		{Index: 0, Arch: "gfx1201", UniqueID: "00000000000000aa", VRAMTotalMiB: 32624, VRAMUsedMiB: 31000},
+		{Index: 1, Arch: "gfx1201", UniqueID: "00000000000000bb", VRAMTotalMiB: 32624, VRAMUsedMiB: 100},
+	}
+	s.testGPUReadings = func() []monitor.GPUInfo { return gpus }
+	s.testHardware = &models.Hardware{GPUs: []models.GPUSpec{{Index: 0, VRAMTotalMiB: 32624}, {Index: 1, VRAMTotalMiB: 32624}}}
+	var err error
+	if s.radiance, err = radiance.Load(s.cfg.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	eng := radiancetest.NewFakeEngine(s.cfg.DataDir)
+	s.engine = eng
+	fake := newFakeEndpoint(t)
+	s.radianceMgr = radiance.NewManager(eng)
+	s.radianceMgr.SetTestHooks(fake.srv.URL, 10*time.Millisecond)
+	return s, eng, fake
+}
+
+const radianceMainJSON = `{"id":"main","gpus":[0],"image":"radiance:1","api_key":"remote-key",
+	"models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1},{"name":"minicpm","file":"o--r/minicpm.rad","tp":1}]}`
+
+func radianceAPI(s *Server, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(rec, req)
+	return rec
+}
+
+func waitRadianceState(t *testing.T, s *Server, id, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.radianceStatus(id).State == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("instance %s is %+v, want %s", id, s.radianceStatus(id), want)
+}
+
+// addAndStartRadiance adds "main" on GPU 0 through the API and waits
+// until it runs.
+func addAndStartRadiance(t *testing.T, s *Server) {
+	t.Helper()
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+}
+
+func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
+	s, eng, fake := radianceServer(t)
+	addAndStartRadiance(t, s)
+
+	// The list never shows the key.
+	rec := radianceAPI(s, "GET", "/api/radiance/instances", "")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "remote-key") || !strings.Contains(rec.Body.String(), `"state":"running"`) {
+		t.Errorf("list: %d %s", rec.Code, rec.Body)
+	}
+	if spec, ok := eng.Spec(radiance.ContainerName("main")); !ok || !strings.Contains(strings.Join(spec.Env, " "), "ROCR_VISIBLE_DEVICES=GPU-00000000000000aa") {
+		t.Errorf("container spec %+v", spec)
+	}
+
+	// A chat request goes to the instance with its own key, and its
+	// timings reach Live Performance.
+	rec = proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[{"role":"user","content":"hi"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("chat: %d %s", rec.Code, rec.Body)
+	}
+	var chat []fakeEndpointRequest
+	for _, r := range fake.requests() {
+		if r.Path == "/v1/chat/completions" {
+			chat = append(chat, r)
+		}
+	}
+	if len(chat) != 1 || chat[0].Auth != "Bearer remote-key" {
+		t.Errorf("Radiance got %+v", chat)
+	}
+	waitForTiming(t, s, "inkling")
+
+	// GPU 0 is held whole: forks see it busy, an LLM or a generation
+	// instance planned there is refused, GPU 1 stays free.
+	if got := strings.Join(s.gpuOccupants(0, "", ""), ", "); got != "main (Radiance)" {
+		t.Errorf("occupants of GPU 0: %q", got)
+	}
+	if got := s.gpuOccupants(1, "", ""); len(got) != 0 {
+		t.Errorf("occupants of GPU 1: %v", got)
+	}
+	if v := s.genVRAMByGPU("")[0]; v == nil || v.Reserved < 32624 || v.Using != 31000 {
+		t.Errorf("GPU 0 reservation %+v", v)
+	}
+	hw := s.hardware()
+	if err := s.reservationFitError(hw, map[int]int{0: 1024}, false); err == nil || !strings.Contains(err.Error(), "main (Radiance, whole GPU)") {
+		t.Errorf("LLM on GPU 0: %v", err)
+	}
+	if err := s.reservationFitError(hw, map[int]int{1: 1024}, false); err != nil {
+		t.Errorf("LLM on GPU 1: %v", err)
+	}
+	s.cfg.GenerationEnabled = true
+	s.gen, _ = generation.Load(s.cfg.DataDir)
+	if err := s.genFitCheck(generation.Instance{ID: "flux", Name: "flux", GPU: 0}, 1024); err == nil {
+		t.Error("a generation instance fits on the Radiance GPU")
+	}
+
+	// A second instance on the same GPU is refused; deleting a running
+	// one is too.
+	second := strings.Replace(strings.Replace(radianceMainJSON, `"main"`, `"two"`, 1), `"inkling"`, `"other"`, 1)
+	second = strings.Replace(second, `"minicpm"`, `"other2"`, 1)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", second); rec.Code != http.StatusCreated {
+		t.Fatalf("add two: %d %s", rec.Code, rec.Body)
+	}
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances/two/start", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "GPU 0 holds main (Radiance)") {
+		t.Errorf("second start: %d %s", rec.Code, rec.Body)
+	}
+	if rec := radianceAPI(s, "DELETE", "/api/radiance/instances/main", ""); rec.Code != http.StatusConflict {
+		t.Errorf("delete running: %d %s", rec.Code, rec.Body)
+	}
+
+	// After a stop all of it is free again, and requests get a 503.
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/stop", ""); rec.Code != http.StatusOK {
+		t.Fatalf("stop: %d %s", rec.Code, rec.Body)
+	}
+	if got := s.gpuOccupants(0, "", ""); len(got) != 0 {
+		t.Errorf("occupants after stop: %v", got)
+	}
+	if v := s.genVRAMByGPU("")[0]; v != nil && v.Reserved > 0 {
+		t.Errorf("reservation after stop %+v", v)
+	}
+	rec = proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "is not running. Start it on the Server page") {
+		t.Errorf("stopped: %d %s", rec.Code, rec.Body)
+	}
+	if eng.Containers() != 0 {
+		t.Errorf("%d containers left", eng.Containers())
+	}
+	if rec := radianceAPI(s, "DELETE", "/api/radiance/instances/main", ""); rec.Code != http.StatusNoContent {
+		t.Errorf("delete stopped: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRadianceStartingAnswers503(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	// Nothing answers /ping, so the instance stays starting.
+	s.radianceMgr.SetTestHooks("http://127.0.0.1:1", 10*time.Millisecond)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+	radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	waitRadianceState(t, s, "main", process.StateStarting)
+	for deadline := time.Now().Add(3 * time.Second); s.radianceStatus("main").ContainerID == "" && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	rec := proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "30" || !strings.Contains(rec.Body.String(), "is loading") {
+		t.Errorf("starting: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	// Its models are listed as loading.
+	found := false
+	for _, m := range s.upstreamModels(context.Background()) {
+		if m.Name == "inkling" && endpointModelState(m.Remote.State) == "loading" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("starting models: %+v", s.upstreamModels(context.Background()))
+	}
+	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceModelLists(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	addAndStartRadiance(t, s)
+
+	rec := httptest.NewRecorder()
+	s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind=text", nil))
+	var out struct {
+		Data []map[string]any `json:"data"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	var ink map[string]any
+	for _, d := range out.Data {
+		if d["id"] == "inkling" {
+			ink = d
+		}
+	}
+	if ink == nil {
+		t.Fatalf("models = %s", rec.Body)
+	}
+	meta := ink["meta"].(map[string]any)
+	if ink["owned_by"] != "radiance:main" || meta["radiance"] != "main" || meta["state"] != "unloaded" ||
+		meta["context_size"] != float64(65536) || meta["endpoint"] != nil {
+		t.Errorf("inkling = %v", ink)
+	}
+	rec = httptest.NewRecorder()
+	s.handleV1Model(rec, withChiParam(httptest.NewRequest("GET", "/v1/models/inkling", nil), "model", "inkling"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"radiance":"main"`) {
+		t.Errorf("/v1/models/inkling: %d %s", rec.Code, rec.Body)
+	}
+
+	rec = httptest.NewRecorder()
+	s.renderLoadedModelsJSON(rec)
+	var loaded struct {
+		Models []struct {
+			ID           string         `json:"id"`
+			Status       string         `json:"status"`
+			Capabilities map[string]any `json:"capabilities"`
+		} `json:"models"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &loaded)
+	if len(loaded.Models) != 2 || loaded.Models[0].ID != "inkling" || loaded.Models[0].Capabilities["vision"] != true || loaded.Models[1].Status != "loaded" {
+		t.Errorf("loaded models = %s", rec.Body)
+	}
+	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceNameClashes(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "ext", BaseURL: "http://x", Models: []string{"minicpm"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "routed to the endpoint ext") {
+		t.Errorf("add over an endpoint name: %d %s", rec.Code, rec.Body)
+	}
+	s.endpoints.Delete("ext")
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if what := s.endpointNameClash("inkling"); what != "a model of the Radiance instance main" {
+		t.Errorf("endpoint clash = %q", what)
+	}
+	// An instance's own names are no clash when it is saved again.
+	if rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", radianceMainJSON); rec.Code != http.StatusOK {
+		t.Errorf("edit: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRadianceRefusals(t *testing.T) {
+	s, eng, _ := radianceServer(t)
+	radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON)
+
+	eng.SelfOK = false
+	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "host install come in a later release") {
+		t.Errorf("host install: %d %s", rec.Code, rec.Body)
+	}
+	eng.SelfOK = true
+	eng.SelfInfo.NetworkMode = "host"
+	rec = radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "bridge network") {
+		t.Errorf("host network: %d %s", rec.Code, rec.Body)
+	}
+	eng.SelfInfo.NetworkMode = ""
+	s.engine = nil
+	rec = radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "--radiance-socket") {
+		t.Errorf("no engine: %d %s", rec.Code, rec.Body)
+	}
+	s.cfg.RadianceEnabled = false
+	if rec := radianceAPI(s, "GET", "/api/radiance/instances", ""); rec.Code != http.StatusConflict {
+		t.Errorf("switched off: %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := s.routeTarget("inkling"); ok {
+		t.Error("routed while switched off")
+	}
+}
+
+func TestRadianceStartupAdoptsAndAutoStarts(t *testing.T) {
+	s, eng, _ := radianceServer(t)
+	addAndStartRadiance(t, s)
+	auto := strings.Replace(strings.Replace(radianceMainJSON, `"main"`, `"auto"`, 1), `"gpus":[0]`, `"gpus":[1],"auto_start":true`, 1)
+	auto = strings.Replace(strings.Replace(auto, `"inkling"`, `"a1"`, 1), `"minicpm"`, `"a2"`, 1)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", auto); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+
+	// A new toolchest process: a fresh manager on the same engine.
+	creates := eng.Called("create ")
+	s.radianceMgr = radiance.NewManager(eng)
+	s.radianceMgr.SetTestHooks(newFakeEndpoint(t).srv.URL, 10*time.Millisecond)
+	s.startRadiance(false)
+	waitRadianceState(t, s, "main", process.StateRunning)
+	waitRadianceState(t, s, "auto", process.StateRunning)
+	if got := eng.Called("create "); got != creates+1 {
+		t.Errorf("%d creates, want 1 (the auto-start one only)", got-creates)
+	}
+	if eng.Called("network "+radiance.NetworkName) == 0 || eng.Called("connect "+radiance.NetworkName+" llama-toolchest") == 0 {
+		t.Errorf("network not prepared: %v", eng.Calls)
+	}
+
+	// Switching Radiance off stops them all.
+	s.cfg.RadianceEnabled = false
+	s.radianceSwitched(true, false)
+	deadline := time.Now().Add(3 * time.Second)
+	for eng.Containers() > 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if eng.Containers() != 0 {
+		t.Errorf("%d containers left after switching off", eng.Containers())
+	}
+}

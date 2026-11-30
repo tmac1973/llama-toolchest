@@ -160,10 +160,11 @@ func (s *Server) newProxyHandler() http.Handler {
 				s.serveFork(w, r, inst, body, x)
 				return
 			}
-			// A name routed to an external endpoint goes there, past the
-			// router, as a fork instance's does.
-			if ep, ok := s.endpointForModel(bodyModel(body)); err == nil && ok {
-				s.serveEndpoint(w, r, ep, body, x)
+			// A name routed to an external endpoint or a Radiance
+			// instance goes there, past the router, as a fork
+			// instance's does.
+			if u, ok := s.routeTarget(bodyModel(body)); err == nil && ok {
+				s.serveUpstream(w, r, u, body, x)
 				return
 			}
 			if err == nil {

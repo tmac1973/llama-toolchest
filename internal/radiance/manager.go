@@ -608,3 +608,14 @@ func readServed(dataDir, id string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+// BaseURL is where toolchest reaches the instance's server: the
+// placement's address, or the test hook's.
+func (m *Manager) BaseURL(inst Instance, p Placement) string { return m.baseURL(inst, p) }
+
+// SetTestHooks points every instance at baseURL and polls /ping every
+// ping. Tests only.
+func (m *Manager) SetTestHooks(baseURL string, ping time.Duration) {
+	m.baseURL = func(Instance, Placement) string { return baseURL }
+	m.pingInterval = ping
+}
