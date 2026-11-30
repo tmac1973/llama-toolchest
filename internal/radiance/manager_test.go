@@ -28,7 +28,7 @@ type rig struct {
 	m     *Manager
 	p     Placement
 	gpus  []monitor.GPUInfo
-	ping  atomic.Bool
+	up    atomic.Bool // the server answers readyPath
 	paths []string
 	mu    sync.Mutex
 }
@@ -41,7 +41,13 @@ func newRig(t *testing.T) *rig {
 		r.mu.Lock()
 		r.paths = append(r.paths, req.Method+" "+req.URL.Path+" "+req.Header.Get("Authorization"))
 		r.mu.Unlock()
-		if req.URL.Path == "/ping" && !r.ping.Load() {
+		// A server with several models refuses a /ping that names none,
+		// so the manager must not depend on it.
+		if req.URL.Path == "/ping" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if req.URL.Path == readyPath && !r.up.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -50,7 +56,7 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(srv.Close)
 	r.m = NewManager(r.eng)
 	r.m.baseURL = func(Instance, Placement) string { return srv.URL }
-	r.m.pingInterval = 10 * time.Millisecond
+	r.m.pollInterval = 10 * time.Millisecond
 	p, err := NewContainerPlacement(context.Background(), r.eng, data, filepath.Join(data, "models"))
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +225,7 @@ func TestHostGPUGroups(t *testing.T) {
 
 func TestStartRunningAndStop(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	inst := testInstance(0)
 	cid := r.start(inst)
 	st := r.waitState("main", process.StateRunning)
@@ -233,8 +239,8 @@ func TestStartRunningAndStop(t *testing.T) {
 		t.Errorf("not connected: %v", r.eng.Calls)
 	}
 	r.mu.Lock()
-	if !slices.Contains(r.paths, "GET /ping Bearer k") {
-		t.Errorf("pings %v", r.paths)
+	if !slices.Contains(r.paths, "GET /v1/models Bearer k") {
+		t.Errorf("requests %v", r.paths)
 	}
 	r.mu.Unlock()
 	if err := r.m.Start(context.Background(), inst, r.p, r.gpus); err == nil {
@@ -258,7 +264,7 @@ func TestStartRunningAndStop(t *testing.T) {
 
 func TestStartPullsImage(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	inst := testInstance(0)
 	inst.Image = "radiance:2"
 	r.start(inst)
@@ -276,7 +282,7 @@ func TestStartPullsImage(t *testing.T) {
 
 func TestUnaskedExitFails(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	cid := r.start(testInstance(0))
 	r.waitState("main", process.StateRunning)
 	r.eng.Emit(cid, "loading model")
@@ -295,7 +301,7 @@ func TestP2P(t *testing.T) {
 		cid := r.start(testInstance(0, 1))
 		r.eng.Emit(cid, "  cards 0,1 reach each other's memory directly (xGMI)  ")
 		time.Sleep(20 * time.Millisecond)
-		r.ping.Store(true)
+		r.up.Store(true)
 		st := r.waitState("main", process.StateRunning)
 		if st.P2P != "cards 0,1 reach each other's memory directly (xGMI)" {
 			t.Errorf("P2P %q", st.P2P)
@@ -303,7 +309,7 @@ func TestP2P(t *testing.T) {
 	})
 	t.Run("none", func(t *testing.T) {
 		r := newRig(t)
-		r.ping.Store(true)
+		r.up.Store(true)
 		r.start(testInstance(0, 1))
 		if st := r.waitState("main", process.StateRunning); st.P2P != NoP2P {
 			t.Errorf("P2P %q", st.P2P)
@@ -351,7 +357,7 @@ func TestCheck(t *testing.T) {
 
 func TestChangeImagePullFails(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	inst := testInstance(0)
 	cid := r.start(inst)
 	r.waitState("main", process.StateRunning)
@@ -379,7 +385,7 @@ func TestChangeImagePullFails(t *testing.T) {
 
 func TestAdopt(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	keep, changed, deleted, stopped := testInstance(0), testInstance(1), testInstance(0), testInstance(1)
 	keep.ID, changed.ID, deleted.ID, stopped.ID = "keep", "changed", "gone", "stopped"
 	for _, inst := range []Instance{keep, changed, deleted, stopped} {
@@ -392,7 +398,7 @@ func TestAdopt(t *testing.T) {
 	// A new toolchest: a fresh manager sees the same engine.
 	m2 := NewManager(r.eng)
 	m2.baseURL = r.m.baseURL
-	m2.pingInterval = r.m.pingInterval
+	m2.pollInterval = r.m.pollInterval
 	changed.Models[0].MaxModelLen = 4096
 	creates := r.eng.Called("create ")
 	if err := m2.Adopt(context.Background(), []Instance{keep, changed, stopped}, r.p, r.gpus); err != nil {
@@ -420,7 +426,7 @@ func TestAdopt(t *testing.T) {
 
 func TestReloadKeepsAdoption(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	inst := testInstance(0)
 	r.start(inst)
 	r.waitState("main", process.StateRunning)
@@ -440,7 +446,7 @@ func TestReloadKeepsAdoption(t *testing.T) {
 	// the reloaded one, so a restart of toolchest adopts it.
 	m2 := NewManager(r.eng)
 	m2.baseURL = r.m.baseURL
-	m2.pingInterval = r.m.pingInterval
+	m2.pollInterval = r.m.pollInterval
 	if err := m2.Adopt(context.Background(), []Instance{inst}, r.p, r.gpus); err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +457,7 @@ func TestReloadKeepsAdoption(t *testing.T) {
 
 func TestStopAll(t *testing.T) {
 	r := newRig(t)
-	r.ping.Store(true)
+	r.up.Store(true)
 	a, b := testInstance(0), testInstance(1)
 	b.ID = "b"
 	b.Models[0].Name = "m-b"

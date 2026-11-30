@@ -87,4 +87,4 @@ Then add the endpoint with base URL `http://127.0.0.1:18000` and the key from th
 - If toolchest runs in a container, `127.0.0.1` is the container itself. Use the host's LAN address instead, and set Radiance's `server.host` to that address or to `"::"`.
 - With rootless Podman, use `--group-add keep-groups`. The host's numeric `render` and `video` group IDs do not work there.
 - On Fedora and other SELinux hosts, SELinux blocks io_uring in the container, even with seccomp off. Radiance then reads some model data more slowly. `--security-opt label=disable` allows io_uring, but turns SELinux off for that container.
-- Radiance's `/health` returns 503 while a model is not loaded. Use `/ping` to check that the server is up.
+- Radiance's `/health` returns 503 while a model it must load is not loaded, and with several models `/ping` is refused because it names no model. To check that the server is up, ask for `/v1/models`.

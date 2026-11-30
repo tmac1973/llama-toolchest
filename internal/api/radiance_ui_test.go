@@ -24,7 +24,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
-// fakeRadiance answers /ping, /v1/models, /admin/fleet and
+// fakeRadiance answers /v1/models, /admin/fleet and
 // /admin/reload with the key "remote-key", and records the requests.
 type fakeRadiance struct {
 	srv *httptest.Server

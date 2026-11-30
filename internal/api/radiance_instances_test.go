@@ -175,7 +175,7 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 
 func TestRadianceStartingAnswers503(t *testing.T) {
 	s, _, _ := radianceServer(t)
-	// Nothing answers /ping, so the instance stays starting.
+	// Nothing answers, so the instance stays starting.
 	s.radianceMgr.SetTestHooks("http://127.0.0.1:1", 10*time.Millisecond)
 	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
 		t.Fatal(rec.Body)
