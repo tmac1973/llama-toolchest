@@ -235,6 +235,20 @@ func TestReplayBytesMatchUpstream(t *testing.T) {
 			t.Errorf("n_rs_seq %d: %.1f MiB, upstream %.1f", tt.rows, got, tt.mib)
 		}
 	}
+	// And against llama.cpp's own buffer report on compute2 (v1.1.0,
+	// Qwen3.5-9B with built-in MTP, one conversation): 55.52 MiB at
+	// --spec-draft-n-max 3 and 60.80 MiB at 7. v1.0.0 allocated 201.00
+	// and 402.00 MiB, four and eight times the 50.25 MiB state.
+	state9 := float64(recurrentStateBytes(32, 4, nil, 4, 128, 16, 4096)) / (1 << 20)
+	perToken9 := float64(recurrentReplayTokenBytes(32, 4, nil, 128, 16, 4096, 32)) / (1 << 20)
+	for _, tt := range []struct {
+		rows int
+		mib  float64
+	}{{3, 55.52}, {7, 60.80}} {
+		if got := state9 + perToken9*float64(tt.rows+1); math.Abs(got-tt.mib) > 0.01 {
+			t.Errorf("9B, n_rs_seq %d: %.2f MiB, llama.cpp allocated %.2f", tt.rows, got, tt.mib)
+		}
+	}
 	if got := recurrentReplayTokenBytes(32, 4, nil, 0, 0, 0, 0); got != 0 {
 		t.Errorf("no ssm keys: %d bytes, want 0", got)
 	}
