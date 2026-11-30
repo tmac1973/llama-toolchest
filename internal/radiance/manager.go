@@ -1,0 +1,610 @@
+package radiance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/broadcast"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+)
+
+const (
+	// stopTimeout is how long a container gets after SIGTERM.
+	stopTimeout = 60 * time.Second
+	// startTimeout is how long a new server may take to answer /ping:
+	// upstream's healthcheck start period.
+	startTimeout = 15 * time.Minute
+	pingInterval = 2 * time.Second
+	logHistory   = 500
+	tailLines    = 20
+	// p2pPhrase is in the log line where Radiance says its GPUs reach
+	// each other's memory directly.
+	p2pPhrase = "reach each other's memory directly"
+	// NoP2P is Status.P2P for a multi-GPU instance that started without
+	// that line.
+	NoP2P = "no peer-to-peer"
+	// servedFile holds the hash of the config the running container
+	// serves; Reload changes it without a new container.
+	servedFile = "served.sha256"
+)
+
+// Status is an instance's state, shaped like a fork instance's.
+type Status struct {
+	process.Status
+	ContainerID string `json:"container_id,omitempty"`
+	// P2P is Radiance's line about peer-to-peer GPU memory access, or
+	// NoP2P; "" until known and on one-GPU instances.
+	P2P string `json:"p2p,omitempty"`
+}
+
+// Manager runs Radiance containers: one per instance, watched through
+// the engine's logs and wait calls and Radiance's /ping.
+type Manager struct {
+	eng  Engine
+	http *http.Client
+	// baseURL is where an instance answers; tests replace it.
+	baseURL      func(Instance, Placement) string
+	pingInterval time.Duration
+	startTimeout time.Duration
+
+	mu    sync.Mutex
+	insts map[string]*instance
+}
+
+type instance struct {
+	logs *broadcast.Broadcaster[string]
+
+	mu     sync.Mutex
+	status Status
+	run    *run
+}
+
+// run is one container's life, from start or adoption to its end.
+type run struct {
+	inst        Instance
+	containerID string
+	cancel      context.CancelFunc
+	// stopping is set when the stop was asked for.
+	stopping bool
+	tail     []string
+}
+
+// NewManager returns a manager with nothing running.
+func NewManager(eng Engine) *Manager {
+	return &Manager{
+		eng:          eng,
+		http:         &http.Client{Timeout: 5 * time.Second},
+		baseURL:      func(inst Instance, p Placement) string { return p.BaseURL(inst) },
+		pingInterval: pingInterval,
+		startTimeout: startTimeout,
+		insts:        map[string]*instance{},
+	}
+}
+
+func (m *Manager) instance(id string) *instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	in, ok := m.insts[id]
+	if !ok {
+		in = &instance{logs: broadcast.New[string](logHistory, 256), status: Status{Status: process.Status{State: process.StateStopped}}}
+		m.insts[id] = in
+	}
+	return in
+}
+
+func (m *Manager) existing(id string) *instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.insts[id]
+}
+
+// logf returns a function that writes toolchest's own lines to the
+// instance's log.
+func (m *Manager) logf(id string) func(string) {
+	in := m.instance(id)
+	return func(s string) { in.logs.Broadcast("[llama-toolchest] " + s) }
+}
+
+// PrepareNetwork creates the Radiance network when missing and connects
+// toolchest's own container to it. It is called before each start too,
+// since a re-created toolchest container is not on it yet.
+func (m *Manager) PrepareNetwork(ctx context.Context, selfName string) error {
+	if err := m.eng.EnsureNetwork(ctx, NetworkName); err != nil {
+		return fmt.Errorf("create network %s: %w", NetworkName, err)
+	}
+	if err := m.eng.ConnectNetwork(ctx, NetworkName, selfName); err != nil {
+		return fmt.Errorf("connect %s to network %s: %w", selfName, NetworkName, err)
+	}
+	return nil
+}
+
+// Status returns an instance's state; stopped when it never ran.
+func (m *Manager) Status(id string) Status {
+	in := m.existing(id)
+	if in == nil {
+		return Status{Status: process.Status{State: process.StateStopped}}
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	st := in.status
+	if st.State == process.StateRunning && !st.StartedAt.IsZero() {
+		st.Uptime = time.Since(st.StartedAt).Round(time.Second).String()
+	}
+	return st
+}
+
+// IsActive reports whether the instance is starting or running.
+func (m *Manager) IsActive(id string) bool {
+	st := m.Status(id).State
+	return st == process.StateStarting || st == process.StateRunning
+}
+
+// Subscribe returns the instance's log lines, starting with its recent
+// history.
+func (m *Manager) Subscribe(id string) chan string { return m.instance(id).logs.Subscribe() }
+
+// Unsubscribe ends a Subscribe.
+func (m *Manager) Unsubscribe(id string, ch chan string) { m.instance(id).logs.Unsubscribe(ch) }
+
+// RecentLogs returns the instance's log history.
+func (m *Manager) RecentLogs(id string) []string { return m.instance(id).logs.History() }
+
+// WaitRunning waits until the instance is running, has stopped or
+// failed, or ctx ends.
+func (m *Manager) WaitRunning(ctx context.Context, id string) error {
+	t := time.NewTicker(200 * time.Millisecond)
+	defer t.Stop()
+	for {
+		switch st := m.Status(id); st.State {
+		case process.StateRunning:
+			return nil
+		case process.StateFailed:
+			return errors.New(st.Error)
+		case process.StateStopped:
+			return errors.New("Radiance instance stopped")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+// Start runs an instance: pulls its image when needed, writes its
+// config, and creates and starts its container. It returns once the
+// container runs; the state becomes running when Radiance answers /ping.
+func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	in := m.instance(inst.ID)
+	in.mu.Lock()
+	if s := in.status.State; s == process.StateStarting || s == process.StateRunning {
+		in.mu.Unlock()
+		return fmt.Errorf("Radiance instance %s is already %s", inst.ID, s)
+	}
+	r := &run{inst: inst}
+	in.run = r
+	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: time.Now()}}
+	in.mu.Unlock()
+	in.logs.ClearHistory()
+
+	cid, err := m.create(ctx, inst, p, gpus)
+	if err != nil {
+		m.finish(in, r, process.StateFailed, err.Error())
+		return err
+	}
+	in.mu.Lock()
+	r.containerID = cid
+	in.status.ContainerID = cid
+	in.mu.Unlock()
+	m.watch(in, r, p, time.Time{})
+	return nil
+}
+
+// create does the engine side of Start.
+func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) (string, error) {
+	logf := m.logf(inst.ID)
+	spec, config, err := BuildSpec(inst, p, gpus)
+	if err != nil {
+		return "", err
+	}
+	if p.Mode == PlaceContainer {
+		if err := m.PrepareNetwork(ctx, p.SelfName); err != nil {
+			return "", err
+		}
+	}
+	if err := EnsureImage(ctx, m.eng, inst.Image, logf); err != nil {
+		return "", err
+	}
+	if err := SaveConfig(p.DataDir, inst.ID, config); err != nil {
+		return "", fmt.Errorf("write config: %w", err)
+	}
+	if err := m.eng.Remove(ctx, spec.Name, true); err != nil {
+		return "", fmt.Errorf("remove old container: %w", err)
+	}
+	cid, err := m.eng.Create(ctx, spec)
+	if err != nil {
+		return "", fmt.Errorf("create container: %w", err)
+	}
+	if err := m.eng.Start(ctx, cid); err != nil {
+		m.eng.Remove(context.WithoutCancel(ctx), cid, true)
+		return "", fmt.Errorf("start container: %w", err)
+	}
+	writeServed(p.DataDir, inst.ID, spec.Labels[LabelConfig])
+	logf(fmt.Sprintf("Started container %s (%s) on %s", spec.Name, inst.Image, spec.Labels[LabelGPUs]))
+	return cid, nil
+}
+
+// watch follows a running container: its logs (since, when not zero),
+// its exit, and /ping until it answers.
+func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
+	ctx, cancel := context.WithCancel(context.Background())
+	in.mu.Lock()
+	r.cancel = cancel
+	in.mu.Unlock()
+
+	if ch, err := m.eng.Logs(ctx, r.containerID, true, since); err == nil {
+		go m.followLogs(in, r, ch)
+	} else {
+		m.logf(r.inst.ID)("Cannot read the container's log: " + err.Error())
+	}
+	go func() {
+		code, err := m.eng.Wait(ctx, r.containerID)
+		in.mu.Lock()
+		stopping := r.stopping
+		tail := strings.Join(r.tail, "\n")
+		in.mu.Unlock()
+		if stopping || ctx.Err() != nil {
+			return
+		}
+		msg := fmt.Sprintf("Radiance exited with code %d", code)
+		if err != nil {
+			msg = "Lost track of the Radiance container: " + err.Error()
+		}
+		if tail != "" {
+			msg += ":\n" + tail
+		}
+		m.finish(in, r, process.StateFailed, msg)
+		cancel()
+	}()
+	go m.pollPing(ctx, in, r, p)
+}
+
+// followLogs copies the container's log lines to the instance log,
+// keeping the last lines for a failure message and the P2P line.
+func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
+	for line := range ch {
+		in.mu.Lock()
+		r.tail = append(r.tail, line)
+		if len(r.tail) > tailLines {
+			r.tail = r.tail[len(r.tail)-tailLines:]
+		}
+		if in.run == r && strings.Contains(line, p2pPhrase) {
+			in.status.P2P = strings.TrimSpace(line)
+		}
+		in.mu.Unlock()
+		in.logs.Broadcast(line)
+	}
+}
+
+// pollPing asks /ping every pingInterval until Radiance answers, and
+// fails the start when it does not within startTimeout. /health is not
+// used: it is 503 while no model is loaded.
+func (m *Manager) pollPing(ctx context.Context, in *instance, r *run, p Placement) {
+	url := m.baseURL(r.inst, p) + "/ping"
+	deadline := time.Now().Add(m.startTimeout)
+	t := time.NewTicker(m.pingInterval)
+	defer t.Stop()
+	for {
+		if m.ping(ctx, url, r.inst.APIKey) {
+			in.mu.Lock()
+			if in.run == r && in.status.State == process.StateStarting {
+				in.status.State = process.StateRunning
+				in.status.HealthOK = true
+				if in.status.P2P == "" && len(r.inst.GPUs) > 1 {
+					in.status.P2P = NoP2P
+				}
+			}
+			in.mu.Unlock()
+			m.logf(r.inst.ID)("Radiance answers at " + m.baseURL(r.inst, p))
+			return
+		}
+		if time.Now().After(deadline) {
+			msg := fmt.Sprintf("Radiance did not answer within %s", m.startTimeout)
+			m.logf(r.inst.ID)(msg + "; stopping its container")
+			if m.finish(in, r, process.StateFailed, msg) {
+				m.removeContainer(r)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (m *Manager) ping(ctx context.Context, url, key string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := m.http.Do(req)
+	if err != nil {
+		return false
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// finish ends run r with state and msg, unless another run replaced it
+// or it already ended. It reports whether it did.
+func (m *Manager) finish(in *instance, r *run, state, msg string) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.run != r {
+		return false
+	}
+	if s := in.status.State; s != process.StateStarting && s != process.StateRunning {
+		return false
+	}
+	in.status.State = state
+	in.status.Error = msg
+	in.status.HealthOK = false
+	if state == process.StateFailed {
+		slog.Warn("Radiance instance failed", "instance", r.inst.ID, "error", firstLine(msg))
+	}
+	return true
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
+}
+
+// removeContainer stops and removes a run's container, and ends its
+// watchers.
+func (m *Manager) removeContainer(r *run) error {
+	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout+30*time.Second)
+	defer cancel()
+	var err error
+	if r.containerID != "" {
+		err = m.eng.Stop(ctx, r.containerID, stopTimeout)
+		if rerr := m.eng.Remove(ctx, r.containerID, true); err == nil {
+			err = rerr
+		}
+	}
+	if r.cancel != nil {
+		r.cancel()
+	}
+	return err
+}
+
+// Stop stops an instance's container and removes it. Stopping one that
+// is not running is not an error.
+func (m *Manager) Stop(id string) error {
+	in := m.existing(id)
+	if in == nil {
+		return nil
+	}
+	in.mu.Lock()
+	r := in.run
+	if r == nil || (in.status.State != process.StateStarting && in.status.State != process.StateRunning) {
+		in.mu.Unlock()
+		return nil
+	}
+	r.stopping = true
+	in.mu.Unlock()
+	m.logf(id)("Stopping container " + ContainerName(id))
+	err := m.removeContainer(r)
+	in.mu.Lock()
+	if in.run == r {
+		in.status.State = process.StateStopped
+		in.status.HealthOK = false
+		in.status.Error = ""
+		if err != nil {
+			in.status.Error = err.Error()
+		}
+	}
+	in.mu.Unlock()
+	return err
+}
+
+// Restart stops and starts an instance.
+func (m *Manager) Restart(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	if err := m.Stop(inst.ID); err != nil {
+		return err
+	}
+	return m.Start(ctx, inst, p, gpus)
+}
+
+// ChangeImage pulls newImage, then restarts the instance on it. When the
+// pull fails the running container is left alone. The caller stores the
+// image and PrevImage.
+func (m *Manager) ChangeImage(ctx context.Context, inst Instance, newImage string, p Placement, gpus []monitor.GPUInfo) error {
+	if err := EnsureImage(ctx, m.eng, newImage, m.logf(inst.ID)); err != nil {
+		return err
+	}
+	inst.Image = newImage
+	return m.Restart(ctx, inst, p, gpus)
+}
+
+// Reload writes the instance's config and asks the running server to
+// read it again (POST /admin/reload). The caller uses it when only model
+// entries or other reloadable keys changed; see the plan's Phase 08.
+func (m *Manager) Reload(ctx context.Context, inst Instance, p Placement) error {
+	config, err := p.Config(inst)
+	if err != nil {
+		return err
+	}
+	if err := SaveConfig(p.DataDir, inst.ID, config); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL(inst, p)+"/admin/reload", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
+	resp, err := m.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("reload Radiance: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("Radiance refused the reload (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	writeServed(p.DataDir, inst.ID, ConfigHash(config))
+	m.logf(inst.ID)("Reloaded the config")
+	return nil
+}
+
+// Adopt runs once at startup. A running container whose instance still
+// exists with the same config, image and GPUs is taken back as it is, so
+// its models stay loaded; every other labelled container is stopped and
+// removed.
+func (m *Manager) Adopt(ctx context.Context, insts []Instance, p Placement, gpus []monitor.GPUInfo) error {
+	list, err := m.eng.List(ctx, LabelInstance)
+	if err != nil {
+		return err
+	}
+	byID := map[string]Instance{}
+	for _, inst := range insts {
+		byID[inst.ID] = inst
+	}
+	for _, c := range list {
+		id := c.Labels[LabelInstance]
+		inst, ok := byID[id]
+		reason := ""
+		switch {
+		case !ok:
+			reason = "instance deleted"
+		case c.State != "running":
+			reason = "stopped container"
+		default:
+			reason = m.adoptMismatch(inst, c.Labels, p, gpus)
+		}
+		if reason == "" && m.adopt(ctx, inst, c.ID, p) == nil {
+			continue
+		}
+		if reason == "" {
+			reason = "cannot attach"
+		}
+		slog.Info("Removing Radiance container", "container", c.Name, "reason", reason)
+		if ok {
+			m.logf(id)("Removing container " + c.Name + ": " + reason)
+		}
+		if err := m.eng.Stop(ctx, c.ID, stopTimeout); err != nil && !strings.Contains(err.Error(), "not running") {
+			slog.Warn("Stop Radiance container", "container", c.Name, "error", err)
+		}
+		if err := m.eng.Remove(ctx, c.ID, true); err != nil {
+			slog.Warn("Remove Radiance container", "container", c.Name, "error", err)
+		}
+	}
+	return nil
+}
+
+// adoptMismatch says why a running container does not match its
+// instance, or "" when it does.
+func (m *Manager) adoptMismatch(inst Instance, labels map[string]string, p Placement, gpus []monitor.GPUInfo) string {
+	spec, _, err := BuildSpec(inst, p, gpus)
+	if err != nil {
+		return "cannot build its spec: " + err.Error()
+	}
+	served := readServed(p.DataDir, inst.ID)
+	if served == "" {
+		served = labels[LabelConfig]
+	}
+	switch {
+	case labels[LabelImage] != spec.Labels[LabelImage]:
+		return "image changed"
+	case labels[LabelGPUs] != spec.Labels[LabelGPUs]:
+		return "GPUs changed"
+	case served != spec.Labels[LabelConfig]:
+		return "config changed"
+	}
+	return ""
+}
+
+// adopt attaches to a running container of inst.
+func (m *Manager) adopt(ctx context.Context, inst Instance, cid string, p Placement) error {
+	info, err := m.eng.Inspect(ctx, cid)
+	if err != nil {
+		return err
+	}
+	in := m.instance(inst.ID)
+	r := &run{inst: inst, containerID: info.ID}
+	in.mu.Lock()
+	in.run = r
+	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: info.StartedAt}, ContainerID: info.ID}
+	in.mu.Unlock()
+	m.logf(inst.ID)("Adopted running container " + ContainerName(inst.ID))
+	m.watch(in, r, p, info.StartedAt)
+	return nil
+}
+
+// StopAll stops every Radiance container in parallel, tracked or not.
+// Only switching Radiance off calls it: toolchest's own shutdown leaves
+// the containers running so Adopt can take them back.
+func (m *Manager) StopAll(ctx context.Context) error {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.insts))
+	for id := range m.insts {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	errs := make([]error, len(ids))
+	for i, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = m.Stop(id)
+		}()
+	}
+	wg.Wait()
+	// Containers no instance tracks (left from an earlier run).
+	if list, err := m.eng.List(ctx, LabelInstance); err == nil {
+		for _, c := range list {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m.eng.Stop(ctx, c.ID, stopTimeout)
+				m.eng.Remove(ctx, c.ID, true)
+			}()
+		}
+		wg.Wait()
+	} else {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// writeServed records the hash of the config the instance's container
+// serves.
+func writeServed(dataDir, id, hash string) {
+	if err := atomicfile.WriteMode(filepath.Join(ConfigDir(dataDir, id), servedFile), []byte(hash+"\n"), 0o644); err != nil {
+		slog.Warn("Write Radiance served config hash", "instance", id, "error", err)
+	}
+}
+
+func readServed(dataDir, id string) string {
+	b, err := os.ReadFile(filepath.Join(ConfigDir(dataDir, id), servedFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}

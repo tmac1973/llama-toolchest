@@ -260,7 +260,7 @@ func TestCreateBody(t *testing.T) {
 		Cmd: []string{"--config", "/data/radiance/rad0/radiance.yaml"}, Env: []string{"RADIANCE_API_KEY=k"},
 		Labels: map[string]string{"llama-toolchest.instance": "rad0"}, Init: true,
 		NetworkMode: "llama-toolchest-radiance", Devices: []string{"/dev/kfd", "/dev/dri"},
-		GroupAdd: []string{"keep-groups"}, SecurityOpt: []string{"label=disable"}, MemlockUnlimited: true,
+		GroupAdd: []string{"105", "39"}, Annotations: map[string]string{"run.oci.keep_original_groups": "1"}, SecurityOpt: []string{"label=disable"}, MemlockUnlimited: true,
 		Mounts: []Mount{
 			{Type: "bind", Source: "/home/tim/llm", Target: "/data/models", ReadOnly: true},
 			{Type: "volume", Source: "llama-toolchest-data", Target: "/data/radiance/rad0", ReadOnly: true, Subpath: "radiance/rad0"},
@@ -283,7 +283,8 @@ func TestCreateBody(t *testing.T) {
 		`{"ReadOnly":true,"Source":"/home/tim/llm","Target":"/data/models","Type":"bind"}`,
 		`"NetworkMode":"llama-toolchest-radiance"`,
 		`"PathInContainer":"/dev/kfd"`,
-		`"GroupAdd":["keep-groups"]`,
+		`"GroupAdd":["105","39"]`,
+		`"Annotations":{"run.oci.keep_original_groups":"1"}`,
 		`"StopTimeout":60`,
 		`"Init":true`,
 	} {

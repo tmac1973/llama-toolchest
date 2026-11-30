@@ -24,5 +24,9 @@ services:
     environment:
       LLAMA_TOOLCHEST_ENGINE_SOCKET: /run/llama-toolchest/engine.sock
       LLAMA_TOOLCHEST_CONTAINER_NAME: llama-toolchest
+      # The host's GPU groups, which Radiance containers get on Docker and
+      # rootful Podman (rootless Podman passes the user's own groups).
+      HOST_RENDER_GID: ${HOST_RENDER_GID:-}
+      HOST_VIDEO_GID: ${HOST_VIDEO_GID:-}
     security_opt:
       - label=disable

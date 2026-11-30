@@ -1099,6 +1099,9 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=${XDG_RUNTIME_DIR}/podman/podman.sock" "$(gre
 Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/run/llama-toolchest/engine.sock
 Environment=LLAMA_TOOLCHEST_CONTAINER_NAME=llama-toolchest" \
         "$(generate_quadlet_app | grep -E 'engine.sock|CONTAINER_NAME')"
+    HOST_RENDER_GID=105 HOST_VIDEO_GID=39
+    check_eq "radiance podman: Quadlet GPU groups" "Environment=HOST_RENDER_GID=105
+Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=HOST_')"
     check_eq "radiance podman: socket already up, no systemctl" "" "$(cat "$calls")"
 
     # The choice survives a rebuild through .env.
