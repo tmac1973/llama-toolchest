@@ -78,7 +78,7 @@ func (r *rocmBackend) collectROCmSMI() ([]GPUInfo, error) {
 
 	// KFD-ordered device dirs: position N belongs to the GPU
 	// llama-server addresses as ROCm<N>.
-	dirs := listAMDGPUDirs()
+	dirs, ids := listAMDGPUDirs()
 	byBDF := kfdIndexByBDF(dirs)
 	seen := make(map[int]bool)
 
@@ -142,6 +142,10 @@ func (r *rocmBackend) collectROCmSMI() ([]GPUInfo, error) {
 			}
 		}
 
+		if gpu.Index < len(ids) {
+			gpu.UniqueID = ids[gpu.Index]
+		}
+
 		// Get GPU name from sysfs
 		gpu.Name = readGPUNameSysfs(gpu.Index)
 		tagROCmGPU(&gpu)
@@ -175,7 +179,8 @@ func checkKFDCoverage(rows, kfdGPUs int) error {
 }
 
 // listAMDGPUDirs returns the sysfs device directories of AMD GPUs in
-// KFD topology order — the order rocminfo and llama-server's HIP
+// KFD topology order, and beside each its unique ID ("" when KFD gives
+// none, and for every GPU when the card glob fallback is used) — the order rocminfo and llama-server's HIP
 // runtime enumerate in. (rocm-smi does NOT share it: its rows are
 // sorted by PCI bus address, which is why collectROCmSMI matches rows
 // by that address instead of by position or label.) Shared by
@@ -189,60 +194,79 @@ func checkKFDCoverage(rows, kfdGPUs int) error {
 // and would have mismatched the per-model --device indices llama-server
 // resolves. KFD ordering keeps every index consumer aligned; the card
 // glob remains as a fallback for kernels without KFD topology.
-func listAMDGPUDirs() []string {
-	if dirs := listAMDGPUDirsKFD(); len(dirs) > 0 {
-		return dirs
+func listAMDGPUDirs() (dirs, uniqueIDs []string) {
+	if dirs, ids := listAMDGPUDirsKFD(); len(dirs) > 0 {
+		return dirs, ids
 	}
 	cards, _ := filepath.Glob("/sys/class/drm/card[0-9]*/device/vendor")
-	var dirs []string
 	for _, vendorFile := range cards {
 		vendor, _ := os.ReadFile(vendorFile)
 		if strings.TrimSpace(string(vendor)) != "0x1002" {
 			continue
 		}
 		dirs = append(dirs, filepath.Dir(vendorFile))
+		uniqueIDs = append(uniqueIDs, "")
 	}
-	return dirs
+	return dirs, uniqueIDs
 }
 
 // listAMDGPUDirsKFD enumerates GPU nodes from /sys/class/kfd, mapping
-// each node's drm_render_minor to its device directory. CPU agents
-// carry gfx_target_version 0 and are skipped.
-func listAMDGPUDirsKFD() []string {
+// each node's drm_render_minor to its device directory, with the node's
+// unique ID. CPU agents carry gfx_target_version 0 and are skipped.
+func listAMDGPUDirsKFD() (dirs, uniqueIDs []string) {
 	nodes, _ := filepath.Glob("/sys/class/kfd/kfd/topology/nodes/*/properties")
 	// Glob order is lexical ("10" before "2"); sort by numeric node id.
 	sort.Slice(nodes, func(i, j int) bool {
 		return kfdNodeID(nodes[i]) < kfdNodeID(nodes[j])
 	})
-	var dirs []string
 	for _, propsPath := range nodes {
 		data, err := os.ReadFile(propsPath)
 		if err != nil {
 			continue
 		}
-		gfx, minor := 0, -1
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) != 2 {
-				continue
-			}
-			switch fields[0] {
-			case "gfx_target_version":
-				gfx, _ = strconv.Atoi(fields[1])
-			case "drm_render_minor":
-				minor, _ = strconv.Atoi(fields[1])
-			}
-		}
-		if gfx == 0 || minor <= 0 {
+		node := parseKFDProperties(string(data))
+		if node.gfx == 0 || node.minor <= 0 {
 			continue
 		}
-		dir := fmt.Sprintf("/sys/class/drm/renderD%d/device", minor)
+		dir := fmt.Sprintf("/sys/class/drm/renderD%d/device", node.minor)
 		if vendor, err := os.ReadFile(filepath.Join(dir, "vendor")); err == nil &&
 			strings.TrimSpace(string(vendor)) == "0x1002" {
 			dirs = append(dirs, dir)
+			uniqueIDs = append(uniqueIDs, node.uniqueID)
 		}
 	}
-	return dirs
+	return dirs, uniqueIDs
+}
+
+// kfdNode is what toolchest reads from one KFD topology node.
+type kfdNode struct {
+	gfx, minor int
+	// uniqueID is the GPU's unique ID as 16 lower-case hex digits, the
+	// form ROCr prints after "GPU-" (rocminfo's Uuid); "" when the node
+	// has none (unique_id 0, as integrated GPUs report).
+	uniqueID string
+}
+
+// parseKFDProperties reads a KFD topology node's properties file.
+func parseKFDProperties(data string) kfdNode {
+	node := kfdNode{minor: -1}
+	for _, line := range strings.Split(data, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		switch fields[0] {
+		case "gfx_target_version":
+			node.gfx, _ = strconv.Atoi(fields[1])
+		case "drm_render_minor":
+			node.minor, _ = strconv.Atoi(fields[1])
+		case "unique_id":
+			if id, err := strconv.ParseUint(fields[1], 10, 64); err == nil && id != 0 {
+				node.uniqueID = fmt.Sprintf("%016x", id)
+			}
+		}
+	}
+	return node
 }
 
 // kfdNodeID extracts the numeric node id from a topology properties path.
@@ -254,8 +278,9 @@ func kfdNodeID(propsPath string) int {
 func (r *rocmBackend) collectSysfs() ([]GPUInfo, error) {
 	var gpus []GPUInfo
 
-	for idx, deviceDir := range listAMDGPUDirs() {
-		gpu := GPUInfo{Index: idx}
+	dirs, ids := listAMDGPUDirs()
+	for idx, deviceDir := range dirs {
+		gpu := GPUInfo{Index: idx, UniqueID: ids[idx]}
 
 		// GPU utilization
 		if data, err := os.ReadFile(filepath.Join(deviceDir, "gpu_busy_percent")); err == nil {

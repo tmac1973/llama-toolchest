@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/broadcast"
@@ -32,8 +33,12 @@ type GPUInfo struct {
 	HasFan     bool   `json:"has_fan,omitempty"`
 	FanPercent int    `json:"fan_percent,omitempty"`
 	FanRPM     int    `json:"fan_rpm,omitempty"`
-	Arch       string `json:"arch,omitempty"`    // gfx target (ROCm only)
-	IsIGPU     bool   `json:"is_igpu,omitempty"` // integrated GPU (APU)
+	Arch       string `json:"arch,omitempty"` // gfx target (ROCm only)
+	// UniqueID is an AMD GPU's unique ID from the KFD topology, as 16
+	// lower-case hex digits ("076bfd618766e98c"); "" when the GPU has
+	// none (integrated GPUs) and on other vendors. ROCrDevice uses it.
+	UniqueID string `json:"unique_id,omitempty"`
+	IsIGPU   bool   `json:"is_igpu,omitempty"` // integrated GPU (APU)
 	// SharesRAM says the GPU's memory is the machine's RAM (Apple
 	// Silicon): what a model keeps on the GPU is not free for the parts
 	// it keeps in system memory.
@@ -41,6 +46,16 @@ type GPUInfo struct {
 	// PCIe is the card's link to the CPU, nil when it is not known or
 	// the GPU is integrated.
 	PCIe *PCIeLink `json:"pcie,omitempty"`
+}
+
+// ROCrDevice names the GPU for ROCR_VISIBLE_DEVICES: "GPU-<unique ID>"
+// when it has one, which names the card whatever order ROCr lists the
+// GPUs in, otherwise its index.
+func (g GPUInfo) ROCrDevice() string {
+	if g.UniqueID != "" {
+		return "GPU-" + g.UniqueID
+	}
+	return strconv.Itoa(g.Index)
 }
 
 // PCIeLink is what a card's connection to the CPU can carry: the
