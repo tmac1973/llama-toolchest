@@ -59,6 +59,10 @@ type videoJobRequest struct {
 	Audio          bool           `json:"audio,omitempty"`
 	AudioSeconds   float64        `json:"audio_seconds,omitempty"`
 	Extra          map[string]any `json:"extra,omitempty"`
+	// KeepLatent, ContinueFrom and OverlapFrames: see gen_video_continue.go.
+	KeepLatent    bool   `json:"keep_latent,omitempty"`
+	ContinueFrom  string `json:"continue_from,omitempty"`
+	OverlapFrames int    `json:"overlap_frames,omitempty"`
 }
 
 // videoJobVideo is a finished job's video.
@@ -71,6 +75,12 @@ type videoJobVideo struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	Bytes    int64  `json:"bytes"`
+	// Kept says the job kept its latent, so it can be continued. For a
+	// continuation, the video is the joined video so far and SegmentURL
+	// gives its new part alone.
+	Kept          bool   `json:"kept,omitempty"`
+	SegmentURL    string `json:"segment_url,omitempty"`
+	SegmentFrames int    `json:"segment_frames,omitempty"`
 }
 
 // videoJob is one video request.
@@ -84,25 +94,32 @@ type videoJob struct {
 	// Not shown to clients.
 	vid  vidGenRequest // dropped once sent
 	path string
+	// A kept or continuing job: what it needs to run (dropped when it
+	// ends), and its clip, latent and new part (gen_video_continue.go).
+	cont                  *videoContinue
+	clip, latent, segment string
 	// done is closed when the job has finished, for the waiting route.
 	done chan struct{}
 }
 
 func (j videoJob) state() jobState {
-	var files []string
-	if j.path != "" {
-		files = []string{j.path}
-	}
-	return j.jobState(files)
+	files := nonEmpty(j.path, j.clip, j.latent, j.segment)
+	return j.jobState(append(files, j.cont.files()...))
 }
 
 // videoJobPrivate is the part of a video job its record keeps that clients
 // do not see.
 type videoJobPrivate struct {
-	Path string `json:"path,omitempty"`
+	Path    string   `json:"path,omitempty"`
+	Clip    string   `json:"clip,omitempty"`
+	Latent  string   `json:"latent,omitempty"`
+	Segment string   `json:"segment,omitempty"`
+	Sources []string `json:"sources,omitempty"`
 }
 
-func (j videoJob) private() any { return videoJobPrivate{Path: j.path} }
+func (j videoJob) private() any {
+	return videoJobPrivate{Path: j.path, Clip: j.clip, Latent: j.latent, Segment: j.segment, Sources: j.cont.files()}
+}
 
 func (j videoJob) restored(raw json.RawMessage, now time.Time) (videoJob, error) {
 	var p videoJobPrivate
@@ -111,7 +128,10 @@ func (j videoJob) restored(raw json.RawMessage, now time.Time) (videoJob, error)
 			return j, err
 		}
 	}
-	j.path, j.Progress = p.Path, nil
+	j.path, j.clip, j.latent, j.segment, j.Progress = p.Path, p.Clip, p.Latent, p.Segment, nil
+	// A continuation that had not finished: its links to the source's
+	// files are no longer needed.
+	removeFiles(p.Sources...)
 	j.restore(now)
 	j.done = make(chan struct{})
 	close(j.done)
@@ -145,6 +165,10 @@ type videoInput struct {
 	Audio        string         `json:"audio"`
 	OutputFormat string         `json:"output_format"`
 	Extra        map[string]any `json:"extra"`
+	// KeepLatent, ContinueFrom and OverlapFrames: see gen_video_continue.go.
+	KeepLatent    bool   `json:"keep_latent"`
+	ContinueFrom  string `json:"continue_from"`
+	OverlapFrames *int   `json:"overlap_frames"`
 }
 
 // readVideoInput reads a JSON body or a multipart form with the same field
@@ -166,7 +190,15 @@ func readVideoInput(r *http.Request) (videoInput, *requestError) {
 		}
 		f := r.FormValue
 		in.Model, in.Prompt, in.NegativePrompt, in.Size, in.OutputFormat = f("model"), f("prompt"), f("negative_prompt"), f("size"), f("output_format")
-		for name, dst := range map[string]any{"frames": &in.Frames, "seconds": &in.Seconds, "fps": &in.FPS, "seed": &in.Seed} {
+		in.ContinueFrom = strings.TrimSpace(f("continue_from"))
+		if v := strings.TrimSpace(f("keep_latent")); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return in, badRequest("bad_value", "keep_latent must be true or false")
+			}
+			in.KeepLatent = b
+		}
+		for name, dst := range map[string]any{"frames": &in.Frames, "seconds": &in.Seconds, "fps": &in.FPS, "seed": &in.Seed, "overlap_frames": &in.OverlapFrames} {
 			if v := strings.TrimSpace(f(name)); v != "" {
 				if err := json.Unmarshal([]byte(v), dst); err != nil {
 					return in, badRequest("bad_value", "%s must be a number", name)
@@ -229,12 +261,22 @@ func buildVideoRequest(in videoInput, inst generation.Instance, set generation.M
 	if in.Prompt == "" {
 		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_request", "prompt is required")
 	}
+	// Kept and continued videos are AVI: DGL writes sound only into AVI.
+	continuing := in.KeepLatent || in.ContinueFrom != ""
 	format := in.OutputFormat
-	if format == "" {
+	switch {
+	case format == "" && continuing:
+		format = "avi"
+	case format == "":
 		format = "webm"
 	}
-	if format != "webm" && format != "webp" {
-		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "output_format must be webm or webp")
+	switch {
+	case continuing && format != "avi":
+		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "kept and continued videos are AVI (MJPEG with PCM sound), because sd.cpp cannot write sound into WebM there; send output_format avi or leave it out")
+	case !continuing && format != "webm" && format != "webp":
+		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "output_format must be webm or webp (avi only with keep_latent or continue_from)")
+	case in.OverlapFrames != nil && in.ContinueFrom == "":
+		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "overlap_frames needs continue_from")
 	}
 	if in.Frames != nil && in.Seconds != nil {
 		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "give frames or seconds, not both")
@@ -309,6 +351,19 @@ func buildVideoRequest(in videoInput, inst generation.Instance, set generation.M
 		return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "width and height must be at least 64")
 	}
 
+	if continuing {
+		switch {
+		case !generation.SetCanContinue(set):
+			return videoJobRequest{}, vidGenRequest{}, badRequest("input_not_supported", "%s cannot keep or continue videos", set.Name)
+		case in.EndImage != "":
+			return videoJobRequest{}, vidGenRequest{}, badRequest("input_not_supported", "kept and continued videos cannot end on an image")
+		case in.StartImage != "" && in.ContinueFrom != "":
+			return videoJobRequest{}, vidGenRequest{}, badRequest("bad_value", "a continuation starts from the source's last frames; send no start_image")
+		}
+		// sd-server's LTX recipe rounds down to 1 + 8k frames; the
+		// script's latent_shape would round up.
+		frames = roundContinueFrames(frames)
+	}
 	switch {
 	case in.StartImage == "" && !can(generation.CapText):
 		return videoJobRequest{}, vidGenRequest{}, badRequest("start_image_required", "%s needs a start_image", set.Name)
@@ -343,6 +398,13 @@ func buildVideoRequest(in videoInput, inst generation.Instance, set generation.M
 		Model: in.Model, Prompt: in.Prompt, NegativePrompt: in.NegativePrompt, Size: fmt.Sprintf("%dx%d", w, h),
 		Frames: frames, FPS: fps, Seed: seed, OutputFormat: format,
 		StartImage: in.StartImage != "", EndImage: in.EndImage != "", Extra: in.Extra,
+		KeepLatent: continuing, ContinueFrom: in.ContinueFrom,
+	}
+	if in.ContinueFrom != "" {
+		shown.OverlapFrames = generation.DefaultContinueOverlap
+		if in.OverlapFrames != nil {
+			shown.OverlapFrames = *in.OverlapFrames
+		}
 	}
 	vid := vidGenRequest{
 		Prompt: in.Prompt, NegativePrompt: in.NegativePrompt, Width: w, Height: h, Seed: seed,
@@ -391,7 +453,7 @@ func checkMeasuredSize(inst generation.Instance, set generation.ModelSet, frames
 
 // submitVideoJob queues a video request on the instance's GPU and runs it
 // in the background. It fails at once when the GPU's queue is full.
-func (s *Server) submitVideoJob(inst generation.Instance, req videoJobRequest, vid vidGenRequest) (*videoJob, error) {
+func (s *Server) submitVideoJob(id string, inst generation.Instance, req videoJobRequest, vid vidGenRequest, cont *videoContinue) (*videoJob, error) {
 	ticket, err := s.genQueue.Submit(inst.GPU, inst.ID, generation.KindVideo)
 	if err != nil {
 		return nil, err
@@ -399,10 +461,10 @@ func (s *Server) submitVideoJob(inst generation.Instance, req videoJobRequest, v
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &videoJob{
 		genJob: genJob{
-			ID: newGenJobID(), InstanceID: inst.ID, Status: jobQueued, Phase: imagePhaseQueued,
+			ID: id, InstanceID: inst.ID, Status: jobQueued, Phase: imagePhaseQueued,
 			Submitted: ticket.Info().Submitted, cancel: cancel, ticket: ticket,
 		},
-		Request: req, vid: vid, done: make(chan struct{}),
+		Request: req, vid: vid, cont: cont, done: make(chan struct{}),
 	}
 	if started := ticket.Info().Started; !started.IsZero() {
 		job.Status, job.Phase, job.Started = jobRunning, imagePhaseGenerating, &started
@@ -422,14 +484,17 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 	finish := func(status, errMsg string, video *videoJobVideo, path string) {
 		now := time.Now()
 		var done chan struct{}
+		var sources []string
 		s.genVideoJobs.update(id, func(j *videoJob) {
 			j.vid = vidGenRequest{}
+			sources, j.cont = j.cont.files(), nil
 			if j.CancelRequested && status != jobSucceeded {
 				status, errMsg = jobCancelled, ""
 			}
 			j.Status, j.Phase, j.Error, j.Finished, j.Progress = status, "", errMsg, &now, nil
 			j.Video, j.path, done = video, path, j.done
 		})
+		removeFiles(sources...)
 		if done != nil {
 			close(done)
 		}
@@ -455,11 +520,34 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 	}
 
 	var vid vidGenRequest
+	var req videoJobRequest
+	var cont *videoContinue
 	now := time.Now()
 	s.genVideoJobs.update(id, func(j *videoJob) {
-		vid = j.vid
+		vid, req, cont = j.vid, j.Request, j.cont
 		j.start(imagePhaseGenerating, now)
 	})
+	if cont != nil {
+		res, err := s.runVideoContinue(ctx, id, inst, req, cont)
+		if err != nil {
+			if ctx.Err() != nil {
+				if errors.Is(err, errDGLStillRunning) {
+					slog.Info("stopping the instance to cancel a video job; sd-server did not stop it", "instance", inst.ID, "job", id)
+					if err := s.genMgr.Stop(inst.ID); err != nil {
+						slog.Warn("could not stop the instance after a cancelled video job", "instance", inst.ID, "error", err)
+					}
+				}
+				finish(jobCancelled, "", nil, "")
+				return
+			}
+			finish(jobFailed, s.continueError(err, inst), nil, "")
+			return
+		}
+		s.recordLastVideo(inst, res.video.Frames, res.video.Width, res.video.Height, continueInputs(req), now)
+		s.genVideoJobs.update(id, func(j *videoJob) { j.clip, j.latent, j.segment = res.clip, res.latent, res.segment })
+		finish(jobSucceeded, "", res.video, res.joined)
+		return
+	}
 	base := inst.BaseURL()
 	res, err := runVidGen(ctx, base, vid, func(p vidProgress) {
 		s.genVideoJobs.update(id, func(j *videoJob) { j.Progress = &p })
@@ -495,15 +583,33 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 	if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil {
 		width, height = set.MadeSize(width, height)
 	}
-	last := generation.LastVideo{Frames: res.Frames, Width: width, Height: height, Inputs: videoInputs(vid),
-		Seconds: int(time.Since(now).Round(time.Second).Seconds()), At: time.Now()}
-	if err := s.gen.EditInstance(inst.ID, func(i *generation.Instance) { i.LastVideo = last }); err != nil {
-		slog.Warn("failed to record the video's time on its instance", "instance", inst.ID, "error", err)
-	}
+	s.recordLastVideo(inst, res.Frames, width, height, videoInputs(vid), now)
 	finish(jobSucceeded, "", &videoJobVideo{
 		URL: "/v1/videos/jobs/" + id + "/video", MimeType: res.MimeType, Format: format,
 		Frames: res.Frames, FPS: res.FPS, Width: width, Height: height, Bytes: int64(len(res.Data)),
 	}, path)
+}
+
+// recordLastVideo notes a finished video and how long it took on its
+// instance, for the instance row.
+func (s *Server) recordLastVideo(inst generation.Instance, frames, width, height int, inputs string, started time.Time) {
+	last := generation.LastVideo{Frames: frames, Width: width, Height: height, Inputs: inputs,
+		Seconds: int(time.Since(started).Round(time.Second).Seconds()), At: time.Now()}
+	if err := s.gen.EditInstance(inst.ID, func(i *generation.Instance) { i.LastVideo = last }); err != nil {
+		slog.Warn("failed to record the video's time on its instance", "instance", inst.ID, "error", err)
+	}
+}
+
+// continueInputs names what a kept or continuing video was made from.
+func continueInputs(req videoJobRequest) string {
+	switch {
+	case req.ContinueFrom != "":
+		return "a continued video"
+	case req.StartImage:
+		return "a start image (kept)"
+	default:
+		return "text (kept)"
+	}
 }
 
 // videoInputs names what a video was made from, for the instance row.
@@ -568,8 +674,17 @@ func (s *Server) createVideoJob(w http.ResponseWriter, r *http.Request) (*videoJ
 		writeRequestError(w, verr)
 		return nil, false
 	}
-	job, err := s.submitVideoJob(inst, req, vid)
+	id := newGenJobID()
+	var cont *videoContinue
+	if req.KeepLatent {
+		if cont, verr = s.prepareContinue(id, in, inst, req); verr != nil {
+			writeRequestError(w, verr)
+			return nil, false
+		}
+	}
+	job, err := s.submitVideoJob(id, inst, req, vid, cont)
 	if err != nil {
+		removeFiles(cont.files()...)
 		writeQueueError(w, err)
 		return nil, false
 	}
@@ -632,6 +747,20 @@ func (s *Server) handleVideoJobVideo(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", j.Video.MimeType)
 	http.ServeFile(w, r, j.path)
+}
+
+// handleVideoJobSegment serves a continuation's new part alone.
+func (s *Server) handleVideoJobSegment(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.videoJobRoutes().jobOr404(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	if j.Status != jobSucceeded || j.Video == nil || j.segment == "" {
+		writeOpenAIError(w, http.StatusConflict, "not_ready", "the job is "+j.Status+", or it is not a continuation")
+		return
+	}
+	w.Header().Set("Content-Type", "video/x-msvideo")
+	http.ServeFile(w, r, j.segment)
 }
 
 func (s *Server) handleVideoJobList(w http.ResponseWriter, r *http.Request) {

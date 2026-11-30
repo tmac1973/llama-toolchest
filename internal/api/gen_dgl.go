@@ -38,6 +38,9 @@ type dglProgress struct {
 	Completed *int   `json:"completed"`
 	Total     *int   `json:"total"`
 	ElapsedMS int64  `json:"stage_elapsed_ms"`
+	// Pass numbers the script's sampling calls; every report carries the
+	// latest (sd.cpp GenerationProgress).
+	Pass int `json:"pass"`
 }
 
 // dglResult is what toolchest's upscale scripts return: the shape of the
@@ -169,7 +172,7 @@ func runDGLScript(ctx context.Context, base, source string, onProgress func(dglP
 
 func sameProgress(a, b dglProgress) bool {
 	eq := func(x, y *int) bool { return (x == nil && y == nil) || (x != nil && y != nil && *x == *y) }
-	return a.Stage == b.Stage && a.Detail == b.Detail && eq(a.Completed, b.Completed) && eq(a.Total, b.Total)
+	return a.Stage == b.Stage && a.Detail == b.Detail && a.Pass == b.Pass && eq(a.Completed, b.Completed) && eq(a.Total, b.Total)
 }
 
 // cancelDGL asks sd-server to cancel job id, whose route is jobURL, after

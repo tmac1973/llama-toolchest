@@ -984,6 +984,32 @@ paths:
         "409":
           $ref: "#/components/responses/NotReady"
 
+  /v1/videos/jobs/{id}/segment:
+    get:
+      tags: [Video]
+      operationId: getVideoJobSegment
+      summary: Download a continuation's new part
+      description: |
+        A continuation's own new frames and sound, without the source's
+        video and without the held frames. For clients that join the clips
+        themselves; the job's video is already the joined video so far.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: The new part, as MJPEG AVI with PCM sound. Range requests are supported.
+          content:
+            video/x-msvideo:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+        "409":
+          $ref: "#/components/responses/NotReady"
+
   /v1/videos/upscale/jobs:
     post:
       tags: [Video]
@@ -2326,9 +2352,37 @@ components:
             copy -c:a libopus -shortest out.webm`).
         output_format:
           type: string
-          enum: [webm, webp]
+          enum: [webm, webp, avi]
           default: webm
-          description: "`webm` has a sound track when the set makes sound; `webp` is an animated WebP, always silent."
+          description: |
+            `webm` has a sound track when the set makes sound; `webp` is an
+            animated WebP, always silent. `avi` (MJPEG with PCM sound) is
+            for kept and continued videos only, and their default: they are
+            made by a DGL script, and DGL can only write sound into AVI.
+        keep_latent:
+          type: boolean
+          default: false
+          description: |
+            Keep the job's final latent, so a later job can continue it
+            (`continue_from`). Needs a set with the `continue` capability.
+            The job runs toolchest's own script instead of sd-server's video
+            route, returns AVI, and cannot end on an image. Its frame count
+            is rounded down to 1 + 8k.
+        continue_from:
+          type: string
+          description: |
+            The ID of a finished job that kept its latent (`video.kept`).
+            This job holds that video's last `overlap_frames` frames and its
+            sound for the same time, makes the rest, and keeps its own
+            latent. It must use the same model, size and fps; it takes no
+            start image. Its video is the joined video so far;
+            `video.segment_url` gives the new part alone. Describe the held
+            part in the prompt too: start a spoken line with the words the
+            last video ends on, or they are cut off.
+        overlap_frames:
+          type: integer
+          default: 25
+          description: With `continue_from`, how many of the source's last frames to hold. 1 + 8k (1, 9, 17, 25, 33, …), fewer than `frames`.
         extra:
           type: object
           additionalProperties: true
@@ -2336,6 +2390,7 @@ components:
             Passed to sd-server's own video request as it is, for settings
             such as `sample_params` (steps, guidance). It cannot set the
             fields above, nor `lora` on sets that have their own LoRAs.
+            Not used by kept and continued videos.
 
     VUpscaleJob:
       allOf:
@@ -2438,6 +2493,12 @@ components:
                   type: integer
                 total_steps:
                   type: integer
+                stage:
+                  type: string
+                  description: Kept and continued videos only, as their script reports it.
+                detail:
+                  type: string
+                  description: Kept and continued videos only.
             cancel_requested:
               type: boolean
               description: True after a DELETE, until the job has stopped.
@@ -2472,6 +2533,13 @@ components:
                   description: The audio's length, to 0.1 s.
                 extra:
                   type: object
+                keep_latent:
+                  type: boolean
+                  description: True for a kept job and for a continuation.
+                continue_from:
+                  type: string
+                overlap_frames:
+                  type: integer
             video:
               type: object
               description: Only on `succeeded` jobs.
@@ -2496,6 +2564,16 @@ components:
                   description: The height made, rounded up the same way.
                 bytes:
                   type: integer
+                kept:
+                  type: boolean
+                  description: The job kept its latent, so `continue_from` can continue it.
+                segment_url:
+                  type: string
+                  description: A continuation's new part alone (`GET /v1/videos/jobs/{id}/segment`). `frames` counts the whole joined video.
+                  examples: [/v1/videos/jobs/9b1e0a12b4d5e6f7/segment]
+                segment_frames:
+                  type: integer
+                  description: The new part's frame count.
 
     MusicTaskType:
       type: string

@@ -1148,6 +1148,7 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/videos/jobs", s.handleVideoJobList)
 		r.Get("/videos/jobs/{id}", s.handleVideoJobGet)
 		r.Get("/videos/jobs/{id}/video", s.handleVideoJobVideo)
+		r.Get("/videos/jobs/{id}/segment", s.handleVideoJobSegment)
 		r.Delete("/videos/jobs/{id}", s.handleVideoJobDelete)
 		r.Post("/videos/generations", s.handleVideoGenerate)
 		r.Post("/videos/upscale/jobs", s.handleVUpscaleJobCreate)
