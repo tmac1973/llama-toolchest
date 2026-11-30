@@ -128,3 +128,83 @@ func listModels(t *testing.T, base, key string) {
 		t.Errorf("unexpected /v1/models answer")
 	}
 }
+
+// TestLiveNoGPU runs everything before the GPU against a real engine: the
+// placement from toolchest's own container, the network, the mount plan,
+// the image pull, --check with a good and a bad config, and creating
+// (not starting) the server container from the real spec. It needs no
+// AMD GPU, so it also runs on Docker hosts with other GPUs. Run it in a
+// container that has the engine socket and a /data volume, named by
+// LLAMA_TOOLCHEST_CONTAINER_NAME:
+//
+//	RADIANCE_LIVE_IMAGE=stilldeadcode/radiance:2.4.1 RADIANCE_LIVE_NOGPU=1 ./radiance-live -test.run LiveNoGPU -test.v
+func TestLiveNoGPU(t *testing.T) {
+	image := liveEnv(t, "RADIANCE_LIVE_IMAGE")
+	liveEnv(t, "RADIANCE_LIVE_NOGPU")
+	dataDir, modelsDir := "/data", "/data/models"
+	ctx := context.Background()
+	eng, err := containerapi.Discover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewContainerPlacement(ctx, eng, dataDir, modelsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("placement: engine %s %s (subpath %v), self %s, keep-groups %v, groups %v",
+		p.Engine.Engine, p.Engine.Version, p.Engine.SupportsSubpath, p.SelfName, p.KeepGroups, p.GroupAdd)
+	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inst := Instance{ID: "livenogpu", GPUs: []int{0}, Image: image, APIKey: newAPIKey(),
+		Models: []ModelEntry{{Name: "livenogpu-model", File: "o--r/none.rad", TP: 1, MaxModelLen: 8192}}}
+	t.Cleanup(func() {
+		eng.Remove(context.Background(), ContainerName(inst.ID), true)
+		eng.Remove(context.Background(), checkContainerName(inst.ID), true)
+		os.RemoveAll(ConfigDir(dataDir, inst.ID))
+	})
+
+	m := NewManager(eng)
+	if err := m.PrepareNetwork(ctx, p.SelfName); err != nil {
+		t.Fatalf("network: %v", err)
+	}
+	self, _, err := eng.Self(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("self networks: %v", self.Networks)
+	mounts, err := PlanMounts(p.Self, p.Engine, dataDir, modelsDir, inst.ID)
+	if err != nil {
+		t.Fatalf("mounts: %v", err)
+	}
+	for _, mt := range mounts {
+		t.Logf("mount %s %s subpath %q -> %s ro=%v", mt.Type, mt.Source, mt.Subpath, mt.Target, mt.ReadOnly)
+	}
+	if err := m.Check(ctx, inst, p); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	bad := inst
+	bad.ExtraYAML = "bogus-key: 1\n"
+	if err := m.Check(ctx, bad, p); err == nil {
+		t.Error("check accepted an unknown key")
+	} else {
+		t.Logf("bad config refused: %v", err)
+	}
+
+	spec, config, err := BuildSpec(inst, p, []monitor.GPUInfo{{Index: 0, UniqueID: "00000000000000aa"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveConfig(dataDir, inst.ID, config); err != nil {
+		t.Fatal(err)
+	}
+	cid, err := eng.Create(ctx, spec)
+	if err != nil {
+		t.Fatalf("create the server container: %v", err)
+	}
+	ci, err := eng.Inspect(ctx, cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("server container %s created: network %s %v, %d mounts", ci.Name, ci.NetworkMode, ci.Networks, len(ci.Mounts))
+}

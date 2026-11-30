@@ -2,7 +2,7 @@
 
 An external endpoint is an OpenAI-compatible server that llama-toolchest does not run. You give it a base URL, an optional API key, and the model names that go to it. A request to llama-toolchest that names one of those models goes to that server unchanged. Clients keep one address and one API key, and the endpoint's models show in `/v1/models` next to your other models.
 
-The first use is [Radiance](https://codeberg.org/StillDeadcode/radiance), an inference server for AMD GPUs. Radiance reads its own `.rad` model files, not GGUF. On an R9700 it runs Inkling 2 Mini about 3 to 8 times faster than llama.cpp. You start the Radiance container yourself, for example with one of the compose files upstream ships, and add it here as an endpoint. Any other server that speaks the OpenAI API works the same way, on this machine or on another one.
+The first use is [Radiance](https://codeberg.org/StillDeadcode/radiance), an inference server for AMD GPUs. Radiance reads its own `.rad` model files, not GGUF. On an R9700 it runs Inkling 2 Mini about 3 to 8 times faster than llama.cpp. You start the Radiance container yourself, for example with one of the compose files upstream ships, and add it here as an endpoint. Any other server that speaks the OpenAI API works the same way, on this machine or on another one. To let toolchest start and stop Radiance for you instead, on whole GPUs it reserves, use [Radiance instances](radiance.md).
 
 ## Add an endpoint { #add }
 
