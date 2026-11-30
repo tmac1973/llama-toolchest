@@ -948,8 +948,16 @@ prompt_gen_ports() {
     settle_gen_ports
 }
 
-# is_socket reports whether a path is a unix socket. Tests replace it.
-is_socket() { [[ -S "$1" ]]; }
+# is_socket reports whether a path is a unix socket that an engine
+# answers on. A socket file alone is not enough: stopping podman.socket
+# leaves its file behind with nothing listening. With curl, the engine's
+# /_ping must answer; without it, the file is taken as it is. Tests
+# replace it.
+is_socket() {
+    [[ -S "$1" ]] || return 1
+    need_cmd curl || return 0
+    curl -s -m 3 --unix-socket "$1" -o /dev/null http://localhost/_ping
+}
 
 # detect_engine_socket finds the API socket of the container engine
 # setup.sh uses (CONTAINER_CMD), and starts Podman's socket unit when it is
