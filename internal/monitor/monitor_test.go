@@ -29,3 +29,12 @@ func TestSubscriberGetsTheLatestSnapshot(t *testing.T) {
 		t.Error("a new subscriber got nothing until the next poll")
 	}
 }
+
+func TestROCrDevice(t *testing.T) {
+	if got := (GPUInfo{Index: 0, UniqueID: "076bfd618766e98c"}).ROCrDevice(); got != "GPU-076bfd618766e98c" {
+		t.Errorf("with an ID: %q", got)
+	}
+	if got := (GPUInfo{Index: 1}).ROCrDevice(); got != "1" {
+		t.Errorf("without an ID: %q", got)
+	}
+}

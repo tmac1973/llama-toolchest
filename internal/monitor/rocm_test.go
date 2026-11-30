@@ -249,3 +249,27 @@ func TestCheckKFDCoverage(t *testing.T) {
 		t.Error("a GPU missing from rocm-smi: got nil, want an error")
 	}
 }
+
+// parseKFDProperties reads the fields toolchest uses from a KFD node.
+// The unique IDs are asmodean's two R9700s, which rocminfo prints as
+// GPU-076bfd618766e98c and GPU-a15e10f258889315: 16 hex digits,
+// zero-padded. An integrated GPU reports unique_id 0, which is no ID.
+func TestParseKFDProperties(t *testing.T) {
+	cases := []struct {
+		props string
+		want  kfdNode
+	}{
+		{"cpu_cores_count 16\ngfx_target_version 0\nlocation_id 0\n", kfdNode{minor: -1}},
+		{"gfx_target_version 120001\ndrm_render_minor 128\nlocation_id 4352\nunique_id 534799576098859404\n",
+			kfdNode{gfx: 120001, minor: 128, uniqueID: "076bfd618766e98c"}},
+		{"gfx_target_version 120001\ndrm_render_minor 129\nunique_id 11627749920970674965\n",
+			kfdNode{gfx: 120001, minor: 129, uniqueID: "a15e10f258889315"}},
+		{"gfx_target_version 100306\ndrm_render_minor 130\nunique_id 0\n", kfdNode{gfx: 100306, minor: 130}},
+		{"gfx_target_version 110000\ndrm_render_minor 131\nunique_id garbage\n", kfdNode{gfx: 110000, minor: 131}},
+	}
+	for _, c := range cases {
+		if got := parseKFDProperties(c.props); got != c.want {
+			t.Errorf("parseKFDProperties(%q) = %+v, want %+v", c.props, got, c.want)
+		}
+	}
+}
