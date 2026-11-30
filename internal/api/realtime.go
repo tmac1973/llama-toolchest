@@ -54,7 +54,9 @@ func realtimeSubprotocolKey(r *http.Request) (string, bool) {
 // same room checks, and the session counts as one request for the model
 // until either side closes it, so a generation job does not unload the
 // model during a call. The API key subprotocol is removed before the
-// request goes on, so the key does not reach llama-server.
+// request goes on, so the key does not reach llama-server. A model routed
+// to an external endpoint or a Radiance instance has its session sent
+// there instead.
 func (s *Server) realtimeHandler(proxy http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if protos := websocketProtocols(r.Header); len(protos) > 0 {
@@ -66,7 +68,19 @@ func (s *Server) realtimeHandler(proxy http.Handler) http.HandlerFunc {
 				r.Header.Set("Sec-WebSocket-Protocol", strings.Join(kept, ", "))
 			}
 		}
-		if model := r.URL.Query().Get("model"); model != "" {
+		model := r.URL.Query().Get("model")
+		// A name routed to an external endpoint or a Radiance instance:
+		// the session goes there, with that upstream's key.
+		if u, ok := s.routeTarget(model); ok {
+			w, x := s.beginTraffic(w, r)
+			defer x.end()
+			s.serveUpstreamStream(w, r, u, model, "realtime session: not shown", x, func(resp *http.Response) error {
+				acceptRealtimeProtocol(resp)
+				return nil
+			})
+			return
+		}
+		if model != "" {
 			body, _ := json.Marshal(map[string]string{"model": model})
 			end, ok := s.loadForProxy(w, r, body)
 			if !ok {

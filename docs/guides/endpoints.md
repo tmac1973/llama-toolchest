@@ -23,7 +23,12 @@ The card then shows whether the endpoint answers, and the state of each model na
 - The client's API key for toolchest is never passed on. The endpoint gets its own key as `Authorization: Bearer …`, or no key.
 - If the endpoint does not answer, the client gets HTTP 502 with the reason.
 - Requests to every other model name go to the router as before.
-- Image routes (`/v1/images/*`), multipart forms (audio transcription), video jobs and `/v1/realtime` do not go to endpoints yet.
+- The media routes go there too when their model is one of the endpoint's names:
+    - image generation and edits (`/v1/images/generations`, `/v1/images/edits`), JSON or multipart;
+    - multipart forms such as audio transcription (`/v1/audio/transcriptions`), sent on byte for byte;
+    - OpenAI-style video jobs at `/v1/videos` (see [Video jobs at /v1/videos](../api.md#upstream-videos));
+    - realtime sessions at `/v1/realtime` (the WebSocket goes to the endpoint with its key).
+- Toolchest's own image, video and music job routes (`/v1/images/jobs`, `/v1/videos/jobs`, `/v1/music/jobs`) stay with the generation backends.
 
 ## Model list and state { #models }
 

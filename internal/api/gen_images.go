@@ -182,6 +182,9 @@ func (s *Server) editRefusal(inst generation.Instance, images int) *requestError
 // picks the sd-server instance for the request's model, waits its turn in
 // that GPU's queue, and forwards the request unchanged.
 func (s *Server) handleGenImages(w http.ResponseWriter, r *http.Request) {
+	if s.serveImagesUpstream(w, r) {
+		return
+	}
 	var check func(generation.Instance, string, []byte) *requestError
 	if strings.HasSuffix(r.URL.Path, "/edits") {
 		check = func(inst generation.Instance, contentType string, body []byte) *requestError {
@@ -196,6 +199,39 @@ func (s *Server) handleGenImages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.serveGenSync(w, r, generation.KindSD, r.URL.Path, check)
+}
+
+// serveImagesUpstream sends an image request whose model is routed to an
+// external endpoint or a Radiance instance there, with the body
+// unchanged, and reports whether it did. Otherwise the body is put back
+// for the generation backends.
+func (s *Server) serveImagesUpstream(w http.ResponseWriter, r *http.Request) bool {
+	if !s.hasEndpoints() && !s.radianceEnabled() {
+		return false
+	}
+	body, rerr := readImageBody(r)
+	if rerr != nil {
+		writeRequestError(w, rerr)
+		return true
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	model, err := requestModel(r.Header.Get("Content-Type"), body)
+	if err != nil {
+		return false // the generation path gives the error
+	}
+	u, ok := s.routeTarget(model)
+	if !ok {
+		return false
+	}
+	w, x := s.beginTraffic(w, r)
+	defer x.end()
+	if isMultipartType(r.Header.Get("Content-Type")) {
+		r.ContentLength = int64(len(body))
+		s.serveUpstreamStream(w, r, u, model, "multipart form: not shown", x, nil)
+		return true
+	}
+	s.serveUpstream(w, r, u, body, x)
+	return true
 }
 
 // serveGenSync is a synchronous sd-server route: it picks the instance of

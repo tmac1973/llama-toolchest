@@ -118,6 +118,10 @@ jq -n --rawfile img <(base64 -w0 fox.png) '{model: "real-esrgan-x4plus", image: 
 curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_image=@photo.png
 ```
 
+### Video jobs at /v1/videos { #upstream-videos }
+
+`POST /v1/videos` is OpenAI's video job route. It works for models of [Radiance instances](guides/radiance.md) and [external endpoints](guides/endpoints.md): toolchest sends the request there and remembers which one holds the job ID it answers with. `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content` and `DELETE /v1/videos/{id}` then go to the same place. Toolchest keeps these IDs in memory, up to 1,000 of them for 24 hours, and forgets them when it restarts; an unknown ID answers `404` (`job_not_found`). A model that belongs to neither answers `404` (`model_not_found`): the generation backends' video jobs are at `/v1/videos/jobs`.
+
 **Transparent backgrounds with Ming-Image**{ #ming-transparent } need both: a prompt that starts with `RGBA, 4-channel, transparent background.`, and a fully transparent start image of the output size at strength 0.9, in an `<sd_cpp_extra_args>` block. With 0.1 (`ming-image`), 84–89% of pixels came back clear; with 0.2 (`ming-image-0.2`), about 94%, with cleaner edges:
 
 ```json
