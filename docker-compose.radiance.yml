@@ -1,0 +1,28 @@
+# Optional override: let llama-toolchest start Radiance containers (#746).
+# Used automatically by setup.sh when LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 is in
+# .env (the "Let llama-toolchest start Radiance containers?" question, or
+# --radiance-socket).
+#
+# It mounts the container engine's API socket into llama-toolchest. With a
+# rootful Docker or Podman, whoever controls that socket controls this
+# machine: llama-toolchest gets root access to the host. With rootless
+# Podman it controls only your user's containers, which is safer.
+#
+# label=disable turns SELinux labels off for the llama-toolchest container
+# only: SELinux otherwise keeps a container from connecting to the socket.
+# Radiance containers keep their labels unless an instance allows io_uring.
+#
+# Manual usage (LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST is the host's socket:
+# $XDG_RUNTIME_DIR/podman/podman.sock, /run/podman/podman.sock or
+# /var/run/docker.sock):
+#   LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=/run/user/1000/podman/podman.sock \
+#     docker compose -f docker-compose.rocm.yml -f docker-compose.radiance.yml up -d
+services:
+  llama-toolchest:
+    volumes:
+      - ${LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST:?set LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST to the engine socket}:/run/llama-toolchest/engine.sock
+    environment:
+      LLAMA_TOOLCHEST_ENGINE_SOCKET: /run/llama-toolchest/engine.sock
+      LLAMA_TOOLCHEST_CONTAINER_NAME: llama-toolchest
+    security_opt:
+      - label=disable

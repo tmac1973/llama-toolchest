@@ -50,6 +50,20 @@ GEN_PORT_START_EXPLICIT="${GEN_PORT_START_EXPLICIT:-false}"
 readonly SECURE_GEN_APP_PORT_START=18081
 readonly SECURE_GEN_DEBUG_INF_PORT=18080
 
+# Radiance (#746): llama-toolchest starts Radiance containers through the
+# container engine's API socket, mounted into its own container by
+# docker-compose.radiance.yml. Opt-in (ROCm installs only), because the
+# socket of a rootful engine gives full control of the machine. Stored in
+# .env as LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 and the host socket path as
+# LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST.
+case "${RADIANCE_SOCKET:-}" in
+    1|true|yes) RADIANCE_SOCKET=true;  RADIANCE_SOCKET_EXPLICIT=true ;;
+    0|false|no) RADIANCE_SOCKET=false; RADIANCE_SOCKET_EXPLICIT=true ;;
+    *)          RADIANCE_SOCKET=false; RADIANCE_SOCKET_EXPLICIT=false ;;
+esac
+ENGINE_SOCKET_HOST=""   # host path of the engine socket
+ENGINE_ROOTLESS=false   # the engine runs as this user (rootless Podman or Docker)
+
 CONTAINER_CMD=""        # docker or podman
 COMPOSE_CMD=""          # "docker compose" or "podman-compose" or "podman compose"
 CONTAINER_VERSION=""
@@ -934,6 +948,83 @@ prompt_gen_ports() {
     settle_gen_ports
 }
 
+# is_socket reports whether a path is a unix socket. Tests replace it.
+is_socket() { [[ -S "$1" ]]; }
+
+# detect_engine_socket finds the API socket of the container engine
+# setup.sh uses (CONTAINER_CMD), and starts Podman's socket unit when it is
+# not running: the user unit for rootless Podman, the system unit (sudo)
+# for rootful Podman. Sets ENGINE_SOCKET_HOST and ENGINE_ROOTLESS; returns
+# non-zero when no socket can be found.
+detect_engine_socket() {
+    ENGINE_SOCKET_HOST="" ENGINE_ROOTLESS=false
+    if [[ "$CONTAINER_CMD" == "podman" ]]; then
+        if [[ $EUID -ne 0 ]]; then
+            ENGINE_ROOTLESS=true
+            ENGINE_SOCKET_HOST="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
+            if ! is_socket "$ENGINE_SOCKET_HOST"; then
+                log "Starting Podman's API socket for your user (podman.socket)..."
+                systemctl --user enable --now podman.socket >/dev/null 2>&1 || true
+            fi
+        else
+            ENGINE_SOCKET_HOST="/run/podman/podman.sock"
+            if ! is_socket "$ENGINE_SOCKET_HOST"; then
+                log "Starting Podman's API socket (podman.socket)..."
+                run_sudo systemctl enable --now podman.socket >/dev/null 2>&1 || true
+            fi
+        fi
+    else
+        ENGINE_SOCKET_HOST="/var/run/docker.sock"
+        # Rootless Docker names its socket in DOCKER_HOST.
+        if [[ "${DOCKER_HOST:-}" == unix://* ]]; then
+            ENGINE_SOCKET_HOST="${DOCKER_HOST#unix://}"
+            ENGINE_ROOTLESS=true
+        fi
+    fi
+    is_socket "$ENGINE_SOCKET_HOST"
+}
+
+# prompt_radiance_socket asks whether llama-toolchest may start Radiance
+# containers, which mounts the engine's socket into its container. ROCm
+# installs only (Radiance runs on AMD GPUs). The default is no; on a re-run
+# the saved choice is the default.
+prompt_radiance_socket() {
+    if [[ "$GPU_VENDOR" != "rocm" ]]; then
+        [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance runs only on AMD GPUs, so it is not set up on a ${GPU_VENDOR} install."
+        RADIANCE_SOCKET=false
+        return 0
+    fi
+    if [[ "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
+        detect_engine_socket || true
+        echo ""
+        echo -e "${BOLD}Radiance${NC}"
+        echo ""
+        echo "  llama-toolchest can start Radiance, an inference server for AMD"
+        echo "  GPUs, in containers of its own. For that it needs the container"
+        echo "  engine's socket mounted into its container."
+        if [[ "$ENGINE_ROOTLESS" == true ]]; then
+            echo "  This engine is rootless: the socket controls only your user's"
+            echo "  containers."
+        else
+            echo "  This engine runs as root: the socket gives llama-toolchest full"
+            echo "  control of this machine (root). Rootless Podman is safer for this."
+        fi
+        echo ""
+        local def=no
+        [[ "$RADIANCE_SOCKET" == true ]] && def=yes
+        if prompt_confirm "Let llama-toolchest start Radiance containers?" "$def"; then
+            RADIANCE_SOCKET=true
+        else
+            RADIANCE_SOCKET=false
+        fi
+    fi
+    [[ "$RADIANCE_SOCKET" == true ]] || return 0
+    detect_engine_socket || fatal "No ${CONTAINER_CMD} API socket found at ${ENGINE_SOCKET_HOST}. Start it (podman: systemctl --user enable --now podman.socket), or run again with --no-radiance-socket."
+    if [[ "$ENGINE_ROOTLESS" != true ]]; then
+        warn "llama-toolchest gets the socket of a rootful ${CONTAINER_CMD}: that is root access to this machine."
+    fi
+}
+
 # preflight_port_check aborts BEFORE the (slow) image build if any host port the
 # new stack needs is occupied by something we don't manage — e.g. a host-mode
 # llama-toolchest running directly on the machine. Our own containers are
@@ -1222,6 +1313,15 @@ load_env_ports() {
         val="$(grep '^LLAMA_TOOLCHEST_GEN_PORT_COUNT=' "$env_file" 2>/dev/null | cut -d= -f2)" || true
         [[ -n "$val" ]] && GEN_PORT_COUNT="$val" || true
     fi
+
+    # Whether llama-toolchest may start Radiance containers, and the host
+    # socket it gets. An explicit flag or env var this run wins.
+    if [[ "$RADIANCE_SOCKET_EXPLICIT" != true ]]; then
+        val="$(grep '^LLAMA_TOOLCHEST_RADIANCE_SOCKET=' "$env_file" 2>/dev/null | cut -d= -f2)" || true
+        [[ "$val" == "1" ]] && RADIANCE_SOCKET=true || true
+        val="$(grep '^LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=' "$env_file" 2>/dev/null | cut -d= -f2-)" || true
+        [[ -n "$val" ]] && ENGINE_SOCKET_HOST="$val" || true
+    fi
 }
 
 # Legacy rename: copy contents of pre-rebrand 'llamactl-data' Docker volume
@@ -1386,6 +1486,10 @@ compose_cmd() {
         cmd+=" -f docker-compose.gen-ports.yml"
         [[ "$SECURE" == true ]] && cmd+=" -f docker-compose.secure-gen-ports.yml"
     fi
+    # Mount the container engine's socket for Radiance (opt-in).
+    if [[ "$RADIANCE_SOCKET" == true ]]; then
+        cmd+=" -f docker-compose.radiance.yml"
+    fi
     echo "$cmd"
 }
 
@@ -1461,6 +1565,14 @@ write_env_file() {
                 echo "CADDY_GEN_PORT_START=${GEN_PUBLIC_PORT_START}"
                 echo "CADDY_GEN_PORT_END=$(gen_port_end "$GEN_PUBLIC_PORT_START")"
             fi
+        } >> "$env_file"
+    fi
+
+    # The engine socket for Radiance, read by docker-compose.radiance.yml.
+    if [[ "$RADIANCE_SOCKET" == true ]]; then
+        {
+            echo "LLAMA_TOOLCHEST_RADIANCE_SOCKET=1"
+            echo "LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=${ENGINE_SOCKET_HOST}"
         } >> "$env_file"
     fi
 
@@ -2442,6 +2554,11 @@ if [[ "$GEN_PORTS" == true ]]; then
     fi
     echo "Environment=LLAMA_TOOLCHEST_GEN_PORTS=1"
     echo "Environment=LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=${GEN_PUBLIC_PORT_START}"
+fi
+if [[ "$RADIANCE_SOCKET" == true ]]; then
+    echo "Volume=${ENGINE_SOCKET_HOST}:/run/llama-toolchest/engine.sock"
+    echo "Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/run/llama-toolchest/engine.sock"
+    echo "Environment=LLAMA_TOOLCHEST_CONTAINER_NAME=llama-toolchest"
 fi)
 ${net_args}
 ${ext_url_arg}
@@ -3001,6 +3118,15 @@ Generation backends (container install):
                            --gen-ports. In secure mode these are Caddy's
                            ports, each behind the admin login.
 
+Radiance (container install, AMD GPUs):
+  --radiance-socket / --no-radiance-socket   Let llama-toolchest start
+                           Radiance containers (or not), by mounting the
+                           container engine's socket into its container.
+                           With rootful Docker or Podman that is root access
+                           to this machine; rootless Podman is safer. Without
+                           either flag, `install` asks; the default is no.
+                           Also valid with `rebuild` and `quick`.
+
 Non-interactive:
   -y, --yes                Skip confirmation prompts; required when stdin is
                            not a TTY. Combine with the flags above (and
@@ -3073,6 +3199,7 @@ Environment variables:
   ASSUME_YES=1                  Same as --yes
   SECURE=1                      Same as --secure
   GEN_PORTS=1                   Same as --gen-ports
+  RADIANCE_SOCKET=1|0           Same as --radiance-socket / --no-radiance-socket
   GEN_PORT_START=<port>         Same as --gen-port-start
   AUTH_PASS=…                   Admin password for a scripted secure install
                                 (hashed during install; keeps it off argv)
@@ -3174,6 +3301,8 @@ main() {
             --gen-port-count)   GEN_PORT_COUNT="$(require_value "$1" "${2:-}")"; GEN_PORT_COUNT_EXPLICIT=true; shift ;;
             --gen-port-count=*) GEN_PORT_COUNT="${1#*=}"; GEN_PORT_COUNT_EXPLICIT=true ;;
             --gen-ports)    GEN_PORTS=true;  GEN_PORTS_EXPLICIT=true ;;
+            --radiance-socket)    RADIANCE_SOCKET=true;  RADIANCE_SOCKET_EXPLICIT=true ;;
+            --no-radiance-socket) RADIANCE_SOCKET=false; RADIANCE_SOCKET_EXPLICIT=true ;;
             --no-gen-ports) GEN_PORTS=false; GEN_PORTS_EXPLICIT=true ;;
             --gen-port-start)   GEN_PUBLIC_PORT_START="$(require_value "$1" "${2:-}")"; GEN_PORT_START_EXPLICIT=true; GEN_PORTS=true; GEN_PORTS_EXPLICIT=true; shift ;;
             --gen-port-start=*) GEN_PUBLIC_PORT_START="${1#*=}"; GEN_PORT_START_EXPLICIT=true; GEN_PORTS=true; GEN_PORTS_EXPLICIT=true ;;
@@ -3210,6 +3339,16 @@ main() {
     if [[ "$GEN_PORTS_EXPLICIT" == true && "$command" != "install" ]]; then
         err "--gen-ports / --no-gen-ports / --gen-port-start are only valid with the 'install' command"
         exit 1
+    fi
+    # The socket choice is saved in .env, which these commands write.
+    if [[ "$RADIANCE_SOCKET_EXPLICIT" == true ]]; then
+        case "$command" in
+            install|rebuild|quick) ;;
+            *)
+                err "--radiance-socket / --no-radiance-socket are only valid with the 'install', 'rebuild' or 'quick' command"
+                exit 1
+                ;;
+        esac
     fi
 
     # ── Validate command ──
@@ -3469,6 +3608,7 @@ main() {
         quick)
             log "Quick rebuild (cached)..."
             label_for_build_mount "${INSTALL_PACKAGE:-}"
+            [[ "$RADIANCE_SOCKET_EXPLICIT" == true ]] && prompt_radiance_socket
             container_quick_rebuild
             ok "llama-toolchest is running"
             echo ""
@@ -3540,6 +3680,9 @@ main() {
     if [[ "$command" == "install" ]]; then
         configure_secure
         [[ "$SECURE" == true ]] || prompt_gen_ports
+        prompt_radiance_socket
+    elif [[ "$RADIANCE_SOCKET_EXPLICIT" == true ]]; then
+        prompt_radiance_socket
     fi
 
     # ── Install prerequisites if needed ──
