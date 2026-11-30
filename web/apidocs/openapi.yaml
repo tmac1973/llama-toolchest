@@ -2394,8 +2394,10 @@ components:
             latent. It must use the same model, size and fps; it takes no
             start image. Its video is the joined video so far;
             `video.segment_url` gives the new part alone. Describe the held
-            part in the prompt too: start a spoken line with the words the
-            last video ends on, or they are cut off.
+            part in the prompt too: a spoken line must start with exactly
+            the words spoken in the held part (the last `overlap_frames` of
+            the source). With fewer, the new speech starts mid-sentence;
+            with more, those words are said twice.
         overlap_frames:
           type: integer
           default: 25

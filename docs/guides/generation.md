@@ -70,9 +70,23 @@ curl $BASE/v1/videos/jobs/91ab…/video -o walk.avi       # both clips, joined
 curl $BASE/v1/videos/jobs/91ab…/segment -o walk-2.avi   # the new part alone
 ```
 
-**Describe the held second in the prompt too.** The model plans the whole clip, held part included. If the continuation's prompt starts a new sentence, the model puts its first words in the held second, where they are thrown away, and the new sound starts in the middle of the sentence. Start a spoken line with the words the last clip ends on, as above. Keep the new speech short enough for the new part. In one of our tries the speech after the join felt rushed.
+### Prompts for a continuation { #continue-prompts }
 
-What to know:
+The model plans the whole clip from the prompt, held second included, and it can hear the held sound. So a continuation's prompt has to describe the held second as well as what comes after it, and a spoken line has to start with **exactly the words spoken in the held second: no fewer, and no more.**
+
+- **Too few words.** If the prompt starts a new sentence while the held second still has speech in it, the model plans the start of that sentence for the held second. The held sound replaces it, so the new speech starts in the middle of a sentence ("…my pocket when I sat down").
+- **Too many words.** If the quoted words were spoken before the held second, the held sound doesn't have them, and the model says them after the join. You hear them twice ("…by the gate. By the gate. I will look there first").
+
+The example above works because the first clip runs out of time on "dark": its last second is "…before it gets dark", so that is where the second prompt starts. The held second is the last `overlap_frames` frames (25 frames, about 1 s at 24 fps) of the clip being continued.
+
+What helps:
+
+- **Know what the held second says.** Listen to the last second of the clip, or run it through speech-to-text. If you wrote the line yourself and it runs to the very end of the clip, its last few words are usually it.
+- **End a clip in silence** if you can. Give it a short line, or end the prompt with a pause ("…he stops and looks around"). When the held second has no speech, the continuation's prompt needs no quote from it: start the new line fresh.
+- **Keep the new speech short enough for the new part.** A 4 s clip with a 1 s hold has about 3 s for new speech. In one of our tries the speech after the join felt rushed.
+- If you can't tell what the held second says, describe it without quoting ("He finishes his sentence, then says: '…'"). The model then makes up the end of the sentence, but it doesn't repeat or cut words.
+
+### What to know { #continue-limits }
 
 - **The result** of a continuation is the whole video so far, with a 20 ms sound crossfade at each join. `video.segment_url` gives the new part alone, for tools that join clips themselves.
 - **AVI only.** These jobs are made by a DGL script, and DGL writes sound only into AVI (MJPEG with PCM). `output_format` defaults to `avi`; `webm` and `webp` are refused.
