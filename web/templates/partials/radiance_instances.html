@@ -72,12 +72,13 @@
                         <th>Model</th>
                         <th title="resident: serving. parked: kept in host memory or on disk, quick to bring back. cold: not loaded; the first request loads it.">State</th>
                         <th title="GPU memory the model holds on each of its GPUs.">VRAM per GPU</th>
+                        <th title="The context set for the model, and the most its KV cache held at its last load. Edit the instance to use that.">Context</th>
                         <th title="Requests being answered now.">In flight</th>
                         <th title="Requests waiting for the model.">Waiting</th>
                     </tr></thead>
                     <tbody>
                     {{- range .Fleet}}
-                        <tr><td>{{.ID}}</td><td>{{.State}}{{with .Doing}} <small>({{.}})</small>{{end}}</td><td>{{if .ChargeBytes}}{{printf "%.1f" .VRAMGiB}} GiB{{else}}–{{end}}</td><td>{{.InFlight}}</td><td>{{.Waiting}}</td></tr>
+                        <tr><td>{{.ID}}</td><td>{{.State}}{{with .Doing}} <small>({{.}})</small>{{end}}</td><td>{{if .ChargeBytes}}{{printf "%.1f" .VRAMGiB}} GiB{{else}}–{{end}}</td><td>{{if .Context}}{{.ContextShort}}{{else}}default{{end}}{{if .TooLong}} <small style="color:var(--pico-del-color);" title="Prompts longer than what the cache holds are refused. Edit the instance and press Use in the model's row.">only {{.FitsShort}} fits</small>{{else if .Fits}} <small style="color:var(--pico-muted-color);">fits {{if .FitsAtLeast}}at least {{end}}{{.FitsShort}}</small>{{end}}</td><td>{{.InFlight}}</td><td>{{.Waiting}}</td></tr>
                     {{- end}}
                     </tbody>
                 </table>
@@ -190,8 +191,16 @@
                 {{- range $v.TPChoices}}<option value="{{.}}"{{if eq . $e.TP}} selected{{end}}>{{.}}</option>{{end}}
             </select>
         </label>
-        <label title="The context in tokens. Empty: Radiance's default.">Max model length
-            <input type="number" name="model_max_len" min="1" value="{{if $e.MaxModelLen}}{{$e.MaxModelLen}}{{end}}" placeholder="default">
+        <label title="The longest prompt and reply together, in K tokens: 256 is 256K (262,144 tokens). Empty: the model's trained context.">Context (K tokens)
+            <input type="text" inputmode="decimal" name="model_context_k" value="{{$e.ContextK}}" placeholder="e.g. 64" class="radiance-context">
+            {{- if $e.Fits}}
+            <small>{{if $e.FitsAtLeast}}At least {{$e.FitsK}}K fits{{else}}Fits up to {{$e.FitsK}}K{{end}}, as measured at the model's last load.{{if $e.FitsAtLeast}} The cache stopped at max-num-seqs sequences of this context: set a larger context and load the model again to see the most.{{end}}
+                <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;" data-k="{{$e.FitsK}}"
+                        title="Set the context to the most the model's KV cache held at its last load."
+                        onclick="const i = this.closest('label').querySelector('.radiance-context'); i.value = this.dataset.k; i.dispatchEvent(new Event('change', {bubbles: true}));">Use {{$e.FitsK}}K</button></small>
+            {{- else}}
+            <small>Load the model once to see the most that fits.</small>
+            {{- end}}
         </label>
     </div>
     <details>

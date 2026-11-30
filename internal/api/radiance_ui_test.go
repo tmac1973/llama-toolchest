@@ -24,7 +24,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
-// fakeRadiance answers /v1/models, /admin/fleet and
+// fakeRadiance answers /v1/models, /admin/fleet, /metrics and
 // /admin/reload with the key "remote-key", and records the requests.
 type fakeRadiance struct {
 	srv *httptest.Server
@@ -48,6 +48,10 @@ func newFakeRadiance(t *testing.T) *fakeRadiance {
 				{"id":"minicpm","state":"cold","in_flight":0,"waiting":0}]}`)
 		case "/v1/models":
 			fmt.Fprint(w, `{"data":[{"id":"inkling","state":"resident"},{"id":"minicpm","state":"cold"}]}`)
+		case "/metrics":
+			fmt.Fprint(w, "# HELP radiance:kv_cache_max_tokens Tokens of context the KV cache holds.\n"+
+				"radiance:kv_cache_max_tokens{model_name=\"inkling\",engine=\"0\"} 412160\n"+
+				"vllm:num_requests_running{model_name=\"inkling\",engine=\"0\"} 2\n")
 		default:
 			fmt.Fprint(w, `{}`)
 		}
@@ -106,7 +110,7 @@ func radianceForm(tag string, gpus ...string) url.Values {
 	return url.Values{
 		"id": {"main"}, "gpu": gpus, "image_tag": {tag}, "image_other": {""},
 		"model_name": {"inkling", "minicpm"}, "model_file": {"o--r/inkling.rad", "o--r/minicpm.rad"},
-		"model_file_other": {"", ""}, "model_tp": {"1", "1"}, "model_max_len": {"65536", ""},
+		"model_file_other": {"", ""}, "model_tp": {"1", "1"}, "model_context_k": {"64", ""},
 		"model_yaml": {"", ""}, "model_starter": {"", ""},
 	}
 }
@@ -157,7 +161,7 @@ func TestRadianceSectionStates(t *testing.T) {
 func TestRadianceTableWithFleet(t *testing.T) {
 	s, _, _ := radianceUIServer(t)
 	inst := radiance.Instance{ID: "main", GPUs: []int{0, 1}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
-		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 2}}}
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 2, MaxModelLen: 524288}}}
 	if _, err := s.radiance.Add(inst); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +170,8 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 	waitRadianceState(t, s, "main", process.StateRunning)
 	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
-	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<"} {
+	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<",
+		"512K", "only 402K fits"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("table lacks %q:\n%s", want, body)
 		}
@@ -199,6 +204,28 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
 	if !strings.Contains(form, `value="0" class="radiance-gpu" onchange="radianceLimitTP()" checked>`) || strings.Contains(form, "remote-key") {
 		t.Errorf("edit form:\n%s", form)
+	}
+	// The context is in K, with the measured fit and its Use button.
+	for _, want := range []string{`name="model_context_k" value="512"`, "Fits up to 402K", `data-k="402"`, "Use 402K"} {
+		if !strings.Contains(form, want) {
+			t.Errorf("edit form lacks %q", want)
+		}
+	}
+	// The dialog warns about a context larger than the fit, and not
+	// about one within it.
+	edit := url.Values{"id": {"main"}, "gpu": {"0", "1"}, "model_name": {"inkling"}, "model_file": {"o--r/inkling.rad"},
+		"model_tp": {"2"}, "model_context_k": {"512"}}
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); !strings.Contains(body, "a context of 512K is more than the 402K") {
+		t.Errorf("no context warning:\n%s", body)
+	}
+	edit["model_context_k"] = []string{"402"}
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); strings.Contains(body, "a context of") {
+		t.Errorf("context warning within the fit:\n%s", body)
+	}
+	// Other settings can change what fits, so the fit is not shown.
+	edit["model_tp"] = []string{"1"}
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); strings.Contains(body, "a context of") {
+		t.Errorf("context warning for other settings:\n%s", body)
 	}
 	s.radianceMgr.Stop("main")
 }

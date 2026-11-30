@@ -69,12 +69,25 @@ If toolchest cannot reach the container engine, the section says why and how to 
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
 - **Start with llama-toolchest**.
-- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the maximum context, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet has a **Download** button; the row shows the progress and picks the file when it is done. You cannot save an instance while one of its files is still downloading.
+- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the [context](#context) in K tokens, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet has a **Download** button; the row shows the progress and picks the file when it is done. You cannot save an instance while one of its files is still downloading.
 - **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `defaults` and so on. toolchest writes `server` and `cards` itself.
 
-The dialog also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), and when an instance has several GPUs but every model has `tp: 1`.
+The dialog also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), when an instance has several GPUs but every model has `tp: 1`, and when a model's context is more than its KV cache [held at its last load](#context).
 
 When you save, toolchest pulls the image if it does not have it yet (the dialog shows the progress), then runs `radiance --check` on the new config in a short-lived container. If Radiance refuses the config, the dialog stays open with Radiance's own message, and nothing is saved.
+
+### Context { #context }
+
+A model's **Context** is the longest prompt and reply together, entered in K tokens: `256` is 256K, 262,144 tokens. Decimals work, so `195.3125` is the 200,000 tokens of the Qwen3.8-27B starter. Radiance's `max-model-len` gets the number of tokens. Leave it empty for the model's trained context, Radiance's default.
+
+How much context fits depends on the GPU memory left for the KV cache once the weights are loaded: the GPUs, `tp`, `kv-cache-dtype` and the other YAML. Radiance works that out when it loads the model and reports it. Each time the Server page shows a running instance, toolchest reads that number for every loaded model and remembers it until toolchest restarts:
+
+- the model table under the instance shows the context set and what fits, in red when the context is more than what fits;
+- in the Edit dialog, the model's row says **Fits up to …K**, and **Use** puts that number in the field.
+
+To find the most a model can take, set a large context, save, send the model one request so it loads, then open **Edit** and press **Use**. Radiance never makes the cache larger than `max-num-seqs` sequences of the context set, so when the cache reached that size the dialog says **At least …K fits**: set a larger context and load the model again. The number is only shown while the model's settings and the instance's GPUs and YAML are the same as when it was measured. For a model with experts (MoE), the whole of it is only free while the experts give back their share of the cache, so a request that long runs slower.
+
+A context larger than what fits does not stop Radiance: it starts and serves, but refuses a prompt longer than its cache, and stops a reply that grows past it.
 
 Saving a running instance applies the change:
 

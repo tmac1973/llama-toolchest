@@ -180,6 +180,8 @@ type Server struct {
 	radianceSaves radianceSaveJobs
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
+	// radianceFits are the KV cache sizes seen in running instances.
+	radianceFits radianceFits
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).
 	upstreamVideos upstreamVideoJobs

@@ -77,7 +77,21 @@ type radianceFleetModel struct {
 	Waiting  int    `json:"waiting"`
 	// ChargeBytes is the VRAM it holds on each of its cards.
 	ChargeBytes int64 `json:"charge_bytes_per_card"`
+	// Context is the entry's context in tokens (0: Radiance's default);
+	// Fits is the most its KV cache held at its last load (0: not seen).
+	Context int64 `json:"-"`
+	Fits    int64 `json:"-"`
+	// FitsAtLeast: the cache reached its max-num-seqs bound, so more
+	// may fit.
+	FitsAtLeast bool `json:"-"`
 }
+
+// ContextShort and FitsShort are Context and Fits as "256K".
+func (m radianceFleetModel) ContextShort() string { return contextKShort(m.Context) }
+func (m radianceFleetModel) FitsShort() string    { return contextKShort(m.Fits) }
+
+// TooLong reports whether the context is more than the cache holds.
+func (m radianceFleetModel) TooLong() bool { return m.Fits > 0 && m.Context > m.Fits }
 
 // VRAMGiB is ChargeBytes in GiB.
 func (m radianceFleetModel) VRAMGiB() float64 { return float64(m.ChargeBytes) / (1 << 30) }
@@ -112,6 +126,18 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 		row.ImageLabel, row.UpdateTag = radianceImageInfo(inst.Image, tags)
 		if row.Status.State == process.StateRunning {
 			row.Fleet, row.FleetErr = s.radianceFleet(ctx, inst)
+			if row.FleetErr == "" {
+				s.radianceReadFits(ctx, inst)
+			}
+			for i := range row.Fleet {
+				for _, m := range inst.Models {
+					if m.Name == row.Fleet[i].ID {
+						row.Fleet[i].Context = int64(m.MaxModelLen)
+						row.Fleet[i].Fits = s.radianceFits.get(inst, m)
+						row.Fleet[i].FitsAtLeast = radianceFitCapped(m, row.Fleet[i].Fits)
+					}
+				}
+			}
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -257,7 +283,18 @@ type radianceGPUChoice struct {
 type radianceEntryView struct {
 	radiance.ModelEntry
 	FileKnown bool
+	// Fits is the most context the entry's KV cache held at its last
+	// load with these settings; 0 when not seen. FitsAtLeast: more may
+	// fit (radianceFitCapped).
+	Fits        int64
+	FitsAtLeast bool
 }
+
+// ContextK is the context field's value: K tokens, "" for the default.
+func (e radianceEntryView) ContextK() string { return contextK(int64(e.MaxModelLen)) }
+
+// FitsK is Fits in whole K tokens, rounded down: what Use puts in.
+func (e radianceEntryView) FitsK() int64 { return e.Fits / 1024 }
 
 // radianceStarterView is a starter with whether its file is there.
 type radianceStarterView struct {
@@ -315,7 +352,8 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	}
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
-		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File)})
+		fit := s.radianceFits.get(inst, m)
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit, FitsAtLeast: radianceFitCapped(m, fit)})
 	}
 	for _, st := range radiance.Starters() {
 		v.Starters = append(v.Starters, radianceStarterView{Starter: st, Downloaded: v.hasFile(st.Entry.File)})
@@ -417,13 +455,11 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 			continue // an empty row
 		}
 		m.TP, _ = strconv.Atoi(field("model_tp", i))
-		if raw := field("model_max_len", i); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil {
-				return inst, fmt.Errorf("model %s: max model length %q is not a number", m.Name, raw)
-			}
-			m.MaxModelLen = n
+		n, err := parseContextK(field("model_context_k", i))
+		if err != nil {
+			return inst, fmt.Errorf("model %s: %w", m.Name, err)
 		}
+		m.MaxModelLen = n
 		inst.Models = append(inst.Models, m)
 	}
 	return inst, nil
@@ -689,17 +725,20 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 	if len(inst.GPUs) > 1 && len(inst.Models) > 0 && !slices.ContainsFunc(inst.Models, func(m radiance.ModelEntry) bool { return m.TP > 1 }) {
 		out = append(out, "Each model uses only one of the GPUs. Set tp to use more.")
 	}
-	return out
+	return append(out, s.radianceContextWarnings(inst)...)
 }
 
 // hostPoolMiB is the host-pool-mib value of a model entry's YAML; 0 when
 // it is not set.
-func hostPoolMiB(text string) int {
+func hostPoolMiB(text string) int { return yamlInt(text, "host-pool-mib") }
+
+// yamlInt is a top-level integer of a YAML block; 0 when it is not set.
+func yamlInt(text, key string) int {
 	var m map[string]any
 	if yaml.Unmarshal([]byte(text), &m) != nil {
 		return 0
 	}
-	if n, ok := m["host-pool-mib"].(int); ok {
+	if n, ok := m[key].(int); ok {
 		return n
 	}
 	return 0
