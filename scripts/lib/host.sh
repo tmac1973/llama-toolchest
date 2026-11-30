@@ -1757,7 +1757,14 @@ host_write_unit_override() {
     local need_env=false
     [[ -n "${AMD_GFX_VERSION:-}" ]] && need_env=true
 
-    if [[ "$need_execstart" == false ]] && [[ "$need_env" == false ]]; then
+    # The container engine's socket, when Radiance instances are allowed
+    # (setup.sh's prompt_radiance_socket). The user unit has no sandboxing,
+    # and the system unit runs as root with /run visible, so the socket
+    # path is all the unit needs.
+    local need_socket=false
+    [[ "${RADIANCE_SOCKET:-false}" == true && -n "${ENGINE_SOCKET_HOST:-}" ]] && need_socket=true
+
+    if [[ "$need_execstart" == false ]] && [[ "$need_env" == false ]] && [[ "$need_socket" == false ]]; then
         # Clean up any stale override left from a previous from-source install.
         local stale="$override_dir/override.conf"
         if [[ -f "$stale" ]]; then
@@ -1780,6 +1787,9 @@ host_write_unit_override() {
         if [[ "$need_env" == true ]]; then
             echo "Environment=HSA_OVERRIDE_GFX_VERSION=${AMD_GFX_VERSION}"
         fi
+        if [[ "$need_socket" == true ]]; then
+            echo "Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=${ENGINE_SOCKET_HOST}"
+        fi
     } > "$override_file"
 
     log "Wrote unit override: $override_file"
@@ -1787,6 +1797,15 @@ host_write_unit_override() {
     # the next service_restart re-runs the previously cached ExecStart and
     # ignores our new binary path.
     service_systemctl daemon-reload
+}
+
+# host_unit_engine_socket prints the engine socket the unit override
+# names, and fails when it names none.
+host_unit_engine_socket() {
+    local file; file="$(service_unit_path).d/override.conf"
+    local line
+    line="$(grep '^Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=' "$file" 2>/dev/null)" || return 1
+    echo "${line#Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=}"
 }
 
 host_install() {

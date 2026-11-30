@@ -169,10 +169,15 @@ func (s *Server) forkPortFromForm(r *http.Request, inst *forks.Instance) (int, e
 // instance's own port is always kept, also when the range changed so that
 // it is now outside. On an error it returns the HTTP status to send.
 func (s *Server) portFromForm(r *http.Request, port *int, skipGen, skipFork string) (int, error) {
+	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork))
+}
+
+// pickPort is portFromForm with the asked-for port raw ("" for any) and
+// the ports used by the other instances.
+func (s *Server) pickPort(raw string, port *int, used map[int]string) (int, error) {
 	cfg := s.cfgCopy()
 	start, count := cfg.GenPorts(s.inContainer())
-	used := s.instancePorts(skipGen, skipFork)
-	raw := strings.TrimSpace(r.FormValue("port"))
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		if *port != 0 {
 			return 0, nil

@@ -482,6 +482,19 @@ Environment=HSA_OVERRIDE_GFX_VERSION=10.3.0" "$(cat "$file" 2>/dev/null)"
     check_false "override removed when nothing to record" test -e "$file"
     check_eq "daemon-reload after each change" \
         $'daemon-reload\ndaemon-reload\ndaemon-reload' "$(cat "${TMP_ROOT}/systemctl.log")"
+    check_false "no socket in a missing override" host_unit_engine_socket
+
+    # Radiance allowed: the unit names the engine socket (#746), and a
+    # re-run reads it back as the default.
+    RADIANCE_SOCKET=true ENGINE_SOCKET_HOST=/run/user/1000/podman/podman.sock
+    host_write_unit_override
+    check_eq "override (radiance socket)" \
+        "[Service]
+Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/run/user/1000/podman/podman.sock" "$(cat "$file" 2>/dev/null)"
+    check_eq "socket read back" "/run/user/1000/podman/podman.sock" "$(host_unit_engine_socket)"
+    RADIANCE_SOCKET=false
+    host_write_unit_override
+    check_false "override removed when Radiance is no longer allowed" test -e "$file"
 )
 
 # ─── Migration ───────────────────────────────────────────────────────────────
@@ -901,7 +914,7 @@ gen_setup_env() {
     GEN_PORT_COUNT=8 GEN_PORT_COUNT_EXPLICIT=false GEN_PORT_COUNT_MAX=64
     SECURE_GEN_APP_PORT_START=18081 SECURE_GEN_DEBUG_INF_PORT=18080
     GEN_PORTS=false GEN_PORTS_EXPLICIT=false GEN_PUBLIC_PORT_START=8081 GEN_PORT_START_EXPLICIT=false
-    RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false ENGINE_SOCKET_HOST="" ENGINE_ROOTLESS=false
+    RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false ENGINE_SOCKET_HOST="" ENGINE_ROOTLESS=false INSTALL_MODE=container
     SECURE=false SECURE_EXPLICIT=false INTERACTIVE=false ASSUME_YES=true ROCM_VARIANT_EXPLICIT=true
     LLAMA_TOOLCHEST_PORT=3000 LLAMA_TOOLCHEST_INFERENCE_PORT=8080 LLAMA_TOOLCHEST_MODELS_DIR=""
     GPU_VENDOR=rocm ROCM_VARIANT=stable AMD_GFX_VERSION="" HOST_VIDEO_GID=39 HOST_RENDER_GID=105
@@ -1130,6 +1143,29 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     GPU_VENDOR=cuda RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
     prompt_radiance_socket
     check_eq "radiance: never on CUDA" "false" "$RADIANCE_SOCKET"
+    GPU_VENDOR=rocm
+
+    # A user's host install with rootful Docker needs the docker group;
+    # without it the choice is turned off and the usermod command shown.
+    INSTALL_MODE=host CONTAINER_CMD=docker sockets="/var/run/docker.sock"
+    if [[ $EUID -ne 0 ]]; then
+        id() { case "$1" in -nG) echo "users wheel" ;; -un) echo "someone" ;; *) command id "$@" ;; esac; }
+        RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
+        local out; out="$(prompt_radiance_socket 2>&1; echo "socket=$RADIANCE_SOCKET")"
+        check_true "radiance host docker: usermod shown" grep -q "usermod -aG docker someone" <<<"$out"
+        check_true "radiance host docker: turned off" grep -q "socket=false" <<<"$out"
+        id() { case "$1" in -nG) echo "users docker" ;; *) command id "$@" ;; esac; }
+        RADIANCE_SOCKET=true
+        prompt_radiance_socket 2>/dev/null
+        check_eq "radiance host docker: in the group" "true /var/run/docker.sock" "$RADIANCE_SOCKET $ENGINE_SOCKET_HOST"
+        unset -f id
+    fi
+    # A host install picks Podman when it is there.
+    CONTAINER_CMD="" sockets="${XDG_RUNTIME_DIR}/podman/podman.sock"
+    need_cmd() { [[ "$1" == podman ]]; }
+    RADIANCE_SOCKET=true
+    prompt_radiance_socket
+    check_eq "radiance host: podman picked" "podman ${XDG_RUNTIME_DIR}/podman/podman.sock" "$CONTAINER_CMD $ENGINE_SOCKET_HOST"
 )
 
 # Secure mode: Caddy publishes the public range behind the login, the app's

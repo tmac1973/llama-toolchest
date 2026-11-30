@@ -985,14 +985,28 @@ detect_engine_socket() {
 }
 
 # prompt_radiance_socket asks whether llama-toolchest may start Radiance
-# containers, which mounts the engine's socket into its container. ROCm
-# installs only (Radiance runs on AMD GPUs). The default is no; on a re-run
-# the saved choice is the default.
+# containers, which gives it the engine's socket: mounted into its
+# container, or on a host install named in the unit. ROCm installs only
+# (Radiance runs on AMD GPUs). The default is no; on a re-run the saved
+# choice is the default.
 prompt_radiance_socket() {
     if [[ "$GPU_VENDOR" != "rocm" ]]; then
         [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance runs only on AMD GPUs, so it is not set up on a ${GPU_VENDOR} install."
         RADIANCE_SOCKET=false
         return 0
+    fi
+    # A host install has not looked for an engine yet: Podman when it is
+    # there (rootless is the safer choice), else Docker.
+    if [[ "$INSTALL_MODE" == "host" && -z "$CONTAINER_CMD" ]]; then
+        if need_cmd podman; then
+            CONTAINER_CMD=podman
+        elif need_cmd docker; then
+            CONTAINER_CMD=docker
+        else
+            [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance instances need Podman or Docker, and neither is installed."
+            RADIANCE_SOCKET=false
+            return 0
+        fi
     fi
     if [[ "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
         detect_engine_socket || true
@@ -1001,7 +1015,11 @@ prompt_radiance_socket() {
         echo ""
         echo "  llama-toolchest can start Radiance, an inference server for AMD"
         echo "  GPUs, in containers of its own. For that it needs the container"
-        echo "  engine's socket mounted into its container."
+        if [[ "$INSTALL_MODE" == "host" ]]; then
+            echo "  engine's socket (${CONTAINER_CMD})."
+        else
+            echo "  engine's socket mounted into its container."
+        fi
         if [[ "$ENGINE_ROOTLESS" == true ]]; then
             echo "  This engine is rootless: the socket controls only your user's"
             echo "  containers."
@@ -1020,6 +1038,16 @@ prompt_radiance_socket() {
     fi
     [[ "$RADIANCE_SOCKET" == true ]] || return 0
     detect_engine_socket || fatal "No ${CONTAINER_CMD} API socket found at ${ENGINE_SOCKET_HOST}. Start it (podman: systemctl --user enable --now podman.socket), or run again with --no-radiance-socket."
+    # A user's host install reaches rootful Docker's socket only as a
+    # member of the docker group, which setup.sh does not grant.
+    if [[ "$INSTALL_MODE" == "host" && $EUID -ne 0 && "$CONTAINER_CMD" == "docker" && "$ENGINE_ROOTLESS" != true ]] \
+            && ! id -nG | tr ' ' '\n' | grep -qx docker; then
+        warn "Your user is not in the docker group, so llama-toolchest cannot use Docker's socket. Radiance instances are not set up."
+        log "To allow it (this is root access to this machine), run, then log in again and run setup.sh again:"
+        echo "    sudo usermod -aG docker $(id -un)"
+        RADIANCE_SOCKET=false
+        return 0
+    fi
     if [[ "$ENGINE_ROOTLESS" != true ]]; then
         warn "llama-toolchest gets the socket of a rootful ${CONTAINER_CMD}: that is root access to this machine."
     fi
@@ -3525,6 +3553,15 @@ main() {
             log "Host mode will install the ROCm SDK from repo.radeon.com as usual."
             log "For ROCm 10, use container mode:  ./setup.sh install --rocm-image ${ROCM_NEXT_DEFAULT_TAG}"
             echo ""
+        fi
+
+        # The Radiance socket (#746): asked on install, ROCm only. A
+        # socket already in the unit override is the default.
+        if [[ "$command" == "install" ]]; then
+            if [[ "$RADIANCE_SOCKET_EXPLICIT" != true ]] && host_unit_engine_socket >/dev/null; then
+                RADIANCE_SOCKET=true
+            fi
+            prompt_radiance_socket
         fi
 
         case "$command" in

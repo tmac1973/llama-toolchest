@@ -2,16 +2,16 @@ package radiance
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 )
 
-// MountPlan is the mounts a Radiance container gets on a container
-// install: the models folder and the instance's config folder, both
-// read-only and at the same paths as in toolchest's own container, so
-// the paths in the config file work in both.
+// MountPlan is the mounts a Radiance container gets: the models folder
+// and the instance's config folder, both read-only and at the same paths
+// as toolchest sees them, so the paths in the config file work in both.
 type MountPlan []containerapi.Mount
 
 // PlanMounts works out an instance's mounts from toolchest's own mounts
@@ -71,4 +71,29 @@ func mountFor(mounts []containerapi.Mount, dir string, eng containerapi.Version)
 func within(path, dir string) bool {
 	dir = filepath.Clean(dir)
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// PlanHostMounts is the mount plan of a host install: the models folder
+// and the instance's config folder, bind-mounted read-only at their own
+// paths. A models folder that is a symlink is mounted from its target,
+// at the link's path, so the paths in the config file stay the same. The
+// config folder is made when it is missing: a bind mount needs it.
+func PlanHostMounts(dataDir, modelsDir, id string) (MountPlan, error) {
+	var plan MountPlan
+	for i, dir := range []string{filepath.Clean(modelsDir), ConfigDir(dataDir, id)} {
+		if !filepath.IsAbs(dir) {
+			return nil, fmt.Errorf("%s is not an absolute path", dir)
+		}
+		if i == 1 {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return nil, err
+			}
+		}
+		src, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, fmt.Errorf("Radiance cannot mount %s: %w", dir, err)
+		}
+		plan = append(plan, containerapi.Mount{Type: "bind", Source: src, Target: dir, ReadOnly: true})
+	}
+	return plan, nil
 }
