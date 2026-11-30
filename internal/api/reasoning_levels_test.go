@@ -141,3 +141,38 @@ func TestSaveReasoningEffort(t *testing.T) {
 		t.Errorf("the dialog does not list the levels")
 	}
 }
+
+// The voices come from "voices" in the loaded model's /props, asked with
+// autoload=false. No list is no voices, not an error.
+func TestReadTTSVoices(t *testing.T) {
+	s, f, m := startFakeRouter(t)
+	routerName := s.registry.RouterName(m.ID)
+	cases := []struct {
+		name, props string
+		voices      []string
+		err         bool
+	}{
+		{"voices", `{"voices":["Savannah_en-American_F_1","Imogen_en-British_F_1"]}`, []string{"Savannah_en-American_F_1", "Imogen_en-British_F_1"}, false},
+		{"no voices", `{"model_alias":"x"}`, nil, false},
+		{"not answered", ``, nil, true},
+	}
+	for _, c := range cases {
+		f.mu.Lock()
+		f.props, f.propsQueries = c.props, nil
+		f.mu.Unlock()
+		voices, err := s.readTTSVoices(context.Background(), routerName)
+		if (err != nil) != c.err || !slices.Equal(voices, c.voices) {
+			t.Errorf("%s: voices %#v err %v", c.name, voices, err)
+		}
+		f.mu.Lock()
+		q := f.propsQueries
+		f.mu.Unlock()
+		if len(q) != 1 {
+			t.Fatalf("%s: %d /props calls", c.name, len(q))
+		}
+		vals, _ := url.ParseQuery(q[0])
+		if vals.Get("model") != routerName || vals.Get("autoload") != "false" {
+			t.Errorf("%s: query %q", c.name, q[0])
+		}
+	}
+}

@@ -207,6 +207,9 @@ func writeConfigParams(b *strings.Builder, cfg *ModelConfig, kind ModelKind, t T
 		if v := t.reasoningPreserveValue(cfg); v != "" {
 			b.WriteString(fmt.Sprintf("reasoning-preserve = %s\n", v))
 		}
+		for _, p := range ttsParams(cfg, t) {
+			b.WriteString(fmt.Sprintf("%s = %s\n", p.Name, p.Value))
+		}
 		if cfg.MmprojPath != "" && !cfg.MmprojDisabled {
 			b.WriteString(fmt.Sprintf("mmproj = %s\n", cfg.MmprojPath))
 			// "false" makes the router use --no-mmproj-offload.

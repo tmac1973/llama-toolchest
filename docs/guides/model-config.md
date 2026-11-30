@@ -114,6 +114,12 @@ Applies per request, with no restart. The *Preset* list shows defaults from the 
 
 Some fine-tuned models need a fixed system prompt. The model card then shows it. Paste it here. The server adds it to each chat request that has no system message. A request with its own system message keeps it. Applies per request, with no restart.
 
+### Speech { #speech-defaults }
+
+A model that speaks has two more fields: *Default voice* and *Default language*. They're used when a `/tts` or `/v1/audio/speech` request leaves out `voice` or `lang`; a request that sets its own still wins. What the values mean depends on the model. Kokoro, ZONOS3 and Pocket TTS ship named voices, LFM3-Audio takes `female` or `male`, and Chatterbox has only `default`. Some models use the language to pick how they speak, ZONOS3 uses it only to spell out numbers, and Fish S2 Pro ignores it. llama.cpp's [TTS notes](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal/tts.md) list each model's values.
+
+Once the model has loaded, toolchest asks llama-server for the model's predefined voices and offers them in the voice field. Toolchest writes the fields as `--tts-voice` and `--tts-lang`, which llama-server accepts from b12260. On an older build they are saved but not used. A voice to copy from a recording can't be a default: send it with each request as `speaker_ref`.
+
 ### Extra Flags { #extra-flags }
 
 Any other llama-server flags, added as written.
