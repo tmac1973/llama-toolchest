@@ -72,6 +72,10 @@ const (
 	// over the GPUs that hold the cached layers, which is what the memory
 	// estimate assumes, so it is written from there.
 	versionMoECache = 11507
+	// versionGDNReplay is b12676 (#31669), from which hybrid models
+	// replay accepted draft tokens instead of keeping a recurrent state
+	// copy per draft token; see draftRecurrentGiB.
+	versionGDNReplay = 12676
 	// versionMoECacheCPUShare is b12191 (#30966), which added
 	// --moe-cache-cpu-share.
 	versionMoECacheCPUShare = 12191

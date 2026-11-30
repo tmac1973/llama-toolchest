@@ -28,6 +28,7 @@ func writeHybridGGUF(t *testing.T, dir, name string, layers, interval, kvHeads, 
 	b.Uint32("hyb.ssm.state_size", 16)
 	b.Uint32("hyb.ssm.group_count", 2)
 	b.Uint32("hyb.ssm.inner_size", 64)
+	b.Uint32("hyb.ssm.time_step_rank", 4)
 	return b.WriteFile(t, filepath.Join(dir, name))
 }
 
@@ -213,6 +214,89 @@ func TestParseReadsRecurrentState(t *testing.T) {
 	// Six recurrent layers of 16x64 + 3x(64 + 2x2x16) f32 values.
 	if want := int64(6 * (16*64 + 3*(64+2*2*16)) * 4); meta.RecurrentStateBytes != want {
 		t.Errorf("RecurrentStateBytes = %d, want %d", meta.RecurrentStateBytes, want)
+	}
+	// And per pending token: 2x64 + 3x2x16 + 2x4 f32 values a layer.
+	if want := int64(6 * (2*64 + 3*2*16 + 2*4) * 4); meta.RecurrentReplayTokenBytes != want {
+		t.Errorf("RecurrentReplayTokenBytes = %d, want %d", meta.RecurrentReplayTokenBytes, want)
+	}
+}
+
+// What replay keeps, against upstream's report in
+// ggml-org/llama.cpp#31669: Qwen3.8-27B Q8_0 at n_rs_seq 3, 7 and 15
+// holds 163.2, 176.8 and 203.9 MiB a conversation.
+func TestReplayBytesMatchUpstream(t *testing.T) {
+	state := float64(recurrentStateBytes(64, 4, nil, 4, 128, 16, 6144)) / (1 << 20)
+	perToken := float64(recurrentReplayTokenBytes(64, 4, nil, 128, 16, 6144, 48)) / (1 << 20)
+	for _, tt := range []struct {
+		rows int
+		mib  float64
+	}{{3, 163.2}, {7, 176.8}, {15, 203.9}} {
+		if got := state + perToken*float64(tt.rows+1); math.Abs(got-tt.mib) > 0.1 {
+			t.Errorf("n_rs_seq %d: %.1f MiB, upstream %.1f", tt.rows, got, tt.mib)
+		}
+	}
+	// And against llama.cpp's own buffer report on compute2 (v1.1.0,
+	// Qwen3.5-9B with built-in MTP, one conversation): 55.52 MiB at
+	// --spec-draft-n-max 3 and 60.80 MiB at 7. v1.0.0 allocated 201.00
+	// and 402.00 MiB, four and eight times the 50.25 MiB state.
+	state9 := float64(recurrentStateBytes(32, 4, nil, 4, 128, 16, 4096)) / (1 << 20)
+	perToken9 := float64(recurrentReplayTokenBytes(32, 4, nil, 128, 16, 4096, 32)) / (1 << 20)
+	for _, tt := range []struct {
+		rows int
+		mib  float64
+	}{{3, 55.52}, {7, 60.80}} {
+		if got := state9 + perToken9*float64(tt.rows+1); math.Abs(got-tt.mib) > 0.01 {
+			t.Errorf("9B, n_rs_seq %d: %.2f MiB, llama.cpp allocated %.2f", tt.rows, got, tt.mib)
+		}
+	}
+	if got := recurrentReplayTokenBytes(32, 4, nil, 0, 0, 0, 0); got != 0 {
+		t.Errorf("no ssm keys: %d bytes, want 0", got)
+	}
+}
+
+// The extra recurrent memory for speculative decoding follows the build:
+// a state copy per draft token before b12676, the pending tokens' inputs
+// from it on the architectures llama.cpp replays.
+func TestDraftRecurrentFollowsTheBuild(t *testing.T) {
+	const perSeq = 1.0
+	replay := &Model{Arch: "qwen35", RecurrentReplayTokenBytes: 1 << 24} // 1/64 GiB
+	other := &Model{Arch: "nemotron_h", RecurrentReplayTokenBytes: 1 << 24}
+	mtp := &ModelConfig{SpecType: "draft-mtp", DraftMax: 3}
+	tests := []struct {
+		name    string
+		m       *Model
+		cfg     *ModelConfig
+		version int
+		want    float64
+	}{
+		{"snapshots before b12676", replay, mtp, versionGDNReplay - 1, 3},
+		{"replay from b12676", replay, mtp, versionGDNReplay, 4.0 / 64},
+		{"unknown build is current", replay, mtp, 0, 4.0 / 64},
+		{"other architectures keep snapshots", other, mtp, versionGDNReplay, 3},
+		{"default draft length", replay, &ModelConfig{SpecType: "draft-mtp"}, versionGDNReplay - 1, specDraftTokens},
+		{"a draft model keeps no rows", replay, &ModelConfig{SpecType: "draft", DraftMax: 3}, versionGDNReplay - 1, 0},
+		{"no speculative decoding", replay, &ModelConfig{}, versionGDNReplay, 0},
+		{"record without replay bytes", &Model{Arch: "qwen35"}, mtp, versionGDNReplay, 4 * replayTokenShare},
+	}
+	for _, tt := range tests {
+		if got := draftRecurrentGiB(tt.m, tt.cfg, perSeq, tt.version); math.Abs(got-tt.want) > 1e-9 {
+			t.Errorf("%s: %.4f GiB, want %.4f", tt.name, got, tt.want)
+		}
+	}
+}
+
+// SetVRAMBuild's version reaches the estimate.
+func TestEstimateUsesTheBuildVersion(t *testing.T) {
+	defer SetVRAMBuild(Target{})
+	m := &Model{Arch: "qwen35", NLayers: 65, AttnLayers: 16, RecurrentStateBytes: 156893184,
+		RecurrentReplayTokenBytes: recurrentReplayTokenBytes(64, 4, nil, 128, 16, 6144, 48)}
+	cfg := &ModelConfig{ContextSize: 8192, Parallel: 1, SpecType: "draft-mtp", DraftMax: 3}
+	at := func(version int) float64 {
+		SetVRAMBuild(Target{Backend: "cuda", Version: version})
+		return VRAMBreakdownForConfigOn(m, cfg, 1).Recurrent * 1024
+	}
+	if old, replay := at(versionGDNReplay-1), at(versionGDNReplay); math.Abs(old-598.5) > 0.1 || math.Abs(replay-163.2) > 0.1 {
+		t.Errorf("recurrent %.1f MiB before b12676 and %.1f from it, want 598.5 and 163.2", old, replay)
 	}
 }
 

@@ -121,6 +121,11 @@ type GGUFMeta struct {
 	// a hybrid model; llama.cpp keeps one for every conversation it serves.
 	// See recurrentStateBytes.
 	RecurrentStateBytes int64 `json:"recurrent_state_bytes,omitempty"`
+	// RecurrentReplayTokenBytes is what a hybrid model's recurrent layers
+	// keep for one conversation per token waiting to be replayed, on
+	// llama.cpp builds that replay accepted draft tokens instead of keeping
+	// a state copy per token. See recurrentReplayTokenBytes.
+	RecurrentReplayTokenBytes int64 `json:"recurrent_replay_token_bytes,omitempty"`
 	// LoopStart, LoopEnd and LoopSlots describe a looped model
 	// (inkling2_loop): blocks LoopStart..LoopEnd-1 run {arch}.loop.count
 	// times. llama.cpp gives every extra pass cache slots of its own, after
@@ -247,6 +252,7 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.IndexerKeyLength = meta.IndexerKeyLength
 	m.AttnLayers = meta.AttnLayers
 	m.RecurrentStateBytes = meta.RecurrentStateBytes
+	m.RecurrentReplayTokenBytes = meta.RecurrentReplayTokenBytes
 	m.LoopStart, m.LoopEnd, m.LoopSlots = meta.LoopStart, meta.LoopEnd, meta.LoopSlots
 	m.RelAttnHeads = meta.RelAttnHeads
 	m.MTPHead = meta.IsMTPHead()
@@ -434,8 +440,10 @@ func parseGGUFMeta(f io.ReadSeeker, metaOnly bool) (*GGUFMeta, error) {
 		fullAttnInterval int    // full_attention_interval
 		recurrentLayers  []bool // attention.recurrent_layers
 		// The size of a recurrent layer's state: ssm.conv_kernel,
-		// ssm.state_size, ssm.group_count and ssm.inner_size.
-		ssmConv, ssmState, ssmGroups, ssmInner int
+		// ssm.state_size, ssm.group_count and ssm.inner_size; and
+		// ssm.time_step_rank, the number of gate heads, which sizes what
+		// replay keeps per token.
+		ssmConv, ssmState, ssmGroups, ssmInner, ssmTimeStepRank int
 		// headCountMax is the largest attention.head_count, scalar or
 		// per layer; relativeLength is attention.relative_length; and
 		// loopCount is loop.count (see GGUFMeta.LoopSlots).
@@ -761,6 +769,11 @@ keys:
 				ssmInner = v
 				continue
 			}
+		case arch != "" && key == arch+".ssm.time_step_rank":
+			if v, ok := readGGUFScalarInt(f, valueType); ok {
+				ssmTimeStepRank = v
+				continue
+			}
 		case arch != "" && key == arch+".attention.recurrent_layers":
 			if valueType == ggufTypeArray {
 				for _, x := range readGGUFArrayInts(f) {
@@ -802,6 +815,8 @@ keys:
 		fullAttnInterval, recurrentLayers)
 	meta.RecurrentStateBytes = recurrentStateBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers,
 		ssmConv, ssmState, ssmGroups, ssmInner)
+	meta.RecurrentReplayTokenBytes = recurrentReplayTokenBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers,
+		ssmState, ssmGroups, ssmInner, ssmTimeStepRank)
 
 	if metaOnly {
 		meta.MetaOnly = true
@@ -894,14 +909,39 @@ func recurrentStateBytes(layers, fullAttnInterval int, recurrentLayers []bool, c
 	if state <= 0 || inner <= 0 {
 		return 0
 	}
+	perLayer := int64(state)*int64(inner) + int64(max(conv-1, 0))*int64(inner+2*groups*state)
+	return int64(countRecurrentLayers(layers, fullAttnInterval, recurrentLayers)) * perLayer * 4
+}
+
+// recurrentReplayTokenBytes is what llama.cpp keeps for one conversation
+// per pending token when it replays accepted draft tokens (b12676,
+// ggml-org/llama.cpp#31669) instead of keeping a state copy per token.
+// Per recurrent layer and token, all f32: one more column of the
+// convolution history (inner + 2 x groups x state), and the token's
+// delta-net key (groups x state), value (inner), gate and beta (one each
+// per gate head, ssm.time_step_rank).
+//
+// Upstream's report for Qwen3.8-27B (48 recurrent layers, inner 6144,
+// 16 groups, state 128, 48 gate heads) is 163.2 MiB a conversation with
+// three draft tokens, four pending: 149.62 MiB of state and 4 x 3.39.
+// Zero where recurrentStateBytes is zero.
+func recurrentReplayTokenBytes(layers, fullAttnInterval int, recurrentLayers []bool, state, groups, inner, gateHeads int) int64 {
+	if state <= 0 || inner <= 0 {
+		return 0
+	}
+	perLayer := 2*int64(inner) + 3*int64(groups)*int64(state) + 2*int64(max(gateHeads, 0))
+	return int64(countRecurrentLayers(layers, fullAttnInterval, recurrentLayers)) * perLayer * 4
+}
+
+// countRecurrentLayers counts the recurrent layers among the first layers.
+func countRecurrentLayers(layers, fullAttnInterval int, recurrentLayers []bool) int {
 	n := 0
 	for il := 0; il < layers; il++ {
 		if isRecurrentLayer(il, fullAttnInterval, recurrentLayers) {
 			n++
 		}
 	}
-	perLayer := int64(state)*int64(inner) + int64(max(conv-1, 0))*int64(inner+2*groups*state)
-	return int64(n) * perLayer * 4
+	return n
 }
 
 // builtinSWAPeriod is llama.cpp's set_swa_pattern(n) for architectures

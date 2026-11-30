@@ -70,7 +70,7 @@ func (s *Server) hardware() models.Hardware {
 	// because every plan starts by asking for the machine, so a change of
 	// active build is picked up by the next one.
 	if s.builder != nil {
-		models.SetVRAMBackend(buildBackend(s.resolveActiveBuild()))
+		models.SetVRAMBuild(buildTarget(s.resolveActiveBuild()))
 	}
 	hw := s.readHardware()
 	// So is the card size, which decides whether llama.cpp's pipeline
