@@ -541,7 +541,10 @@ function radianceLimitTP() {
 function radianceAddEntry(templateID) {
     var tpl = document.getElementById(templateID);
     if (!tpl) return;
-    document.getElementById('radiance-entries').appendChild(tpl.content.cloneNode(true));
+    var entries = document.getElementById('radiance-entries');
+    entries.appendChild(tpl.content.cloneNode(true));
+    // A starter row asks for its download state.
+    if (window.htmx) htmx.process(entries.lastElementChild);
     radianceLimitTP();
     var form = document.getElementById('radiance-edit-form');
     if (form) form.dispatchEvent(new Event('change'));
@@ -555,6 +558,35 @@ function radianceFileChanged(sel) {
     var other = sel.parentElement.querySelector('input[name="model_file_other"]');
     if (other) other.hidden = sel.value !== 'other';
 }
+// radianceOptionAt is where a file's option goes in a file select with
+// these option values: before "Other…", or -1 when it is there already.
+function radianceOptionAt(values, file) {
+    if (values.indexOf(file) >= 0) return -1;
+    var other = values.indexOf('other');
+    return other >= 0 ? other : values.length;
+}
+// A starter row's download is done: every file select offers the file,
+// and the row picks it.
+document.body.addEventListener('radianceFileReady', function(e) {
+    var row = e.target.closest && e.target.closest('.radiance-entry');
+    var form = document.getElementById('radiance-edit-form');
+    if (!row || !form) return;
+    var file = e.detail.file;
+    form.querySelectorAll('select[name="model_file"]').forEach(function(sel) {
+        var values = Array.prototype.map.call(sel.options, function(o) { return o.value; });
+        var at = radianceOptionAt(values, file);
+        if (at < 0) return;
+        var opt = document.createElement('option');
+        opt.value = file;
+        opt.textContent = e.detail.label;
+        sel.insertBefore(opt, sel.options[at] || null);
+    });
+    var sel = row.querySelector('select[name="model_file"]');
+    if (sel) {
+        sel.value = file;
+        radianceFileChanged(sel);
+    }
+});
 function radianceImageChanged() {
     var sel = document.getElementById('radiance-image-tag');
     document.getElementById('radiance-image-other').hidden = sel.value !== 'other';

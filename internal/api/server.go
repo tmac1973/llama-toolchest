@@ -178,6 +178,8 @@ type Server struct {
 	radianceTagState radianceTagCache
 	// radianceSaves are the Radiance dialog's saves in progress.
 	radianceSaves radianceSaveJobs
+	// radianceDLs are the Radiance model downloads started since start.
+	radianceDLs radianceDownloads
 	// traffic sends proxied requests to the live traffic viewer while
 	// one is open.
 	traffic trafficTap
@@ -1111,6 +1113,14 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/{id}", s.handleRadianceDeleteInstance)
 			r.Post("/{id}/{action}", s.handleRadianceInstanceAction)
 		})
+		r.Route("/radiance/models", func(r chi.Router) {
+			r.Get("/", s.handleRadianceModels)
+			r.Delete("/", s.handleRadianceModelDelete)
+			r.Get("/catalog", s.handleRadianceModelCatalog)
+			r.Get("/repo", s.handleRadianceRepoFiles)
+			r.Get("/status", s.handleRadianceModelStatus)
+			r.Post("/download", s.handleRadianceModelDownload)
+		})
 		r.Route("/endpoints", func(r chi.Router) {
 			r.Get("/", s.handleEndpointsCard)
 			r.Post("/", s.handleEndpointSave)
@@ -1396,16 +1406,19 @@ func (s *Server) handleModelsPage(w http.ResponseWriter, r *http.Request) {
 		pageData:          pageData{Title: "Models", Nav: "models"},
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
+		RadianceOn:        s.radianceOn(),
 	})
 }
 
 // modelsPageData is what models.html renders.
 type modelsPageData struct {
 	pageData
-	// GenerationEnabled shows the Generation models section, and
-	// ForksEnabled the Fork model sets section.
+	// GenerationEnabled shows the Generation models section,
+	// ForksEnabled the Fork model sets section and RadianceOn the
+	// Radiance models section.
 	GenerationEnabled bool
 	ForksEnabled      bool
+	RadianceOn        bool
 }
 
 // benchmarksPageData is what benchmarks.html renders.
@@ -1428,12 +1441,15 @@ func (s *Server) handleModelsBrowsePage(w http.ResponseWriter, r *http.Request) 
 	s.render(w, "models_browse.html", struct {
 		pageData
 		DefaultSource string
-		// GenerationEnabled shows "Get generation models".
+		// GenerationEnabled shows "Get generation models", and
+		// RadianceOn "Get Radiance models".
 		GenerationEnabled bool
+		RadianceOn        bool
 	}{
 		pageData:          pageData{Title: "Download Models", Nav: "browse"},
 		DefaultSource:     s.defaultModelSource(),
 		GenerationEnabled: cfg.GenerationEnabled,
+		RadianceOn:        s.radianceOn(),
 	})
 }
 
