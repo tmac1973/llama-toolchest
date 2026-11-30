@@ -53,7 +53,7 @@ If toolchest cannot reach the container engine, the section says why and how to 
 
 - **Name**, used for the instance and its container. It cannot change later.
 - **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`.
-- **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. Integrated GPUs are left out when the machine has a discrete one.
+- **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
 - **Start with llama-toolchest**.
 - **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the maximum context, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet has a **Download** button; the row shows the progress and picks the file when it is done. You cannot save an instance while one of its files is still downloading.
@@ -115,7 +115,7 @@ Radiance takes nearly all of a GPU's memory once it loads a model, so a starting
 
 - the router does not plan models on those GPUs, and generation instances do not fit there;
 - fork instances and other Radiance instances refuse to start on them;
-- the instance itself refuses to start while anything else holds one of its GPUs, and says what.
+- the instance itself refuses to start while anything else holds one of its GPUs, and says what. Router models that are loaded there but idle are the exception: the start unloads them first. A later request for one of them loads it again where it fits; one whose plan needs that GPU is refused until the instance stops. A model that is answering a request still blocks the start.
 
 Auto-evict never stops a Radiance instance to make room. Stop it to free its GPUs.
 

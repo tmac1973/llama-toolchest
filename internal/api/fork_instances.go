@@ -353,8 +353,9 @@ func (e *forkGPUBusyError) Error() string { return e.msg }
 // start: the router's loaded models planned there, generation instances
 // that run or reserve memory there, and fork and Radiance instances
 // starting or running there. skipFork or skipRadiance is the instance
-// being started.
-func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string) []string {
+// being started. With skipIdleLLMs, loaded router models that no request
+// uses are left out: a Radiance start unloads them.
+func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string, skipIdleLLMs bool) []string {
 	var out []string
 	if s.process != nil && s.process.IsRunning() {
 		room := models.RoomOf(s.idleHardware())
@@ -365,6 +366,9 @@ func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string) []string {
 				}
 				m, cfg := s.resolveRouterModel(rm)
 				if m == nil || cfg == nil {
+					continue
+				}
+				if skipIdleLLMs && rm.Status.Value == "loaded" && !s.llmUse.busy(m.ID) {
 					continue
 				}
 				if models.CardLoadsMiB(m, cfg, room.For(m, cfg))[gpu] > 0 {
@@ -465,7 +469,7 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	}
 	var held []string
 	for _, gpu := range inst.GPUs() {
-		if busy := s.gpuOccupants(gpu, id, ""); len(busy) > 0 {
+		if busy := s.gpuOccupants(gpu, id, "", false); len(busy) > 0 {
 			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 		}
 	}

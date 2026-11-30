@@ -147,20 +147,66 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 
 // checkRadianceGPUs checks that an instance's GPUs exist and are free:
 // no router model, generation instance, fork instance or other Radiance
-// instance on any of them.
-func (s *Server) checkRadianceGPUs(inst radiance.Instance) error {
+// instance on any of them. With idleOK, router models that no request
+// uses do not count: the start unloads them (unloadIdleForRadiance).
+func (s *Server) checkRadianceGPUs(inst radiance.Instance, idleOK bool) error {
 	readings := s.gpuReadings()
 	var held []string
 	for _, gpu := range inst.GPUs {
 		if !slices.ContainsFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == gpu }) {
 			return fmt.Errorf("GPU %d does not exist on this host", gpu)
 		}
-		if busy := s.gpuOccupants(gpu, "", inst.ID); len(busy) > 0 {
+		if busy := s.gpuOccupants(gpu, "", inst.ID, idleOK); len(busy) > 0 {
 			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 		}
 	}
 	if len(held) > 0 {
 		return conflictf("%s A Radiance instance uses each of its GPUs whole; unload or stop them first.", strings.Join(held, " "))
+	}
+	return nil
+}
+
+// radianceIdleLLMs are the loaded router models that no request uses
+// and that hold memory on any of gpus, least recently used first.
+func (s *Server) radianceIdleLLMs(gpus []int) []idleLLM {
+	var out []idleLLM
+	for _, idle := range s.idleLLMsByLRU("") {
+		if slices.ContainsFunc(gpus, func(g int) bool { return idle.mib[g] > 0 }) {
+			out = append(out, idle)
+		}
+	}
+	return out
+}
+
+// unloadIdleForRadiance unloads the idle router models on an instance's
+// GPUs, and waits until the cards show their memory free. A model that a
+// request starts to use meanwhile stays; the check after the unloads
+// then refuses the start.
+func (s *Server) unloadIdleForRadiance(ctx context.Context, inst radiance.Instance) error {
+	for _, idle := range s.radianceIdleLLMs(inst.GPUs) {
+		m, err := s.registry.Get(idle.id)
+		if err != nil || m == nil {
+			continue
+		}
+		done, ok := s.llmUse.tryEvict(idle.id)
+		if !ok {
+			continue
+		}
+		var gpus []int
+		for g, mib := range idle.mib {
+			if mib > 0 {
+				gpus = append(gpus, g)
+			}
+		}
+		slices.Sort(gpus)
+		unloaded, err := s.unloadLLMEvicting(ctx, m, "room for Radiance instance "+inst.ID, gpus)
+		done()
+		if err != nil {
+			return fmt.Errorf("unload %s for Radiance instance %s: %w", m.PublicName(), inst.ID, err)
+		}
+		if unloaded {
+			slog.Info("unloaded LLM to make room for a Radiance instance", "model", m.PublicName(), "instance", inst.ID)
+		}
 	}
 	return nil
 }
@@ -172,8 +218,9 @@ type radianceStart struct {
 }
 
 // prepareRadianceStart runs the checks of a start: switch, engine,
-// placement and free GPUs. A nil start with no error means the instance
-// is already starting or running.
+// placement and free GPUs. Idle router models on the instance's GPUs are
+// unloaded first. A nil start with no error means the instance is
+// already starting or running.
 func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radianceStart, error) {
 	if !s.radianceEnabled() {
 		return nil, conflictf("Radiance is switched off; switch it on in Settings.")
@@ -189,7 +236,13 @@ func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radiance
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkRadianceGPUs(inst); err != nil {
+	if err := s.checkRadianceGPUs(inst, true); err != nil {
+		return nil, err
+	}
+	if err := s.unloadIdleForRadiance(ctx, inst); err != nil {
+		return nil, err
+	}
+	if err := s.checkRadianceGPUs(inst, false); err != nil {
 		return nil, err
 	}
 	return &radianceStart{inst: inst, placement: p}, nil

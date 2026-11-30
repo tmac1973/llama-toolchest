@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,14 @@ import (
 func radianceServer(t *testing.T) (*Server, *radiancetest.FakeEngine, *fakeEndpoint) {
 	t.Helper()
 	s := newTestServer(t)
+	eng, fake := setupRadiance(t, s)
+	return s, eng, fake
+}
+
+// setupRadiance turns Radiance on in s, with radianceServer's GPUs,
+// engine and fake Radiance.
+func setupRadiance(t *testing.T, s *Server) (*radiancetest.FakeEngine, *fakeEndpoint) {
+	t.Helper()
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
 	s.cfg.RadianceEnabled = true
 	gpus := []monitor.GPUInfo{
@@ -45,7 +54,7 @@ func radianceServer(t *testing.T) (*Server, *radiancetest.FakeEngine, *fakeEndpo
 	fake := newFakeEndpoint(t)
 	s.radianceMgr = radiance.NewManager(eng)
 	s.radianceMgr.SetTestHooks(fake.srv.URL, 10*time.Millisecond)
-	return s, eng, fake
+	return eng, fake
 }
 
 const radianceMainJSON = `{"id":"main","gpus":[0],"image":"radiance:1","api_key":"remote-key",
@@ -115,10 +124,10 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 
 	// GPU 0 is held whole: forks see it busy, an LLM or a generation
 	// instance planned there is refused, GPU 1 stays free.
-	if got := strings.Join(s.gpuOccupants(0, "", ""), ", "); got != "main (Radiance)" {
+	if got := strings.Join(s.gpuOccupants(0, "", "", false), ", "); got != "main (Radiance)" {
 		t.Errorf("occupants of GPU 0: %q", got)
 	}
-	if got := s.gpuOccupants(1, "", ""); len(got) != 0 {
+	if got := s.gpuOccupants(1, "", "", false); len(got) != 0 {
 		t.Errorf("occupants of GPU 1: %v", got)
 	}
 	if v := s.genVRAMByGPU("")[0]; v == nil || v.Reserved < 32624 || v.Using != 31000 {
@@ -155,7 +164,7 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/stop", ""); rec.Code != http.StatusOK {
 		t.Fatalf("stop: %d %s", rec.Code, rec.Body)
 	}
-	if got := s.gpuOccupants(0, "", ""); len(got) != 0 {
+	if got := s.gpuOccupants(0, "", "", false); len(got) != 0 {
 		t.Errorf("occupants after stop: %v", got)
 	}
 	if v := s.genVRAMByGPU("")[0]; v != nil && v.Reserved > 0 {
@@ -333,4 +342,49 @@ func TestRadianceStartupAdoptsAndAutoStarts(t *testing.T) {
 	if eng.Containers() != 0 {
 		t.Errorf("%d containers left after switching off", eng.Containers())
 	}
+}
+
+// A start unloads the idle router models on the instance's GPUs, and
+// the dialog offers such a GPU with a note instead of greying it out. A
+// model a request is using still refuses the start.
+func TestRadianceStartUnloadsIdleLLMs(t *testing.T) {
+	s, f, _ := startFakeRouter(t)
+	setupRadiance(t, s)
+	chat := addRoomModel(t, s, "chat", 4)
+	if err := s.registry.SetConfig(chat.ID, &models.ModelConfig{Enabled: true, TensorSplit: "1,0", SplitMode: "layer"}); err != nil {
+		t.Fatal(err)
+	}
+	loaded(t, s, f, "chat")
+	if idle := s.radianceIdleLLMs([]int{0}); len(idle) != 1 || idle[0].id != "chat" {
+		t.Fatalf("idle on GPU 0 = %+v", idle)
+	}
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+
+	v := s.radianceFormData(context.Background(), radiance.Instance{}, false)
+	if g := v.GPUs[0]; g.Busy != "" || !strings.Contains(g.Note, "chat") {
+		t.Errorf("GPU 0 choice %+v", g)
+	}
+
+	// Busy: a request uses the model.
+	end, err := s.llmUse.begin(context.Background(), "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "chat (router)") {
+		t.Errorf("start beside a busy model: %d %s", rec.Code, rec.Body)
+	}
+	end()
+
+	// Idle: the start unloads it.
+	rec = radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	if u := f.unloadCalls(); !slices.Equal(u, []string{s.registry.RouterName("chat")}) {
+		t.Errorf("unloads = %v", u)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
 }
