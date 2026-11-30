@@ -151,6 +151,7 @@ Stopping or restarting toolchest leaves Radiance containers running, so their mo
 - **API key.** Each instance has a random API key that only toolchest knows. Clients use toolchest's key, and toolchest swaps it for the instance's.
 - **Seccomp.** The containers run with Docker's default seccomp profile plus the few calls Radiance needs: io_uring, for reading the n-gram table from the model file, and the NUMA calls the ROCm runtime makes.
 - **SELinux.** On a container install the Radiance containers keep their labels. **Allow io_uring** turns them off for one instance, since SELinux blocks io_uring in containers. On a host install where SELinux enforces, labels are off for every Radiance container, because the folders they read are not labelled for containers.
+- **The SELinux alert.** With labels on, the desktop may show an SELinux alert when an instance loads a model: *SELinux is preventing radiance from create access on the anon_inode labeled io_uring_t*. This is expected and harmless. Radiance checks for io_uring, SELinux refuses, and Radiance reads the model the normal way; its log notes `io_uring refused (Permission denied)`. You can ignore the alert. Turn on **Allow io_uring** only if you want the faster reads. Don't add an `audit2allow` rule for it: that would let every container on the machine use io_uring.
 
 ## Supported GPUs { #gpus }
 
