@@ -22,10 +22,10 @@ import (
 const (
 	// stopTimeout is how long a container gets after SIGTERM.
 	stopTimeout = 60 * time.Second
-	// startTimeout is how long a new server may take to answer /ping:
-	// upstream's healthcheck start period.
+	// startTimeout is how long a new server may take to answer
+	// readyPath: upstream's healthcheck start period.
 	startTimeout = 15 * time.Minute
-	pingInterval = 2 * time.Second
+	pollInterval = 2 * time.Second
 	logHistory   = 500
 	tailLines    = 20
 	// p2pPhrase is in the log line where Radiance says its GPUs reach
@@ -49,13 +49,13 @@ type Status struct {
 }
 
 // Manager runs Radiance containers: one per instance, watched through
-// the engine's logs and wait calls and Radiance's /ping.
+// the engine's logs and wait calls and Radiance's model list.
 type Manager struct {
 	eng  Engine
 	http *http.Client
 	// baseURL is where an instance answers; tests replace it.
 	baseURL      func(Instance, Placement) string
-	pingInterval time.Duration
+	pollInterval time.Duration
 	startTimeout time.Duration
 
 	mu    sync.Mutex
@@ -86,7 +86,7 @@ func NewManager(eng Engine) *Manager {
 		eng:          eng,
 		http:         &http.Client{Timeout: 5 * time.Second},
 		baseURL:      func(inst Instance, p Placement) string { return p.BaseURL(inst) },
-		pingInterval: pingInterval,
+		pollInterval: pollInterval,
 		startTimeout: startTimeout,
 		insts:        map[string]*instance{},
 	}
@@ -184,7 +184,7 @@ func (m *Manager) WaitRunning(ctx context.Context, id string) error {
 
 // Start runs an instance: pulls its image when needed, writes its
 // config, and creates and starts its container. It returns once the
-// container runs; the state becomes running when Radiance answers /ping.
+// container runs; the state becomes running when Radiance answers.
 func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
 	in, r, err := m.begin(inst)
 	if err != nil {
@@ -272,7 +272,7 @@ func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus [
 }
 
 // watch follows a running container: its logs (since, when not zero),
-// its exit, and /ping until it answers.
+// its exit, and readyPath until it answers.
 func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
 	ctx, cancel := context.WithCancel(context.Background())
 	in.mu.Lock()
@@ -303,7 +303,7 @@ func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
 		m.finish(in, r, process.StateFailed, msg)
 		cancel()
 	}()
-	go m.pollPing(ctx, in, r, p)
+	go m.pollReady(ctx, in, r, p)
 }
 
 // followLogs copies the container's log lines to the instance log,
@@ -323,16 +323,22 @@ func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 	}
 }
 
-// pollPing asks /ping every pingInterval until Radiance answers, and
-// fails the start when it does not within startTimeout. /health is not
-// used: it is 503 while no model is loaded.
-func (m *Manager) pollPing(ctx context.Context, in *instance, r *run, p Placement) {
-	url := m.baseURL(r.inst, p) + "/ping"
+// readyPath is what toolchest asks to learn that Radiance is up. The
+// front of a server with several models answers it itself, without
+// loading anything. /ping and /health are not used: with several models
+// /ping is passed on to one model and is refused (400) unless the request
+// names it, and /health is 503 while a model it must load is not loaded.
+const readyPath = "/v1/models"
+
+// pollReady asks readyPath every pollInterval until Radiance answers,
+// and fails the start when it does not within startTimeout.
+func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placement) {
+	url := m.baseURL(r.inst, p) + readyPath
 	deadline := time.Now().Add(m.startTimeout)
-	t := time.NewTicker(m.pingInterval)
+	t := time.NewTicker(m.pollInterval)
 	defer t.Stop()
 	for {
-		if m.ping(ctx, url, r.inst.APIKey) {
+		if m.answers(ctx, url, r.inst.APIKey) {
 			in.mu.Lock()
 			if in.run == r && in.status.State == process.StateStarting {
 				in.status.State = process.StateRunning
@@ -361,7 +367,7 @@ func (m *Manager) pollPing(ctx context.Context, in *instance, r *run, p Placemen
 	}
 }
 
-func (m *Manager) ping(ctx context.Context, url, key string) bool {
+func (m *Manager) answers(ctx context.Context, url, key string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false
@@ -647,9 +653,9 @@ func readServed(dataDir, id string) string {
 // placement's address, or the test hook's.
 func (m *Manager) BaseURL(inst Instance, p Placement) string { return m.baseURL(inst, p) }
 
-// SetTestHooks points every instance at baseURL and polls /ping every
-// ping. Tests only.
-func (m *Manager) SetTestHooks(baseURL string, ping time.Duration) {
+// SetTestHooks points every instance at baseURL and asks it whether it
+// is up every poll. Tests only.
+func (m *Manager) SetTestHooks(baseURL string, poll time.Duration) {
 	m.baseURL = func(Instance, Placement) string { return baseURL }
-	m.pingInterval = ping
+	m.pollInterval = poll
 }
