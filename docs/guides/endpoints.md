@@ -35,7 +35,7 @@ While the endpoint answers, each of its model names is in `/v1/models` with `met
 | `loading` | The endpoint is loading the model. |
 | `unloaded` | Radiance parked the model in host RAM or unloaded it. The next request for it loads it again. That takes a few seconds, and the request waits. |
 
-When the endpoint gives a context size (Radiance and vLLM send `max_model_len`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models.
+When the endpoint gives a context size (Radiance and vLLM send `max_model_len`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models. Radiance gives it only while the model is loaded. While the model is parked or cold, toolchest shows the size it saw last. After a restart of toolchest, the size shows again once the model has been loaded.
 
 ## Live Performance { #live-performance }
 

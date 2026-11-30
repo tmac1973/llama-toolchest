@@ -100,6 +100,11 @@ type Prober struct {
 	// key is the endpoint as last probed, so a changed URL or key is
 	// probed again at once.
 	key map[string]string
+	// full keeps each model's last entry that had its details, by
+	// endpoint ID then model ID. Radiance lists a cold or parked model
+	// with its state only, so the context size and capabilities come
+	// from when it was last loaded.
+	full map[string]map[string]RemoteModel
 }
 
 // Status returns the endpoint's status, probing when the last result is
@@ -120,14 +125,37 @@ func (p *Prober) Status(ctx context.Context, e Endpoint) Status {
 	st = Probe(ctx, client, e)
 	p.mu.Lock()
 	if p.last == nil {
-		p.last, p.key = map[string]Status{}, map[string]string{}
+		p.last, p.key, p.full = map[string]Status{}, map[string]string{}, map[string]map[string]RemoteModel{}
 	}
+	p.fillDetailsLocked(e.ID, st)
 	p.last[e.ID], p.key[e.ID] = st, k
 	p.mu.Unlock()
 	return st
 }
 
-// Forget drops an endpoint's status, after it is changed or deleted.
+// fillDetailsLocked gives each model of st that is listed without a
+// context size the details it had when last listed with one, and keeps
+// the details of those that have them.
+func (p *Prober) fillDetailsLocked(id string, st Status) {
+	known := p.full[id]
+	if known == nil {
+		known = map[string]RemoteModel{}
+		p.full[id] = known
+	}
+	for name, m := range st.Models {
+		if m.MaxModelLen > 0 {
+			known[name] = m
+			continue
+		}
+		if old, ok := known[name]; ok {
+			m.MaxModelLen, m.Capabilities = old.MaxModelLen, old.Capabilities
+			st.Models[name] = m
+		}
+	}
+}
+
+// Forget drops an endpoint's status, after it is changed or deleted, so
+// the next request probes it again. The models' remembered details stay.
 func (p *Prober) Forget(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -167,3 +167,30 @@ func TestProbe(t *testing.T) {
 		t.Error("prober kept a result after the key changed")
 	}
 }
+
+// A model listed with its state only (Radiance, while it is cold) keeps
+// the context size and capabilities it was last listed with.
+func TestProberKeepsDetailsOfColdModels(t *testing.T) {
+	cold := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cold {
+			fmt.Fprint(w, `{"data":[{"id":"inkling","state":"cold"},{"id":"never","state":"cold"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"inkling","state":"resident","max_model_len":65536,"capabilities":{"image":true}}]}`)
+	}))
+	defer srv.Close()
+	p := Prober{Client: srv.Client()}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	p.Status(context.Background(), ep)
+	cold = true
+	p.Forget("r") // so the next call probes again
+	st := p.Status(context.Background(), ep)
+	m := st.Models["inkling"]
+	if m.State != "cold" || m.MaxModelLen != 65536 || !m.Capabilities.Image {
+		t.Errorf("cold model = %+v", m)
+	}
+	if n := st.Models["never"]; n.MaxModelLen != 0 {
+		t.Errorf("a model never listed in full got details: %+v", n)
+	}
+}
