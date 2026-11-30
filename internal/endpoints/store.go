@@ -177,6 +177,11 @@ var (
 	modelPattern = regexp.MustCompile(`^[^\s,]+$`)
 )
 
+// ValidModelName reports whether name can be a routed model name: no
+// spaces and no commas, since forms list names separated by them.
+// Radiance instances use the same rule.
+func ValidModelName(name string) bool { return modelPattern.MatchString(name) }
+
 // Normalize checks an endpoint and returns it in its stored form: the
 // base URL without a trailing slash or /v1, model names trimmed, without
 // blanks or repeats.
@@ -197,7 +202,7 @@ func Normalize(e Endpoint) (Endpoint, error) {
 		if m == "" || slices.Contains(models, m) {
 			continue
 		}
-		if !modelPattern.MatchString(m) {
+		if !ValidModelName(m) {
 			return Endpoint{}, fmt.Errorf("model name %q may not have spaces or commas", m)
 		}
 		models = append(models, m)

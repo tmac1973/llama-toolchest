@@ -1,0 +1,132 @@
+package radiance
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"go.yaml.in/yaml/v3"
+)
+
+// APIKeyEnv is the environment variable that carries an instance's API
+// key into its container; the config names it in server.api-key-env, so
+// the key itself is never written to the file.
+const APIKeyEnv = "RADIANCE_API_KEY"
+
+// ContainerPort is the port Radiance listens on in its own container on
+// a container install.
+const ContainerPort = 8000
+
+// Defaults written for every instance; the instance YAML may override
+// them. 160 MiB of headroom per GPU and a 10 minute load timeout are
+// upstream's own compose values.
+const (
+	defaultGPUHeadroomMiB = 160
+	defaultLoadTimeout    = "600s"
+)
+
+// ConfigDir is the folder that holds an instance's config file:
+// <data>/radiance/<id>. Radiance's container mounts it read-only.
+func ConfigDir(dataDir, id string) string {
+	return filepath.Join(dataDir, "radiance", id)
+}
+
+// ConfigPath is an instance's config file, <data>/radiance/<id>/radiance.yaml.
+func ConfigPath(dataDir, id string) string {
+	return filepath.Join(ConfigDir(dataDir, id), "radiance.yaml")
+}
+
+// WriteConfig builds Radiance's configuration for an instance:
+//
+//   - server: the address and port Radiance listens on (bind and port:
+//     0.0.0.0 and 8000 in its own container, 127.0.0.1 and the instance's
+//     port on a host install), and api-key-env, so the key stays out of
+//     the file;
+//   - cards: 0 to len(GPUs)-1, since Radiance numbers the GPUs it is
+//     given from 0;
+//   - memory.gpu-headroom-mib and scheduler.load-timeout defaults;
+//   - the instance YAML merged in at the top level (it wins over the
+//     defaults; it may not set server or cards, see validateInstance);
+//   - one entry per model under models: its file under
+//     <modelsDir>/rad/, tp and max-model-len, then the entry's YAML
+//     merged in. The model path is always toolchest's.
+//
+// The output is stable: the same instance always gives the same bytes,
+// so a hash of it can tell whether a running container has the current
+// config.
+func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte, error) {
+	cfg := map[string]any{
+		"memory":    map[string]any{"gpu-headroom-mib": defaultGPUHeadroomMiB},
+		"scheduler": map[string]any{"load-timeout": defaultLoadTimeout},
+	}
+	top, err := parseYAMLMap(inst.ExtraYAML)
+	if err != nil {
+		return nil, fmt.Errorf("instance YAML: %w", err)
+	}
+	mergeMaps(cfg, top)
+	cfg["server"] = map[string]any{
+		"host":        bind,
+		"port":        port,
+		"api-key-env": APIKeyEnv,
+	}
+	cards := make([]int, len(inst.GPUs))
+	for i := range cards {
+		cards[i] = i
+	}
+	cfg["cards"] = cards
+
+	models := map[string]any{}
+	for _, m := range inst.Models {
+		entry := map[string]any{"tp": m.TP}
+		if m.MaxModelLen > 0 {
+			entry["max-model-len"] = m.MaxModelLen
+		}
+		extra, err := parseYAMLMap(m.ExtraYAML)
+		if err != nil {
+			return nil, fmt.Errorf("model %s YAML: %w", m.Name, err)
+		}
+		mergeMaps(entry, extra)
+		entry["model"] = path.Join(modelsDir, "rad", m.File)
+		models[m.Name] = entry
+	}
+	cfg["models"] = models
+
+	var buf bytes.Buffer
+	buf.WriteString("# Written by llama-toolchest for Radiance instance " + inst.ID + ". Changes here are\n# overwritten: edit the instance on the Server page instead.\n")
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(cfg); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// SaveConfig writes an instance's config file. It holds no secret (the
+// key goes through the environment), so it is readable by all: Radiance
+// runs as the image's own user.
+func SaveConfig(dataDir, id string, config []byte) error {
+	if err := os.MkdirAll(ConfigDir(dataDir, id), 0o755); err != nil {
+		return err
+	}
+	return atomicfile.WriteMode(ConfigPath(dataDir, id), config, 0o644)
+}
+
+// mergeMaps merges src into dst: nested mappings merge key by key, any
+// other value (lists too) replaces dst's.
+func mergeMaps(dst, src map[string]any) {
+	for k, v := range src {
+		sv, sok := v.(map[string]any)
+		dv, dok := dst[k].(map[string]any)
+		if sok && dok {
+			mergeMaps(dv, sv)
+			continue
+		}
+		dst[k] = v
+	}
+}

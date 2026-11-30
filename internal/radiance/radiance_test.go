@@ -1,0 +1,281 @@
+package radiance
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+func inkling() Instance {
+	return Instance{
+		ID: "rad0", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1",
+		Models: []ModelEntry{{
+			Name: "inkling-2-mini", File: "StillDeadcode--inkling-2-mini-iq4r-v4/inkling-2-mini-iq4r-v4.rad",
+			TP: 1, MaxModelLen: 65536, ExtraYAML: "kv-cache-dtype: i8\nnum-speculative-tokens: 7\n",
+		}},
+	}
+}
+
+func TestStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(StorePath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("an empty store wrote a file")
+	}
+	added, err := s.Add(inkling())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(added.APIKey) < 40 {
+		t.Errorf("API key %q: want a random key", added.APIKey)
+	}
+	if fi, err := os.Stat(StorePath(dir)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("store file: %v, mode %v; want 0600", err, fi.Mode().Perm())
+	}
+	if _, err := s.Add(inkling()); !errors.Is(err, ErrIDTaken) {
+		t.Errorf("second add: %v", err)
+	}
+
+	// An update without a key keeps the stored one.
+	upd := inkling()
+	upd.GPUs = []int{1}
+	if got, err := s.Update(upd); err != nil || got.APIKey != added.APIKey {
+		t.Fatalf("update: %v, key kept %v", err, got.APIKey == added.APIKey)
+	}
+
+	s2, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s2.Instance("rad0")
+	if err != nil || got.GPUs[0] != 1 || got.APIKey != added.APIKey || got.Models[0].MaxModelLen != 65536 {
+		t.Fatalf("reloaded = %+v, %v", got, err)
+	}
+	if inst, ok := s2.ModelOwner("inkling-2-mini"); !ok || inst.ID != "rad0" {
+		t.Errorf("ModelOwner = %+v, %v", inst, ok)
+	}
+	if _, ok := s2.ModelOwner("other"); ok {
+		t.Error("ModelOwner found an unknown name")
+	}
+
+	// Copies out of the store do not write into it.
+	list := s2.Instances()
+	list[0].GPUs[0] = 7
+	list[0].Models[0].Name = "changed"
+	if inst, _ := s2.Instance("rad0"); inst.GPUs[0] != 1 || inst.Models[0].Name != "inkling-2-mini" {
+		t.Error("changing a listed instance changed the store")
+	}
+
+	// A model name another instance serves is refused.
+	other := inkling()
+	other.ID = "rad1"
+	if _, err := s2.Add(other); err == nil || !strings.Contains(err.Error(), `already served by Radiance instance "rad0"`) {
+		t.Errorf("clashing name: %v", err)
+	}
+
+	if err := s2.Delete("rad0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Delete("rad0"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+	if _, err := s2.Update(inkling()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("update of a deleted instance: %v", err)
+	}
+}
+
+// The JSON keys are snake_case, as the plan's field test edits them by
+// hand.
+func TestStoreJSONKeys(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Load(dir)
+	inst := inkling()
+	inst.AllowIOURing, inst.AutoStart, inst.PrevImage = true, true, "stilldeadcode/radiance:2.4.0"
+	if _, err := s.Add(inst); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(StorePath(dir))
+	for _, key := range []string{`"schema_version": 1`, `"gpus"`, `"image"`, `"prev_image"`, `"allow_io_uring": true`,
+		`"auto_start": true`, `"api_key"`, `"max_model_len": 65536`, `"extra_yaml"`, `"tp": 1`, `"file"`} {
+		if !bytes.Contains(raw, []byte(key)) {
+			t.Errorf("radiance.json lacks %s:\n%s", key, raw)
+		}
+	}
+}
+
+func TestValidateInstance(t *testing.T) {
+	mod := func(f func(*Instance)) Instance {
+		inst := inkling()
+		inst.APIKey = "k"
+		f(&inst)
+		return inst
+	}
+	cases := []struct {
+		name string
+		inst Instance
+		want string
+	}{
+		{"bad ID", mod(func(i *Instance) { i.ID = "Rad 0" }), "lowercase letters"},
+		{"no GPU", mod(func(i *Instance) { i.GPUs = nil }), "at least one GPU"},
+		{"negative GPU", mod(func(i *Instance) { i.GPUs = []int{-1} }), "does not exist"},
+		{"GPU twice", mod(func(i *Instance) { i.GPUs = []int{1, 1} }), "listed twice"},
+		{"bad port", mod(func(i *Instance) { i.Port = 70000 }), "not a port number"},
+		{"no image", mod(func(i *Instance) { i.Image = " " }), "choose an image"},
+		{"no models", mod(func(i *Instance) { i.Models = nil }), "at least one model"},
+		{"server in YAML", mod(func(i *Instance) { i.ExtraYAML = "server:\n  port: 9000\n" }), `may not set "server"`},
+		{"cards in YAML", mod(func(i *Instance) { i.ExtraYAML = "cards: all\n" }), `may not set "cards"`},
+		{"YAML not a mapping", mod(func(i *Instance) { i.ExtraYAML = "- a\n- b\n" }), "mapping"},
+		{"broken YAML", mod(func(i *Instance) { i.ExtraYAML = "memory: [\n" }), "instance YAML"},
+		{"name with space", mod(func(i *Instance) { i.Models[0].Name = "a b" }), "spaces or commas"},
+		{"empty name", mod(func(i *Instance) { i.Models[0].Name = "" }), "spaces or commas"},
+		{"name twice", mod(func(i *Instance) { i.Models = append(i.Models, i.Models[0]) }), "used twice"},
+		{"no file", mod(func(i *Instance) { i.Models[0].File = "" }), "choose a model file"},
+		{"absolute file", mod(func(i *Instance) { i.Models[0].File = "/etc/passwd" }), "relative"},
+		{"file escapes", mod(func(i *Instance) { i.Models[0].File = "../../config/radiance.json" }), "not a clean path"},
+		{"file not clean", mod(func(i *Instance) { i.Models[0].File = "a/./b.rad" }), "not a clean path"},
+		{"tp 0", mod(func(i *Instance) { i.Models[0].TP = 0 }), "tp must be from 1 to 1"},
+		{"tp above GPUs", mod(func(i *Instance) { i.Models[0].TP = 2 }), "tp must be from 1 to 1"},
+		{"negative context", mod(func(i *Instance) { i.Models[0].MaxModelLen = -1 }), "may not be negative"},
+		{"model YAML broken", mod(func(i *Instance) { i.Models[0].ExtraYAML = "a: [" }), "model inkling-2-mini YAML"},
+	}
+	for _, c := range cases {
+		err := validateInstance(c.inst)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v; want an error with %q", c.name, err, c.want)
+		}
+	}
+	ok := mod(func(i *Instance) {
+		i.GPUs = []int{0, 1}
+		i.Models[0].TP = 2
+		i.ExtraYAML = "memory:\n  gpu-headroom-mib: 300\n"
+		i.Models = append(i.Models, ModelEntry{Name: "asr", File: "Qwen--Qwen3-ASR-1.7B", TP: 1})
+	})
+	if err := validateInstance(ok); err != nil {
+		t.Errorf("a valid two-GPU instance: %v", err)
+	}
+}
+
+func TestWriteConfigOneGPU(t *testing.T) {
+	inst := inkling()
+	got, err := WriteConfig(inst, "0.0.0.0", 8000, "/data/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `# Written by llama-toolchest for Radiance instance rad0. Changes here are
+# overwritten: edit the instance on the Server page instead.
+cards:
+  - 0
+memory:
+  gpu-headroom-mib: 160
+models:
+  inkling-2-mini:
+    kv-cache-dtype: i8
+    max-model-len: 65536
+    model: /data/models/rad/StillDeadcode--inkling-2-mini-iq4r-v4/inkling-2-mini-iq4r-v4.rad
+    num-speculative-tokens: 7
+    tp: 1
+scheduler:
+  load-timeout: 600s
+server:
+  api-key-env: RADIANCE_API_KEY
+  host: 0.0.0.0
+  port: 8000
+`
+	if string(got) != want {
+		t.Errorf("config:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Contains(string(got), inst.APIKey) && inst.APIKey != "" {
+		t.Error("the API key is in the config file")
+	}
+	again, _ := WriteConfig(inst, "0.0.0.0", 8000, "/data/models")
+	if !bytes.Equal(got, again) {
+		t.Error("the same instance gave different bytes")
+	}
+}
+
+func TestWriteConfigTwoGPUs(t *testing.T) {
+	inst := Instance{
+		ID: "rad01", GPUs: []int{2, 3}, Image: "x",
+		ExtraYAML: "memory:\n  gpu-headroom-mib: 300\n  host-mib: 49152\nscheduler:\n  swap-hold: 60s\ndefaults:\n  ttl: 15m\n",
+		Models: []ModelEntry{
+			{Name: "big", File: "a/big.rad", TP: 2, ExtraYAML: "model: /etc/evil.rad\nmax-model-len: 1\npriority: 10\n", MaxModelLen: 200000},
+			{Name: "small", File: "b/small.rad", TP: 1},
+		},
+	}
+	got, err := WriteConfig(inst, "127.0.0.1", 8090, "/srv/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	for _, want := range []string{
+		"cards:\n  - 0\n  - 1\n", // renumbered from 0
+		"gpu-headroom-mib: 300",  // the instance YAML wins over the default
+		"host-mib: 49152",        // and adds keys
+		"load-timeout: 600s",     // the default stays beside the YAML's key
+		"swap-hold: 60s",
+		"defaults:\n  ttl: 15m",
+		"model: /srv/models/rad/a/big.rad", // never the entry YAML's model
+		"max-model-len: 1",                 // the entry YAML wins over the field
+		"priority: 10",
+		"  small:\n    model: /srv/models/rad/b/small.rad\n    tp: 1\n",
+		"host: 127.0.0.1\n  port: 8090",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("config lacks %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "evil") {
+		t.Errorf("an entry YAML set the model path:\n%s", s)
+	}
+}
+
+func TestSaveConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := SaveConfig(dir, "rad0", []byte("a: 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(ConfigPath(dir, "rad0"))
+	if err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("config file: %v, mode %v", err, fi.Mode().Perm())
+	}
+	if ConfigPath(dir, "rad0") != dir+"/radiance/rad0/radiance.yaml" {
+		t.Errorf("ConfigPath = %s", ConfigPath(dir, "rad0"))
+	}
+}
+
+// Every starter is a valid one-model instance on one GPU, notes its
+// source, and keeps its file in the <Owner>--<repo> download folder.
+func TestStarters(t *testing.T) {
+	list := Starters()
+	if len(list) != 4 {
+		t.Fatalf("%d starters, want 4", len(list))
+	}
+	for _, st := range list {
+		inst := Instance{ID: "x", GPUs: []int{0}, Image: "i", APIKey: "k", Models: []ModelEntry{st.Entry}}
+		if err := validateInstance(inst); err != nil {
+			t.Errorf("%s: %v", st.ID, err)
+		}
+		if st.Source == "" || st.Entry.Starter != st.ID || st.SizeGiB <= 0 {
+			t.Errorf("%s: source %q, starter %q, size %v", st.ID, st.Source, st.Entry.Starter, st.SizeGiB)
+		}
+		folder := strings.Replace(st.Repo, "/", "--", 1) + "/"
+		if !strings.HasPrefix(st.Entry.File, folder) || !strings.HasSuffix(st.Entry.File, st.Files[0]) {
+			t.Errorf("%s: file %q is not %s%s", st.ID, st.Entry.File, folder, st.Files[0])
+		}
+		if _, err := WriteConfig(inst, "0.0.0.0", 8000, "/data/models"); err != nil {
+			t.Errorf("%s: %v", st.ID, err)
+		}
+	}
+	if _, ok := FindStarter("minicpm5-2b"); !ok {
+		t.Error("FindStarter(minicpm5-2b) not found")
+	}
+	list[0].Files[0] = "changed"
+	if s, _ := FindStarter(list[0].ID); s.Files[0] == "changed" {
+		t.Error("changing a returned starter changed the list")
+	}
+}
