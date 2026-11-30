@@ -47,7 +47,7 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 
 	// Only while generation backends, forks or external endpoints are
 	// on, so the list is unchanged for everyone else.
-	if s.generationOn() || s.forksOn() || s.hasEndpoints() {
+	if s.generationOn() || s.forksOn() || s.hasEndpoints() || s.hasRadianceInstances() {
 		meta["kind"] = "text"
 	}
 
@@ -100,7 +100,7 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if kind == "" || kind == "text" {
-		for _, m := range s.endpointModels(r.Context()) {
+		for _, m := range s.upstreamModels(r.Context()) {
 			data = append(data, endpointV1Model(m))
 		}
 	}
@@ -266,9 +266,9 @@ func (s *Server) handleV1Model(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if ep, ok := s.endpointForModel(id); m == nil && ok {
-		for _, em := range s.endpointModels(r.Context()) {
-			if em.Name == id && em.Endpoint.ID == ep.ID {
+	if u, ok := s.routeTarget(id); m == nil && ok {
+		for _, em := range s.upstreamModels(r.Context()) {
+			if em.Name == id && em.Kind == u.Kind && em.upstreamID() == u.ID {
 				respondJSON(w, endpointV1Model(em))
 				return
 			}

@@ -1,0 +1,583 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+)
+
+// Radiance instances (#746): Radiance servers toolchest runs in their own
+// containers on whole GPUs. The manager (internal/radiance) runs them;
+// this file connects it to the GPU holds, the routing and the model lists.
+
+// radianceConflict is a refusal that answers 409: the switch is off, the
+// engine is missing, a GPU is busy, or the instance runs.
+type radianceConflict struct{ msg string }
+
+func (e *radianceConflict) Error() string { return e.msg }
+
+func conflictf(format string, a ...any) error {
+	return &radianceConflict{msg: fmt.Sprintf(format, a...)}
+}
+
+// radianceEngineNeeded is the refusal when no engine socket answers.
+const radianceEngineNeeded = "Radiance instances need access to the container engine, and none answered. Run setup.sh again and allow llama-toolchest to start Radiance containers (--radiance-socket)."
+
+// initRadiance loads the store and looks for the container engine. A
+// missing engine is not an error until an instance is started.
+func (s *Server) initRadiance(dataDir string) {
+	if s.radiance, s.radianceErr = radiance.Load(dataDir); s.radianceErr != nil {
+		slog.Error("Radiance store not loaded", "error", s.radianceErr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := containerapi.Discover(ctx)
+	if err != nil {
+		s.engineErr = err
+	} else {
+		s.engine = c
+		if v, err := c.Version(ctx); err == nil {
+			slog.Info("container engine found", "socket", c.Socket(), "engine", v.Engine, "version", v.Version)
+		}
+	}
+	s.radianceMgr = radiance.NewManager(s.engine)
+}
+
+// radianceEnabled reports whether Radiance is on and its store loaded.
+func (s *Server) radianceEnabled() bool {
+	return s.radianceOn() && s.radiance != nil
+}
+
+// radiancePlacement works out where Radiance containers run. Only the
+// container install is built so far (Phase 11 adds the host install).
+func (s *Server) radiancePlacement(ctx context.Context) (radiance.Placement, error) {
+	if s.engine == nil {
+		return radiance.Placement{}, conflictf("%s", radianceEngineNeeded)
+	}
+	self, ok, err := s.engine.Self(ctx)
+	if err != nil {
+		return radiance.Placement{}, fmt.Errorf("find the llama-toolchest container: %w", err)
+	}
+	if !ok {
+		return radiance.Placement{}, conflictf("Radiance instances on a host install come in a later release; use an external endpoint.")
+	}
+	if self.NetworkMode == "host" {
+		return radiance.Placement{}, conflictf("Radiance instances need the llama-toolchest container on a bridge network, not the host network.")
+	}
+	cfg := s.cfgCopy()
+	return radiance.NewContainerPlacement(ctx, s.engine, cfg.DataDir, cfg.ModelsPath())
+}
+
+// radianceStatus is an instance's state; stopped when there is no
+// manager.
+func (s *Server) radianceStatus(id string) radiance.Status {
+	if s.radianceMgr == nil {
+		return radiance.Status{Status: process.Status{State: process.StateStopped}}
+	}
+	return s.radianceMgr.Status(id)
+}
+
+func (s *Server) radianceActive(id string) bool {
+	return s.radianceMgr != nil && s.radianceMgr.IsActive(id)
+}
+
+// radianceGPUOccupants names the active Radiance instances on a GPU,
+// leaving out skip.
+func (s *Server) radianceGPUOccupants(gpu int, skip string) []string {
+	if s.radiance == nil {
+		return nil
+	}
+	var out []string
+	for _, inst := range s.radiance.Instances() {
+		if inst.ID != skip && slices.Contains(inst.GPUs, gpu) && s.radianceActive(inst.ID) {
+			out = append(out, inst.ID+" (Radiance)")
+		}
+	}
+	return out
+}
+
+// radianceVRAM adds the active Radiance instances to the per-GPU
+// reservations: each one reserves each of its GPUs whole, as a fork
+// instance does, so the router and generation instances leave them
+// alone. Radiance takes nearly all of a GPU's memory once it loads a
+// model; Using is what the GPU shows used, since the container's own
+// process is not visible from here.
+func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
+	if !s.radianceEnabled() {
+		return
+	}
+	readings := s.gpuReadings()
+	for _, inst := range s.radiance.Instances() {
+		if inst.ID == exclude || !s.radianceActive(inst.ID) {
+			continue
+		}
+		for _, gpu := range inst.GPUs {
+			v := out[gpu]
+			if v == nil {
+				v = &genVRAM{}
+				out[gpu] = v
+			}
+			using := 0
+			for _, g := range readings {
+				if g.Index == gpu {
+					using = g.VRAMUsedMiB
+				}
+			}
+			v.Using += using
+			v.Reserved += max(s.gpuTotalMiB(gpu), using)
+			v.Names = append(v.Names, inst.ID+" (Radiance, whole GPU)")
+		}
+	}
+}
+
+// checkRadianceGPUs checks that an instance's GPUs exist and are free:
+// no router model, generation instance, fork instance or other Radiance
+// instance on any of them.
+func (s *Server) checkRadianceGPUs(inst radiance.Instance) error {
+	readings := s.gpuReadings()
+	var held []string
+	for _, gpu := range inst.GPUs {
+		if !slices.ContainsFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == gpu }) {
+			return fmt.Errorf("GPU %d does not exist on this host", gpu)
+		}
+		if busy := s.gpuOccupants(gpu, "", inst.ID); len(busy) > 0 {
+			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
+		}
+	}
+	if len(held) > 0 {
+		return conflictf("%s A Radiance instance uses each of its GPUs whole; unload or stop them first.", strings.Join(held, " "))
+	}
+	return nil
+}
+
+// radianceStart is a start that passed its checks.
+type radianceStart struct {
+	inst      radiance.Instance
+	placement radiance.Placement
+}
+
+// prepareRadianceStart runs the checks of a start: switch, engine,
+// placement and free GPUs. A nil start with no error means the instance
+// is already starting or running.
+func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radianceStart, error) {
+	if !s.radianceEnabled() {
+		return nil, conflictf("Radiance is switched off; switch it on in Settings.")
+	}
+	inst, err := s.radiance.Instance(id)
+	if err != nil {
+		return nil, err
+	}
+	if s.radianceActive(id) {
+		return nil, nil
+	}
+	p, err := s.radiancePlacement(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkRadianceGPUs(inst); err != nil {
+		return nil, err
+	}
+	return &radianceStart{inst: inst, placement: p}, nil
+}
+
+// startRadianceInstance checks and starts an instance, and returns once
+// its container runs (the image pull included).
+func (s *Server) startRadianceInstance(ctx context.Context, id string) error {
+	st, err := s.prepareRadianceStart(ctx, id)
+	if err != nil || st == nil {
+		return err
+	}
+	return s.radianceMgr.Start(ctx, st.inst, st.placement, s.gpuReadings())
+}
+
+// startRadiance runs at toolchest's start. With Radiance on it joins the
+// network, takes back matching containers and starts the auto-start
+// instances. With it off, containers left from an earlier run are
+// removed, so they hold no GPU nothing knows of. Failures are logged and
+// shown in the instances' status; toolchest starts anyway.
+func (s *Server) startRadiance(afterRouter bool) {
+	if s.engine == nil || s.radianceMgr == nil {
+		return
+	}
+	ctx := context.Background()
+	if !s.radianceEnabled() {
+		if err := s.radianceMgr.StopAll(ctx); err != nil {
+			slog.Warn("remove Radiance containers", "error", err)
+		}
+		return
+	}
+	p, err := s.radiancePlacement(ctx)
+	if err != nil {
+		slog.Warn("Radiance instances not started", "error", err)
+		return
+	}
+	if p.Mode == radiance.PlaceContainer {
+		if err := s.radianceMgr.PrepareNetwork(ctx, p.SelfName); err != nil {
+			slog.Warn("Radiance network", "error", err)
+		}
+	}
+	insts := s.radiance.Instances()
+	if err := s.radianceMgr.Adopt(ctx, insts, p, s.gpuReadings()); err != nil {
+		slog.Warn("adopt Radiance containers", "error", err)
+	}
+	var ids []string
+	for _, inst := range insts {
+		if inst.AutoStart && !s.radianceActive(inst.ID) {
+			ids = append(ids, inst.ID)
+		}
+	}
+	s.autoStartInstances("Radiance", afterRouter, ids, func(id string) error {
+		return s.startRadianceInstance(ctx, id)
+	})
+}
+
+// radianceSwitched follows the Radiance switch: off stops every
+// instance, on adopts and starts the auto-start ones. In the background,
+// since a stop waits up to a minute per container.
+func (s *Server) radianceSwitched(was, now bool) {
+	if was == now {
+		return
+	}
+	go func() {
+		s.radianceSwitchMu.Lock()
+		defer s.radianceSwitchMu.Unlock()
+		if s.radianceSwitchFn != nil {
+			s.radianceSwitchFn(now)
+			return
+		}
+		if !now {
+			if s.radianceMgr != nil && s.engine != nil {
+				if err := s.radianceMgr.StopAll(context.Background()); err != nil {
+					slog.Warn("stop Radiance instances", "error", err)
+				}
+			}
+			return
+		}
+		s.startRadiance(false)
+	}()
+}
+
+// --- routing ---
+
+// upstream is where a request for a model name goes past the router: an
+// external endpoint or a Radiance instance.
+type upstream struct {
+	// Kind is "endpoint" or "radiance".
+	Kind string
+	// ID is the endpoint's or the instance's.
+	ID      string
+	BaseURL string
+	APIKey  string
+	// NotReady, when set, is the 503 answer: the instance is starting
+	// (Loading) or not running.
+	NotReady string
+	Loading  bool
+}
+
+// Target is the upstream's name in the traffic viewer and messages:
+// "endpoint:<id>" or "radiance:<id>".
+func (u upstream) Target() string { return u.Kind + ":" + u.ID }
+
+// routeTarget returns where a model name goes past the router: an
+// enabled endpoint first, then a Radiance instance while Radiance is on.
+func (s *Server) routeTarget(model string) (upstream, bool) {
+	if ep, ok := s.endpointForModel(model); ok {
+		return upstream{Kind: "endpoint", ID: ep.ID, BaseURL: ep.BaseURL, APIKey: ep.APIKey}, true
+	}
+	if !s.radianceEnabled() {
+		return upstream{}, false
+	}
+	inst, ok := s.radiance.ModelOwner(model)
+	if !ok {
+		return upstream{}, false
+	}
+	u := upstream{Kind: "radiance", ID: inst.ID, APIKey: inst.APIKey}
+	switch s.radianceStatus(inst.ID).State {
+	case process.StateRunning:
+		u.BaseURL = s.radianceBaseURL(inst)
+	case process.StateStarting:
+		u.Loading = true
+		u.NotReady = fmt.Sprintf("Radiance instance %s is loading. Try again in a few minutes.", inst.ID)
+	default:
+		u.NotReady = fmt.Sprintf("Radiance instance %s is not running. Start it on the Server page.", inst.ID)
+	}
+	return u, true
+}
+
+// radianceBaseURL is where toolchest reaches a running instance.
+func (s *Server) radianceBaseURL(inst radiance.Instance) string {
+	// The container install's address needs no engine call: the
+	// container's name on the Radiance network (Phase 11 adds the host
+	// install's 127.0.0.1:<port>).
+	p := radiance.Placement{Mode: radiance.PlaceContainer}
+	if inst.Port > 0 {
+		p.Mode = radiance.PlaceHost
+	}
+	return s.radianceMgr.BaseURL(inst, p)
+}
+
+// radianceModels lists the model names of the starting and running
+// instances: a starting one's as loading, a running one's with what its
+// /v1/models says. An instance that does not answer is left out.
+func (s *Server) radianceModels(ctx context.Context) []endpointModel {
+	if !s.radianceEnabled() {
+		return nil
+	}
+	var out []endpointModel
+	for _, inst := range s.radiance.Instances() {
+		state := s.radianceStatus(inst.ID).State
+		switch state {
+		case process.StateStarting:
+			for _, m := range inst.Models {
+				out = append(out, endpointModel{Name: m.Name, Kind: "radiance", Radiance: inst,
+					Remote: endpoints.RemoteModel{State: "loading"}, Listed: true})
+			}
+		case process.StateRunning:
+			ep := radianceProbeEndpoint(inst, s.radianceBaseURL(inst))
+			st := s.endpointProber.Status(ctx, ep)
+			if !st.Reachable() {
+				continue
+			}
+			for _, m := range inst.Models {
+				rm, listed := st.Models[m.Name]
+				out = append(out, endpointModel{Name: m.Name, Kind: "radiance", Radiance: inst, Remote: rm, Listed: listed})
+			}
+		}
+	}
+	return out
+}
+
+// radianceProbeEndpoint is an instance as the prober sees it, keyed
+// "radiance:<id>" so it never meets an endpoint's ID.
+func radianceProbeEndpoint(inst radiance.Instance, baseURL string) endpoints.Endpoint {
+	ep := endpoints.Endpoint{ID: "radiance:" + inst.ID, BaseURL: baseURL, APIKey: inst.APIKey}
+	for _, m := range inst.Models {
+		ep.Models = append(ep.Models, m.Name)
+	}
+	return ep
+}
+
+// hasRadianceInstances reports whether Radiance is on with any instance.
+func (s *Server) hasRadianceInstances() bool {
+	return s.radianceEnabled() && len(s.radiance.Instances()) > 0
+}
+
+// --- JSON API ---
+
+// radianceInstanceJSON is an instance as the API shows it: no key.
+type radianceInstanceJSON struct {
+	radiance.Instance
+	APIKey string          `json:"api_key,omitempty"`
+	Status radiance.Status `json:"status"`
+}
+
+func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJSON {
+	return radianceInstanceJSON{Instance: inst, Status: s.radianceStatus(inst.ID)}
+}
+
+// writeRadianceError answers a refused Radiance request: 409 for a
+// conflict, 404 for an unknown instance, 400 otherwise.
+func writeRadianceError(w http.ResponseWriter, err error) {
+	var conflict *radianceConflict
+	code := http.StatusBadRequest
+	switch {
+	case errors.As(err, &conflict), errors.Is(err, radiance.ErrIDTaken):
+		code = http.StatusConflict
+	case errors.Is(err, radiance.ErrNotFound):
+		code = http.StatusNotFound
+	}
+	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
+}
+
+// radianceAPIReady refuses the API while Radiance is off or its store is
+// not loaded.
+func (s *Server) radianceAPIReady(w http.ResponseWriter) bool {
+	switch {
+	case s.radiance == nil && s.radianceErr != nil:
+		writeRadianceError(w, conflictf("The Radiance store could not be read: %v", s.radianceErr))
+	case !s.radianceEnabled():
+		writeRadianceError(w, conflictf("Radiance is switched off; switch it on in Settings."))
+	default:
+		return true
+	}
+	return false
+}
+
+// handleRadianceInstances lists the instances with their status.
+func (s *Server) handleRadianceInstances(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w) {
+		return
+	}
+	out := []radianceInstanceJSON{}
+	for _, inst := range s.radiance.Instances() {
+		out = append(out, s.radianceInstanceView(inst))
+	}
+	respondJSON(w, out)
+}
+
+// checkRadianceInstance checks what the store cannot: model names other
+// things already use, GPUs that exist, and a free port.
+func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
+	for _, m := range inst.Models {
+		if what := s.modelNameOwner(m.Name, "radiance:"+inst.ID); what != "" {
+			return conflictf("The model name %q is already %s. Use another name.", m.Name, what)
+		}
+	}
+	readings := s.gpuReadings()
+	for _, gpu := range inst.GPUs {
+		if !slices.ContainsFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == gpu }) {
+			return fmt.Errorf("GPU %d does not exist on this host", gpu)
+		}
+	}
+	if inst.Port != 0 {
+		if who, ok := s.instancePorts("", "")[inst.Port]; ok && who != inst.ID+" (Radiance)" {
+			return conflictf("Port %d is already used by %s.", inst.Port, who)
+		}
+	}
+	return nil
+}
+
+func decodeRadianceInstance(r *http.Request) (radiance.Instance, error) {
+	var inst radiance.Instance
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if err := dec.Decode(&inst); err != nil {
+		return inst, fmt.Errorf("read the instance: %w", err)
+	}
+	return inst, nil
+}
+
+// handleRadianceAddInstance adds an instance from a JSON body. A new
+// instance gets a random API key unless the body has one.
+func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w) {
+		return
+	}
+	inst, err := decodeRadianceInstance(r)
+	if err == nil {
+		err = s.checkRadianceInstance(inst)
+	}
+	if err == nil {
+		inst, err = s.radiance.Add(inst)
+	}
+	if err != nil {
+		writeRadianceError(w, err)
+		return
+	}
+	respondJSONStatus(w, http.StatusCreated, s.radianceInstanceView(inst))
+}
+
+// handleRadianceEditInstance replaces an instance from a JSON body. An
+// empty key keeps the stored one. A running instance keeps running with
+// its old config until it is restarted (Phase 08 reloads or restarts it).
+func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w) {
+		return
+	}
+	inst, err := decodeRadianceInstance(r)
+	inst.ID = chi.URLParam(r, "id")
+	if err == nil {
+		err = s.checkRadianceInstance(inst)
+	}
+	if err == nil {
+		inst, err = s.radiance.Update(inst)
+	}
+	if err != nil {
+		writeRadianceError(w, err)
+		return
+	}
+	s.endpointProber.Forget("radiance:" + inst.ID)
+	respondJSON(w, s.radianceInstanceView(inst))
+}
+
+// handleRadianceDeleteInstance removes a stopped instance and its config
+// folder.
+func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if s.radianceActive(id) {
+		writeRadianceError(w, conflictf("Radiance instance %s is running; stop it first.", id))
+		return
+	}
+	if err := s.radiance.Delete(id); err != nil {
+		writeRadianceError(w, err)
+		return
+	}
+	if err := os.RemoveAll(radiance.ConfigDir(s.cfgCopy().DataDir, id)); err != nil {
+		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
+	}
+	s.endpointProber.Forget("radiance:" + id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRadianceInstanceAction starts, stops or restarts an instance. A
+// start answers 202 once its checks pass; the pull and the container
+// start go on in the background, and the status says how they went.
+func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if _, err := s.radiance.Instance(id); err != nil {
+		writeRadianceError(w, err)
+		return
+	}
+	action := chi.URLParam(r, "action")
+	switch action {
+	case "start", "restart":
+		if action == "restart" && s.radianceActive(id) {
+			if err := s.radianceMgr.Stop(id); err != nil {
+				writeRadianceError(w, err)
+				return
+			}
+		}
+		st, err := s.prepareRadianceStart(r.Context(), id)
+		if err != nil {
+			writeRadianceError(w, err)
+			return
+		}
+		if st != nil {
+			go func() {
+				if err := s.radianceMgr.Start(context.Background(), st.inst, st.placement, s.gpuReadings()); err != nil {
+					slog.Warn("Radiance instance did not start", "instance", id, "error", err)
+				}
+			}()
+		}
+		respondJSONStatus(w, http.StatusAccepted, s.radianceInstanceView(st.instOr(s, id)))
+	case "stop":
+		if err := s.radianceMgr.Stop(id); err != nil {
+			writeRadianceError(w, err)
+			return
+		}
+		inst, _ := s.radiance.Instance(id)
+		respondJSON(w, s.radianceInstanceView(inst))
+	default:
+		http.Error(w, "unknown action "+action, http.StatusNotFound)
+	}
+}
+
+// instOr returns the start's instance, or the stored one when the start
+// was not needed.
+func (st *radianceStart) instOr(s *Server, id string) radiance.Instance {
+	if st != nil {
+		return st.inst
+	}
+	inst, _ := s.radiance.Instance(id)
+	return inst
+}

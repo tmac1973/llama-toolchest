@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
 // External endpoints: OpenAI-compatible servers toolchest does not run,
@@ -41,20 +43,32 @@ func (s *Server) hasEndpoints() bool {
 	return false
 }
 
-// serveEndpoint sends a request to an external endpoint. The client's
-// key for toolchest is never passed on: the endpoint gets its own key, or
-// none. Nothing is checked first, so a model the endpoint keeps unloaded
-// is loaded by the endpoint itself while the request waits.
-// x records the request for the live traffic viewer (nil when none is
-// open).
-func (s *Server) serveEndpoint(w http.ResponseWriter, r *http.Request, ep endpoints.Endpoint, body []byte, x *trafficExchange) {
-	target, err := url.Parse(ep.BaseURL)
-	if err != nil {
-		writeProxyError(w, http.StatusInternalServerError, "bad_endpoint",
-			fmt.Sprintf("endpoint %s has a base URL that cannot be read: %v", ep.ID, err))
+// serveUpstream sends a request to an external endpoint or a Radiance
+// instance. The client's key for toolchest is never passed on: the
+// upstream gets its own key, or none. Nothing is checked first, so a
+// model the upstream keeps unloaded is loaded by it while the request
+// waits. A Radiance instance that is not running answers 503, as a fork
+// instance does. x records the request for the live traffic viewer (nil
+// when none is open).
+func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstream, body []byte, x *trafficExchange) {
+	x.request(u.Target(), body)
+	if u.NotReady != "" {
+		if u.Loading {
+			w.Header().Set("Retry-After", "30")
+		}
+		writeProxyError(w, http.StatusServiceUnavailable, "model_not_ready", u.NotReady)
 		return
 	}
-	x.request("endpoint:"+ep.ID, body)
+	what := "External endpoint " + u.ID
+	if u.Kind == "radiance" {
+		what = "Radiance instance " + u.ID
+	}
+	target, err := url.Parse(u.BaseURL)
+	if err != nil {
+		writeProxyError(w, http.StatusInternalServerError, "bad_endpoint",
+			fmt.Sprintf("%s has a base URL that cannot be read: %v", what, err))
+		return
+	}
 	model := bodyModel(body)
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -62,8 +76,8 @@ func (s *Server) serveEndpoint(w http.ResponseWriter, r *http.Request, ep endpoi
 			pr.Out.Host = target.Host
 			pr.Out.Header.Del("Authorization")
 			pr.Out.Header.Del("X-Api-Key")
-			if ep.APIKey != "" {
-				pr.Out.Header.Set("Authorization", "Bearer "+ep.APIKey)
+			if u.APIKey != "" {
+				pr.Out.Header.Set("Authorization", "Bearer "+u.APIKey)
 			}
 		},
 		// As the router proxy does, so streamed tokens reach the client
@@ -74,7 +88,7 @@ func (s *Server) serveEndpoint(w http.ResponseWriter, r *http.Request, ep endpoi
 				return // the client went away
 			}
 			writeProxyError(w, http.StatusBadGateway, "endpoint_unreachable",
-				fmt.Sprintf("External endpoint %s (%s) did not answer: %v", ep.ID, ep.BaseURL, err))
+				fmt.Sprintf("%s (%s) did not answer: %v", what, u.BaseURL, err))
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			return s.endpointTimings(resp, model)
@@ -127,19 +141,37 @@ func endpointModelState(remote string) string {
 	return "loaded"
 }
 
-// endpointModel is one routed model name with what its endpoint says
-// about it. Listed is false when the endpoint answered but does not list
-// the name.
+// endpointModel is one routed model name with what its upstream says
+// about it: an endpoint (Kind "endpoint", Endpoint set) or a Radiance
+// instance (Kind "radiance", Radiance set). Listed is false when the
+// upstream answered but does not list the name.
 type endpointModel struct {
 	Name     string
+	Kind     string
 	Endpoint endpoints.Endpoint
+	Radiance radiance.Instance
 	Remote   endpoints.RemoteModel
 	Listed   bool
 }
 
+// upstreamID is the endpoint's or instance's ID.
+func (m endpointModel) upstreamID() string {
+	if m.Kind == "radiance" {
+		return m.Radiance.ID
+	}
+	return m.Endpoint.ID
+}
+
+// upstreamModels lists the routed model names of every enabled endpoint
+// that answers, then those of the Radiance instances (radianceModels).
+// An upstream that does not answer is left out, so clients do not offer
+// a model that cannot take requests.
+func (s *Server) upstreamModels(ctx context.Context) []endpointModel {
+	return append(s.endpointModels(ctx), s.radianceModels(ctx)...)
+}
+
 // endpointModels lists the routed model names of every enabled endpoint
-// that answers. An endpoint that does not answer is left out, so clients
-// do not offer a model that cannot take requests.
+// that answers.
 func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 	if s.endpoints == nil {
 		return nil
@@ -155,20 +187,26 @@ func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 		}
 		for _, name := range ep.Models {
 			rm, listed := st.Models[name]
-			out = append(out, endpointModel{Name: name, Endpoint: ep, Remote: rm, Listed: listed})
+			out = append(out, endpointModel{Name: name, Kind: "endpoint", Endpoint: ep, Remote: rm, Listed: listed})
 		}
 	}
 	return out
 }
 
 // endpointV1Model is a routed model as a /v1/models entry, with
-// meta.kind "text", meta.endpoint naming the endpoint, and meta.state
-// "loaded", "loading" or "unloaded".
+// meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance
+// the instance, with meta.gpus), and meta.state "loaded", "loading" or
+// "unloaded".
 func endpointV1Model(m endpointModel) map[string]any {
 	meta := map[string]any{
-		"kind":     "text",
-		"endpoint": m.Endpoint.ID,
-		"state":    endpointModelState(m.Remote.State),
+		"kind":  "text",
+		"state": endpointModelState(m.Remote.State),
+	}
+	if m.Kind == "radiance" {
+		meta["radiance"] = m.Radiance.ID
+		meta["gpus"] = m.Radiance.GPUs
+	} else {
+		meta["endpoint"] = m.Endpoint.ID
 	}
 	if m.Remote.MaxModelLen > 0 {
 		meta["context_size"] = m.Remote.MaxModelLen
@@ -178,7 +216,7 @@ func endpointV1Model(m endpointModel) map[string]any {
 		"id":       m.Name,
 		"object":   "model",
 		"created":  time.Now().Unix(),
-		"owned_by": "endpoint:" + m.Endpoint.ID,
+		"owned_by": m.Kind + ":" + m.upstreamID(),
 		"meta":     meta,
 	}
 }
@@ -201,10 +239,19 @@ func endpointCapabilities(m endpointModel) map[string]any {
 	}
 }
 
-// endpointNameClash says what else a model name already belongs to: a
-// router model, the virtual default model, a fork instance or a
-// generation instance. "" when it is free.
+// endpointNameClash says what else a model name already belongs to, for
+// an endpoint save: anything modelNameOwner names except endpoints,
+// which the endpoint store checks itself. "" when it is free.
 func (s *Server) endpointNameClash(name string) string {
+	return s.modelNameOwner(name, "endpoint")
+}
+
+// modelNameOwner says what a model name already belongs to: a router
+// model, the virtual default model, a fork instance, a generation
+// instance, an endpoint or a Radiance instance. "" when it is free.
+// self is what is being saved and is not counted: "endpoint" (all
+// endpoints) or "radiance:<id>" (that instance).
+func (s *Server) modelNameOwner(name, self string) string {
 	cfg := s.cfgCopy()
 	if name == cfg.DefaultModelName() {
 		return "the default model name"
@@ -220,6 +267,18 @@ func (s *Server) endpointNameClash(name string) string {
 	if s.gen != nil {
 		if _, err := s.gen.Instance(name); err == nil {
 			return "a generation instance"
+		}
+	}
+	if self != "endpoint" && s.endpoints != nil {
+		for _, ep := range s.endpoints.List() {
+			if slices.Contains(ep.Models, name) {
+				return "routed to the endpoint " + ep.ID
+			}
+		}
+	}
+	if s.radiance != nil {
+		if inst, ok := s.radiance.ModelOwner(name); ok && self != "radiance:"+inst.ID {
+			return "a model of the Radiance instance " + inst.ID
 		}
 	}
 	return ""

@@ -39,6 +39,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/patchsets"
 	"github.com/tmac1973/llama-toolchest/internal/presets"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/recommend"
 	"github.com/tmac1973/llama-toolchest/web"
 )
@@ -153,8 +154,23 @@ type Server struct {
 	// endpointsErr saying why.
 	endpoints    *endpoints.Store
 	endpointsErr error
-	// endpointProber keeps each endpoint's last /v1/models answer.
+	// endpointProber keeps each endpoint's and Radiance instance's last
+	// /v1/models answer.
 	endpointProber endpoints.Prober
+	// radiance holds the Radiance instances (#746); nil when
+	// radiance.json could not be read, with radianceErr saying why.
+	radiance    *radiance.Store
+	radianceErr error
+	// radianceMgr runs the Radiance containers through engine, the
+	// container engine's API; engine is nil when no socket answered at
+	// startup, with engineErr saying why.
+	radianceMgr *radiance.Manager
+	engine      radiance.Engine
+	engineErr   error
+	// radianceSwitchMu runs the Radiance switch's stops and starts one
+	// at a time; radianceSwitchFn replaces them in tests.
+	radianceSwitchMu sync.Mutex
+	radianceSwitchFn func(on bool)
 	// traffic sends proxied requests to the live traffic viewer while
 	// one is open.
 	traffic trafficTap
@@ -531,6 +547,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	if s.endpoints, s.endpointsErr = endpoints.Load(cfg.DataDir); s.endpointsErr != nil {
 		slog.Error("external endpoints store not loaded", "error", s.endpointsErr)
 	}
+	s.initRadiance(cfg.DataDir)
 	s.startGenMove()
 	// Subscribes to the router log for the life of the process. Started
 	// before anything can launch the router, so no load goes unwatched.
@@ -629,11 +646,13 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 			}
 			s.autoStartGenInstances(true)
 			s.autoStartForkInstances(true)
+			s.startRadiance(true)
 		}()
 	} else {
 		go func() {
 			s.autoStartGenInstances(false)
 			s.autoStartForkInstances(false)
+			s.startRadiance(false)
 		}()
 	}
 
@@ -1073,6 +1092,13 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/{id}", s.handleForkDeleteInstance)
 			r.Post("/{id}/{action}", s.handleForkInstanceAction)
 			r.Get("/{id}/logs", s.handleForkInstanceLogs)
+		})
+		r.Route("/radiance/instances", func(r chi.Router) {
+			r.Get("/", s.handleRadianceInstances)
+			r.Post("/", s.handleRadianceAddInstance)
+			r.Put("/{id}", s.handleRadianceEditInstance)
+			r.Delete("/{id}", s.handleRadianceDeleteInstance)
+			r.Post("/{id}/{action}", s.handleRadianceInstanceAction)
 		})
 		r.Route("/endpoints", func(r chi.Router) {
 			r.Get("/", s.handleEndpointsCard)

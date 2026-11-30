@@ -145,6 +145,14 @@ func (s *Server) instancePorts(skipGen, skipFork string) map[int]string {
 			}
 		}
 	}
+	// A Radiance instance has a port only on a host install.
+	if s.radiance != nil {
+		for _, inst := range s.radiance.Instances() {
+			if inst.Port != 0 {
+				used[inst.Port] = inst.ID + " (Radiance)"
+			}
+		}
+	}
 	return used
 }
 
@@ -341,11 +349,12 @@ type forkGPUBusyError struct{ msg string }
 
 func (e *forkGPUBusyError) Error() string { return e.msg }
 
-// gpuOccupants names what holds memory on a GPU, for a fork start: the
-// router's loaded models planned there, generation instances that run or
-// reserve memory there, and other fork instances starting or running
-// there. skipFork is the instance being started.
-func (s *Server) gpuOccupants(gpu int, skipFork string) []string {
+// gpuOccupants names what holds memory on a GPU, for a fork or Radiance
+// start: the router's loaded models planned there, generation instances
+// that run or reserve memory there, and fork and Radiance instances
+// starting or running there. skipFork or skipRadiance is the instance
+// being started.
+func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string) []string {
 	var out []string
 	if s.process != nil && s.process.IsRunning() {
 		room := models.RoomOf(s.idleHardware())
@@ -388,7 +397,7 @@ func (s *Server) gpuOccupants(gpu int, skipFork string) []string {
 			}
 		}
 	}
-	return out
+	return append(out, s.radianceGPUOccupants(gpu, skipRadiance)...)
 }
 
 // forkHostInfo describes this host for a fork's needs: RAM, AVX2 and the
@@ -456,7 +465,7 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	}
 	var held []string
 	for _, gpu := range inst.GPUs() {
-		if busy := s.gpuOccupants(gpu, id); len(busy) > 0 {
+		if busy := s.gpuOccupants(gpu, id, ""); len(busy) > 0 {
 			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 		}
 	}

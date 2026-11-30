@@ -2,7 +2,7 @@
 
 [Radiance](https://codeberg.org/StillDeadcode/radiance) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
 
-llama-toolchest is learning to run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. This work comes in steps. Today the Radiance switch is in place, and later releases add the instances themselves. Until then, you can run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
+llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. This work comes in steps. Today toolchest can run [instances](#instances) through its API, and a later release adds their controls to the Server page and downloads of `.rad` models. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
 
 ## Turn it on { #turn-on }
 
@@ -39,6 +39,42 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
   docker compose -f docker-compose.rocm.yml -f docker-compose.radiance.yml up -d
 ```
 
+## Radiance instances { #instances }
+
+An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it. The Server page gets its controls in a later release; until then instances are managed through a small JSON API, mostly for testing:
+
+| Request | What it does |
+|---|---|
+| `GET /api/radiance/instances` | Lists the instances with their state. API keys are never shown. |
+| `POST /api/radiance/instances` | Adds an instance from a JSON body: `id`, `gpus`, `image`, `models` (each with `name`, `file` relative to `<models>/rad/`, and `tp`). A random API key is made for it. |
+| `PUT /api/radiance/instances/<id>` | Replaces an instance. A running one keeps its old settings until it restarts. |
+| `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
+| `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
+
+Each request answers `409` with the reason when Radiance is switched off, when no container engine socket answers (see [above](#engine-access)), or when a GPU is in use. Instances need a container install for now. A host install, or a toolchest container on the host network, is refused with a message.
+
+### Whole GPUs { #whole-gpus }
+
+Radiance takes nearly all of a GPU's memory once it loads a model, so a starting or running instance holds each of its GPUs whole, the way a fork instance does. While it runs:
+
+- the router does not plan models on those GPUs, and generation instances do not fit there;
+- fork instances and other Radiance instances refuse to start on them;
+- the instance itself refuses to start while anything else holds one of its GPUs, and says what.
+
+Auto-evict never stops a Radiance instance to make room. Stop it to free its GPUs.
+
+### Requests and model lists { #routing }
+
+A request that names one of an instance's models goes straight to that instance, past the router, with the instance's own API key in place of the client's. Model names are checked when you save: a name that already belongs to a downloaded model, a fork or generation instance, an external endpoint or another Radiance instance is refused. External endpoints are checked first, then Radiance instances.
+
+While an instance starts, its models answer `503` with "is loading" and a `Retry-After` header. A stopped instance's models answer `503` and say to start it.
+
+The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name.
+
+### When toolchest restarts { #restarts }
+
+Stopping or restarting toolchest leaves Radiance containers running, so their models stay loaded. When toolchest starts again it takes back each running container whose instance, config, image and GPUs are unchanged, and removes the others. It then starts the instances set to start automatically. Switching Radiance off stops and removes every instance's container; while the switch is off, toolchest removes any it finds at startup.
+
 ## Supported GPUs { #gpus }
 
 | GPUs | What happens |
@@ -52,4 +88,4 @@ An integrated GPU next to a discrete one is not counted: on a desktop with an RD
 
 ## Radiance and external endpoints { #endpoints }
 
-[External endpoints](endpoints.md) send model names to a server that you start yourself. They keep working with the switch on or off, and they are the way to use Radiance today. Instances that toolchest runs for you come in later steps of issue #746.
+[External endpoints](endpoints.md) send model names to a server that you start yourself. They keep working with the switch on or off. When an endpoint and a Radiance instance both claim a model name, which the name checks prevent, the endpoint wins.
