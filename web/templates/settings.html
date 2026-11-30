@@ -262,7 +262,7 @@ if (location.hash === '#eviction') {
 }
 // Help links to the GPU memory margin and Default model cards, which
 // load after the page.
-if (location.hash === '#vram-margin' || location.hash === '#default-model') {
+if (location.hash === '#vram-margin' || location.hash === '#default-model' || location.hash === '#endpoints') {
     htmx.onLoad(function(elt) {
         if ('#' + elt.id === location.hash) {
             elt.scrollIntoView();
@@ -371,6 +371,17 @@ if (location.hash === '#vram-margin' || location.hash === '#default-model') {
         });
     }
     </script>
+</article>
+
+<style>
+    #endpoints details.endpoint { margin-bottom: 0.75rem; }
+    #endpoints .endpoint-models { margin-bottom: 0.75rem; }
+    #endpoints .endpoint-models td, #endpoints .endpoint-models th { padding: 0.2rem 0.5rem; }
+    #endpoints form [role="group"] { width: auto; }
+</style>
+<article id="endpoints" hx-get="/api/endpoints" hx-trigger="load" hx-swap="outerHTML">
+    <header>External endpoints</header>
+    <p aria-busy="true">Loading…</p>
 </article>
 
 <article>

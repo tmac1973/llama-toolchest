@@ -64,6 +64,7 @@
         <a href="#benchmarks">Benchmarks</a>
         <a href="#generation">Image, video and music</a>
         <a href="#forks">llama.cpp forks</a>
+        <a href="#endpoints">External endpoints</a>
         <a href="#settings">Settings</a>
         <a href="#api">Using the API</a>
         <a href="#troubleshooting">Troubleshooting</a>
@@ -168,6 +169,10 @@
     <h2 id="forks">llama.cpp forks (experimental)</h2>
     <p>Build and run hand-picked forks of llama.cpp, each for the one model it is tuned for, next to the normal router. Turn them on in <a href="/settings">Settings</a>.</p>
     <p class="help-more"><a href="{{docsURL "guides/forks"}}" target="_blank" rel="noopener">More in the docs</a></p>
+
+    <h2 id="endpoints">External endpoints</h2>
+    <p>Send requests for some model names to another OpenAI-compatible server, such as a Radiance container you run yourself. Add the server's URL, its API key and the model names in <a href="/settings#endpoints">Settings</a>. Requests for those names go to the server unchanged, and the names show in <code>/v1/models</code> while it answers. Toolchest does not start the server and does not reserve its GPUs.</p>
+    <p class="help-more"><a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="settings">Settings</h2>
     <p>Auto-start, the runtime environment of llama-server, eviction, the GPU memory margin, the default model name, generation backends, backup and restore, the server URL, the API key, tokens for model hosts, and the models folder.</p>

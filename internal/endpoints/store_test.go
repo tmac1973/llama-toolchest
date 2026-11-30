@@ -1,0 +1,196 @@
+package endpoints
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestNormalizeBaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://127.0.0.1:18000":       "http://127.0.0.1:18000",
+		"http://127.0.0.1:18000/":      "http://127.0.0.1:18000",
+		" http://host:8000/v1/ ":       "http://host:8000",
+		"https://example.test/api/v1":  "https://example.test/api",
+		"https://example.test/api/v1/": "https://example.test/api",
+	} {
+		if got, err := NormalizeBaseURL(in); err != nil || got != want {
+			t.Errorf("NormalizeBaseURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "127.0.0.1:8000", "ftp://host", "http://", "http://u:p@host", "http://host?x=1"} {
+		if _, err := NormalizeBaseURL(bad); err == nil {
+			t.Errorf("NormalizeBaseURL(%q): no error", bad)
+		}
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	e, err := Normalize(Endpoint{ID: " radiance ", BaseURL: "http://h:1/v1", APIKey: " k ", Models: []string{" a ", "", "b", "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != "radiance" || e.BaseURL != "http://h:1" || e.APIKey != "k" || !slices.Equal(e.Models, []string{"a", "b"}) {
+		t.Errorf("normalized = %+v", e)
+	}
+	for _, bad := range []Endpoint{
+		{ID: "Bad Name", BaseURL: "http://h", Models: []string{"a"}},
+		{ID: "x", BaseURL: "http://h"},
+		{ID: "x", BaseURL: "http://h", Models: []string{"  "}},
+		{ID: "x", BaseURL: "nope", Models: []string{"a"}},
+	} {
+		if _, err := Normalize(bad); err == nil {
+			t.Errorf("Normalize(%+v): no error", bad)
+		}
+	}
+}
+
+func TestSplitModels(t *testing.T) {
+	got := SplitModels("a\nb, c\r\n  d\te")
+	if !slices.Equal(got, []string{"a", "b", "c", "d", "e"}) {
+		t.Errorf("SplitModels = %q", got)
+	}
+}
+
+func TestStorePutGetDelete(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(StorePath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("an empty store wrote a file")
+	}
+	if _, err := s.Put(Endpoint{ID: "rad", BaseURL: "http://h:1", APIKey: "secret", Models: []string{"inkling"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(StorePath(dir)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("store file: %v, mode %v; want 0600", err, fi.Mode().Perm())
+	}
+	if _, err := s.Put(Endpoint{ID: "rad", BaseURL: "http://h:2", Models: []string{"x"}}, false); !errors.Is(err, ErrIDTaken) {
+		t.Errorf("second add: %v; want ErrIDTaken", err)
+	}
+	if _, err := s.Put(Endpoint{ID: "missing", BaseURL: "http://h:2", Models: []string{"x"}}, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("replace of a missing endpoint: %v; want ErrNotFound", err)
+	}
+	// A name another endpoint routes is refused.
+	if _, err := s.Put(Endpoint{ID: "other", BaseURL: "http://h:2", Models: []string{"inkling"}}, false); err == nil ||
+		!strings.Contains(err.Error(), `already goes to endpoint "rad"`) {
+		t.Errorf("clashing name: %v", err)
+	}
+
+	// The store is read back from disk.
+	s2, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s2.Get("rad")
+	if err != nil || got.APIKey != "secret" || !slices.Equal(got.Models, []string{"inkling"}) {
+		t.Fatalf("reloaded = %+v, %v", got, err)
+	}
+	if e, ok := s2.ForModel("inkling"); !ok || e.ID != "rad" {
+		t.Errorf("ForModel(inkling) = %+v, %v", e, ok)
+	}
+	if _, ok := s2.ForModel("other"); ok {
+		t.Error("ForModel found a name no endpoint routes")
+	}
+
+	// A disabled endpoint routes nothing.
+	got.Disabled = true
+	if _, err := s2.Put(got, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s2.ForModel("inkling"); ok {
+		t.Error("a disabled endpoint still routes")
+	}
+
+	// Copies out of the store do not write into it.
+	list := s2.List()
+	list[0].Models[0] = "changed"
+	if e, _ := s2.Get("rad"); e.Models[0] != "inkling" {
+		t.Error("changing a listed endpoint changed the store")
+	}
+
+	if err := s2.Delete("rad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Delete("rad"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+}
+
+func TestProbe(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if gotAuth != "Bearer k" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"inkling","state":"cold","max_model_len":65536,"capabilities":{"image":true}},{"id":"other"}]}`)
+	}))
+	defer srv.Close()
+
+	st := Probe(context.Background(), srv.Client(), Endpoint{ID: "r", BaseURL: srv.URL, APIKey: "k"})
+	if !st.Reachable() || gotAuth != "Bearer k" {
+		t.Fatalf("probe: %+v, auth %q", st, gotAuth)
+	}
+	m := st.Models["inkling"]
+	if m.State != "cold" || m.MaxModelLen != 65536 || !m.Capabilities.Image || len(st.Models) != 2 {
+		t.Errorf("models = %+v", st.Models)
+	}
+
+	st = Probe(context.Background(), srv.Client(), Endpoint{ID: "r", BaseURL: srv.URL})
+	if st.Reachable() || !strings.Contains(st.Err.Error(), "refused the API key") {
+		t.Errorf("without the key: %+v", st)
+	}
+
+	// The prober keeps a result, and probes again once the key changes.
+	var p Prober
+	p.Client = srv.Client()
+	ep := Endpoint{ID: "r", BaseURL: srv.URL, APIKey: "k"}
+	if !p.Status(context.Background(), ep).Reachable() {
+		t.Fatal("prober: not reachable")
+	}
+	srv.Close()
+	if !p.Status(context.Background(), ep).Reachable() {
+		t.Error("prober did not keep its last result")
+	}
+	ep.APIKey = "new"
+	if p.Status(context.Background(), ep).Reachable() {
+		t.Error("prober kept a result after the key changed")
+	}
+}
+
+// A model listed with its state only (Radiance, while it is cold) keeps
+// the context size and capabilities it was last listed with.
+func TestProberKeepsDetailsOfColdModels(t *testing.T) {
+	cold := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cold {
+			fmt.Fprint(w, `{"data":[{"id":"inkling","state":"cold"},{"id":"never","state":"cold"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"inkling","state":"resident","max_model_len":65536,"capabilities":{"image":true}}]}`)
+	}))
+	defer srv.Close()
+	p := Prober{Client: srv.Client()}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	p.Status(context.Background(), ep)
+	cold = true
+	p.Forget("r") // so the next call probes again
+	st := p.Status(context.Background(), ep)
+	m := st.Models["inkling"]
+	if m.State != "cold" || m.MaxModelLen != 65536 || !m.Capabilities.Image {
+		t.Errorf("cold model = %+v", m)
+	}
+	if n := st.Models["never"]; n.MaxModelLen != 0 {
+		t.Errorf("a model never listed in full got details: %+v", n)
+	}
+}
