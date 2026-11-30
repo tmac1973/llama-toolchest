@@ -1,5 +1,7 @@
 # Phase 07 — Field test
 
+> **Done 2026-11-29.** Results in [field-test.md](field-test.md).
+
 **Depends on:** all
 
 ## Machines
