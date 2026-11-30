@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -225,6 +227,71 @@ func TestVideoContinueNotKept(t *testing.T) {
 	rec = serve(s, videoReq("/v1/videos/jobs", `{"prompt":"a","continue_from":"`+id+`"}`))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "input_not_supported") {
 		t.Errorf("continue on Wan: HTTP %d %s", rec.Code, rec.Body)
+	}
+}
+
+// v1VideoModel returns /v1/models' entry for instance id.
+func v1VideoModel(t *testing.T, s *Server, id string) (caps []string, video map[string]any) {
+	t.Helper()
+	rec := serve(s, httptest.NewRequest("GET", "/v1/models", nil))
+	var out struct {
+		Data []struct {
+			ID   string `json:"id"`
+			Meta struct {
+				Capabilities []string       `json:"capabilities"`
+				Video        map[string]any `json:"video"`
+			} `json:"meta"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range out.Data {
+		if m.ID == id {
+			return m.Meta.Capabilities, m.Meta.Video
+		}
+	}
+	t.Fatalf("no %s in /v1/models", id)
+	return nil, nil
+}
+
+func TestV1ModelsContinue(t *testing.T) {
+	// LTX-2.5 on a build with DGL: the capability and its meta.
+	s := ltxServer(t, newFakeDGL(t))
+	useSDBuild(t, s, "--steps N\n  --dgl-dir DIR  Web UI script directory\n")
+	caps, video := v1VideoModel(t, s, "ltx")
+	if !slices.Contains(caps, generation.CapContinue) {
+		t.Errorf("capabilities = %v, want continue", caps)
+	}
+	cont, _ := video["continue"].(map[string]any)
+	if cont["overlap_frames"] != float64(25) || cont["overlap_step"] != float64(8) || fmt.Sprint(cont["formats"]) != "[avi]" {
+		t.Errorf("meta.video.continue = %v", video["continue"])
+	}
+
+	// A Wan set never has it.
+	ws := videoServer(t, newFakeVidServer(t, 0, "completed"))
+	useSDBuild(t, ws, "--steps N\n  --dgl-dir DIR  Web UI script directory\n")
+	caps, video = v1VideoModel(t, ws, "ti2v")
+	if slices.Contains(caps, generation.CapContinue) || video["continue"] != nil {
+		t.Errorf("Wan: capabilities %v, continue %v", caps, video["continue"])
+	}
+}
+
+// LTX-2.5 on a build without DGL cannot keep or continue: no capability,
+// and keep_latent is refused before anything is queued.
+func TestContinueNeedsDGLBuild(t *testing.T) {
+	s := ltxServer(t, newFakeDGL(t))
+	useSDBuild(t, s, "--steps N\n  --hires-upscalers-dir DIR\n")
+	caps, video := v1VideoModel(t, s, "ltx")
+	if slices.Contains(caps, generation.CapContinue) || video["continue"] != nil {
+		t.Errorf("old build: capabilities %v, continue %v", caps, video["continue"])
+	}
+	rec := serve(s, videoReq("/v1/videos/jobs", `{"prompt":"a","keep_latent":true}`))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "DGL") {
+		t.Errorf("keep on an old build: HTTP %d %s", rec.Code, rec.Body)
+	}
+	if n := len(s.genVideoJobs.list(nil)); n != 0 {
+		t.Errorf("%d jobs queued", n)
 	}
 }
 
