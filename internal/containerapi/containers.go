@@ -48,6 +48,10 @@ type CreateSpec struct {
 	// (the profile's text, not a file path: the engine reads no files
 	// for the caller).
 	SecurityOpt []string
+	// Annotations are OCI annotations (HostConfig.Annotations, API 1.43).
+	// Podman reads run.oci.keep_original_groups=1 from them: its
+	// --group-add keep-groups, which the API's GroupAdd cannot express.
+	Annotations map[string]string
 	// MemlockUnlimited sets the memlock ulimit to unlimited.
 	MemlockUnlimited bool
 	Mounts           []Mount
@@ -77,6 +81,9 @@ func (s CreateSpec) createBody() map[string]any {
 	}
 	if len(s.SecurityOpt) > 0 {
 		host["SecurityOpt"] = s.SecurityOpt
+	}
+	if len(s.Annotations) > 0 {
+		host["Annotations"] = s.Annotations
 	}
 	if s.MemlockUnlimited {
 		host["Ulimits"] = []map[string]any{{"Name": "memlock", "Soft": -1, "Hard": -1}}

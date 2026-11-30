@@ -2559,6 +2559,8 @@ if [[ "$RADIANCE_SOCKET" == true ]]; then
     echo "Volume=${ENGINE_SOCKET_HOST}:/run/llama-toolchest/engine.sock"
     echo "Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/run/llama-toolchest/engine.sock"
     echo "Environment=LLAMA_TOOLCHEST_CONTAINER_NAME=llama-toolchest"
+    if [[ -n "$HOST_RENDER_GID" ]]; then echo "Environment=HOST_RENDER_GID=${HOST_RENDER_GID}"; fi
+    if [[ -n "$HOST_VIDEO_GID" ]]; then echo "Environment=HOST_VIDEO_GID=${HOST_VIDEO_GID}"; fi
 fi)
 ${net_args}
 ${ext_url_arg}
