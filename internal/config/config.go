@@ -80,6 +80,11 @@ type Config struct {
 	// about them is shown or run.
 	ForksEnabled bool `yaml:"forks_enabled,omitempty"`
 
+	// RadianceEnabled turns on Radiance instances: Radiance inference
+	// servers in their own containers, each on whole AMD GPUs (#746).
+	// Off by default; while off, nothing about them is shown or run.
+	RadianceEnabled bool `yaml:"radiance_enabled,omitempty"`
+
 	// DefaultModel is the virtual model name clients can send instead of
 	// a real one; see DefaultModelConfig.
 	DefaultModel DefaultModelConfig `yaml:"default_model,omitempty"`
@@ -242,10 +247,10 @@ const (
 
 // HoldsVRAMOutsideRouter reports whether a switched-on feature runs
 // servers that hold GPU memory the router cannot see: generation
-// backends or llama.cpp forks. The router cannot decide what to unload
-// while it does (EffectiveEviction).
+// backends, llama.cpp forks or Radiance instances. The router cannot
+// decide what to unload while it does (EffectiveEviction).
 func (c *Config) HoldsVRAMOutsideRouter() bool {
-	return c.GenerationEnabled || c.ForksEnabled
+	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled
 }
 
 // Eviction values: which models unload when a new model needs room.
@@ -267,9 +272,9 @@ func ValidEviction(v string) bool {
 }
 
 // EffectiveEviction is the eviction mode a router start uses. llama.cpp
-// gives way to toolchest while generation backends or forks are on,
-// because the router cannot see their reservations; the saved choice
-// stays. The build check (llama.cpp too old for the router option) is
+// gives way to toolchest while generation backends, forks or Radiance
+// are on, because the router cannot see their reservations; the saved
+// choice stays. The build check (llama.cpp too old for the router option) is
 // the caller's, since the config does not know the build.
 func (c *Config) EffectiveEviction() string {
 	switch {

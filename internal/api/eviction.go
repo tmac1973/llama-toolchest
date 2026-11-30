@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -77,14 +78,7 @@ func (s *Server) evictionInfo() evictionView {
 		GenKeepPromptCache: cfg.GenKeepPromptCache,
 		Running:            s.process.IsRunning(),
 	}
-	switch {
-	case cfg.GenerationEnabled && cfg.ForksEnabled:
-		v.LlamaCppBlocked = "Not with generation backends or forks on"
-	case cfg.GenerationEnabled:
-		v.LlamaCppBlocked = "Not with generation backends on"
-	case cfg.ForksEnabled:
-		v.LlamaCppBlocked = "Not with llama.cpp forks on"
-	}
+	v.LlamaCppBlocked = llamaCppBlocked(cfg)
 	v.GaveWay = cfg.Eviction == config.EvictionLlamaCpp && v.LlamaCppBlocked != ""
 
 	switch effective {
@@ -117,7 +111,7 @@ func (s *Server) handleEvictionCard(w http.ResponseWriter, r *http.Request) {
 // applyEvictionLocked applies the eviction mode a settings request asked
 // for (nil: unchanged), with cfgMu held. Leaving off with Max Loaded at 1
 // lifts the count limit, since memory decides now. llama.cpp stays chosen
-// when generation backends or forks are turned on: toolchest decides
+// when generation backends, forks or Radiance are turned on: toolchest decides
 // from the next router start (config.EffectiveEviction).
 func (s *Server) applyEvictionLocked(mode *string) error {
 	if mode == nil {
@@ -142,4 +136,30 @@ func routerMemoryEviction(on bool) string {
 		return config.EvictionLlamaCpp
 	}
 	return config.EvictionOff
+}
+
+// llamaCppBlocked says which switched-on features keep llama.cpp from
+// deciding what to unload ("Not with generation backends or forks on"),
+// or "" when none does (config.HoldsVRAMOutsideRouter).
+func llamaCppBlocked(cfg config.Config) string {
+	var on []string
+	if cfg.GenerationEnabled {
+		on = append(on, "generation backends")
+	}
+	if cfg.ForksEnabled {
+		on = append(on, "forks")
+	}
+	if cfg.RadianceEnabled {
+		on = append(on, "Radiance")
+	}
+	switch len(on) {
+	case 0:
+		return ""
+	case 1:
+		if on[0] == "forks" {
+			on[0] = "llama.cpp forks"
+		}
+		return "Not with " + on[0] + " on"
+	}
+	return "Not with " + strings.Join(on[:len(on)-1], ", ") + " or " + on[len(on)-1] + " on"
 }

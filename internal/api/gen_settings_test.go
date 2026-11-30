@@ -183,6 +183,9 @@ func TestSettingsPageGenerationSection(t *testing.T) {
 			EffectiveEnv      []envLine
 			GenerationEnabled bool
 			ForksEnabled      bool
+			RadianceEnabled   bool
+			RadianceSupported bool
+			RadianceNote      string
 			Eviction          evictionView
 			GenPortStart      int
 			GenPortEnd        int

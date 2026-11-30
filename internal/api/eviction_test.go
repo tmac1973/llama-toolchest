@@ -150,6 +150,15 @@ func TestEvictionInfo(t *testing.T) {
 	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with generation backends or forks on" {
 		t.Errorf("both on: %q", v.LlamaCppBlocked)
 	}
+	s.cfg.RadianceEnabled = true
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with generation backends, forks or Radiance on" {
+		t.Errorf("all three on: %q", v.LlamaCppBlocked)
+	}
+	s.cfg.GenerationEnabled, s.cfg.ForksEnabled = false, false
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Radiance on" || !v.GaveWay {
+		t.Errorf("Radiance only: %+v", v)
+	}
+	s.cfg.GenerationEnabled, s.cfg.ForksEnabled, s.cfg.RadianceEnabled = true, true, false
 	s.cfg.Eviction = config.EvictionToolchest
 	if v := s.evictionInfo(); v.GaveWay {
 		t.Error("toolchest chosen: says llama.cpp gave way")

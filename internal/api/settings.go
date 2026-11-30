@@ -31,6 +31,7 @@ type settingsResponse struct {
 
 	GenerationEnabled  bool `json:"generation_enabled"`
 	ForksEnabled       bool `json:"forks_enabled"`
+	RadianceEnabled    bool `json:"radiance_enabled"`
 	GenEvict           bool `json:"gen_evict"`
 	GenKeepPromptCache bool `json:"gen_keep_prompt_cache"`
 	GenPortStart       int  `json:"gen_port_start"`
@@ -85,6 +86,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, cfg *conf
 
 		GenerationEnabled:  cfg.GenerationEnabled,
 		ForksEnabled:       cfg.ForksEnabled,
+		RadianceEnabled:    cfg.RadianceEnabled,
 		Eviction:           cfg.Eviction,
 		EvictionEffective:  cfg.EffectiveEviction(),
 		ModelsMax:          cfg.ModelsMax,
@@ -130,6 +132,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// switching them on starts the auto-start ones, as a start does.
 	wasGenerationEnabled := s.cfg.GenerationEnabled
 	wasForksEnabled := s.cfg.ForksEnabled
+	wasRadianceEnabled := s.cfg.RadianceEnabled
 	// eviction is the eviction mode as this request sets it, nil when it
 	// does not; applied once the rest is (applyEvictionLocked).
 	var eviction *string
@@ -148,6 +151,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 			GenerationEnabled  *bool   `json:"generation_enabled,omitempty"`
 			ForksEnabled       *bool   `json:"forks_enabled,omitempty"`
+			RadianceEnabled    *bool   `json:"radiance_enabled,omitempty"`
 			GenEvict           *bool   `json:"gen_evict,omitempty"`
 			GenKeepPromptCache *bool   `json:"gen_keep_prompt_cache,omitempty"`
 			GenPortStart       *int    `json:"gen_port_start,omitempty"`
@@ -217,6 +221,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if update.ForksEnabled != nil {
 			s.cfg.ForksEnabled = *update.ForksEnabled
+		}
+		if update.RadianceEnabled != nil {
+			s.cfg.RadianceEnabled = *update.RadianceEnabled
 		}
 		if update.GenEvict != nil {
 			s.cfg.GenEvict = *update.GenEvict
@@ -332,6 +339,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if r.Form.Has("forks_touched") {
 			s.cfg.ForksEnabled = r.FormValue("forks_enabled") == "on"
 		}
+		if r.Form.Has("radiance_touched") {
+			s.cfg.RadianceEnabled = r.FormValue("radiance_enabled") == "on"
+		}
 		if r.Form.Has("gen_evict_touched") {
 			s.cfg.GenEvict = r.FormValue("gen_evict") == "on"
 		}
@@ -398,7 +408,8 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	s.forksSwitched(wasForksEnabled, s.cfg.ForksEnabled)
 
 	if isHTMX(r) {
-		if wasGenerationEnabled != s.cfg.GenerationEnabled || wasForksEnabled != s.cfg.ForksEnabled {
+		if wasGenerationEnabled != s.cfg.GenerationEnabled || wasForksEnabled != s.cfg.ForksEnabled ||
+			wasRadianceEnabled != s.cfg.RadianceEnabled {
 			// The Settings page shows some generation settings only
 			// while generation is on, and draws them
 			// once, server-side. Reload it so they appear or go at once;

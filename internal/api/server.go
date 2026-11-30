@@ -1501,6 +1501,11 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 
 		GenerationEnabled bool
 		ForksEnabled      bool
+		// RadianceSupported shows the Radiance card at all; RadianceNote
+		// is the host's limits for Radiance (radianceSupported).
+		RadianceEnabled   bool
+		RadianceSupported bool
+		RadianceNote      string
 		Eviction          evictionView
 		GenPortStart      int
 		GenPortEnd        int
@@ -1539,6 +1544,8 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data.GenPortStart, data.GenPortCount = cfg.GenPorts(data.InContainer)
 	data.GenPortEnd = data.GenPortStart + data.GenPortCount - 1
+	data.RadianceEnabled = cfg.RadianceEnabled
+	data.RadianceSupported, data.RadianceNote = s.radianceSupported()
 	s.render(w, "settings.html", data)
 }
 

@@ -49,19 +49,20 @@ func TestLoadMigratesEviction(t *testing.T) {
 
 func TestEffectiveEviction(t *testing.T) {
 	cases := []struct {
-		eviction        string
-		generation, fks bool
-		want            string
+		eviction                  string
+		generation, fks, radiance bool
+		want                      string
 	}{
-		{EvictionOff, true, false, EvictionOff},
-		{EvictionLlamaCpp, false, false, EvictionLlamaCpp},
-		{EvictionLlamaCpp, true, false, EvictionToolchest},
-		{EvictionLlamaCpp, false, true, EvictionToolchest},
-		{EvictionToolchest, false, false, EvictionToolchest},
-		{"", false, false, EvictionOff},
+		{EvictionOff, true, false, false, EvictionOff},
+		{EvictionLlamaCpp, false, false, false, EvictionLlamaCpp},
+		{EvictionLlamaCpp, true, false, false, EvictionToolchest},
+		{EvictionLlamaCpp, false, true, false, EvictionToolchest},
+		{EvictionLlamaCpp, false, false, true, EvictionToolchest},
+		{EvictionToolchest, false, false, false, EvictionToolchest},
+		{"", false, false, false, EvictionOff},
 	}
 	for _, c := range cases {
-		cfg := Config{Eviction: c.eviction, GenerationEnabled: c.generation, ForksEnabled: c.fks}
+		cfg := Config{Eviction: c.eviction, GenerationEnabled: c.generation, ForksEnabled: c.fks, RadianceEnabled: c.radiance}
 		if got := cfg.EffectiveEviction(); got != c.want {
 			t.Errorf("%+v: EffectiveEviction = %q, want %q", c, got, c.want)
 		}
