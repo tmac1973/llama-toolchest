@@ -93,7 +93,7 @@ func TestRelativeAttentionScratch(t *testing.T) {
 	}
 	for _, p := range measuredMiB {
 		cfg := &ModelConfig{ContextSize: p.ctx, UBatchSize: p.ub, BatchSize: 2048, KVCacheQuant: "q8_0", GPULayers: 999}
-		b := vramBreakdownOn(&cudaCoefficients, m, cfg, 1, 0)
+		b := vramBreakdownOn(&cudaCoefficients, m, cfg, 1, 0, 0)
 		got := (b.Compute + b.IndexerScratch) * 1024
 		if got < p.mib || got > p.mib*1.15 {
 			t.Errorf("ub %d, ctx %d: compute %.0f MiB, measured %.0f", p.ub, p.ctx, got, p.mib)
@@ -103,7 +103,7 @@ func TestRelativeAttentionScratch(t *testing.T) {
 	plain := *m
 	plain.RelAttnHeads = 0
 	cfg := &ModelConfig{ContextSize: 131072, UBatchSize: 256, KVCacheQuant: "q8_0", GPULayers: 999}
-	if b := vramBreakdownOn(&cudaCoefficients, &plain, cfg, 1, 0); b.IndexerScratch != 0 {
+	if b := vramBreakdownOn(&cudaCoefficients, &plain, cfg, 1, 0, 0); b.IndexerScratch != 0 {
 		t.Errorf("scratch %.2f GiB on a model without relative attention", b.IndexerScratch)
 	}
 }

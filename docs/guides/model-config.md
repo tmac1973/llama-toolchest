@@ -97,6 +97,8 @@ When a model has no projector, Configure asks Hugging Face where one is. It look
 
 Predicts several tokens per step, with no change to the answer. A draft model gives the biggest gain; n-gram modes need no extra model. The **?** button explains each mode.
 
+On hybrid models such as Qwen3.5 and Qwen3.6, the draft methods that run inside the model (MTP, EAGLE-3 and the DFlash family) also need memory to undo a draft that is partly rejected. Builds before llama.cpp b12676 keep a full copy of each conversation's recurrent state for every draft token, so a long draft costs a lot: about 600 MiB a conversation on a 27B model with three draft tokens. From b12676, llama.cpp keeps one copy and replays the accepted tokens instead, which takes about 160 MiB for the same case. The memory estimate follows the active build, so Autoconfigure can give these models more context on a newer build. A separate draft model needs none of this memory.
+
 ### N-gram Cache file { #n-gram-cache-file }
 
 With llama.cpp b11758 or newer, toolchest keeps what N-gram Cache learns in `/data/cache/ngram/<model id>.bin`. llama-server reads the file at load and writes it at unload. Benchmarks and Autotune do not use it. A broken file makes llama-server stop at load, so toolchest deletes a broken file before a load. *Clear learned n-grams* deletes the file; a loaded model writes it again at unload.

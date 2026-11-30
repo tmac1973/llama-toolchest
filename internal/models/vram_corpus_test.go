@@ -34,13 +34,19 @@ type corpusPoint struct {
 	backend string
 }
 
+// buildVersion is the llama.cpp version a point is estimated for. Every
+// point so far was measured before b12676, on builds that kept a
+// recurrent state copy per draft token; a point from a later build needs
+// a version of its own here.
+func (p corpusPoint) buildVersion() int { return versionGDNReplay - 1 }
+
 // coeffs is the coefficient set a point is checked against.
 func (p corpusPoint) coeffs() *vramCoefficients { return coefficientsFor(p.backend) }
 
 // estimate is the point's estimate under its own backend's coefficients,
 // on the cards it was measured on.
 func (p corpusPoint) estimate() VRAMBreakdown {
-	return vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, p.cardGiB())
+	return vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, p.cardGiB(), p.buildVersion())
 }
 
 // a4000MiB is one of compute2's RTX A4000s as the monitor reads it.
@@ -704,8 +710,8 @@ func TestLargeMicroBatchesStayClose(t *testing.T) {
 func TestPipelineCopiesStayWhereTheyFit(t *testing.T) {
 	p := point(t, "bench q35 2c layer ub4096")
 	on16 := p.estimate().Total()
-	unknown := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 0).Total()
-	on48 := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 48).Total()
+	unknown := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 0, p.buildVersion()).Total()
+	on48 := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 48, p.buildVersion()).Total()
 	// Three more 1 GiB masks on each of two cards, and the copies of
 	// the graph's other inputs.
 	if d := unknown - on16; d < 6.5 || d > 7.5 {
@@ -717,7 +723,7 @@ func TestPipelineCopiesStayWhereTheyFit(t *testing.T) {
 
 	// The glb point fits its four, on the same cards.
 	g := point(t, "bench glb 2c layer ub2048")
-	if got, want := g.estimate().Total(), vramBreakdownOn(g.coeffs(), &g.model, &g.cfg, g.cards, 0).Total(); got != want {
+	if got, want := g.estimate().Total(), vramBreakdownOn(g.coeffs(), &g.model, &g.cfg, g.cards, 0, g.buildVersion()).Total(); got != want {
 		t.Errorf("glb at 2048: %.2f planned on A4000s, %.2f with every copy; its copies fit", got, want)
 	}
 }
@@ -730,7 +736,7 @@ func TestNoPipelineCopiesWithoutFullOffload(t *testing.T) {
 	for _, name := range []string{"launch q35 pool moe8 ub4096", "launch q35 4 slots moe16 cache2g ub2048", "launch q35 4 slots ngl30 ub2048"} {
 		p := point(t, name)
 		on16 := p.estimate().Total()
-		if big := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 0).Total(); big != on16 {
+		if big := vramBreakdownOn(p.coeffs(), &p.model, &p.cfg, p.cards, 0, p.buildVersion()).Total(); big != on16 {
 			t.Errorf("%s: %.2f GiB on cards of unknown size, %.2f on A4000s; the pipeline is off either way", name, big, on16)
 		}
 		if !pipelineOff(&p.model, &p.cfg) {
@@ -767,7 +773,7 @@ func TestExtraFlagsTurnThePipelineOff(t *testing.T) {
 	}
 	cfg := p.cfg
 	cfg.ExtraFlags = "-ot exps=CPU"
-	if with, without := vramBreakdownOn(p.coeffs(), &p.model, &cfg, p.cards, 0).Total(), p.estimate().Total(); with >= without {
+	if with, without := vramBreakdownOn(p.coeffs(), &p.model, &cfg, p.cards, 0, p.buildVersion()).Total(), p.estimate().Total(); with >= without {
 		t.Errorf("with -ot the estimate is %.2f GiB, without %.2f; one copy should be less", with, without)
 	}
 }

@@ -294,8 +294,10 @@ type vramCoefficients struct {
 	// conversation, for a record without the state size from its file;
 	// and how many copies a layer split keeps.
 	recurrentPerLayerSeq, recurrentLayerSplitCopies float64
-	// recurrentPerDraftToken: with speculative decoding the state is kept
-	// once per drafted token as well, so a rejected draft can be undone.
+	// recurrentPerDraftToken: with speculative decoding the recurrent
+	// layers keep what undoing a rejected draft needs: a state copy per
+	// draft token, or on newer builds the pending tokens' inputs
+	// (draftRecurrentGiB).
 	recurrentPerDraftToken bool
 	// quantKVScratch: with a quantized KV cache, each device holds one
 	// attention layer's K and V converted to f16 at the full context.
@@ -465,6 +467,16 @@ func SetVRAMBackend(backend string) {
 	activeVRAMBackend.Store(backend)
 }
 
+var vramVersion atomic.Int64
+
+// SetVRAMBuild chooses the coefficients for the build's backend, as
+// SetVRAMBackend does, and records its llama.cpp version, which decides
+// how some buffers are sized (draftRecurrentGiB).
+func SetVRAMBuild(t Target) {
+	SetVRAMBackend(t.Backend)
+	vramVersion.Store(int64(max(0, t.Version)))
+}
+
 var vramCardMiB atomic.Int64
 
 // SetVRAMCardMiB tells the estimate how large one GPU is, in MiB, which
@@ -491,6 +503,50 @@ func activeCoefficients() *vramCoefficients {
 // specDraftTokens is how many tokens a draft holds when the config does
 // not say: llama.cpp's default --spec-draft-n-max.
 const specDraftTokens = 16
+
+// replayArchs are the architectures whose recurrent layers llama.cpp
+// replays instead of keeping a state copy per draft token
+// (llama_context's rs_replay, src/llama-context.cpp at b12676).
+var replayArchs = map[string]bool{
+	"qwen35": true, "qwen35moe": true, "qwen4exp": true, "clover_moe": true,
+	"kimi_k3": true, "kimi_k31": true, "glm5_next": true, "bailingmoe3": true, "raon1": true,
+}
+
+// replayTokenShare is what replay keeps per pending token, as a share of
+// one conversation's state, for a record without
+// RecurrentReplayTokenBytes: 2.3 % on Qwen3.8-27B and 2.6 % on 9B,
+// rounded up.
+const replayTokenShare = 0.03
+
+// draftRecurrentGiB is the recurrent memory one conversation needs for
+// speculative decoding on top of its state of perSeq GiB, so a draft that
+// is partly rejected can be undone.
+//
+// Only the draft methods llama.cpp keeps rollback rows for need it (its
+// need_n_rs_seq: every one but a separate draft model, which falls back
+// to a checkpoint). They get --spec-draft-n-max of them. Before b12676
+// each row is a full copy of the state. From b12676, the architectures in
+// replayArchs keep one state and the inputs of the pending tokens, one
+// more than the rows, and replay the accepted ones
+// (ggml-org/llama.cpp#31669): 163 MiB instead of 599 MiB a conversation
+// on Qwen3.8-27B with three draft tokens.
+func draftRecurrentGiB(m *Model, cfg *ModelConfig, perSeq float64, version int) float64 {
+	if !IsDraftMode(cfg.SpecType) || cfg.SpecType == "draft" {
+		return 0
+	}
+	n := cfg.DraftMax
+	if n <= 0 {
+		n = specDraftTokens
+	}
+	if !replayArchs[m.Arch] || (version > 0 && version < versionGDNReplay) {
+		return perSeq * float64(n)
+	}
+	perToken := BytesToGiB(m.RecurrentReplayTokenBytes)
+	if perToken == 0 {
+		perToken = perSeq * replayTokenShare
+	}
+	return perToken * float64(n+1)
+}
 
 // VRAMBreakdown is the estimate term by term, in GiB. The terms are named
 // for what llama.cpp reports, so an estimate can be checked against a
@@ -562,12 +618,13 @@ func VRAMBreakdownForConfigOn(m *Model, cfg *ModelConfig, cards int) VRAMBreakdo
 }
 
 func vramBreakdownWith(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int) VRAMBreakdown {
-	return vramBreakdownOn(co, m, cfg, cards, float64(vramCardMiB.Load())/1024)
+	return vramBreakdownOn(co, m, cfg, cards, float64(vramCardMiB.Load())/1024, int(vramVersion.Load()))
 }
 
 // vramBreakdownOn is the estimate on cards of cardGiB each, 0 when not
-// known.
-func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int, cardGiB float64) VRAMBreakdown {
+// known, for the llama.cpp build at vramBuildVersion (0 when not known,
+// taken as current llama.cpp, as Target.Version is).
+func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int, cardGiB float64, vramBuildVersion int) VRAMBreakdown {
 	if cards < 1 {
 		cards = 1
 	}
@@ -730,16 +787,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		perSeq = float64(m.NLayers-m.AttnLayers-m.NextNLayers) * co.recurrentPerLayerSeq
 	}
 	if perSeq > 0 {
+		if co.recurrentPerDraftToken {
+			perSeq += draftRecurrentGiB(m, cfg, perSeq, vramBuildVersion)
+		}
 		b.Recurrent = perSeq * float64(serverSlots(cfg))
 		if layerSplit {
 			b.Recurrent *= co.recurrentLayerSplitCopies
-		}
-		if co.recurrentPerDraftToken && IsDraftMode(cfg.SpecType) {
-			n := cfg.DraftMax
-			if n <= 0 {
-				n = specDraftTokens
-			}
-			b.Recurrent *= float64(n + 1)
 		}
 	}
 

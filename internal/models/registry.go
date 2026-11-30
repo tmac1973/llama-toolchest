@@ -104,6 +104,10 @@ type Model struct {
 	// RecurrentStateBytes is a hybrid model's recurrent state for one
 	// conversation; see GGUFMeta.RecurrentStateBytes.
 	RecurrentStateBytes int64 `json:"recurrent_state_bytes,omitempty"`
+	// RecurrentReplayTokenBytes is what the recurrent layers keep per
+	// conversation and pending token on builds that replay drafts; see
+	// GGUFMeta.RecurrentReplayTokenBytes.
+	RecurrentReplayTokenBytes int64 `json:"recurrent_replay_token_bytes,omitempty"`
 	// LoopStart, LoopEnd, LoopSlots and RelAttnHeads describe a looped
 	// model with relative-position attention (inkling2_loop); see
 	// GGUFMeta.
@@ -1052,7 +1056,10 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	    the output layer's size (OutputBytes), which the layer split
 //	    places on the last card, and the expert sizes layer by layer
 //	    (ExpertLayerBytes).
-const GGUFMetaVersion = 14
+//	15 — what a hybrid model's recurrent layers keep per pending token
+//	    when llama.cpp replays drafts (RecurrentReplayTokenBytes), read
+//	    from the ssm.* keys with ssm.time_step_rank.
+const GGUFMetaVersion = 15
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.
