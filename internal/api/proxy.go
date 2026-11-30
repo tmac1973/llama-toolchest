@@ -187,6 +187,13 @@ func (s *Server) newProxyHandler() http.Handler {
 			}
 		case isMultipartForm(r):
 			model := multipartModel(r, multipartModelLimit)
+			// A name routed to an external endpoint or a Radiance
+			// instance: the form goes there as it came, the part read for
+			// the model included.
+			if u, ok := s.routeTarget(model); ok {
+				s.serveUpstreamStream(w, r, u, model, "multipart form: not shown", x, nil)
+				return
+			}
 			x.requestNote("router", model, "multipart form: not shown")
 			if s.refuseDefaultModelOffChat(w, r.URL.Path, model) {
 				return

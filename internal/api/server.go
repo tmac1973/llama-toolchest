@@ -180,6 +180,9 @@ type Server struct {
 	radianceSaves radianceSaveJobs
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
+	// upstreamVideos maps /v1/videos job IDs to the model that made them
+	// (upstream_videos.go).
+	upstreamVideos upstreamVideoJobs
 	// traffic sends proxied requests to the live traffic viewer while
 	// one is open.
 	traffic trafficTap
@@ -1223,6 +1226,13 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/videos/upscale/jobs/{id}", s.handleVUpscaleJobGet)
 		r.Get("/videos/upscale/jobs/{id}/video", s.handleVUpscaleJobVideo)
 		r.Delete("/videos/upscale/jobs/{id}", s.handleVUpscaleJobDelete)
+		// OpenAI-style video jobs, for Radiance and external endpoints
+		// (#746). The static segments above (jobs, generations, upscale)
+		// win over {id}.
+		r.Post("/videos", s.handleUpstreamVideoCreate)
+		r.Get("/videos/{id}", s.handleUpstreamVideoJob)
+		r.Get("/videos/{id}/content", s.handleUpstreamVideoJob)
+		r.Delete("/videos/{id}", s.handleUpstreamVideoJob)
 		r.Post("/music/jobs", s.handleMusicCreate)
 		r.Get("/music/jobs", s.handleMusicList)
 		r.Get("/music/jobs/{id}", s.handleMusicGet)

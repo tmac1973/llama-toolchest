@@ -440,6 +440,9 @@ paths:
         `openai-insecure-api-key.<key>` instead, as OpenAI's clients do.
         This is accepted on this route only, and is not passed on to
         llama-server.
+
+        A model of a Radiance instance or an external endpoint has its
+        session sent there instead, with that server's own key.
       parameters:
         - name: model
           in: query
@@ -478,6 +481,9 @@ paths:
         sd-server's own settings (for example `init_image` and `strength`)
         can go in a `<sd_cpp_extra_args>{...}</sd_cpp_extra_args>` block
         at the start of the prompt.
+
+        A model of a Radiance instance or an external endpoint goes there
+        instead: the body unchanged, with that server's own key.
       requestBody:
         required: true
         content:
@@ -1134,6 +1140,90 @@ paths:
           $ref: "#/components/responses/JobNotFound"
         "409":
           $ref: "#/components/responses/NotReady"
+
+  /v1/videos:
+    post:
+      tags: [Video]
+      operationId: createUpstreamVideo
+      summary: Create a video job on a Radiance instance or external endpoint
+      description: |
+        OpenAI's video job route, for models of Radiance instances and
+        external endpoints. The request (JSON or multipart) is sent there
+        unchanged, with that server's own key, and the answer comes back
+        unchanged. llama-toolchest notes the job's `id`, so the status,
+        content and delete requests below reach the same server. It keeps
+        up to 1,000 IDs in memory for 24 hours, and forgets them when it
+        restarts. The generation backends' video jobs are at
+        `/v1/videos/jobs`.
+      responses:
+        "200":
+          description: The server's answer, unchanged.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`model_not_found`: the model belongs to no Radiance instance or external endpoint."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/ProxyUnavailable"
+
+  /v1/videos/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [Video]
+      operationId: getUpstreamVideo
+      summary: Get a /v1/videos job
+      description: Sent to the server that made the job; its answer comes back unchanged.
+      responses:
+        "200":
+          description: The server's answer, unchanged.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found`: llama-toolchest does not know this ID (it forgets IDs when it restarts, and after 24 hours)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags: [Video]
+      operationId: deleteUpstreamVideo
+      summary: Delete a /v1/videos job
+      description: Sent to the server that made the job; its answer comes back unchanged.
+      responses:
+        "200":
+          description: The server's answer, unchanged.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found`: llama-toolchest does not know this ID."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/videos/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [Video]
+      operationId: getUpstreamVideoContent
+      summary: Download a /v1/videos job's video
+      description: Sent to the server that made the job; its answer comes back unchanged.
+      responses:
+        "200":
+          description: The video, as the server sends it.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found`: llama-toolchest does not know this ID."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /v1/music/jobs:
     post:

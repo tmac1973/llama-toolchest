@@ -52,6 +52,27 @@ func (s *Server) hasEndpoints() bool {
 // when none is open).
 func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstream, body []byte, x *trafficExchange) {
 	x.request(u.Target(), body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	model := bodyModel(body)
+	s.proxyUpstream(w, r, u, func(resp *http.Response) error {
+		return s.endpointTimings(resp, model)
+	})
+}
+
+// serveUpstreamStream is serveUpstream for a body that is not read whole
+// (a multipart form, a WebSocket upgrade): r goes on as it is, and the
+// traffic viewer shows note instead of the body.
+func (s *Server) serveUpstreamStream(w http.ResponseWriter, r *http.Request, u upstream, model, note string, x *trafficExchange, modify func(*http.Response) error) {
+	x.requestNote(u.Target(), model, note)
+	s.proxyUpstream(w, r, u, modify)
+}
+
+// proxyUpstream forwards r to u with u's key in place of the client's,
+// and passes each answer through modify (when not nil). A WebSocket
+// upgrade passes through too: the reverse proxy joins the two
+// connections once the upstream answers 101.
+func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstream, modify func(*http.Response) error) {
 	if u.NotReady != "" {
 		if u.Loading {
 			w.Header().Set("Retry-After", "30")
@@ -59,17 +80,13 @@ func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 		writeProxyError(w, http.StatusServiceUnavailable, "model_not_ready", u.NotReady)
 		return
 	}
-	what := "External endpoint " + u.ID
-	if u.Kind == "radiance" {
-		what = "Radiance instance " + u.ID
-	}
+	what := u.what()
 	target, err := url.Parse(u.BaseURL)
 	if err != nil {
 		writeProxyError(w, http.StatusInternalServerError, "bad_endpoint",
 			fmt.Sprintf("%s has a base URL that cannot be read: %v", what, err))
 		return
 	}
-	model := bodyModel(body)
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
@@ -90,13 +107,17 @@ func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 			writeProxyError(w, http.StatusBadGateway, "endpoint_unreachable",
 				fmt.Sprintf("%s (%s) did not answer: %v", what, u.BaseURL, err))
 		},
-		ModifyResponse: func(resp *http.Response) error {
-			return s.endpointTimings(resp, model)
-		},
+		ModifyResponse: modify,
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
 	rp.ServeHTTP(w, r)
+}
+
+// what names the upstream in messages.
+func (u upstream) what() string {
+	if u.Kind == "radiance" {
+		return "Radiance instance " + u.ID
+	}
+	return "External endpoint " + u.ID
 }
 
 // endpointTimings records an endpoint's chat speeds in Live Performance
