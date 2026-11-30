@@ -174,6 +174,8 @@ func TestSettingsPageGenerationSection(t *testing.T) {
 			ModelsDir         string
 			DefaultModelsDir  string
 			AutoStart         bool
+			UIAgent           bool
+			UIAgentOption     bool
 			RuntimeEnvOpts    []config.RuntimeEnvOption
 			RuntimeEnv        map[string]string
 			RuntimeEnvExtra   string

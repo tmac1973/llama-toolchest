@@ -79,6 +79,9 @@ const (
 	// versionTTSOptions is b12260 (#31982), from which llama-server
 	// takes --tts-voice and --tts-lang as a speech model's defaults.
 	versionTTSOptions = 12260
+	// versionUIAgent is b12724 (#33004), which added --ui-agent: agent
+	// mode in the built-in Llama Chat without server tools.
+	versionUIAgent = 12724
 	// versionMoECacheCPUShare is b12191 (#30966), which added
 	// --moe-cache-cpu-share.
 	versionMoECacheCPUShare = 12191
@@ -201,6 +204,10 @@ func ttsParams(c *ModelConfig, t Target) []specParam {
 	}
 	return out
 }
+
+// UIAgentOption reports whether the build takes --ui-agent. An older
+// build would refuse to start with it.
+func (t Target) UIAgentOption() bool { return t.newest(versionUIAgent) }
 
 // ReasoningPreserveOption reports whether the build takes
 // --reasoning-preserve. An older build gets nothing: an option it does

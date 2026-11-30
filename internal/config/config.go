@@ -45,6 +45,10 @@ type Config struct {
 	// reads it only to fill Eviction, and it is not written again.
 	RouterMemory bool `yaml:"router_memory,omitempty"`
 	AutoStart    bool `yaml:"auto_start"` // start the llama-server on container startup
+	// UIAgent turns on agent mode in llama-server's built-in chat (Llama
+	// Chat) with --ui-agent: its tools and MCP servers run in the
+	// browser. Builds before b12724 do not have the option.
+	UIAgent bool `yaml:"ui_agent,omitempty"`
 	// VRAMMarginMiB is the memory kept free on each GPU when toolchest
 	// plans a model or checks a load, and the router's margin when it
 	// decides by memory. nil is the default, DefaultVRAMMarginMiB; 0

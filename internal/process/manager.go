@@ -43,8 +43,10 @@ type RouterConfig struct {
 	// keeps free on each GPU, unloading the least recently used models
 	// until a new one fits. 0 leaves it out.
 	ModelsMemoryMarginMiB int
-	Host                  string
-	Port                  int
+	// UIAgent adds --ui-agent: agent mode in the built-in Llama Chat.
+	UIAgent bool
+	Host    string
+	Port    int
 	// ExtraEnv holds KEY=VALUE pairs appended to the child environment,
 	// for curated performance-related variables set in Settings.
 	ExtraEnv []string
@@ -92,6 +94,9 @@ func (m *Manager) Start(cfg RouterConfig) error {
 	}
 	if cfg.ModelsMemoryMarginMiB > 0 {
 		args = append(args, "--models-memory-margin", fmt.Sprintf("%d", cfg.ModelsMemoryMarginMiB))
+	}
+	if cfg.UIAgent {
+		args = append(args, "--ui-agent")
 	}
 
 	url := fmt.Sprintf("http://localhost:%d", cfg.Port)

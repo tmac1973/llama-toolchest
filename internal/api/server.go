@@ -1494,13 +1494,17 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		ModelsDir        string
 		DefaultModelsDir string
 		AutoStart        bool
-		RuntimeEnvOpts   []config.RuntimeEnvOption
-		RuntimeEnv       map[string]string
-		RuntimeEnvExtra  string
-		EnvBackends      []string
-		ActiveBackend    string
-		EnvWarnings      []string
-		EffectiveEnv     []envLine
+		// UIAgent is the Llama Chat agent mode switch; UIAgentOption
+		// whether the active build takes it.
+		UIAgent         bool
+		UIAgentOption   bool
+		RuntimeEnvOpts  []config.RuntimeEnvOption
+		RuntimeEnv      map[string]string
+		RuntimeEnvExtra string
+		EnvBackends     []string
+		ActiveBackend   string
+		EnvWarnings     []string
+		EffectiveEnv    []envLine
 
 		GenerationEnabled bool
 		ForksEnabled      bool
@@ -1531,6 +1535,8 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		ModelsDir:        cfg.ModelsDir,
 		DefaultModelsDir: filepath.Join(s.cfg.DataDir, "models"),
 		AutoStart:        cfg.AutoStart,
+		UIAgent:          cfg.UIAgent,
+		UIAgentOption:    s.activeTarget().UIAgentOption(),
 		RuntimeEnvOpts:   config.RuntimeEnvOptions(),
 		RuntimeEnv:       cfg.RuntimeEnv,
 		RuntimeEnvExtra:  config.MaskEnvText(cfg.RuntimeEnvExtra),

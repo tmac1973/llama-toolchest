@@ -4,6 +4,12 @@
 
 Start llama-server when llama-toolchest starts.
 
+## Built-in chat (Llama Chat) { #llama-chat }
+
+llama-server serves its own chat page, Llama Chat. *Open Chat UI* on the Server page links to it. From llama.cpp v1.1.0 it is a plain chat unless the server offers agent features. Turn on *Agent mode in the built-in chat* and toolchest starts llama-server with `--ui-agent`. Llama Chat can then use the tools that run in the browser, plus MCP servers the browser can reach on its own, and it shows each step of an answer as an Agent Trace. Nothing runs on the server: llama-server gets no tools and no MCP proxy, so the API and its clients see no change.
+
+The setting applies the next time the inference server starts. It needs a build from llama.cpp b12724 or newer; an older build is started without it, because it would refuse the option.
+
 ## Runtime environment { #runtime-environment }
 
 Environment variables for llama-server and every model, applied at the next restart. The list is short on purpose; most tuning tips have no effect. *Extra environment* takes anything else (`KEY=VALUE` per line, applied last). *Effective environment* shows the result, with values set outside toolchest (systemd, container), which win.
