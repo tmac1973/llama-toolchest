@@ -2,7 +2,7 @@
 
 [Radiance](https://codeberg.org/StillDeadcode/radiance) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
 
-llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. This work comes in steps. Today toolchest can run [instances](#instances) through its API, and a later release adds their controls to the Server page and downloads of `.rad` models. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
+llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page. Downloading `.rad` models from the dialog comes in a later release; until then, put them under the `rad` folder of the models folder yourself. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
 
 ## Turn it on { #turn-on }
 
@@ -41,7 +41,41 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
 
 ## Radiance instances { #instances }
 
-An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it. The Server page gets its controls in a later release; until then instances are managed through a small JSON API, mostly for testing:
+An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it.
+
+With the switch on, the Server page has a **Radiance** section. It lists each instance with its GPUs, its image and its state, with Start, Stop, Restart, Logs, Edit and Delete. Under a running instance sits a small table of its models, read from Radiance's `/admin/fleet`: whether each one is resident, parked or cold, the GPU memory it holds, and its requests in flight and waiting. A multi-GPU instance also shows what Radiance says about direct memory access between its GPUs; without it, data between them goes through host memory, which is slower.
+
+If toolchest cannot reach the container engine, the section says why and how to give it access instead.
+
+### The instance dialog { #dialog }
+
+**Add instance** opens the dialog:
+
+- **Name**, used for the instance and its container. It cannot change later.
+- **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`.
+- **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. Integrated GPUs are left out when the machine has a discrete one.
+- **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
+- **Start with llama-toolchest**.
+- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the maximum context, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet says "not downloaded".
+- **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `defaults` and so on. toolchest writes `server` and `cards` itself.
+
+The dialog also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), and when an instance has several GPUs but every model has `tp: 1`.
+
+When you save, toolchest pulls the image if it does not have it yet (the dialog shows the progress), then runs `radiance --check` on the new config in a short-lived container. If Radiance refuses the config, the dialog stays open with Radiance's own message, and nothing is saved.
+
+Saving a running instance applies the change:
+
+- a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running;
+- a change to the GPUs, to io_uring or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
+- a new image replaces the container straight away.
+
+### Updates and roll back { #updates }
+
+When Docker Hub has a newer Radiance image than an instance's, its row says **update available**. To change, edit the instance and pick the new tag. The image is pulled before the running container is touched, so a failed pull changes nothing. After a change, **Roll back** goes back to the image the instance had before.
+
+### The JSON API { #api }
+
+Scripts can manage instances through a small JSON API:
 
 | Request | What it does |
 |---|---|

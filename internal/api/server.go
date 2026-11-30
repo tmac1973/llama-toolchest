@@ -23,6 +23,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/enginenotes"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
@@ -171,6 +172,12 @@ type Server struct {
 	// at a time; radianceSwitchFn replaces them in tests.
 	radianceSwitchMu sync.Mutex
 	radianceSwitchFn func(on bool)
+	// radianceTagsFn replaces the Docker Hub tag list in tests;
+	// radianceTagState remembers a failed lookup.
+	radianceTagsFn   func(context.Context) ([]containerapi.Tag, error)
+	radianceTagState radianceTagCache
+	// radianceSaves are the Radiance dialog's saves in progress.
+	radianceSaves radianceSaveJobs
 	// traffic sends proxied requests to the live traffic viewer while
 	// one is open.
 	traffic trafficTap
@@ -1095,6 +1102,10 @@ func (s *Server) buildRouter() chi.Router {
 		})
 		r.Route("/radiance/instances", func(r chi.Router) {
 			r.Get("/", s.handleRadianceInstances)
+			r.Get("/form", s.handleRadianceForm)
+			r.Post("/warnings", s.handleRadianceWarnings)
+			r.Get("/save/{token}", s.handleRadianceSaveStatus)
+			r.Get("/{id}/logs", s.handleRadianceInstanceLogs)
 			r.Post("/", s.handleRadianceAddInstance)
 			r.Put("/{id}", s.handleRadianceEditInstance)
 			r.Delete("/{id}", s.handleRadianceDeleteInstance)
@@ -1455,11 +1466,14 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		// ForksEnabled the Fork instances section.
 		GenerationEnabled bool
 		ForksEnabled      bool
+		// RadianceOn shows the Radiance section.
+		RadianceOn bool
 		// Eviction is the line that links to Settings → Eviction.
 		Eviction evictionView
 	}{
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
+		RadianceOn:        s.radianceEnabled(),
 		pageData:          pageData{Title: "Server", Nav: "server"},
 		ActiveBuild:       cfg.ActiveBuild,
 		BuildChoices:      choices,

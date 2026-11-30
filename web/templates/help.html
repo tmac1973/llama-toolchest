@@ -176,7 +176,7 @@
     <p class="help-more"><a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="radiance">Radiance (experimental)</h2>
-    <p>Radiance is an inference server for AMD GPUs, with its own model format. Turn it on in <a href="/settings#radiance">Settings</a>. The switch shows only on machines with AMD GPUs. Later releases run Radiance instances for you. Until then, run Radiance yourself and add it as an external endpoint.</p>
+    <p>Radiance is an inference server for AMD GPUs, with its own model format. Turn it on in <a href="/settings#radiance">Settings</a>. The switch shows only on machines with AMD GPUs. Then add instances in the Radiance section of the <a href="/server#radiance">Server</a> page: each one runs in its own container on whole GPUs and serves the models you list. Saving checks the config with Radiance first. Toolchest needs access to the container engine for this; setup.sh asks.</p>
     <p class="help-more"><a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="settings">Settings</h2>

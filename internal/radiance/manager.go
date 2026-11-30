@@ -186,18 +186,44 @@ func (m *Manager) WaitRunning(ctx context.Context, id string) error {
 // config, and creates and starts its container. It returns once the
 // container runs; the state becomes running when Radiance answers /ping.
 func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	in, r, err := m.begin(inst)
+	if err != nil {
+		return err
+	}
+	return m.launch(ctx, in, r, p, gpus)
+}
+
+// StartAsync is Start that returns once the state is starting; the pull
+// and the container start go on in the background. A failure shows in
+// the status.
+func (m *Manager) StartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	in, r, err := m.begin(inst)
+	if err != nil {
+		return err
+	}
+	go m.launch(context.Background(), in, r, p, gpus)
+	return nil
+}
+
+// begin sets an instance starting, refusing one that is active.
+func (m *Manager) begin(inst Instance) (*instance, *run, error) {
 	in := m.instance(inst.ID)
 	in.mu.Lock()
 	if s := in.status.State; s == process.StateStarting || s == process.StateRunning {
 		in.mu.Unlock()
-		return fmt.Errorf("Radiance instance %s is already %s", inst.ID, s)
+		return nil, nil, fmt.Errorf("Radiance instance %s is already %s", inst.ID, s)
 	}
 	r := &run{inst: inst}
 	in.run = r
 	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: time.Now()}}
 	in.mu.Unlock()
 	in.logs.ClearHistory()
+	return in, r, nil
+}
 
+// launch does the engine side of a start begun by begin.
+func (m *Manager) launch(ctx context.Context, in *instance, r *run, p Placement, gpus []monitor.GPUInfo) error {
+	inst := r.inst
 	cid, err := m.create(ctx, inst, p, gpus)
 	if err != nil {
 		m.finish(in, r, process.StateFailed, err.Error())
@@ -429,6 +455,14 @@ func (m *Manager) Restart(ctx context.Context, inst Instance, p Placement, gpus 
 		return err
 	}
 	return m.Start(ctx, inst, p, gpus)
+}
+
+// RestartAsync stops an instance, then starts it with StartAsync.
+func (m *Manager) RestartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	if err := m.Stop(inst.ID); err != nil {
+		return err
+	}
+	return m.StartAsync(inst, p, gpus)
 }
 
 // ChangeImage pulls newImage, then restarts the instance on it. When the

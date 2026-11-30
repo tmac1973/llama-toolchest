@@ -392,7 +392,7 @@ func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJS
 
 // writeRadianceError answers a refused Radiance request: 409 for a
 // conflict, 404 for an unknown instance, 400 otherwise.
-func writeRadianceError(w http.ResponseWriter, err error) {
+func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *radianceConflict
 	code := http.StatusBadRequest
 	switch {
@@ -401,26 +401,39 @@ func writeRadianceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, radiance.ErrNotFound):
 		code = http.StatusNotFound
 	}
+	if isHTMX(r) {
+		http.Error(w, capitalize(err.Error()), code)
+		return
+	}
 	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
 }
 
 // radianceAPIReady refuses the API while Radiance is off or its store is
 // not loaded.
-func (s *Server) radianceAPIReady(w http.ResponseWriter) bool {
+func (s *Server) radianceAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case s.radiance == nil && s.radianceErr != nil:
-		writeRadianceError(w, conflictf("The Radiance store could not be read: %v", s.radianceErr))
+		writeRadianceError(w, r, conflictf("The Radiance store could not be read: %v", s.radianceErr))
 	case !s.radianceEnabled():
-		writeRadianceError(w, conflictf("Radiance is switched off; switch it on in Settings."))
+		writeRadianceError(w, r, conflictf("Radiance is switched off; switch it on in Settings."))
 	default:
 		return true
 	}
 	return false
 }
 
-// handleRadianceInstances lists the instances with their status.
+// handleRadianceInstances lists the instances with their status; for
+// htmx, the Server page's Radiance section.
 func (s *Server) handleRadianceInstances(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w) {
+	if isHTMX(r) {
+		if s.radianceOn() {
+			s.renderRadianceSection(w, r)
+		} else {
+			respondHTML(w)
+		}
+		return
+	}
+	if !s.radianceAPIReady(w, r) {
 		return
 	}
 	out := []radianceInstanceJSON{}
@@ -464,7 +477,11 @@ func decodeRadianceInstance(r *http.Request) (radiance.Instance, error) {
 // handleRadianceAddInstance adds an instance from a JSON body. A new
 // instance gets a random API key unless the body has one.
 func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w) {
+	if !s.radianceAPIReady(w, r) {
+		return
+	}
+	if isHTMX(r) {
+		s.handleRadianceSaveForm(w, r, false)
 		return
 	}
 	inst, err := decodeRadianceInstance(r)
@@ -475,7 +492,7 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 		inst, err = s.radiance.Add(inst)
 	}
 	if err != nil {
-		writeRadianceError(w, err)
+		writeRadianceError(w, r, err)
 		return
 	}
 	respondJSONStatus(w, http.StatusCreated, s.radianceInstanceView(inst))
@@ -485,7 +502,11 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 // empty key keeps the stored one. A running instance keeps running with
 // its old config until it is restarted (Phase 08 reloads or restarts it).
 func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w) {
+	if !s.radianceAPIReady(w, r) {
+		return
+	}
+	if isHTMX(r) {
+		s.handleRadianceSaveForm(w, r, true)
 		return
 	}
 	inst, err := decodeRadianceInstance(r)
@@ -497,7 +518,7 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 		inst, err = s.radiance.Update(inst)
 	}
 	if err != nil {
-		writeRadianceError(w, err)
+		writeRadianceError(w, r, err)
 		return
 	}
 	s.endpointProber.Forget("radiance:" + inst.ID)
@@ -507,77 +528,101 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 // handleRadianceDeleteInstance removes a stopped instance and its config
 // folder.
 func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w) {
+	if !s.radianceAPIReady(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	if s.radianceActive(id) {
-		writeRadianceError(w, conflictf("Radiance instance %s is running; stop it first.", id))
+		writeRadianceError(w, r, conflictf("Radiance instance %s is running; stop it first.", id))
 		return
 	}
 	if err := s.radiance.Delete(id); err != nil {
-		writeRadianceError(w, err)
+		writeRadianceError(w, r, err)
 		return
 	}
 	if err := os.RemoveAll(radiance.ConfigDir(s.cfgCopy().DataDir, id)); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
 	s.endpointProber.Forget("radiance:" + id)
+	if isHTMX(r) {
+		s.radianceChanged(w, r)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRadianceInstanceAction starts, stops or restarts an instance. A
-// start answers 202 once its checks pass; the pull and the container
-// start go on in the background, and the status says how they went.
+// handleRadianceInstanceAction starts, stops, restarts or rolls back an
+// instance. A start answers 202 once its checks pass; the pull and the
+// container start go on in the background, and the status says how they
+// went. Roll back swaps the image with the one before it, and replaces a
+// running container.
 func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w) {
+	if !s.radianceAPIReady(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if _, err := s.radiance.Instance(id); err != nil {
-		writeRadianceError(w, err)
+	inst, err := s.radiance.Instance(id)
+	if err != nil {
+		writeRadianceError(w, r, err)
 		return
 	}
-	action := chi.URLParam(r, "action")
-	switch action {
+	code := http.StatusOK
+	switch action := chi.URLParam(r, "action"); action {
 	case "start", "restart":
 		if action == "restart" && s.radianceActive(id) {
 			if err := s.radianceMgr.Stop(id); err != nil {
-				writeRadianceError(w, err)
+				writeRadianceError(w, r, err)
 				return
 			}
 		}
-		st, err := s.prepareRadianceStart(r.Context(), id)
-		if err != nil {
-			writeRadianceError(w, err)
+		if err := s.startRadianceAsync(r.Context(), id); err != nil {
+			writeRadianceError(w, r, err)
 			return
 		}
-		if st != nil {
-			go func() {
-				if err := s.radianceMgr.Start(context.Background(), st.inst, st.placement, s.gpuReadings()); err != nil {
-					slog.Warn("Radiance instance did not start", "instance", id, "error", err)
-				}
-			}()
-		}
-		respondJSONStatus(w, http.StatusAccepted, s.radianceInstanceView(st.instOr(s, id)))
+		code = http.StatusAccepted
 	case "stop":
 		if err := s.radianceMgr.Stop(id); err != nil {
-			writeRadianceError(w, err)
+			writeRadianceError(w, r, err)
 			return
 		}
-		inst, _ := s.radiance.Instance(id)
-		respondJSON(w, s.radianceInstanceView(inst))
+	case "rollback":
+		if inst.PrevImage == "" {
+			writeRadianceError(w, r, errRadianceNoPrev)
+			return
+		}
+		inst.Image, inst.PrevImage = inst.PrevImage, inst.Image
+		if inst, err = s.radiance.Update(inst); err != nil {
+			writeRadianceError(w, r, err)
+			return
+		}
+		if s.radianceActive(id) {
+			p, err := s.radiancePlacement(r.Context())
+			if err == nil {
+				err = s.radianceMgr.RestartAsync(inst, p, s.gpuReadings())
+			}
+			if err != nil {
+				writeRadianceError(w, r, err)
+				return
+			}
+		}
 	default:
 		http.Error(w, "unknown action "+action, http.StatusNotFound)
+		return
 	}
+	if isHTMX(r) {
+		s.radianceChanged(w, r)
+		return
+	}
+	inst, _ = s.radiance.Instance(id)
+	respondJSONStatus(w, code, s.radianceInstanceView(inst))
 }
 
-// instOr returns the start's instance, or the stored one when the start
-// was not needed.
-func (st *radianceStart) instOr(s *Server, id string) radiance.Instance {
-	if st != nil {
-		return st.inst
+// startRadianceAsync checks a start, then starts the instance in the
+// background; the state is starting when it returns.
+func (s *Server) startRadianceAsync(ctx context.Context, id string) error {
+	st, err := s.prepareRadianceStart(ctx, id)
+	if err != nil || st == nil {
+		return err
 	}
-	inst, _ := s.radiance.Instance(id)
-	return inst
+	return s.radianceMgr.StartAsync(st.inst, st.placement, s.gpuReadings())
 }

@@ -1,0 +1,754 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+)
+
+// The Server page's Radiance section (#746): the instance table, the add
+// and edit dialog with its config check, and the row actions.
+
+// radianceRepo is the Docker Hub repository of Radiance's images.
+const radianceRepo = "stilldeadcode/radiance"
+
+// radianceFreeHostMiB is the host RAM Radiance keeps free for itself
+// (its free-host floor), counted in the dialog's RAM warning.
+const radianceFreeHostMiB = 8 * 1024
+
+// --- the instance table ---
+
+// radianceSectionView is the Radiance card's body.
+type radianceSectionView struct {
+	// EngineErr says why no engine socket answered; InContainer picks
+	// the advice that goes with it.
+	EngineErr   string
+	InContainer bool
+	// PlacementErr says why instances cannot run here (an old engine, a
+	// host install).
+	PlacementErr string
+	StoreErr     string
+	Rows         []radianceRow
+}
+
+// radianceRow is one instance in the table.
+type radianceRow struct {
+	radiance.Instance
+	GPUList []genGPUChoice
+	// ImageLabel is the image's tag for Hub images, else the whole
+	// reference. UpdateTag is a newer Hub tag, "" when there is none.
+	ImageLabel string
+	UpdateTag  string
+	Status     radiance.Status
+	Fleet      []radianceFleetModel
+	FleetErr   string
+}
+
+// Active reports whether the instance is starting or running.
+func (r radianceRow) Active() bool {
+	return r.Status.State == process.StateStarting || r.Status.State == process.StateRunning
+}
+
+// radianceFleetModel is one model in a running instance's /admin/fleet.
+type radianceFleetModel struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	// Doing is what a model that is not serving is busy with: loading,
+	// restoring, unloading...
+	Doing    string `json:"doing"`
+	InFlight int    `json:"in_flight"`
+	Waiting  int    `json:"waiting"`
+	// ChargeBytes is the VRAM it holds on each of its cards.
+	ChargeBytes int64 `json:"charge_bytes_per_card"`
+}
+
+// VRAMGiB is ChargeBytes in GiB.
+func (m radianceFleetModel) VRAMGiB() float64 { return float64(m.ChargeBytes) / (1 << 30) }
+
+func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
+	v := radianceSectionView{InContainer: s.inContainer()}
+	if s.radiance == nil {
+		if s.radianceErr != nil {
+			v.StoreErr = s.radianceErr.Error()
+		}
+		return v
+	}
+	if s.engine == nil {
+		v.EngineErr = "No container engine answered."
+		if s.engineErr != nil {
+			v.EngineErr = capitalize(s.engineErr.Error()) + "."
+		}
+	} else if _, err := s.radiancePlacement(ctx); err != nil {
+		v.PlacementErr = err.Error()
+	}
+	gpuNames := map[int]string{}
+	for _, g := range s.gpuReadings() {
+		gpuNames[g.Index] = g.Name
+	}
+	tags, _ := s.radianceTags(ctx)
+	for _, inst := range s.radiance.Instances() {
+		row := radianceRow{Instance: inst, Status: s.radianceStatus(inst.ID)}
+		row.APIKey = ""
+		for _, g := range inst.GPUs {
+			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
+		}
+		row.ImageLabel, row.UpdateTag = radianceImageInfo(inst.Image, tags)
+		if row.Status.State == process.StateRunning {
+			row.Fleet, row.FleetErr = s.radianceFleet(ctx, inst)
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	return v
+}
+
+// radianceImageInfo is an image's label, and a newer Hub tag when tags
+// list one updated after the image's own. Images not on the Hub (local
+// builds) never have one.
+func radianceImageInfo(image string, tags []containerapi.Tag) (label, update string) {
+	repo, tag := radianceSplitImage(image)
+	if repo != radianceRepo {
+		return image, ""
+	}
+	var mine *containerapi.Tag
+	for i := range tags {
+		if tags[i].Name == tag {
+			mine = &tags[i]
+		}
+	}
+	if mine != nil && len(tags) > 0 && tags[0].Name != tag && tags[0].Updated.After(mine.Updated) {
+		update = tags[0].Name
+	}
+	return tag, update
+}
+
+// radianceSplitImage splits "docker.io/stilldeadcode/radiance:2.4.1" into
+// the repository without the registry and the tag.
+func radianceSplitImage(image string) (repo, tag string) {
+	ref := strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "index.docker.io/")
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, "latest"
+}
+
+// radianceTagCache remembers a failed Hub lookup for a while, so an
+// offline machine does not wait on the Hub at every refresh.
+type radianceTagCache struct {
+	mu       sync.Mutex
+	failedAt time.Time
+	err      error
+}
+
+// radianceTags lists Radiance's Hub tags, newest first.
+func (s *Server) radianceTags(ctx context.Context) ([]containerapi.Tag, error) {
+	if s.radianceTagsFn != nil {
+		return s.radianceTagsFn(ctx)
+	}
+	c := &s.radianceTagState
+	c.mu.Lock()
+	if c.err != nil && time.Since(c.failedAt) < 10*time.Minute {
+		err := c.err
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	tags, err := containerapi.HubTags(ctx, radianceRepo)
+	c.mu.Lock()
+	c.err, c.failedAt = err, time.Now()
+	c.mu.Unlock()
+	return tags, err
+}
+
+// radianceFleet reads a running instance's models from /admin/fleet.
+func (s *Server) radianceFleet(ctx context.Context, inst radiance.Instance) ([]radianceFleetModel, string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.radianceBaseURL(inst)+"/admin/fleet", nil)
+	if err != nil {
+		return nil, err.Error()
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, "Radiance did not answer."
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Sprintf("Radiance answered HTTP %d.", resp.StatusCode)
+	}
+	var out struct {
+		Models []radianceFleetModel `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, "Radiance's answer could not be read."
+	}
+	return out.Models, ""
+}
+
+func (s *Server) renderRadianceSection(w http.ResponseWriter, r *http.Request) {
+	respondHTML(w)
+	s.renderPartial(w, "radiance_section", s.radianceSection(r.Context()))
+}
+
+// radianceChanged answers an htmx change with the section and tells the
+// page to refresh it.
+func (s *Server) radianceChanged(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("HX-Trigger", "radianceInstancesChanged")
+	s.renderRadianceSection(w, r)
+}
+
+// --- the dialog ---
+
+// radianceFormView feeds the radiance_form partial.
+type radianceFormView struct {
+	Editing bool
+	Inst    radiance.Instance
+	GPUs    []radianceGPUChoice
+	// Tags are the Hub tags; ImageTag is the chosen one, or "other" with
+	// OtherImage.
+	Tags       []containerapi.Tag
+	TagsErr    string
+	ImageTag   string
+	OtherImage string
+	// MaxTP is the number of GPUs on this host.
+	MaxTP    int
+	Files    []radiance.ModelFile
+	Entries  []radianceEntryView
+	Starters []radianceStarterView
+	// Error is a refusal or a failed check, shown at the top.
+	Error string
+}
+
+// radianceGPUChoice is one GPU checkbox. Busy names what holds it.
+type radianceGPUChoice struct {
+	Index   int
+	Name    string
+	Checked bool
+	Busy    string
+}
+
+// radianceEntryView is one model entry row. FileKnown is false when its
+// file is not among Files (typed by hand, or not downloaded yet).
+type radianceEntryView struct {
+	radiance.ModelEntry
+	FileKnown bool
+}
+
+// radianceStarterView is a starter with whether its file is there.
+type radianceStarterView struct {
+	radiance.Starter
+	Downloaded bool
+}
+
+// TPChoices are the tp values the row's select offers: 1 to MaxTP.
+func (v radianceFormView) TPChoices() []int {
+	out := make([]int, max(v.MaxTP, 1))
+	for i := range out {
+		out[i] = i + 1
+	}
+	return out
+}
+
+func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, editing bool) radianceFormView {
+	v := radianceFormView{Editing: editing, Inst: inst}
+	v.Inst.APIKey = ""
+	for _, g := range radianceGPUChoices(s.gpuReadings()) {
+		c := radianceGPUChoice{Index: g.Index, Name: g.Name, Checked: slices.Contains(inst.GPUs, g.Index)}
+		if busy := s.gpuOccupants(g.Index, "", inst.ID); len(busy) > 0 {
+			c.Busy = "In use by " + strings.Join(busy, ", ") + "."
+		}
+		v.GPUs = append(v.GPUs, c)
+	}
+	v.MaxTP = len(v.GPUs)
+	tags, err := s.radianceTags(ctx)
+	if err != nil {
+		v.TagsErr = "Docker Hub's tag list could not be read: " + err.Error()
+	}
+	v.Tags = tags
+	switch repo, tag := radianceSplitImage(inst.Image); {
+	case inst.Image == "" && len(tags) > 0:
+		v.ImageTag = tags[0].Name
+	case inst.Image != "" && repo == radianceRepo && slices.ContainsFunc(tags, func(t containerapi.Tag) bool { return t.Name == tag }):
+		v.ImageTag = tag
+	default:
+		v.ImageTag, v.OtherImage = "other", inst.Image
+	}
+	cfg := s.cfgCopy()
+	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
+	for _, m := range inst.Models {
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File)})
+	}
+	for _, st := range radiance.Starters() {
+		v.Starters = append(v.Starters, radianceStarterView{Starter: st, Downloaded: v.hasFile(st.Entry.File)})
+	}
+	return v
+}
+
+// radianceEntryRow is what the radiance_entry_row partial gets: the form
+// (for its file and tp choices) and the entry.
+type radianceEntryRow struct {
+	View  radianceFormView
+	Entry radianceEntryView
+}
+
+// Row is an entry row of the form.
+func (v radianceFormView) Row(e radianceEntryView) radianceEntryRow {
+	return radianceEntryRow{View: v, Entry: e}
+}
+
+// BlankRow is the row Add model adds: tp 1, no file chosen.
+func (v radianceFormView) BlankRow() radianceEntryRow {
+	e := radianceEntryView{ModelEntry: radiance.ModelEntry{TP: 1}, FileKnown: len(v.Files) > 0}
+	if len(v.Files) > 0 {
+		e.File = v.Files[0].Path
+	}
+	return v.Row(e)
+}
+
+// StarterRow is the row Add from starter adds.
+func (v radianceFormView) StarterRow(st radianceStarterView) radianceEntryRow {
+	return v.Row(radianceEntryView{ModelEntry: st.Entry, FileKnown: st.Downloaded})
+}
+
+func (v radianceFormView) hasFile(f string) bool {
+	return slices.ContainsFunc(v.Files, func(m radiance.ModelFile) bool { return m.Path == f })
+}
+
+// handleRadianceForm is the Add dialog, or with ?id= the Edit dialog.
+func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w, r) {
+		return
+	}
+	inst := radiance.Instance{}
+	editing := false
+	if id := r.URL.Query().Get("id"); id != "" {
+		var err error
+		if inst, err = s.radiance.Instance(id); err != nil {
+			writeRadianceError(w, r, err)
+			return
+		}
+		editing = true
+	}
+	respondHTML(w)
+	s.renderPartial(w, "radiance_form", s.radianceFormData(r.Context(), inst, editing))
+}
+
+// radianceFromForm reads an instance from the dialog. Rows are read in
+// order: every row sends each field once.
+func radianceFromForm(r *http.Request) (radiance.Instance, error) {
+	if err := r.ParseForm(); err != nil {
+		return radiance.Instance{}, err
+	}
+	inst := radiance.Instance{
+		ID:           strings.TrimSpace(r.FormValue("id")),
+		AllowIOURing: r.FormValue("allow_io_uring") == "on",
+		AutoStart:    r.FormValue("auto_start") == "on",
+		ExtraYAML:    strings.TrimSpace(r.FormValue("extra_yaml")),
+	}
+	for _, g := range r.Form["gpu"] {
+		n, err := strconv.Atoi(g)
+		if err != nil {
+			return inst, fmt.Errorf("GPU %q is not a number", g)
+		}
+		inst.GPUs = append(inst.GPUs, n)
+	}
+	if tag := r.FormValue("image_tag"); tag != "" && tag != "other" {
+		inst.Image = radianceRepo + ":" + tag
+	} else {
+		inst.Image = strings.TrimSpace(r.FormValue("image_other"))
+	}
+	names := r.Form["model_name"]
+	field := func(name string, i int) string {
+		if vals := r.Form[name]; i < len(vals) {
+			return strings.TrimSpace(vals[i])
+		}
+		return ""
+	}
+	for i := range names {
+		m := radiance.ModelEntry{
+			Name:      field("model_name", i),
+			File:      field("model_file", i),
+			ExtraYAML: field("model_yaml", i),
+			Starter:   field("model_starter", i),
+		}
+		if m.File == "other" || m.File == "" {
+			m.File = field("model_file_other", i)
+		}
+		if m.Name == "" && m.File == "" {
+			continue // an empty row
+		}
+		m.TP, _ = strconv.Atoi(field("model_tp", i))
+		if raw := field("model_max_len", i); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				return inst, fmt.Errorf("model %s: max model length %q is not a number", m.Name, raw)
+			}
+			m.MaxModelLen = n
+		}
+		inst.Models = append(inst.Models, m)
+	}
+	return inst, nil
+}
+
+// radianceSaveJob is a dialog save in progress: the image pull, the
+// config check, then the save and what follows it.
+type radianceSaveJob struct {
+	mu sync.Mutex
+	// Phase is "image", "check" or "done"; Line is the pull's last line.
+	Phase string
+	Line  string
+	Image string
+	// Form is the dialog to show again when the check fails (Err).
+	Form radianceFormView
+	Err  string
+	// Saved instance; Message says what was done after the save;
+	// AskRestart asks to restart a running instance to apply it.
+	ID         string
+	Message    string
+	AskRestart bool
+	done       time.Time
+}
+
+type radianceSaveJobs struct {
+	mu   sync.Mutex
+	jobs map[string]*radianceSaveJob
+}
+
+func (j *radianceSaveJobs) add(job *radianceSaveJob) string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	token := hex.EncodeToString(b)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.jobs == nil {
+		j.jobs = map[string]*radianceSaveJob{}
+	}
+	for t, old := range j.jobs {
+		old.mu.Lock()
+		stale := !old.done.IsZero() && time.Since(old.done) > 10*time.Minute
+		old.mu.Unlock()
+		if stale {
+			delete(j.jobs, t)
+		}
+	}
+	j.jobs[token] = job
+	return token
+}
+
+func (j *radianceSaveJobs) get(token string) *radianceSaveJob {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.jobs[token]
+}
+
+// radianceSaveView feeds the radiance_save partial.
+type radianceSaveView struct {
+	Token      string
+	Phase      string
+	Line       string
+	Image      string
+	ID         string
+	Message    string
+	AskRestart bool
+}
+
+// handleRadianceSaveForm checks the dialog, then starts the save job and
+// answers with its progress. A refusal shows the dialog again with it.
+func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, editing bool) {
+	inst, err := radianceFromForm(r)
+	var old radiance.Instance
+	if editing {
+		inst.ID = chi.URLParam(r, "id")
+		if old, err = s.radiance.Instance(inst.ID); err != nil {
+			writeRadianceError(w, r, err)
+			return
+		}
+		inst.APIKey = old.APIKey
+		inst.Port = old.Port
+		inst.PrevImage = old.PrevImage
+		if inst.Image != old.Image {
+			inst.PrevImage = old.Image
+		}
+	}
+	fail := func(err error) {
+		v := s.radianceFormData(r.Context(), inst, editing)
+		v.Error = capitalize(err.Error())
+		respondHTML(w)
+		s.renderPartial(w, "radiance_form", v)
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	if err := radiance.Validate(inst); err != nil {
+		fail(err)
+		return
+	}
+	if !editing {
+		if _, err := s.radiance.Instance(inst.ID); err == nil {
+			fail(fmt.Errorf("an instance named %q exists already", inst.ID))
+			return
+		}
+	}
+	if err := s.checkRadianceInstance(inst); err != nil {
+		fail(err)
+		return
+	}
+	p, err := s.radiancePlacement(r.Context())
+	if err != nil {
+		fail(err)
+		return
+	}
+	job := &radianceSaveJob{Phase: "check", Image: inst.Image, ID: inst.ID}
+	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
+		job.Phase = "image"
+	}
+	view := radianceSaveView{Phase: job.Phase, Image: inst.Image, ID: inst.ID}
+	view.Token = s.radianceSaves.add(job)
+	go s.runRadianceSave(job, inst, old, editing, p)
+	respondHTML(w)
+	s.renderPartial(w, "radiance_save", view)
+}
+
+// runRadianceSave pulls the image, checks the config, saves, and applies
+// the change to a running instance: a new image replaces the container,
+// a change that needs a restart is asked about, anything else reloads.
+func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
+	ctx := context.Background()
+	set := func(f func()) {
+		job.mu.Lock()
+		f()
+		job.mu.Unlock()
+	}
+	fail := func(err error) {
+		v := s.radianceFormData(ctx, inst, editing)
+		v.Error = capitalize(err.Error())
+		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err.Error(), time.Now() })
+	}
+	err := radiance.EnsureImage(ctx, s.engine, inst.Image, func(line string) {
+		set(func() { job.Line = line })
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	set(func() { job.Phase = "check" })
+	if err := s.radianceMgr.Check(ctx, inst, p); err != nil {
+		fail(err)
+		return
+	}
+	var saved radiance.Instance
+	if editing {
+		saved, err = s.radiance.Update(inst)
+	} else {
+		saved, err = s.radiance.Add(inst)
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	s.endpointProber.Forget("radiance:" + saved.ID)
+	msg, ask := "Saved.", false
+	if editing && s.radianceActive(saved.ID) {
+		switch {
+		case saved.Image != old.Image:
+			if err := s.radianceMgr.RestartAsync(saved, p, s.gpuReadings()); err != nil {
+				msg = "Saved, but the instance did not restart on the new image: " + err.Error()
+			} else {
+				msg = "Saved. The instance restarts on " + saved.Image + "."
+			}
+		case radianceNeedsRestart(old, saved):
+			msg, ask = "Saved.", true
+		default:
+			oldCfg, _ := p.Config(old)
+			newCfg, _ := p.Config(saved)
+			if string(oldCfg) != string(newCfg) {
+				if err := s.radianceMgr.Reload(ctx, saved, p); err != nil {
+					msg = "Saved, but Radiance did not reload its config: " + err.Error() + " Restart the instance to apply it."
+				} else {
+					msg = "Saved. Radiance reloaded its config."
+				}
+			}
+		}
+	}
+	set(func() { job.Phase, job.Message, job.AskRestart, job.done = "done", msg, ask, time.Now() })
+}
+
+// radianceNeedsRestart reports whether a running instance must restart
+// to apply a change, rather than reload: its GPUs, port, io_uring, or
+// memory.queue-reserve, which Radiance reads only at start (upstream's
+// docs/MULTIMODEL.md). Image changes replace the container anyway.
+func radianceNeedsRestart(old, now radiance.Instance) bool {
+	if !slices.Equal(old.GPUs, now.GPUs) || old.Port != now.Port || old.AllowIOURing != now.AllowIOURing {
+		return true
+	}
+	return queueReserve(old.ExtraYAML) != queueReserve(now.ExtraYAML)
+}
+
+// queueReserve is the memory.queue-reserve value in an instance's YAML,
+// as text; "" when it is not set.
+func queueReserve(text string) string {
+	var top map[string]any
+	if yaml.Unmarshal([]byte(text), &top) != nil {
+		return ""
+	}
+	mem, _ := top["memory"].(map[string]any)
+	if v, ok := mem["queue-reserve"]; ok {
+		return fmt.Sprint(v)
+	}
+	return ""
+}
+
+// handleRadianceSaveStatus is the save job's progress, polled by the
+// dialog. When the check failed it is the dialog again, with the error.
+func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	job := s.radianceSaves.get(token)
+	if job == nil {
+		http.Error(w, "this save is no longer known; open the dialog again", http.StatusNotFound)
+		return
+	}
+	job.mu.Lock()
+	v := radianceSaveView{Token: token, Phase: job.Phase, Line: job.Line, Image: job.Image, ID: job.ID,
+		Message: job.Message, AskRestart: job.AskRestart}
+	form, failed := job.Form, job.Err != ""
+	job.mu.Unlock()
+	respondHTML(w)
+	switch {
+	case failed:
+		s.renderPartial(w, "radiance_form", form)
+	case v.Phase == "done" && !v.AskRestart:
+		w.Header().Set("HX-Trigger", "radianceInstancesChanged, radianceFormDone")
+		s.renderPartial(w, "radiance_save", v)
+	case v.Phase == "done":
+		w.Header().Set("HX-Trigger", "radianceInstancesChanged")
+		s.renderPartial(w, "radiance_save", v)
+	default:
+		s.renderPartial(w, "radiance_save", v)
+	}
+}
+
+// --- warnings ---
+
+// radianceWarnings are the dialog's notes, which never block a save.
+func (s *Server) radianceWarnings(inst radiance.Instance) []string {
+	var out []string
+	if _, note := s.radianceSupported(); note != "" {
+		out = append(out, note)
+	}
+	needMiB := radianceFreeHostMiB
+	for _, m := range inst.Models {
+		needMiB += hostPoolMiB(m.ExtraYAML)
+	}
+	if total := s.hostRAMMiB(); total > 0 && needMiB > total {
+		out = append(out, fmt.Sprintf("Radiance may not have enough host RAM: about %d GiB needed, %d GiB in this machine.",
+			(needMiB+1023)/1024, total/1024))
+	}
+	if len(inst.GPUs) > 1 && len(inst.Models) > 0 && !slices.ContainsFunc(inst.Models, func(m radiance.ModelEntry) bool { return m.TP > 1 }) {
+		out = append(out, "Each model uses only one of the GPUs. Set tp to use more.")
+	}
+	return out
+}
+
+// hostPoolMiB is the host-pool-mib value of a model entry's YAML; 0 when
+// it is not set.
+func hostPoolMiB(text string) int {
+	var m map[string]any
+	if yaml.Unmarshal([]byte(text), &m) != nil {
+		return 0
+	}
+	if n, ok := m["host-pool-mib"].(int); ok {
+		return n
+	}
+	return 0
+}
+
+// hostRAMMiB is this machine's RAM; 0 when unknown.
+func (s *Server) hostRAMMiB() int {
+	if s.testHardware != nil {
+		return s.testHardware.RAMTotalMiB
+	}
+	if s.monitor == nil {
+		return 0
+	}
+	return s.monitor.Current().Memory.TotalMiB
+}
+
+// handleRadianceWarnings answers the dialog's changes with its notes.
+func (s *Server) handleRadianceWarnings(w http.ResponseWriter, r *http.Request) {
+	inst, _ := radianceFromForm(r)
+	respondHTML(w)
+	s.renderPartial(w, "radiance_warnings", s.radianceWarnings(inst))
+}
+
+// --- logs and the GPU map ---
+
+// handleRadianceInstanceLogs streams an instance's log lines.
+func (s *Server) handleRadianceInstanceLogs(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if _, err := s.radiance.Instance(id); err != nil {
+		writeRadianceError(w, r, err)
+		return
+	}
+	ch := s.radianceMgr.Subscribe(id)
+	defer s.radianceMgr.Unsubscribe(id, ch)
+	StreamLines(w, r.Context(), ch, "Instance stopped")
+}
+
+// radianceReservationAllocations adds the active Radiance instances to
+// the GPU map, each as its whole GPUs, striped as reserved.
+func (s *Server) radianceReservationAllocations(firstColor int) []models.GPUAllocation {
+	if !s.radianceEnabled() {
+		return nil
+	}
+	var out []models.GPUAllocation
+	for _, inst := range s.radiance.Instances() {
+		if !s.radianceActive(inst.ID) {
+			continue
+		}
+		a := models.GPUAllocation{
+			ModelID: "radiance:" + inst.ID, ModelName: inst.ID + " (Radiance, whole GPU)",
+			Color: models.AllocationColor(firstColor + len(out)), Reserved: true,
+			GPULoadGB: map[int]float64{},
+		}
+		for _, g := range inst.GPUs {
+			gb := float64(s.gpuTotalMiB(g)) / 1024
+			if gb == 0 {
+				continue
+			}
+			a.GPUs = append(a.GPUs, g)
+			a.GPULoadGB[g] = gb
+			a.TotalGB += gb
+		}
+		if len(a.GPUs) == 0 {
+			continue
+		}
+		a.PerGPUGB = a.TotalGB / float64(len(a.GPUs))
+		out = append(out, a)
+	}
+	return out
+}
+
+var errRadianceNoPrev = errors.New("there is no earlier image to roll back to")

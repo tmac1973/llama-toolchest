@@ -63,6 +63,16 @@ func radianceSupportedOn(gpus []monitor.GPUInfo) (ok bool, note string) {
 	return true, ""
 }
 
+// radianceGPUChoices are the GPUs an instance may use: the discrete
+// GPUs, or all of them on a host with none (an APU).
+func radianceGPUChoices(gpus []monitor.GPUInfo) []monitor.GPUInfo {
+	discrete := slices.DeleteFunc(slices.Clone(gpus), func(g monitor.GPUInfo) bool { return g.IsIGPU })
+	if len(discrete) > 0 {
+		return discrete
+	}
+	return gpus
+}
+
 // radianceOn reports whether Radiance is switched on in Settings and
 // this host can run it.
 func (s *Server) radianceOn() bool {

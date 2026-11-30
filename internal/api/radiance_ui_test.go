@@ -1,0 +1,342 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+)
+
+// fakeRadiance answers /ping, /v1/models, /admin/fleet and
+// /admin/reload with the key "remote-key", and records the requests.
+type fakeRadiance struct {
+	srv *httptest.Server
+	mu  sync.Mutex
+	got []string
+}
+
+func newFakeRadiance(t *testing.T) *fakeRadiance {
+	f := &fakeRadiance{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer remote-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		f.mu.Lock()
+		f.got = append(f.got, r.Method+" "+r.URL.Path)
+		f.mu.Unlock()
+		switch r.URL.Path {
+		case "/admin/fleet":
+			fmt.Fprint(w, `{"models":[{"id":"inkling","state":"resident","in_flight":2,"waiting":1,"charge_bytes_per_card":32212254720},
+				{"id":"minicpm","state":"cold","in_flight":0,"waiting":0}]}`)
+		case "/v1/models":
+			fmt.Fprint(w, `{"data":[{"id":"inkling","state":"resident"},{"id":"minicpm","state":"cold"}]}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeRadiance) saw(req string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, g := range f.got {
+		if g == req {
+			return true
+		}
+	}
+	return false
+}
+
+// radianceUIServer is radianceServer with a fake Radiance that has a
+// fleet, two Hub tags (2.5.0 newer than 2.4.1), and model files.
+func radianceUIServer(t *testing.T) (*Server, *radiancetest.FakeEngine, *fakeRadiance) {
+	t.Helper()
+	s, eng, _ := radianceServer(t)
+	fake := newFakeRadiance(t)
+	s.radianceMgr.SetTestHooks(fake.srv.URL, 10*time.Millisecond)
+	day := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	s.radianceTagsFn = func(context.Context) ([]containerapi.Tag, error) {
+		return []containerapi.Tag{{Name: "2.5.0", Updated: day}, {Name: "2.4.1", Updated: day.AddDate(0, 0, -7)}}, nil
+	}
+	for _, f := range []string{"o--r/inkling.rad", "o--r/minicpm.rad"} {
+		p := filepath.Join(s.cfg.DataDir, "models", "rad", f)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("rad"), 0o644)
+	}
+	return s, eng, fake
+}
+
+func radianceHTMX(s *Server, method, path string, form url.Values) *httptest.ResponseRecorder {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, path, body)
+	req.Header.Set("HX-Request", "true")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	rec := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(rec, req)
+	return rec
+}
+
+// radianceForm is the dialog's fields for "main" on the given GPUs.
+func radianceForm(tag string, gpus ...string) url.Values {
+	return url.Values{
+		"id": {"main"}, "gpu": gpus, "image_tag": {tag}, "image_other": {""},
+		"model_name": {"inkling", "minicpm"}, "model_file": {"o--r/inkling.rad", "o--r/minicpm.rad"},
+		"model_file_other": {"", ""}, "model_tp": {"1", "1"}, "model_max_len": {"65536", ""},
+		"model_yaml": {"", ""}, "model_starter": {"", ""},
+	}
+}
+
+var saveToken = regexp.MustCompile(`/api/radiance/instances/save/([0-9a-f]+)`)
+
+// waitRadianceSave polls a save until it is done and returns the last
+// answer.
+func waitRadianceSave(t *testing.T, s *Server, rec *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
+	m := saveToken.FindStringSubmatch(rec.Body.String())
+	if m == nil {
+		t.Fatalf("no save in progress: %d %s", rec.Code, rec.Body)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		rec = radianceHTMX(s, "GET", "/api/radiance/instances/save/"+m[1], nil)
+		if !saveToken.MatchString(rec.Body.String()) || strings.Contains(rec.Body.String(), "radiance-edit-form") {
+			return rec
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("save not done: %s", rec.Body)
+	return nil
+}
+
+func TestRadianceSectionStates(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+
+	// Switched off: the page has no section and the list is empty.
+	s.cfg.RadianceEnabled = false
+	if rec := radianceHTMX(s, "GET", "/api/radiance/instances", nil); rec.Body.Len() != 0 {
+		t.Errorf("switched off: %s", rec.Body)
+	}
+	s.cfg.RadianceEnabled = true
+
+	// No engine: the callout with the setup.sh question.
+	s.engine, s.engineErr = nil, errors.New("no container engine socket answered (/run/llama-toolchest/engine.sock: not found)")
+	s.inContainerFn = func() bool { return true }
+	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	for _, want := range []string{"cannot reach the container engine", "engine.sock: not found", "Let llama-toolchest start Radiance containers?", "guides/radiance/#engine-access"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("engine missing: lacks %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestRadianceTableWithFleet(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	inst := radiance.Instance{ID: "main", GPUs: []int{0, 1}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 2}}}
+	if _, err := s.radiance.Add(inst); err != nil {
+		t.Fatal(err)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil); rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("table lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "remote-key") || strings.Contains(body, ">Delete<") {
+		t.Errorf("table shows the key or Delete while running:\n%s", body)
+	}
+	// The GPU map shows it as whole GPUs.
+	if got := s.radianceReservationAllocations(0); len(got) != 1 || len(got[0].GPUs) != 2 || !got[0].Reserved {
+		t.Errorf("GPU map %+v", got)
+	}
+
+	// The Add dialog: both GPUs busy, the Hub tags with the newest
+	// chosen, Other image, the starters.
+	form := radianceHTMX(s, "GET", "/api/radiance/instances/form", nil).Body.String()
+	for _, want := range []string{
+		`value="0" class="radiance-gpu" onchange="radianceLimitTP()" disabled`,
+		`title="In use by main (Radiance)."`,
+		`<option value="2.5.0" selected>2.5.0 (2026-11-29)</option>`,
+		`<option value="other">Other image…</option>`,
+		`id="radiance-starter-inkling-2-mini"`,
+		`Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision) (not downloaded)`,
+		`o--r/inkling.rad (3 B)`,
+	} {
+		if !strings.Contains(form, want) {
+			t.Errorf("form lacks %q", want)
+		}
+	}
+	// The Edit dialog of the running instance keeps its own GPUs on.
+	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
+	if !strings.Contains(form, `value="0" class="radiance-gpu" onchange="radianceLimitTP()" checked>`) || strings.Contains(form, "remote-key") {
+		t.Errorf("edit form:\n%s", form)
+	}
+	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceSaveChecksTheConfig(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+
+	// A clash is refused at once, with the form kept.
+	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "ext", BaseURL: "http://x", Models: []string{"minicpm"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	rec := radianceHTMX(s, "POST", "/api/radiance/instances", radianceForm("2.4.1", "0"))
+	if !strings.Contains(rec.Body.String(), "routed to the endpoint ext") || !strings.Contains(rec.Body.String(), `value="inkling"`) {
+		t.Errorf("clash: %s", rec.Body)
+	}
+	s.endpoints.Delete("ext")
+
+	// A config Radiance refuses keeps the dialog open with its message;
+	// the image was pulled first.
+	eng.CheckExit = 2
+	eng.CheckLogs = []string{"E radiance.check.yaml:9: bogus is not a model key"}
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances", radianceForm("2.4.1", "0")))
+	if !strings.Contains(rec.Body.String(), "bogus is not a model key") || !strings.Contains(rec.Body.String(), "radiance-edit-form") {
+		t.Errorf("failed check: %s", rec.Body)
+	}
+	if eng.Called("pull stilldeadcode/radiance:2.4.1") != 1 {
+		t.Errorf("image not pulled: %v", eng.Calls)
+	}
+	if _, err := s.radiance.Instance("main"); err == nil {
+		t.Error("saved although the check failed")
+	}
+
+	// A good config is saved, and the dialog is told to close.
+	eng.CheckExit = 0
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances", radianceForm("2.4.1", "0")))
+	if !strings.Contains(rec.Header().Get("HX-Trigger"), "radianceFormDone") {
+		t.Errorf("done: %v %s", rec.Header(), rec.Body)
+	}
+	inst, err := s.radiance.Instance("main")
+	if err != nil || inst.Image != "stilldeadcode/radiance:2.4.1" || len(inst.Models) != 2 || inst.Models[0].MaxModelLen != 65536 || inst.APIKey == "" {
+		t.Fatalf("saved %+v %v", inst, err)
+	}
+}
+
+func TestRadianceEditRunningInstance(t *testing.T) {
+	s, eng, fake := radianceUIServer(t)
+	if _, err := s.radiance.Add(radiance.Instance{ID: "main", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil)
+	waitRadianceState(t, s, "main", process.StateRunning)
+
+	// Only the models change: Radiance reloads.
+	rec := waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", radianceForm("2.4.1", "0")))
+	if !strings.Contains(rec.Body.String(), "Radiance reloaded its config") || !fake.saw("POST /admin/reload") {
+		t.Errorf("reload: %s", rec.Body)
+	}
+	if inst, _ := s.radiance.Instance("main"); inst.APIKey != "remote-key" {
+		t.Errorf("key changed: %q", inst.APIKey)
+	}
+
+	// The GPUs change: asked to restart.
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", radianceForm("2.4.1", "0", "1")))
+	if !strings.Contains(rec.Body.String(), "Restart main now to apply? Its models unload.") {
+		t.Errorf("restart question: %s", rec.Body)
+	}
+
+	// A new image replaces the container, and Roll back returns.
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", radianceForm("2.5.0", "0", "1")))
+	if !strings.Contains(rec.Body.String(), "restarts on stilldeadcode/radiance:2.5.0") {
+		t.Errorf("image change: %s", rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	if img := eng.Image(radiance.ContainerName("main")); img != "stilldeadcode/radiance:2.5.0" {
+		t.Errorf("container image %q", img)
+	}
+	if inst, _ := s.radiance.Instance("main"); inst.PrevImage != "stilldeadcode/radiance:2.4.1" {
+		t.Errorf("prev image %q", inst.PrevImage)
+	}
+	if body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String(); !strings.Contains(body, ">Roll back<") {
+		t.Errorf("no Roll back:\n%s", body)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/rollback", nil); rec.Code != http.StatusOK {
+		t.Fatalf("rollback: %d %s", rec.Code, rec.Body)
+	}
+	inst, _ := s.radiance.Instance("main")
+	if inst.Image != "stilldeadcode/radiance:2.4.1" || inst.PrevImage != "stilldeadcode/radiance:2.5.0" {
+		t.Errorf("after rollback %+v", inst)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	if img := eng.Image(radiance.ContainerName("main")); img != "stilldeadcode/radiance:2.4.1" {
+		t.Errorf("container image after rollback %q", img)
+	}
+	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceWarnings(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	s.testHardware.RAMTotalMiB = 16 * 1024
+	form := radianceForm("2.4.1", "0", "1")
+	form["model_yaml"] = []string{"host-pool-mib: 12288", ""}
+	body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", form).Body.String()
+	for _, want := range []string{"about 20 GiB needed, 16 GiB in this machine", "Each model uses only one of the GPUs"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("warnings lack %q:\n%s", want, body)
+		}
+	}
+	form = radianceForm("2.4.1", "0")
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", form).Body.String(); strings.Contains(body, "<li>") {
+		t.Errorf("unexpected warnings:\n%s", body)
+	}
+}
+
+func TestRadianceFormLeavesOutIGPUs(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	gpus := []monitor.GPUInfo{
+		{Index: 0, Name: "RX 9070 XT", Arch: "gfx1201"},
+		{Index: 1, Name: "Ryzen iGPU", Arch: "gfx1036", IsIGPU: true},
+	}
+	s.testGPUReadings = func() []monitor.GPUInfo { return gpus }
+	form := radianceHTMX(s, "GET", "/api/radiance/instances/form", nil).Body.String()
+	if !strings.Contains(form, "0: RX 9070 XT") || strings.Contains(form, "Ryzen iGPU") {
+		t.Errorf("GPU choices:\n%s", form)
+	}
+}
+
+func TestRadianceImageInfo(t *testing.T) {
+	day := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	tags := []containerapi.Tag{{Name: "2.5.0", Updated: day}, {Name: "2.4.1", Updated: day.AddDate(0, 0, -1)}}
+	for _, c := range []struct{ image, label, update string }{
+		{"stilldeadcode/radiance:2.4.1", "2.4.1", "2.5.0"},
+		{"docker.io/stilldeadcode/radiance:2.5.0", "2.5.0", ""},
+		{"stilldeadcode/radiance:old", "old", ""},
+		{"radiance:2.4.1", "radiance:2.4.1", ""},
+	} {
+		if label, update := radianceImageInfo(c.image, tags); label != c.label || update != c.update {
+			t.Errorf("%s: %q %q", c.image, label, update)
+		}
+	}
+}
