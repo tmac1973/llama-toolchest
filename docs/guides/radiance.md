@@ -144,6 +144,14 @@ The models of running instances show in `/v1/models`, with `owned_by` set to `ra
 
 Stopping or restarting toolchest leaves Radiance containers running, so their models stay loaded. When toolchest starts again it takes back each running container whose instance, config, image and GPUs are unchanged, and removes the others. It then starts the instances set to start automatically. Switching Radiance off stops and removes every instance's container; while the switch is off, toolchest removes any it finds at startup.
 
+## Security { #security }
+
+- **The socket.** The biggest choice is the one setup.sh asks about: a rootful engine's socket is root access to the machine (see [above](#engine-access)). Rootless Podman keeps it to your own user.
+- **Each container** gets only what Radiance reads, read-only: the models folder and its own config folder, never the rest of toolchest's data. On a container install it joins the `llama-toolchest-radiance` network and publishes no port; on a host install it listens on `127.0.0.1` only.
+- **API key.** Each instance has a random API key that only toolchest knows. Clients use toolchest's key, and toolchest swaps it for the instance's.
+- **Seccomp.** The containers run with Docker's default seccomp profile plus the few calls Radiance needs: io_uring, for reading the n-gram table from the model file, and the NUMA calls the ROCm runtime makes.
+- **SELinux.** On a container install the Radiance containers keep their labels. **Allow io_uring** turns them off for one instance, since SELinux blocks io_uring in containers. On a host install where SELinux enforces, labels are off for every Radiance container, because the folders they read are not labelled for containers.
+
 ## Supported GPUs { #gpus }
 
 | GPUs | What happens |
@@ -154,6 +162,16 @@ Stopping or restarting toolchest leaves Radiance containers running, so their mo
 | NVIDIA, Apple, or no GPU | The switch is hidden. Radiance runs only on AMD GPUs. |
 
 An integrated GPU next to a discrete one is not counted: on a desktop with an RDNA4 card and an iGPU, Radiance is supported with no note.
+
+## Troubleshooting { #troubleshooting }
+
+- **"Radiance instances need access to the container engine, and none answered."** Toolchest has no socket, or nothing listens on it. Check that the engine answers: `curl --unix-socket "$XDG_RUNTIME_DIR/podman/podman.sock" http://localhost/_ping` should print `OK`. Stopping `podman.socket` leaves the socket file behind with nothing behind it; start it again with `systemctl --user enable --now podman.socket`. On a container install, run setup.sh again with `--radiance-socket`.
+- **"Radiance instances need Docker 26 or Podman 5 or newer."** On a container install the models and config are mounted from toolchest's volume with a subpath, which older engines cannot do. Update the engine, or keep the models folder on a bind mount.
+- **"Radiance refused the config".** The dialog shows Radiance's own message with the line of the config file it means, for example `models.inkling-2-mini.bogus-key is not a key`. Fix that key in the model's or the instance's YAML. Radiance does not check that model files exist, so a wrong path shows only when the model loads; the instance's **Logs** then say which file.
+- **An instance stays in `starting`.** Open **Logs**. Loading the first model can take minutes. Toolchest asks Radiance's `/v1/models` to learn that it is up. It does not use `/health`, which answers `503` while a model it must load is not loaded, or `/ping`, which a server with several models refuses unless the request names one. After 15 minutes without an answer, toolchest stops the container and the instance shows `failed`.
+- **The wrong GPU, or "GPU 1 not found".** Toolchest gives Radiance each GPU's unique ID (`ROCR_VISIBLE_DEVICES=GPU-<id>`), not its index, so an instance keeps its card when the device order changes. If a card is replaced or removed, edit the instance and pick its GPUs again.
+- **"Port 8082 is already used".** On a host install each instance has a port of the generation range. Pick a free one in the dialog's **Port** field, or widen the range in Settings.
+- **Slower after another model ran.** In the release test, Inkling 2 Mini generated about 10–25% slower after an image model had run and parked in the same instance, because its drafter proposed and landed fewer tokens. A restart of the instance brought the speed back. This is Radiance's own behaviour. Give image models their own instance if you need the full speed.
 
 ## Radiance and external endpoints { #endpoints }
 

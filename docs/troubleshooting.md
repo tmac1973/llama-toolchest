@@ -29,3 +29,7 @@ None were found for this model. Try *↻ Refresh presets* later.
 A settings file under `<data>/config` (for example `models.json`, `builds.json` or `benchmarks.json`) could not be read. The page that uses it shows a warning and stops saving to it, so nothing overwrites the file. Fix the file, restore it from a backup, or upgrade llama-toolchest if a newer version wrote it. Then restart llama-toolchest.
 
 llama.cpp: [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
+
+## Radiance instance does not start { #radiance }
+
+See [Radiance troubleshooting](guides/radiance.md#troubleshooting): engine socket access, old engines, config refusals, an instance that stays in `starting`, GPU IDs and ports.
