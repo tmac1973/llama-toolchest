@@ -354,15 +354,15 @@ func TestForkBusyCheckFollowsAutoEvict(t *testing.T) {
 	gen.AddInstance(generation.Instance{ID: "off", Name: "off", ModelSetID: "set", GPU: 1, Port: 8083})
 
 	s.cfg.GenEvict = false
-	if got := strings.Join(s.gpuOccupants(1, "", ""), ", "); got != "free (generation), locked (generation)" {
+	if got := strings.Join(s.gpuOccupants(1, "", "", false), ", "); got != "free (generation), locked (generation)" {
 		t.Errorf("auto-evict off: %q", got)
 	}
 	s.cfg.GenEvict, s.cfg.Eviction = true, config.EvictionToolchest
-	if got := strings.Join(s.gpuOccupants(1, "", ""), ", "); got != "locked (generation)" {
+	if got := strings.Join(s.gpuOccupants(1, "", "", false), ", "); got != "locked (generation)" {
 		t.Errorf("auto-evict on: %q", got)
 	}
 	gen.EditInstance("locked", func(inst *generation.Instance) { inst.KeepRunning = false })
-	if got := s.gpuOccupants(1, "", ""); len(got) != 0 {
+	if got := s.gpuOccupants(1, "", "", false); len(got) != 0 {
 		t.Errorf("auto-evict on, nothing locked: %v", got)
 	}
 }

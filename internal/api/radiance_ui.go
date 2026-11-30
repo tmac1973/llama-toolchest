@@ -238,12 +238,14 @@ type radianceFormView struct {
 	Error string
 }
 
-// radianceGPUChoice is one GPU checkbox. Busy names what holds it.
+// radianceGPUChoice is one GPU checkbox. Busy names what holds it; Note
+// names the idle router models a start unloads.
 type radianceGPUChoice struct {
 	Index   int
 	Name    string
 	Checked bool
 	Busy    string
+	Note    string
 }
 
 // radianceEntryView is one model entry row. FileKnown is false when its
@@ -273,8 +275,18 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	v.Inst.APIKey = ""
 	for _, g := range radianceGPUChoices(s.gpuReadings()) {
 		c := radianceGPUChoice{Index: g.Index, Name: g.Name, Checked: slices.Contains(inst.GPUs, g.Index)}
-		if busy := s.gpuOccupants(g.Index, "", inst.ID); len(busy) > 0 {
+		if busy := s.gpuOccupants(g.Index, "", inst.ID, true); len(busy) > 0 {
 			c.Busy = "In use by " + strings.Join(busy, ", ") + "."
+		} else if idle := s.radianceIdleLLMs([]int{g.Index}); len(idle) > 0 {
+			var names []string
+			for _, m := range idle {
+				name := m.id
+				if reg, err := s.registry.Get(m.id); err == nil && reg != nil {
+					name = reg.PublicName()
+				}
+				names = append(names, name)
+			}
+			c.Note = "Starting the instance unloads the idle models on this GPU: " + strings.Join(names, ", ") + "."
 		}
 		v.GPUs = append(v.GPUs, c)
 	}

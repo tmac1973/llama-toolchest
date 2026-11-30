@@ -120,9 +120,9 @@
     <fieldset>
         <legend title="Radiance uses each chosen GPU whole. A GPU in use by something else cannot be chosen.">GPUs</legend>
         {{- range .GPUs}}
-        <label{{with .Busy}} title="{{.}}"{{end}}>
+        <label{{with .Busy}} title="{{.}}"{{else}}{{with .Note}} title="{{.}}"{{end}}{{end}}>
             <input type="checkbox" name="gpu" value="{{.Index}}" class="radiance-gpu" onchange="radianceLimitTP()"{{if .Checked}} checked{{end}}{{if and .Busy (not .Checked)}} disabled{{end}}>
-            {{.Index}}: {{.Name}}{{with .Busy}} <small>(in use)</small>{{end}}
+            {{.Index}}: {{.Name}}{{with .Busy}} <small>(in use)</small>{{else}}{{with .Note}} <small>(idle models unload)</small>{{end}}{{end}}
         </label>
         {{- end}}
     </fieldset>
