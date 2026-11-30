@@ -194,6 +194,16 @@ func RenderContinue(set ModelSet, args []string, job ContinueJob) (string, error
 	return strings.TrimLeft(b.String(), "\n"), nil
 }
 
+// ContinueSteps is the sampling step count the script uses with an
+// instance's flags, or 0 when they give none.
+func ContinueSteps(args []string) int {
+	s, err := continueFlags(args)
+	if err != nil {
+		return 0
+	}
+	return s.steps
+}
+
 // ContinueOverlapOK checks a continuation's held frames: 1 + 8k, fewer
 // than the new job's frames (it must make something new), and no more than
 // the source has.

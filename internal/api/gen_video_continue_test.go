@@ -228,6 +228,30 @@ func TestVideoContinueNotKept(t *testing.T) {
 	}
 }
 
+func TestContinueSteps(t *testing.T) {
+	n := func(v int) *int { return &v }
+	// Loading counts tensors, not steps.
+	kept := &continueSteps{total: 8}
+	if p := kept.next(dglProgress{Stage: "loading", Completed: n(1284), Total: n(1284)}); p.Step != 0 || p.TotalSteps != 0 || p.Stage != "loading" {
+		t.Errorf("loading = %+v", p)
+	}
+	if p := kept.next(dglProgress{Stage: "sampling", Completed: n(3), Total: n(8)}); p.Step != 3 || p.TotalSteps != 8 {
+		t.Errorf("kept sampling = %+v", p)
+	}
+	// A continuation: eight one-step calls, each seen several times.
+	cont := &continueSteps{split: true, total: 8}
+	var last *vidProgress
+	for range 8 {
+		cont.next(dglProgress{Stage: "sampling", Completed: n(0), Total: n(1)})
+		cont.next(dglProgress{Stage: "sampling", Completed: n(1), Total: n(1)})
+		last = cont.next(dglProgress{Stage: "sampling", Completed: n(1), Total: n(1)})
+		cont.next(dglProgress{Stage: "executing"})
+	}
+	if last.Step != 8 || last.TotalSteps != 8 {
+		t.Errorf("continuation = %+v, want 8/8", last)
+	}
+}
+
 func TestRoundContinueFrames(t *testing.T) {
 	for in, want := range map[int]int{1: 1, 8: 1, 9: 9, 16: 9, 97: 97, 100: 97, 121: 121} {
 		if got := roundContinueFrames(in); got != want {

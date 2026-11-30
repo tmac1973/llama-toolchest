@@ -257,12 +257,9 @@ func (s *Server) runVideoContinue(ctx context.Context, id string, inst generatio
 	if err != nil {
 		return res, err
 	}
+	steps := &continueSteps{split: c.continuing(), total: generation.ContinueSteps(args)}
 	shape, err := runDGLJob(ctx, inst.BaseURL(), source, func(p dglProgress) {
-		vp := &vidProgress{Stage: p.Stage, Detail: p.Detail}
-		if p.Completed != nil && p.Total != nil {
-			vp.Step, vp.TotalSteps = *p.Completed, *p.Total
-		}
-		s.genVideoJobs.update(id, func(j *videoJob) { j.Progress = vp })
+		s.genVideoJobs.update(id, func(j *videoJob) { j.Progress = steps.next(p) })
 	})
 	if err != nil {
 		return res, err
@@ -319,6 +316,35 @@ func (s *Server) runVideoContinue(ctx context.Context, id string, inst generatio
 	}
 	keep = true
 	return res, nil
+}
+
+// continueSteps turns the script's progress into the job's. Only the
+// sampling stage counts steps; sd-server reports other counts too (tensors
+// while loading). A continuation samples one step per call (split), so its
+// steps are counted against the set's step count.
+type continueSteps struct {
+	split    bool
+	total    int
+	done     int
+	complete bool // the last report was a finished one-step call
+}
+
+func (c *continueSteps) next(p dglProgress) *vidProgress {
+	vp := &vidProgress{Stage: p.Stage, Detail: p.Detail}
+	if p.Stage != "sampling" || p.Completed == nil || p.Total == nil {
+		return vp
+	}
+	if !c.split {
+		vp.Step, vp.TotalSteps = *p.Completed, *p.Total
+		return vp
+	}
+	finished := *p.Completed >= *p.Total
+	if finished && !c.complete {
+		c.done++
+	}
+	c.complete = finished
+	vp.Step, vp.TotalSteps = c.done, c.total
+	return vp
 }
 
 // continueError is the job's error message for a failed script run.
