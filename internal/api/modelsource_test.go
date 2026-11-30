@@ -97,6 +97,7 @@ func TestBrowsePageRadioFollowsConfiguredDefault(t *testing.T) {
 			pageData
 			DefaultSource     string
 			GenerationEnabled bool
+			RadianceOn        bool
 		}{DefaultSource: def}
 		if err := base.ExecuteTemplate(&buf, "content", data); err != nil {
 			t.Fatalf("execute (default=%q): %v", def, err)
@@ -273,6 +274,7 @@ func TestBrowsePageDownloadButtons(t *testing.T) {
 			pageData
 			DefaultSource     string
 			GenerationEnabled bool
+			RadianceOn        bool
 		}{GenerationEnabled: gen}
 		if err := base.ExecuteTemplate(&buf, "content", data); err != nil {
 			t.Fatalf("execute (generation=%v): %v", gen, err)

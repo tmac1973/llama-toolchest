@@ -1,6 +1,6 @@
 # Download Models
 
-Search **HuggingFace** or **ModelScope** for GGUF repos and download single quants. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). The buttons above the search open *Find recommended LLMs*, *Get embedding models*, *Get reranking models*, *Get speech models* and, with generation on, *Get generation models*.
+Search **HuggingFace** or **ModelScope** for GGUF repos and download single quants. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). The buttons above the search open *Find recommended LLMs*, *Get embedding models*, *Get reranking models*, *Get speech models* and, with generation on, *Get generation models*. With [Radiance](radiance.md) on, *Get Radiance models* downloads `.rad` files and checkpoint repos for Radiance instances; see [Radiance models](radiance.md#models).
 
 ## Recommended models { #recommended }
 

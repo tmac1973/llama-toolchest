@@ -1,0 +1,116 @@
+{{/* Radiance model downloads (#746). Data types are in
+     internal/api/radiance_models.go. */}}
+
+{{/* One download's state: a Download button, its progress (polled
+     while it runs), its error with Retry, or Downloaded. Data:
+     radianceDLView. */}}
+{{define "radiance_download"}}
+<span class="radiance-dl" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"
+      {{- if eq .State "downloading"}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
+    {{- if eq .State "done"}}
+    <ins title="The files are in the rad folder of the models folder.">Downloaded</ins>
+    {{- else if eq .State "downloading"}}
+    <progress value="{{.Percent}}" max="100" style="margin:0;width:6rem;"{{if .SizeBytes}} title="{{.Percent}}% of {{fmtBytes .SizeBytes}}"{{end}}></progress>
+    <small>{{.Percent}}%</small>
+    {{- else}}
+    {{- if eq .State "failed"}}<small style="color:var(--pico-del-color);" title="{{.Error}}">Failed: {{.Error}}</small>{{end}}
+    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+            title="Download {{if .Target.Whole}}every model file of {{.Target.Repo}}{{else}}{{.Target.File}}{{end}} into the rad folder of the models folder.{{if .SizeBytes}} About {{fmtBytes .SizeBytes}}.{{end}}"
+            hx-post="/api/radiance/models/download"
+            hx-vals='{{if .Target.Starter}}{{hxVals "starter" .Target.Starter}}{{else if .Target.Whole}}{{hxVals "repo" .Target.Repo "whole" "1" "size" .SizeBytes}}{{else}}{{hxVals "repo" .Target.Repo "file" .Target.File "size" .SizeBytes}}{{end}}'
+            hx-target="closest .radiance-dl" hx-swap="outerHTML"
+            data-error-label="Download not started">{{if eq .State "failed"}}Retry{{else}}Download{{if .SizeBytes}} ({{fmtBytes .SizeBytes}}){{end}}{{end}}</button>
+    {{- end}}
+</span>
+{{end}}
+
+{{/* The Download Models page's Radiance card. Data: the starters with
+     their download state (handleRadianceModelCatalog). */}}
+{{define "radiance_catalog"}}
+<article class="dl-card">
+    <div class="rec-head">
+        <div>
+            <strong>Radiance models</strong><br>
+            <small class="rec-muted">Models for Radiance instances. They download into the rad folder of the models folder. Add them to an instance on the Server page.</small>
+        </div>
+        <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('radiance', false)">Hide</button></div>
+    </div>
+    <p style="margin-bottom:0.25rem;"><small><strong>Starters</strong> <span class="rec-muted">· known-good models with the settings upstream uses</span></small></p>
+    {{- range .Starters}}
+    <div class="rec-card">
+        <div class="rec-card-main">
+            <span>{{.Title}}</span>
+            <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · about {{.MinVRAMGiB}} GiB VRAM</small>
+        </div>
+        {{template "radiance_download" .Download}}
+    </div>
+    {{- end}}
+    <p style="margin:1rem 0 0.25rem;"><small><strong>Other repos</strong> <span class="rec-muted">· the .rad files of a Hugging Face repo, or a whole checkpoint repo</span></small></p>
+    <form hx-get="/api/radiance/models/repo" hx-target="#radiance-repo-files" hx-swap="innerHTML" data-error-label="Files not listed">
+        <fieldset role="group" style="margin-bottom:0.5rem;">
+            <input type="text" name="repo" placeholder="Owner/name, for example StillDeadcode/minicpm5-2b-iq8r" aria-label="Hugging Face repo" autocomplete="off">
+            <button type="submit" style="white-space:nowrap;width:auto;" title="List the files of this Hugging Face repo that Radiance loads.">List files</button>
+        </fieldset>
+    </form>
+    <div id="radiance-repo-files"></div>
+</article>
+{{end}}
+
+{{/* What one repo offers Radiance. Data: radianceRepoView. */}}
+{{define "radiance_repo_files"}}
+{{- if or .Files .Whole}}
+<table style="font-size:0.85rem;">
+    <tbody>
+    {{- range .Files}}
+        <tr><td><code>{{.Target.File}}</code></td><td>{{template "radiance_download" .}}</td></tr>
+    {{- end}}
+    {{- with .Whole}}
+        <tr><td><span title="A checkpoint folder: config.json with safetensors files. Radiance loads the folder.">The whole repo (checkpoint folder)</span></td><td>{{template "radiance_download" .}}</td></tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- else}}
+<p><small>{{.Repo}} has no .rad files and is not a checkpoint repo (config.json with safetensors files).</small></p>
+{{- end}}
+{{end}}
+
+{{/* The Models page's Radiance models section. Data: []radianceModelRow. */}}
+{{define "radiance_models"}}
+{{- $downloading := false}}
+{{- range .}}{{if .Downloading}}{{$downloading = true}}{{end}}{{end}}
+{{- if $downloading}}
+<div hidden hx-get="/api/radiance/models" hx-trigger="every 3s" hx-target="#radiance-models" hx-swap="innerHTML"></div>
+{{- end}}
+{{- if .}}
+<table role="grid">
+    <thead>
+        <tr><th>Model</th><th>Size</th><th title="The Radiance instances with an entry that loads this model.">Used by</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{- range .}}
+        <tr>
+            <td><code>{{.Path}}</code>{{if .IsDir}} <small class="rec-muted" title="A checkpoint folder: Radiance loads the whole folder.">folder</small>{{end}}</td>
+            <td>{{with .Downloading}}{{template "radiance_download" .}}{{else}}{{fmtBytes .SizeBytes}}{{end}}</td>
+            <td>{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
+            <td>
+                {{- if .Running}}
+                <span title="Instance {{index .Running 0}} uses this model. Stop it on the Server page first." style="display:inline-block;cursor:help;">
+                <button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
+                </span>
+                {{- else}}
+                <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
+                        title="Delete this model from the disk{{if .Downloading}} and stop its download{{end}}."
+                        hx-delete="/api/radiance/models?path={{.Path}}"
+                        hx-confirm="Delete {{.Path}}{{if .SizeBytes}} ({{fmtBytes .SizeBytes}}){{end}}?{{if .UsedBy}} Instances that use it cannot start until you download it again.{{end}}"
+                        hx-target="#radiance-models" hx-swap="innerHTML"
+                        data-error-label="Not deleted">Delete</button>
+                {{- end}}
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- else}}
+<p><small>No Radiance models yet. <a href="/models/browse?open=radiance">Get Radiance models</a>.</small></p>
+{{- end}}
+{{end}}

@@ -1375,14 +1375,23 @@ const GenModelsDirName = "gen-models"
 // OrphanParts skip it too.
 const ForkModelsDirName = "fork-models"
 
+// RadModelsDirName is the folder under the models directory that holds
+// Radiance's models (#746): .rad files and checkpoint folders, which only
+// Radiance loads.
+const RadModelsDirName = "rad"
+
 // isAppModelsDir reports whether path is one of the folders directly
 // under the walk root that hold models the router does not run: the
-// generation and fork model folders.
+// generation, fork and Radiance model folders.
 func isAppModelsDir(walkRoot, path string, info os.FileInfo) bool {
 	if info == nil || !info.IsDir() {
 		return false
 	}
-	return path == filepath.Join(walkRoot, GenModelsDirName) || path == filepath.Join(walkRoot, ForkModelsDirName)
+	switch path {
+	case filepath.Join(walkRoot, GenModelsDirName), filepath.Join(walkRoot, ForkModelsDirName), filepath.Join(walkRoot, RadModelsDirName):
+		return true
+	}
+	return false
 }
 
 // ScanModels walks the models directory for GGUF files not already in the

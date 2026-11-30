@@ -2,7 +2,7 @@
 
 [Radiance](https://codeberg.org/StillDeadcode/radiance) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
 
-llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page. Downloading `.rad` models from the dialog comes in a later release; until then, put them under the `rad` folder of the models folder yourself. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
+llama-toolchest can run Radiance for you: in its own container, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#models) from Hugging Face. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
 
 ## Turn it on { #turn-on }
 
@@ -56,7 +56,7 @@ If toolchest cannot reach the container engine, the section says why and how to 
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. Integrated GPUs are left out when the machine has a discrete one.
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
 - **Start with llama-toolchest**.
-- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the maximum context, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet says "not downloaded".
+- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the maximum context, and extra YAML for the model's entry. **Add from starter** adds a row with the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, MiniCPM5-2B or Qwen-Image 2.1 Turbo. A starter whose file is not there yet has a **Download** button; the row shows the progress and picks the file when it is done. You cannot save an instance while one of its files is still downloading.
 - **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `defaults` and so on. toolchest writes `server` and `cards` itself.
 
 The dialog also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), and when an instance has several GPUs but every model has `tp: 1`.
@@ -68,6 +68,28 @@ Saving a running instance applies the change:
 - a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running;
 - a change to the GPUs, to io_uring or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
 - a new image replaces the container straight away.
+
+## Radiance models { #models }
+
+Radiance loads its own `.rad` files, and for some models a checkpoint folder: a Hugging Face repo with a `config.json` and `safetensors` files, such as Qwen3-ASR or a reranker. toolchest downloads both into `<models>/rad/<Owner>--<repo>/`. The LLM list never shows them, and they do not run on llama-server.
+
+On the **Download Models** page, **Get Radiance models** opens a card with:
+
+- the starters, each with its size and a **Download** button;
+- a box for any Hugging Face repo. **List files** shows its `.rad` files, each with **Download**. A checkpoint repo also gets **The whole repo**, which downloads every file except the README, license, `.gitattributes`, recipes and the `recipes`, `tools` and `data` folders.
+
+Downloads use the same downloader as GGUF files: they resume after an interruption and show in the downloads list. A gated repo needs a Hugging Face token in Settings, as for other models.
+
+The **Models** page has a **Radiance models** section. It lists each `.rad` file and checkpoint folder with its size and the instances that use it. **Delete** removes the file or folder, and the repo folder once it is empty. It is refused while an instance that uses the model is running or starting.
+
+The JSON API for models:
+
+| Request | What it does |
+|---|---|
+| `GET /api/radiance/models` | Lists the models on disk and the downloads in progress, with the instances that use each. |
+| `POST /api/radiance/models/download` | Starts a download from a JSON body: `{"starter": "<id>"}`, `{"repo": "<Owner/name>", "file": "<file>"}` or `{"repo": "<Owner/name>", "whole": true}`. Files already in place are kept. |
+| `GET /api/radiance/models/status?repo=<Owner/name>&file=<file>` | A download's state: `missing`, `downloading` (with `percent`), `failed` (with `error`) or `done`. Leave `file` out for a whole repo, or ask with `starter=<id>`. |
+| `DELETE /api/radiance/models?path=<path>` | Deletes a model, with the path relative to `<models>/rad/`. |
 
 ### Updates and roll back { #updates }
 

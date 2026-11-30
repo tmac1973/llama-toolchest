@@ -174,7 +174,9 @@
                 <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
             </select>
             <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad"{{if $e.FileKnown}} hidden{{end}}>
-            {{- if and $e.Starter (not $e.FileKnown)}}<small style="color:var(--pico-del-color);">not downloaded</small>{{end}}
+            {{- if and $e.Starter (not $e.FileKnown)}}
+            <span class="radiance-dl" hx-get="/api/radiance/models/status?starter={{$e.Starter}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"><small style="color:var(--pico-del-color);">not downloaded</small></span>
+            {{- end}}
         </label>
     </div>
     <div class="grid">

@@ -451,6 +451,9 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
 			return conflictf("The model name %q is already %s. Use another name.", m.Name, what)
 		}
 	}
+	if f := s.radianceStillDownloading(inst); f != "" {
+		return conflictf("%s is still downloading.", f)
+	}
 	readings := s.gpuReadings()
 	for _, gpu := range inst.GPUs {
 		if !slices.ContainsFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == gpu }) {
