@@ -48,7 +48,7 @@ var draftModes = []SpecMode{
 	{"draft", "Draft Model"},
 	{"draft-mtp", "MTP (self-speculation)"},
 	{"draft-eagle3", "EAGLE-3"},
-	{"draft-dflash", "DFlash / LiliCorr"},
+	{"draft-dflash", "DFlash / DFlash2 / LiliCorr"},
 	{"draft-dspark", "DSpark"},
 }
 
@@ -93,12 +93,15 @@ func IsAssistMode(name string) bool { return specModeIn(assistModes, name) }
 func IsHeadBasedDraftMode(name string) bool { return headBasedDraftModes[name] }
 
 // headModes maps the kind of head a file's metadata says it is (see
-// GGUFMeta.DraftHeadKind) onto the draft method that loads it. LiliCorr
-// has no method of its own: llama.cpp runs it as a DFlash variant,
-// recognised from the head's metadata, under --spec-type draft-dflash.
+// GGUFMeta.DraftHeadKind) onto the draft method that loads it. DFlash2
+// and LiliCorr go to draft-dflash: llama.cpp runs every DFlash variant
+// under it, recognised from the head's file. Their own names,
+// draft-dflash2 and draft-lilicorr, exist only from v1.1.0
+// (ggml-org/llama.cpp#32016), so draft-dflash works on more builds.
 var headModes = map[string]string{
 	"eagle3":   "draft-eagle3",
 	"dflash":   "draft-dflash",
+	"dflash2":  "draft-dflash",
 	"lilicorr": "draft-dflash",
 	"dspark":   "draft-dspark",
 }

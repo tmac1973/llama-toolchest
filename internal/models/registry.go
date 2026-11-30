@@ -121,7 +121,8 @@ type Model struct {
 	// one or offer it as a draft candidate. See GGUFMeta.IsMTPHead.
 	MTPHead bool `json:"mtp_head,omitempty"`
 	// DraftHead is the kind of converted speculative-decoding head the file
-	// is, from its metadata: "eagle3", "dflash", "dspark" or "lilicorr";
+	// is, from its metadata: "eagle3", "dflash", "dflash2", "dspark" or
+	// "lilicorr";
 	// empty for anything else. See GGUFMeta.DraftHeadKind.
 	DraftHead string `json:"draft_head,omitempty"`
 	// NextNLayers is the number of built-in MTP draft layers: non-zero
@@ -1059,7 +1060,8 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	15 — what a hybrid model's recurrent layers keep per pending token
 //	    when llama.cpp replays drafts (RecurrentReplayTokenBytes), read
 //	    from the ssm.* keys with ssm.time_step_rank.
-const GGUFMetaVersion = 15
+//	16 — DFlash2 heads told apart from DFlash heads (HasSelectorHead).
+const GGUFMetaVersion = 16
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.
@@ -1701,8 +1703,9 @@ func IsMTPHeadArch(arch string) bool {
 // DraftHeadKind says which kind of converted speculative-decoding head
 // the file is, the way llama.cpp decides it: an "eagle3" file is an
 // EAGLE-3 head; a "dflash" file is a DSpark head when it carries the
-// Markov head, a LiliCorr head when it carries the lilicorr.* keys, and
-// a plain DFlash head otherwise. Anything else is not a head.
+// Markov head, else a DFlash2 head when it carries the selector, else a
+// LiliCorr head when it carries the lilicorr.* keys, and a plain DFlash
+// head otherwise, in llama.cpp's order. Anything else is not a head.
 func (meta *GGUFMeta) DraftHeadKind() string {
 	switch meta.Architecture {
 	case "eagle3":
@@ -1711,6 +1714,8 @@ func (meta *GGUFMeta) DraftHeadKind() string {
 		switch {
 		case meta.HasMarkovHead:
 			return "dspark"
+		case meta.HasSelectorHead:
+			return "dflash2"
 		case meta.LiliCorr:
 			return "lilicorr"
 		}

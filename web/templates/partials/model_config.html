@@ -392,7 +392,7 @@
                 <dt><strong>N-gram Mod</strong> (recommended n-gram assist)</dt>
                 <dd>Uses a lightweight shared hash pool (~16 MB) to learn patterns across requests. Patterns from one conversation benefit the next. Best general-purpose n-gram method — especially good for reasoning models, code, and multi-turn chat. Cold start is slow but improves over time.</dd>
 
-                <dt><strong>EAGLE-3</strong>, <strong>DFlash</strong>, <strong>DSpark</strong></dt>
+                <dt><strong>EAGLE-3</strong>, <strong>DFlash</strong> (also DFlash2 and LiliCorr heads), <strong>DSpark</strong></dt>
                 <dd>Each loads a small trained head built for one specific model, published alongside it. A head is not a smaller model of the same family, so the drafter list for these modes is not filtered by architecture or size — pick the converted head for this model. They claim higher acceptance than a same-size draft model at a fraction of the memory. The settings are left blank because there is no measured guidance for them here; run a benchmark sweep to find good values rather than trusting a guess.</dd>
             </dl>
 
