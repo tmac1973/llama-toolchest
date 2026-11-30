@@ -160,6 +160,12 @@ func (s *Server) newProxyHandler() http.Handler {
 				s.serveFork(w, r, inst, body, x)
 				return
 			}
+			// A name routed to an external endpoint goes there, past the
+			// router, as a fork instance's does.
+			if ep, ok := s.endpointForModel(bodyModel(body)); err == nil && ok {
+				s.serveEndpoint(w, r, ep, body, x)
+				return
+			}
 			if err == nil {
 				x.request("router", body)
 				end, ok := s.loadForProxy(w, r, body)

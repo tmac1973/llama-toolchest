@@ -300,6 +300,16 @@ func (s *Server) renderLoadedModelsJSON(w http.ResponseWriter) {
 		}
 	}
 
+	// Models routed to external endpoints that answer, with the state
+	// the endpoint gives (Radiance parks and loads its own).
+	for _, m := range s.endpointModels(context.Background()) {
+		out.Models = append(out.Models, loadedModel{
+			ID: m.Name, Status: endpointModelState(m.Remote.State),
+			PublicName: m.Name, Capabilities: endpointCapabilities(m),
+		})
+		out.Running = true
+	}
+
 	respondJSON(w, out)
 }
 

@@ -45,9 +45,9 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 		meta["context_per_request"] = layout.PerConversation
 	}
 
-	// Only while generation backends or forks are on, so the list is
-	// unchanged for everyone else.
-	if s.generationOn() || s.forksOn() {
+	// Only while generation backends, forks or external endpoints are
+	// on, so the list is unchanged for everyone else.
+	if s.generationOn() || s.forksOn() || s.hasEndpoints() {
 		meta["kind"] = "text"
 	}
 
@@ -97,6 +97,11 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 	for _, obj := range append(s.genV1Models(), s.forkV1Models()...) {
 		if kind == "" || obj["meta"].(map[string]any)["kind"] == kind {
 			data = append(data, obj)
+		}
+	}
+	if kind == "" || kind == "text" {
+		for _, m := range s.endpointModels(r.Context()) {
+			data = append(data, endpointV1Model(m))
 		}
 	}
 
@@ -259,6 +264,14 @@ func (s *Server) handleV1Model(w http.ResponseWriter, r *http.Request) {
 		if obj := s.forkV1Model(inst); obj != nil {
 			respondJSON(w, obj)
 			return
+		}
+	}
+	if ep, ok := s.endpointForModel(id); m == nil && ok {
+		for _, em := range s.endpointModels(r.Context()) {
+			if em.Name == id && em.Endpoint.ID == ep.ID {
+				respondJSON(w, endpointV1Model(em))
+				return
+			}
 		}
 	}
 	if m == nil && s.generationOn() && s.gen != nil {

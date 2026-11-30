@@ -1,0 +1,342 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/forks"
+)
+
+// fakeEndpoint stands in for an external server such as Radiance: its
+// /v1/models lists "inkling" (cold) and "minicpm" (resident) and needs the
+// key "remote-key"; chat answers carry llama.cpp's timings.
+type fakeEndpoint struct {
+	srv *httptest.Server
+	mu  sync.Mutex
+	got []fakeEndpointRequest
+}
+
+type fakeEndpointRequest struct {
+	Path, Auth, XAPIKey string
+	Body                map[string]any
+}
+
+func newFakeEndpoint(t *testing.T) *fakeEndpoint {
+	t.Helper()
+	f := &fakeEndpoint{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer remote-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"bad key"}}`)
+			return
+		}
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"object":"list","data":[
+				{"id":"inkling","state":"cold","max_model_len":65536,"capabilities":{"image":true}},
+				{"id":"minicpm","state":"resident"}]}`)
+			return
+		}
+		var body map[string]any
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &body)
+		f.mu.Lock()
+		f.got = append(f.got, fakeEndpointRequest{Path: r.URL.Path, Auth: r.Header.Get("Authorization"), XAPIKey: r.Header.Get("X-Api-Key"), Body: body})
+		f.mu.Unlock()
+		const timings = `"timings":{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`
+		if body["stream"] == true {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],"+timings+"}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"hi"}}],`+timings+`}`)
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeEndpoint) requests() []fakeEndpointRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeEndpointRequest(nil), f.got...)
+}
+
+// endpointServer is a test server with one endpoint, "rad", that routes
+// "inkling" and "minicpm" to a fake endpoint.
+func endpointServer(t *testing.T) (*Server, *fakeEndpoint) {
+	t.Helper()
+	s := newTestServer(t)
+	s.bench = benchmark.NewStore(t.TempDir(), nil)
+	var err error
+	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	fake := newFakeEndpoint(t)
+	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "rad", BaseURL: fake.srv.URL + "/v1", APIKey: "remote-key", Models: []string{"inkling", "minicpm"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	return s, fake
+}
+
+func TestEndpointChatGoesToTheEndpointWithItsOwnKey(t *testing.T) {
+	s, fake := endpointServer(t)
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"inkling","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer toolchest-key")
+	req.Header.Set("X-Api-Key", "toolchest-key")
+	rec := httptest.NewRecorder()
+	s.newProxyHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "[DONE]") {
+		t.Fatalf("chat: %d %s", rec.Code, rec.Body)
+	}
+	got := fake.requests()
+	if len(got) != 1 || got[0].Path != "/v1/chat/completions" || got[0].Body["model"] != "inkling" {
+		t.Fatalf("endpoint got %+v", got)
+	}
+	// The client's key for toolchest never reaches the endpoint.
+	if got[0].Auth != "Bearer remote-key" || got[0].XAPIKey != "" {
+		t.Errorf("endpoint auth = %q, X-Api-Key %q", got[0].Auth, got[0].XAPIKey)
+	}
+	// No sampling defaults are added.
+	if _, ok := got[0].Body["top_k"]; ok {
+		t.Errorf("body was changed: %v", got[0].Body)
+	}
+
+	// The stream's timings reach Live Performance, under the model name.
+	waitForTiming(t, s, "inkling")
+
+	// Other JSON paths go there too, and a whole (not streamed) answer's
+	// timings are read as well.
+	proxyPost(s, "/v1/embeddings", `{"model":"minicpm","input":"x"}`)
+	if got := fake.requests(); len(got) != 2 || got[1].Path != "/v1/embeddings" {
+		t.Errorf("embeddings: %+v", got[len(got)-1])
+	}
+	proxyPost(s, "/v1/chat/completions", `{"model":"minicpm","messages":[]}`)
+	waitForTiming(t, s, "minicpm")
+}
+
+func waitForTiming(t *testing.T, s *Server, model string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, sample := range s.bench.Timings(model) {
+			if sample.GenTokPerSec == 200 {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("no timing recorded for %s", model)
+}
+
+func TestEndpointOtherNamesStillGoToTheRouter(t *testing.T) {
+	s, fake := endpointServer(t)
+	rec := proxyPost(s, "/v1/chat/completions", `{"model":"some-llm","messages":[]}`)
+	if !strings.Contains(rec.Body.String(), "router") {
+		t.Errorf("other model: %d %s", rec.Code, rec.Body)
+	}
+	// A disabled endpoint routes nothing.
+	ep, _ := s.endpoints.Get("rad")
+	ep.Disabled = true
+	if _, err := s.endpoints.Put(ep, true); err != nil {
+		t.Fatal(err)
+	}
+	proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
+	if len(fake.requests()) != 0 {
+		t.Error("the endpoint got a request it does not route")
+	}
+}
+
+func TestEndpointThatDoesNotAnswer(t *testing.T) {
+	s, fake := endpointServer(t)
+	fake.srv.Close()
+	rec := proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "External endpoint rad") {
+		t.Errorf("closed endpoint: %d %s", rec.Code, rec.Body)
+	}
+	// A closed endpoint's models are not offered.
+	rec = httptest.NewRecorder()
+	s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models", nil))
+	if strings.Contains(rec.Body.String(), "inkling") {
+		t.Errorf("/v1/models lists a closed endpoint's model: %s", rec.Body)
+	}
+}
+
+func TestV1ModelsListsEndpointModels(t *testing.T) {
+	s, _ := endpointServer(t)
+	rec := httptest.NewRecorder()
+	s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind=text", nil))
+	var out struct {
+		Data []map[string]any `json:"data"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	byID := map[string]map[string]any{}
+	for _, d := range out.Data {
+		byID[d["id"].(string)] = d
+	}
+	ink, ok := byID["inkling"]
+	if !ok || byID["minicpm"] == nil {
+		t.Fatalf("models = %s", rec.Body)
+	}
+	meta := ink["meta"].(map[string]any)
+	if ink["owned_by"] != "endpoint:rad" || meta["kind"] != "text" || meta["endpoint"] != "rad" ||
+		meta["state"] != "unloaded" || meta["context_size"] != float64(65536) {
+		t.Errorf("inkling = %v", ink)
+	}
+	if st := byID["minicpm"]["meta"].(map[string]any)["state"]; st != "loaded" {
+		t.Errorf("minicpm state = %v", st)
+	}
+	// Not listed for another kind.
+	rec = httptest.NewRecorder()
+	s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind=image", nil))
+	if strings.Contains(rec.Body.String(), "inkling") {
+		t.Errorf("kind=image lists an endpoint model: %s", rec.Body)
+	}
+	// One model by name.
+	rec = httptest.NewRecorder()
+	s.handleV1Model(rec, withChiParam(httptest.NewRequest("GET", "/v1/models/inkling", nil), "model", "inkling"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"endpoint":"rad"`) {
+		t.Errorf("/v1/models/inkling: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLoadedModelsListsEndpointModels(t *testing.T) {
+	s, _ := endpointServer(t)
+	rec := httptest.NewRecorder()
+	s.renderLoadedModelsJSON(rec)
+	var out struct {
+		Running bool `json:"running"`
+		Models  []struct {
+			ID           string         `json:"id"`
+			Status       string         `json:"status"`
+			Capabilities map[string]any `json:"capabilities"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Running || len(out.Models) != 2 {
+		t.Fatalf("loaded models = %s", rec.Body)
+	}
+	ink := out.Models[0]
+	if ink.ID != "inkling" || ink.Status != "unloaded" || ink.Capabilities["context_size"] != float64(65536) || ink.Capabilities["vision"] != true {
+		t.Errorf("inkling = %+v", ink)
+	}
+	if out.Models[1].Status != "loaded" || out.Models[1].Capabilities != nil {
+		t.Errorf("minicpm = %+v", out.Models[1])
+	}
+}
+
+func postEndpointForm(s *Server, path string, form url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	switch path {
+	case "/api/endpoints":
+		s.handleEndpointSave(rec, req)
+	default:
+		s.handleEndpointReadModels(rec, req)
+	}
+	return rec
+}
+
+func TestEndpointSaveForm(t *testing.T) {
+	s, fake := endpointServer(t)
+	// A new endpoint, enabled.
+	rec := postEndpointForm(s, "/api/endpoints", url.Values{
+		"id": {"lan"}, "base_url": {"http://10.0.0.5:8000/v1/"}, "models": {"qwen3.8-27b\nother"}, "enabled": {"on"},
+	})
+	if !strings.Contains(rec.Body.String(), "Endpoint lan saved.") {
+		t.Fatalf("add: %s", rec.Body)
+	}
+	if e, err := s.endpoints.Get("lan"); err != nil || e.BaseURL != "http://10.0.0.5:8000" || e.Disabled || len(e.Models) != 2 {
+		t.Errorf("saved = %+v, %v", e, err)
+	}
+	// The card never shows a stored key.
+	if strings.Contains(rec.Body.String(), "remote-key") {
+		t.Error("the card shows an API key")
+	}
+
+	// Editing with a blank key keeps the stored one.
+	rec = postEndpointForm(s, "/api/endpoints", url.Values{
+		"editing": {"1"}, "id": {"rad"}, "base_url": {fake.srv.URL}, "models": {"inkling"}, "enabled": {"on"},
+	})
+	if e, _ := s.endpoints.Get("rad"); e.APIKey != "remote-key" || len(e.Models) != 1 {
+		t.Errorf("edit: %+v; %s", e, rec.Body)
+	}
+	// ...unless the key is removed.
+	postEndpointForm(s, "/api/endpoints", url.Values{
+		"editing": {"1"}, "id": {"rad"}, "base_url": {fake.srv.URL}, "models": {"inkling"}, "clear_key": {"on"},
+	})
+	if e, _ := s.endpoints.Get("rad"); e.APIKey != "" || !e.Disabled {
+		t.Errorf("clear key and switch off: %+v", e)
+	}
+
+	// A name that belongs to something else is refused, and the form keeps
+	// what was typed.
+	s.forks, _ = forks.Load(s.cfg.DataDir)
+	s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", GPU: 0, Port: 1})
+	for name, want := range map[string]string{"qwen-next": "a fork instance", "default": "the default model name"} {
+		rec = postEndpointForm(s, "/api/endpoints", url.Values{"id": {"new"}, "base_url": {"http://h:1"}, "models": {name}})
+		if !strings.Contains(rec.Body.String(), "is already "+want) || !strings.Contains(rec.Body.String(), "http://h:1") {
+			t.Errorf("clash with %s: %s", name, rec.Body)
+		}
+	}
+	if _, err := s.endpoints.Get("new"); err == nil {
+		t.Error("a clashing endpoint was saved")
+	}
+	// A bad URL is refused with the reason.
+	rec = postEndpointForm(s, "/api/endpoints", url.Values{"id": {"new"}, "base_url": {"localhost:1"}, "models": {"x"}})
+	if !strings.Contains(rec.Body.String(), "must be an http:// or https:// address") {
+		t.Errorf("bad URL: %s", rec.Body)
+	}
+}
+
+func TestEndpointReadModels(t *testing.T) {
+	s, fake := endpointServer(t)
+	// A blank key uses the stored endpoint's key.
+	rec := postEndpointForm(s, "/api/endpoints/read-models", url.Values{"id": {"rad"}, "base_url": {fake.srv.URL}, "field": {"endpoint-models-rad"}})
+	body := rec.Body.String()
+	if !strings.Contains(body, `id="endpoint-models-rad"`) || !strings.Contains(body, "inkling\nminicpm</textarea>") || !strings.Contains(body, "lists 2 models") {
+		t.Errorf("read models: %s", body)
+	}
+	// A new endpoint without the key gets the refusal.
+	rec = postEndpointForm(s, "/api/endpoints/read-models", url.Values{"base_url": {fake.srv.URL}, "field": {"endpoint-models-new"}, "models": {"typed"}})
+	if body := rec.Body.String(); !strings.Contains(body, "refused the API key") || !strings.Contains(body, "typed</textarea>") {
+		t.Errorf("read models without key: %s", body)
+	}
+}
+
+func TestEndpointsCardAndDelete(t *testing.T) {
+	s, _ := endpointServer(t)
+	rec := httptest.NewRecorder()
+	s.handleEndpointsCard(rec, httptest.NewRequest("GET", "/api/endpoints", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, `<strong>rad</strong>`) || !strings.Contains(body, "· answers") || !strings.Contains(body, "<kbd>inkling</kbd>") {
+		t.Errorf("card: %s", body)
+	}
+	if strings.Contains(body, "remote-key") {
+		t.Error("the card shows an API key")
+	}
+
+	rec = httptest.NewRecorder()
+	s.handleEndpointDelete(rec, withChiParam(httptest.NewRequest("DELETE", "/api/endpoints/rad", nil), "id", "rad"))
+	if !strings.Contains(rec.Body.String(), "Endpoint rad deleted.") {
+		t.Errorf("delete: %s", rec.Body)
+	}
+	if _, ok := s.endpointForModel("inkling"); ok {
+		t.Error("a deleted endpoint still routes")
+	}
+}

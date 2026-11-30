@@ -1,0 +1,98 @@
+{{/* Settings → External endpoints (endpointsView, endpoints_ui.go). The
+     page loads the card from /api/endpoints; every save and delete
+     answers with the whole card again. */}}
+{{define "endpoints_card"}}
+<article id="endpoints">
+    <header>External endpoints</header>
+    <p><small>Send requests for some model names to another OpenAI-compatible
+       server, such as a Radiance container you run yourself. llama-toolchest
+       does not start or stop that server, and does not reserve its GPUs.
+       <a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a>.</small></p>
+    {{with .StoreErr}}<div class="callout" style="border-left-color:var(--pico-del-color);">The endpoint list could not be read: {{.}}</div>{{end}}
+    {{with .Error}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;border-left-color:var(--pico-del-color);">{{.}}</div>{{end}}
+    {{with .Message}}<p><small>{{.}}</small></p>{{end}}
+    {{if not .StoreErr}}
+    {{range .Rows}}
+    <details class="endpoint" {{if eq $.Open .ID}}open{{end}}>
+        <summary>
+            <strong>{{.ID}}</strong> <small><code>{{.BaseURL}}</code></small>
+            {{if .Disabled}}<small>· off</small>
+            {{else if .Reachable}}<small title="The endpoint answered its /v1/models.">· answers</small>
+            {{else}}<small style="color:var(--pico-del-color);" title="{{.Problem}}">· does not answer</small>{{end}}
+        </summary>
+        {{if and (not .Disabled) (not .Reachable)}}<p><small>{{.Problem}}</small></p>{{end}}
+        {{if .States}}
+        <table class="endpoint-models">
+            <thead><tr><th>Model name</th><th title="What the endpoint says about the model. Unloaded models load when a request names them.">State</th></tr></thead>
+            <tbody>
+            {{range .States}}
+            <tr><td><kbd>{{.Name}}</kbd></td>
+                <td>{{if not .Listed}}<span style="color:var(--pico-del-color);" title="The endpoint does not list this name. Requests for it will fail there.">not listed by the endpoint</span>{{else if .State}}{{.State}}{{else}}—{{end}}</td></tr>
+            {{end}}
+            </tbody>
+        </table>
+        {{end}}
+        {{template "endpoint_form" .Form}}
+        <button type="button" class="secondary outline"
+                hx-delete="/api/endpoints/{{.ID}}"
+                hx-target="#endpoints" hx-swap="outerHTML"
+                hx-confirm="Delete endpoint {{.ID}}? Requests for its model names go to the router again.">Delete</button>
+    </details>
+    {{end}}
+    <details class="endpoint" {{if eq .Open "+"}}open{{end}}>
+        <summary>Add an endpoint</summary>
+        {{template "endpoint_form" .New}}
+    </details>
+    {{end}}
+</article>
+{{end}}
+
+{{define "endpoint_form"}}
+{{$field := .Field}}
+<form hx-post="/api/endpoints" hx-target="#endpoints" hx-swap="outerHTML">
+    {{if .Editing}}<input type="hidden" name="editing" value="1"><input type="hidden" name="id" value="{{.ID}}">{{end}}
+    <div class="grid">
+        {{if not .Editing}}
+        <label title="A short name for this endpoint: lowercase letters, digits, '.', '_' and '-'.">
+            Name
+            <input type="text" name="id" value="{{.ID}}" placeholder="radiance" required pattern="[a-z0-9._\-]+">
+        </label>
+        {{end}}
+        <label title="The server's address, without /v1. Requests keep their own path, for example /v1/chat/completions.">
+            Base URL
+            <input type="url" name="base_url" value="{{.BaseURL}}" placeholder="http://127.0.0.1:8000" required>
+        </label>
+        <label title="Sent to the endpoint as a bearer token. The key clients send to llama-toolchest is never passed on.">
+            API key
+            <input type="password" name="api_key" autocomplete="off"
+                   placeholder="{{if .HasKey}}Stored. Type a new key to change it{{else}}None{{end}}">
+        </label>
+    </div>
+    {{if .HasKey}}<label><input type="checkbox" name="clear_key"> Remove the stored API key</label>{{end}}
+    {{template "endpoint_models_field" .ModelsField}}
+    <label title="Off: the endpoint keeps its settings, and requests for its model names go to the router.">
+        <input type="checkbox" role="switch" name="enabled" {{if not .Disabled}}checked{{end}}>
+        Send requests to this endpoint
+    </label>
+    <div role="group">
+        <button type="button" class="secondary"
+                hx-post="/api/endpoints/read-models"
+                hx-include="closest form"
+                hx-vals='{"field": "{{$field}}"}'
+                hx-target="#{{$field}}" hx-swap="outerHTML"
+                title="Ask the endpoint for its /v1/models list and put the names in the field.">Read models</button>
+        <button type="submit">Save</button>
+    </div>
+</form>
+{{end}}
+
+{{define "endpoint_models_field"}}
+<div id="{{.Field}}">
+    <label title="The names that go to this endpoint, one per line. A request's model field must match a name exactly.">
+        Model names
+        <textarea name="models" rows="3" placeholder="inkling-2-mini">{{.Models}}</textarea>
+    </label>
+    {{with .Error}}<p><small style="color:var(--pico-del-color);">{{.}}</small></p>
+    {{else}}{{with .Found}}<p><small>The endpoint lists {{len .}} model{{if ne (len .) 1}}s{{end}}. Remove the names you do not want, then save.</small></p>{{end}}{{end}}
+</div>
+{{end}}

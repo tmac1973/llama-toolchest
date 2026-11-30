@@ -1,0 +1,136 @@
+package endpoints
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// RemoteModel is one entry of an endpoint's own /v1/models list. Only
+// the fields toolchest reads are kept; servers that do not send one leave
+// it empty.
+type RemoteModel struct {
+	ID string `json:"id"`
+	// State is the server's own word for the model's residency, when it
+	// has one. Radiance: "resident", "parked", "cold", "loading".
+	State string `json:"state,omitempty"`
+	// MaxModelLen is the model's context in tokens (Radiance, vLLM).
+	MaxModelLen  int `json:"max_model_len,omitempty"`
+	Capabilities struct {
+		Image bool `json:"image"`
+	} `json:"capabilities"`
+}
+
+// Status is what a probe of an endpoint found.
+type Status struct {
+	At time.Time
+	// Err is why the endpoint did not answer; nil when it did.
+	Err error
+	// Models is the endpoint's own list, by ID.
+	Models map[string]RemoteModel
+}
+
+// Reachable reports whether the endpoint answered.
+func (st Status) Reachable() bool { return st.Err == nil && !st.At.IsZero() }
+
+// probeTimeout bounds one /v1/models request, so a stopped endpoint never
+// holds up a model list for long.
+const probeTimeout = 3 * time.Second
+
+// Probe reads an endpoint's /v1/models.
+func Probe(ctx context.Context, client *http.Client, e Endpoint) Status {
+	st := Status{At: time.Now()}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.BaseURL+"/v1/models", nil)
+	if err != nil {
+		st.Err = err
+		return st
+	}
+	if e.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+e.APIKey)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		st.Err = err
+		return st
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			st.Err = fmt.Errorf("the endpoint refused the API key (HTTP %d)", resp.StatusCode)
+		default:
+			st.Err = fmt.Errorf("HTTP %d from /v1/models: %s", resp.StatusCode, msg)
+		}
+		return st
+	}
+	var list struct {
+		Data []RemoteModel `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&list); err != nil {
+		st.Err = fmt.Errorf("reading /v1/models: %w", err)
+		return st
+	}
+	st.Models = make(map[string]RemoteModel, len(list.Data))
+	for _, m := range list.Data {
+		if m.ID != "" {
+			st.Models[m.ID] = m
+		}
+	}
+	return st
+}
+
+// statusTTL is how long a probe result is used before the next request
+// that needs it probes again.
+const statusTTL = 10 * time.Second
+
+// Prober keeps each endpoint's latest status, probing again when it is
+// older than statusTTL.
+type Prober struct {
+	Client *http.Client
+
+	mu   sync.Mutex
+	last map[string]Status
+	// key is the endpoint as last probed, so a changed URL or key is
+	// probed again at once.
+	key map[string]string
+}
+
+// Status returns the endpoint's status, probing when the last result is
+// stale or the endpoint changed since.
+func (p *Prober) Status(ctx context.Context, e Endpoint) Status {
+	k := e.BaseURL + "\x00" + e.APIKey
+	p.mu.Lock()
+	st, ok := p.last[e.ID]
+	fresh := ok && p.key[e.ID] == k && time.Since(st.At) < statusTTL
+	p.mu.Unlock()
+	if fresh {
+		return st
+	}
+	client := p.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	st = Probe(ctx, client, e)
+	p.mu.Lock()
+	if p.last == nil {
+		p.last, p.key = map[string]Status{}, map[string]string{}
+	}
+	p.last[e.ID], p.key[e.ID] = st, k
+	p.mu.Unlock()
+	return st
+}
+
+// Forget drops an endpoint's status, after it is changed or deleted.
+func (p *Prober) Forget(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.last, id)
+	delete(p.key, id)
+}

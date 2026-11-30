@@ -23,6 +23,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/enginenotes"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
 	"github.com/tmac1973/llama-toolchest/internal/filehash"
@@ -144,6 +145,13 @@ type Server struct {
 	forkProxy forkProxies
 	// forkUse keeps when each fork instance last took a chat request.
 	forkUse forkUse
+	// endpoints holds the external endpoints and the model names routed
+	// to them; nil when endpoints.json could not be read, with
+	// endpointsErr saying why.
+	endpoints    *endpoints.Store
+	endpointsErr error
+	// endpointProber keeps each endpoint's last /v1/models answer.
+	endpointProber endpoints.Prober
 	// traffic sends proxied requests to the live traffic viewer while
 	// one is open.
 	traffic trafficTap
@@ -516,6 +524,9 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	}
 	if s.forks, s.forksErr = forks.Load(cfg.DataDir); s.forksErr != nil {
 		slog.Error("llama.cpp forks store not loaded", "error", s.forksErr)
+	}
+	if s.endpoints, s.endpointsErr = endpoints.Load(cfg.DataDir); s.endpointsErr != nil {
+		slog.Error("external endpoints store not loaded", "error", s.endpointsErr)
 	}
 	s.startGenMove()
 	// Subscribes to the router log for the life of the process. Started
@@ -1059,6 +1070,12 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/{id}", s.handleForkDeleteInstance)
 			r.Post("/{id}/{action}", s.handleForkInstanceAction)
 			r.Get("/{id}/logs", s.handleForkInstanceLogs)
+		})
+		r.Route("/endpoints", func(r chi.Router) {
+			r.Get("/", s.handleEndpointsCard)
+			r.Post("/", s.handleEndpointSave)
+			r.Post("/read-models", s.handleEndpointReadModels)
+			r.Delete("/{id}", s.handleEndpointDelete)
 		})
 		r.Route("/forks/models", func(r chi.Router) {
 			r.Get("/", s.handleForkModels)
