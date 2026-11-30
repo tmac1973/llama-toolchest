@@ -10,6 +10,35 @@ In Settings (`/settings`), turn on **Radiance (experimental)**. The switch shows
 
 While the switch is on, toolchest treats Radiance like the generation backends and the llama.cpp forks: it runs servers that hold GPU memory the llama-server router cannot see. So with eviction set to llama.cpp, toolchest decides what to unload instead (see [Eviction](../gpu/eviction.md#modes)). That takes effect at the next server start.
 
+## Give toolchest access to the container engine { #engine-access }
+
+To start Radiance containers, toolchest needs the container engine's API socket: Docker's, or Podman's. On a container install, `setup.sh install` asks once, on machines with AMD GPUs:
+
+> Let llama-toolchest start Radiance containers?
+
+The answer is no unless you say yes. With yes, setup.sh finds the socket of the engine it uses, starts Podman's socket unit if it is not running, and adds `docker-compose.radiance.yml` to the compose files (or the same lines to the Quadlet unit). That file mounts the socket into the toolchest container at `/run/llama-toolchest/engine.sock`. The choice and the socket path are saved in `.env` as `LLAMA_TOOLCHEST_RADIANCE_SOCKET=1` and `LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST`, so `rebuild` and `quick` keep it.
+
+!!! warning "What the socket gives toolchest"
+    Whoever controls the socket of a **rootful** engine (Docker as usually installed, or Podman run as root) controls the whole machine: they can start a container that mounts `/`. Saying yes there gives llama-toolchest root access to the host. With **rootless Podman**, the socket controls only your own user's containers, which is much safer. setup.sh says which kind your engine is before it asks.
+
+The toolchest container also gets SELinux labels turned off (`label=disable`), because SELinux otherwise stops a container from connecting to the socket. The Radiance containers keep their labels.
+
+| Engine | Socket | Kind |
+|---|---|---|
+| Podman as your user | `$XDG_RUNTIME_DIR/podman/podman.sock` (`systemctl --user enable --now podman.socket`) | rootless |
+| Podman as root | `/run/podman/podman.sock` | rootful |
+| Docker | `/var/run/docker.sock` | rootful |
+| Rootless Docker | the path in `DOCKER_HOST` | rootless |
+
+To decide without the question, pass `--radiance-socket` or `--no-radiance-socket` to `install`, `rebuild` or `quick`, or set `RADIANCE_SOCKET=1` or `0`. `./setup.sh install --no-radiance-socket` turns the access off again.
+
+If you run compose yourself, add the file and name the socket:
+
+```bash
+LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
+  docker compose -f docker-compose.rocm.yml -f docker-compose.radiance.yml up -d
+```
+
 ## Supported GPUs { #gpus }
 
 | GPUs | What happens |

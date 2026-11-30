@@ -901,6 +901,7 @@ gen_setup_env() {
     GEN_PORT_COUNT=8 GEN_PORT_COUNT_EXPLICIT=false GEN_PORT_COUNT_MAX=64
     SECURE_GEN_APP_PORT_START=18081 SECURE_GEN_DEBUG_INF_PORT=18080
     GEN_PORTS=false GEN_PORTS_EXPLICIT=false GEN_PUBLIC_PORT_START=8081 GEN_PORT_START_EXPLICIT=false
+    RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false ENGINE_SOCKET_HOST="" ENGINE_ROOTLESS=false
     SECURE=false SECURE_EXPLICIT=false INTERACTIVE=false ASSUME_YES=true ROCM_VARIANT_EXPLICIT=true
     LLAMA_TOOLCHEST_PORT=3000 LLAMA_TOOLCHEST_INFERENCE_PORT=8080 LLAMA_TOOLCHEST_MODELS_DIR=""
     GPU_VENDOR=rocm ROCM_VARIANT=stable AMD_GFX_VERSION="" HOST_VIDEO_GID=39 HOST_RENDER_GID=105
@@ -1061,6 +1062,71 @@ LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=8081" "$(grep GEN_ "$SCRIPT_DIR/.env")"
     render_caddyfile
     check_eq "count: 40 Caddy sites" "40" "$(grep -c '^:[0-9]* {' <(caddy_gen_sites))"
     check_true "count: last site forwards to 8120" grep -q 'reverse_proxy llama-toolchest:8120' <(caddy_gen_sites)
+)
+
+# The Radiance socket question (#746): off by default; on, it finds the
+# engine's socket, writes it to .env, and mounts it through the compose
+# override and the Quadlet unit.
+test_radiance_socket() (
+    load_setup_fns "${GEN_SETUP_FNS[@]}" detect_engine_socket prompt_radiance_socket
+    gen_setup_env
+    export XDG_RUNTIME_DIR="${TMP_ROOT}/run"
+    local sockets="" calls="${TMP_ROOT}/radiance-calls"
+    : > "$calls"
+    is_socket() { [[ " $sockets " == *" $1 "* ]]; }
+    systemctl() { echo "systemctl $*" >> "$calls"; }
+    run_sudo() { echo "sudo $*" >> "$calls"; }
+
+    # Off by default (--yes, no flag): nothing changes.
+    prompt_radiance_socket
+    check_eq "radiance: off by default" "false" "$RADIANCE_SOCKET"
+    write_env_file
+    check_false "radiance off: no .env keys" grep -q RADIANCE "$SCRIPT_DIR/.env"
+    check_eq "radiance off: compose files" "docker compose -f docker-compose.rocm.yml" "$(compose_cmd)"
+    check_false "radiance off: no Quadlet socket" grep -q engine.sock <(generate_quadlet_app)
+
+    # On with rootless Podman: the user's socket.
+    CONTAINER_CMD=podman RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
+    sockets="${XDG_RUNTIME_DIR}/podman/podman.sock"
+    prompt_radiance_socket
+    check_eq "radiance podman: socket" "${XDG_RUNTIME_DIR}/podman/podman.sock true" "$ENGINE_SOCKET_HOST $ENGINE_ROOTLESS"
+    write_env_file
+    check_eq "radiance podman: .env keys" "LLAMA_TOOLCHEST_RADIANCE_SOCKET=1
+LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=${XDG_RUNTIME_DIR}/podman/podman.sock" "$(grep -E 'RADIANCE|ENGINE_SOCKET' "$SCRIPT_DIR/.env")"
+    check_eq "radiance podman: compose files" \
+        "docker compose -f docker-compose.rocm.yml -f docker-compose.radiance.yml" "$(compose_cmd)"
+    check_eq "radiance podman: Quadlet lines" "Volume=${XDG_RUNTIME_DIR}/podman/podman.sock:/run/llama-toolchest/engine.sock
+Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/run/llama-toolchest/engine.sock
+Environment=LLAMA_TOOLCHEST_CONTAINER_NAME=llama-toolchest" \
+        "$(generate_quadlet_app | grep -E 'engine.sock|CONTAINER_NAME')"
+    check_eq "radiance podman: socket already up, no systemctl" "" "$(cat "$calls")"
+
+    # The choice survives a rebuild through .env.
+    RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false ENGINE_SOCKET_HOST=""
+    load_env_ports
+    check_eq "radiance: reloaded from .env" "true ${XDG_RUNTIME_DIR}/podman/podman.sock" "$RADIANCE_SOCKET $ENGINE_SOCKET_HOST"
+    # An explicit --no-radiance-socket wins over .env.
+    RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=true
+    load_env_ports
+    check_eq "radiance: flag wins over .env" "false" "$RADIANCE_SOCKET"
+
+    # The Podman socket is not running: its user unit is started, and with
+    # no socket after that the install stops.
+    RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true sockets=""
+    check_false "radiance podman: no socket fails" eval '(prompt_radiance_socket) 2>/dev/null'
+    check_eq "radiance podman: socket unit started" "systemctl --user enable --now podman.socket" "$(head -n 1 "$calls")"
+
+    # Docker: the system socket, rootful; rootless Docker's from DOCKER_HOST.
+    CONTAINER_CMD=docker sockets="/var/run/docker.sock /run/user/1000/docker.sock"
+    prompt_radiance_socket
+    check_eq "radiance docker: socket" "/var/run/docker.sock false" "$ENGINE_SOCKET_HOST $ENGINE_ROOTLESS"
+    DOCKER_HOST=unix:///run/user/1000/docker.sock prompt_radiance_socket
+    check_eq "radiance rootless docker: socket" "/run/user/1000/docker.sock true" "$ENGINE_SOCKET_HOST $ENGINE_ROOTLESS"
+
+    # Radiance needs AMD GPUs: never on a CUDA install, even with the flag.
+    GPU_VENDOR=cuda RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
+    prompt_radiance_socket
+    check_eq "radiance: never on CUDA" "false" "$RADIANCE_SOCKET"
 )
 
 # Secure mode: Caddy publishes the public range behind the login, the app's
@@ -1480,6 +1546,7 @@ test_gen_ports_off
 test_gen_ports_on
 test_gen_port_count
 test_gen_ports_secure
+test_radiance_socket
 test_label_for_build_mount
 test_quick_needs_rebuild
 test_detect_install_mode
