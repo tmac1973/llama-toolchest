@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 )
 
 // ModelFile is a model Radiance can load from <models>/rad/: a .rad file,
@@ -55,20 +57,48 @@ func joinRel(rel, name string) string {
 	return rel + "/" + name
 }
 
+// isCheckpoint reports whether dir is a checkpoint folder: one that holds
+// a config.json.
 func isCheckpoint(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "config.json"))
 	return err == nil
 }
 
+// CheckpointComplete reports whether dir is a checkpoint folder with no
+// unfinished download (a .part file) in it.
+func CheckpointComplete(dir string) bool {
+	if !isCheckpoint(dir) {
+		return false
+	}
+	partial := false
+	walkFiles(dir, func(d fs.DirEntry) bool {
+		partial = strings.HasSuffix(d.Name(), atomicfile.PartSuffix)
+		return !partial
+	})
+	return !partial
+}
+
 func dirSize(dir string) int64 {
 	var n int64
+	walkFiles(dir, func(d fs.DirEntry) bool {
+		if info, err := d.Info(); err == nil {
+			n += info.Size()
+		}
+		return true
+	})
+	return n
+}
+
+// walkFiles calls fn for each file under dir, skipping what cannot be
+// read, until fn returns false.
+func walkFiles(dir string, fn func(fs.DirEntry) bool) {
 	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if info, err := d.Info(); err == nil {
-				n += info.Size()
-			}
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if !fn(d) {
+			return filepath.SkipAll
 		}
 		return nil
 	})
-	return n
 }

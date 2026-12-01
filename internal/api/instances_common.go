@@ -44,7 +44,7 @@ func deleteStoppedInstance(w http.ResponseWriter, procs *process.Instances, id s
 
 // streamInstanceLogs streams the {id} instance's log lines until the
 // client goes away; 404 when it has not run yet.
-func streamInstanceLogs(w http.ResponseWriter, r *http.Request, procs *process.Instances) {
+func streamInstanceLogs(w http.ResponseWriter, r *http.Request, procs logSource) {
 	id := chi.URLParam(r, "id")
 	ch := procs.Subscribe(id)
 	if ch == nil {
@@ -88,4 +88,12 @@ func (s *Server) autoStartInstances(kind string, afterRouter bool, ids []string,
 // Settings: 404, with what to do.
 func featureOff(w http.ResponseWriter, what string) {
 	http.Error(w, what+" are switched off; switch them on in Settings", http.StatusNotFound)
+}
+
+// logSource is what streamInstanceLogs reads an instance's log from:
+// process.Instances for generation and fork instances, radiance.Manager
+// for Radiance instances.
+type logSource interface {
+	Subscribe(id string) chan string
+	Unsubscribe(id string, ch chan string)
 }

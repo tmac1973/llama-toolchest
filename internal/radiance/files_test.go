@@ -37,3 +37,29 @@ func TestListModelFiles(t *testing.T) {
 		t.Errorf("missing folder: %+v", got)
 	}
 }
+
+// A checkpoint folder is complete when it has a config.json and no .part
+// file at any depth.
+func TestCheckpointComplete(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel string) {
+		p := filepath.Join(dir, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+	}
+	if CheckpointComplete(dir) {
+		t.Error("a folder with no config.json is complete")
+	}
+	write("config.json")
+	write("sub/model.safetensors")
+	if !CheckpointComplete(dir) {
+		t.Error("a finished checkpoint is not complete")
+	}
+	write("sub/model-2.safetensors.part")
+	if CheckpointComplete(dir) {
+		t.Error("a checkpoint with a .part file is complete")
+	}
+	if CheckpointComplete(filepath.Join(dir, "none")) {
+		t.Error("a missing folder is complete")
+	}
+}

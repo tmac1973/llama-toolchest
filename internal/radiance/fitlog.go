@@ -5,7 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // Radiance says in its log, as it loads a model, when the context set
@@ -68,21 +69,11 @@ type fitObs struct {
 // fitMemo keeps each model's last fitObs, by instance and model, so the
 // next start's line can be read with it.
 type fitMemo struct {
-	mu sync.Mutex
-	m  map[string]fitObs
+	m syncmap.Map[string, fitObs]
 }
 
 // swap stores obs under id and returns what was there.
-func (f *fitMemo) swap(id string, obs fitObs) (fitObs, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.m == nil {
-		f.m = map[string]fitObs{}
-	}
-	prev, ok := f.m[id]
-	f.m[id] = obs
-	return prev, ok
-}
+func (f *fitMemo) swap(id string, obs fitObs) (fitObs, bool) { return f.m.Swap(id, obs) }
 
 // fitScanner follows one run's log. models are the run's entries, for
 // their context and to name the model a line is about.

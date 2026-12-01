@@ -19,6 +19,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // The Server page's Radiance section (#746): the instance table, the add
@@ -483,33 +484,25 @@ type radianceSaveJob struct {
 }
 
 type radianceSaveJobs struct {
-	mu   sync.Mutex
-	jobs map[string]*radianceSaveJob
+	jobs syncmap.Map[string, *radianceSaveJob]
 }
 
+// add stores job under a new token, dropping jobs that ended more than
+// 10 minutes ago.
 func (j *radianceSaveJobs) add(job *radianceSaveJob) string {
-	token := randomHex(8)
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.jobs == nil {
-		j.jobs = map[string]*radianceSaveJob{}
-	}
-	for t, old := range j.jobs {
+	j.jobs.DeleteFunc(func(_ string, old *radianceSaveJob) bool {
 		old.mu.Lock()
-		stale := !old.done.IsZero() && time.Since(old.done) > 10*time.Minute
-		old.mu.Unlock()
-		if stale {
-			delete(j.jobs, t)
-		}
-	}
-	j.jobs[token] = job
+		defer old.mu.Unlock()
+		return !old.done.IsZero() && time.Since(old.done) > 10*time.Minute
+	})
+	token := randomHex(8)
+	j.jobs.Set(token, job)
 	return token
 }
 
 func (j *radianceSaveJobs) get(token string) *radianceSaveJob {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.jobs[token]
+	job, _ := j.jobs.Get(token)
+	return job
 }
 
 // radianceSaveView feeds the radiance_save partial.
@@ -770,9 +763,7 @@ func (s *Server) handleRadianceInstanceLogs(w http.ResponseWriter, r *http.Reque
 		writeRadianceError(w, r, err)
 		return
 	}
-	ch := s.radianceMgr.Subscribe(id)
-	defer s.radianceMgr.Unsubscribe(id, ch)
-	StreamLines(w, r.Context(), ch, "Instance stopped")
+	streamInstanceLogs(w, r, s.radianceMgr)
 }
 
 // radianceReservationAllocations adds the active Radiance instances to

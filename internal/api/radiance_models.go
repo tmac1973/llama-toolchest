@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
@@ -24,6 +22,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // Radiance models (#746) are downloaded from Hugging Face into
@@ -83,41 +82,16 @@ type radianceDownload struct {
 // radianceDownloads holds the downloads started since toolchest started,
 // by target key.
 type radianceDownloads struct {
-	mu sync.Mutex
-	m  map[string]radianceDownload
+	m syncmap.Map[string, radianceDownload]
 }
 
-func (d *radianceDownloads) set(dl radianceDownload) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.m == nil {
-		d.m = map[string]radianceDownload{}
-	}
-	d.m[dl.Target.Key()] = dl
-}
+func (d *radianceDownloads) set(dl radianceDownload) { d.m.Set(dl.Target.Key(), dl) }
 
-func (d *radianceDownloads) get(key string) (radianceDownload, bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	dl, ok := d.m[key]
-	return dl, ok
-}
+func (d *radianceDownloads) get(key string) (radianceDownload, bool) { return d.m.Get(key) }
 
-func (d *radianceDownloads) drop(key string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	delete(d.m, key)
-}
+func (d *radianceDownloads) drop(key string) { d.m.Delete(key) }
 
-func (d *radianceDownloads) all() []radianceDownload {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make([]radianceDownload, 0, len(d.m))
-	for _, dl := range d.m {
-		out = append(out, dl)
-	}
-	return out
-}
+func (d *radianceDownloads) all() []radianceDownload { return d.m.Values() }
 
 // radianceRepoFileWanted reports whether a whole-repo download fetches
 // a file: not the repo's text files, recipes or tools.
@@ -292,24 +266,13 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 }
 
 // radianceTargetOnDisk reports whether a download is complete on disk: a
-// file with no unfinished part, or a checkpoint folder (one with a
-// config.json) with no unfinished parts in it.
+// file with no unfinished part, or a checkpoint folder with no unfinished
+// parts in it.
 func radianceTargetOnDisk(p string, whole bool) bool {
 	if !whole {
 		return radianceFileInPlace(p, 0)
 	}
-	if _, err := os.Stat(filepath.Join(p, "config.json")); err != nil {
-		return false
-	}
-	partial := false
-	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), atomicfile.PartSuffix) {
-			partial = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return !partial
+	return radiance.CheckpointComplete(p)
 }
 
 // radianceTargetFromRequest reads a target: a starter's ID, or repo with

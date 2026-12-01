@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // A Radiance model entry's context is entered in K tokens (1K = 1024
@@ -79,8 +79,7 @@ type radianceFit struct {
 // radianceFits are the fits seen since toolchest started, by instance
 // and model name.
 type radianceFits struct {
-	mu sync.Mutex
-	m  map[string]radianceFit
+	m syncmap.Map[string, radianceFit]
 }
 
 func radianceFitID(instID, model string) string { return instID + "/" + model }
@@ -93,21 +92,12 @@ func radianceFitKey(inst radiance.Instance, m radiance.ModelEntry) string {
 	return radiance.FitKey(inst, m)
 }
 
-func (f *radianceFits) put(id string, fit radianceFit) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.m == nil {
-		f.m = map[string]radianceFit{}
-	}
-	f.m[id] = fit
-}
+func (f *radianceFits) put(id string, fit radianceFit) { f.m.Set(id, fit) }
 
 // get is the fit of the model entry m of inst; its Tokens are 0 when
 // none was seen with its current settings.
 func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) radianceFit {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	fit, ok := f.m[radianceFitID(inst.ID, m.Name)]
+	fit, ok := f.m.Get(radianceFitID(inst.ID, m.Name))
 	if !ok || fit.Key != radianceFitKey(inst, m) {
 		return radianceFit{}
 	}
