@@ -1144,13 +1144,13 @@ async function restartServer(btn) {
             },
             body: new URLSearchParams(new FormData(form)).toString(),
         });
-        if (!saveResp.ok) { showErr(await saveResp.text()); return; }
+        if (!saveResp.ok) { showErr(errorMessageFrom(saveResp.status, await saveResp.text(), saveResp.headers.get('Content-Type'))); return; }
 
         var restartResp = await fetch('/api/service/restart', {
             method: 'POST',
             headers: { 'HX-Request': 'true' },
         });
-        if (!restartResp.ok) { showErr(await restartResp.text()); return; }
+        if (!restartResp.ok) { showErr(errorMessageFrom(restartResp.status, await restartResp.text(), restartResp.headers.get('Content-Type'))); return; }
 
         htmx.trigger('#dashboard-cards', 'load');
         htmx.trigger('#server-status-badge', 'load');
