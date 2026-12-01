@@ -87,11 +87,12 @@ How much context fits depends on the GPU memory left for the KV cache once the w
 
 The **Models** column of the instance table lists each model's name and context, with what fits next to it, in red when the context is more than that. In the Edit dialog, the model's row says **Fits up to …K**, and **Use** puts that number in the field. The number is only shown while the model's settings and the instance's GPUs and YAML are the same as when Radiance reported it.
 
-To find the most a model can take, set a large context, save, and start the instance (or, when it is running, send the model one request so it loads). If the context was too large, the start fails and the table says how much fits; press **Use** in the dialog and start again. Radiance never makes the cache larger than `max-num-seqs` sequences of the context set, so when the cache reached that size the dialog says **At least …K fits**: set a larger context and start again.
+To find the most a model can take, set a large context, save, and start the instance (or, when it is running, send the model one request so it loads). If the context was too large, the start fails and the table says how much fits; press **Use** in the dialog and start again. The first failed start gives an estimate, shown as **about …K**: part of the cache is state that does not grow with the context (recurrent and sliding-window state for every sequence), and one start cannot tell it apart, so the estimate can be a little high. If the model still does not start, the two starts together give the exact figure. Radiance never makes the cache larger than `max-num-seqs` sequences of the context set, so when the cache reached that size the dialog says **At least …K fits**: set a larger context and start again.
 
 What fits can be moved:
 
-- `kv-cache-dtype: i8` in the model's Extra YAML halves what each token costs, so about twice the context fits. The starters use it.
+- `kv-cache-dtype: i8` in the model's Extra YAML halves what each token costs, so about twice the context fits. Every model takes it; Radiance defaults to bf16 because i8 changes the output slightly. The starters use it.
+- `state-cache-dtype: f16` halves the recurrent state of models that have it (the part that does not grow with the context).
 - A model with experts (MoE) keeps on the card the experts that its pinned host pool cannot hold. A larger `host-pool-mib` moves experts to host memory and leaves the cache more room, but generation is slower, because those experts are read over the PCIe link.
 
 A dense model whose context does not fit still starts: it refuses a prompt longer than its cache, and stops a reply that grows past it. A model with experts does not start at all.

@@ -348,13 +348,40 @@ func TestRadianceFitFromFailedStart(t *testing.T) {
 	eng.ExitCtr(cid, 1)
 	waitRadianceState(t, s, "main", process.StateFailed)
 
+	// One start's numbers price all of the cache as context: an estimate.
 	body = radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
-	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, "only 63K fits") {
+	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, "only about 63K fits") {
 		t.Errorf("table after the failed start:\n%s", body)
 	}
 	form := radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
-	if !strings.Contains(form, "Use 63K") {
-		t.Errorf("edit form lacks Use 63K:\n%s", form)
+	if !strings.Contains(form, "About 63K fits") || !strings.Contains(form, "Use 63K") {
+		t.Errorf("edit form lacks About 63K and Use 63K:\n%s", form)
+	}
+
+	// Use 63K, and start again: it fails too, and the two starts give
+	// the exact figure.
+	inst.Models[0].MaxModelLen = 63 * 1024
+	if _, err := s.radiance.Update(inst); err != nil {
+		t.Fatal(err)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil); rec.Code != http.StatusOK {
+		t.Fatalf("second start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	cid = s.radianceMgr.Status("main").ContainerID
+	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
+	eng.Emit(cid, "W one --max-model-len sequence's cache (14.57 GiB) leaves the experts 10.82 GiB, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
+	time.Sleep(20 * time.Millisecond)
+	eng.ExitCtr(cid, 1)
+	waitRadianceState(t, s, "main", process.StateFailed)
+
+	body = radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	if !strings.Contains(body, "only 59K fits") {
+		t.Errorf("table after the second failed start:\n%s", body)
+	}
+	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
+	if !strings.Contains(form, "Fits up to 59K") || !strings.Contains(form, "Use 59K") {
+		t.Errorf("edit form lacks Fits up to 59K:\n%s", form)
 	}
 }
 

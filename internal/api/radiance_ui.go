@@ -69,9 +69,11 @@ type radianceModelView struct {
 	// Context is the entry's context in tokens (0: Radiance's default);
 	// Fits is the most its KV cache can hold, as Radiance last reported
 	// it (0: not seen). FitsAtLeast: more may fit (radianceFitCapped).
+	// FitsAbout: estimated from one failed start.
 	Context     int64
 	Fits        int64
 	FitsAtLeast bool
+	FitsAbout   bool
 }
 
 // ContextShort and FitsShort are Context and Fits as "256K".
@@ -138,7 +140,7 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 		}
 		for _, m := range inst.Models {
 			fit := s.radianceFits.get(inst, m)
-			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit, FitsAtLeast: radianceFitCapped(m, fit)})
+			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -286,9 +288,11 @@ type radianceEntryView struct {
 	FileKnown bool
 	// Fits is the most context the entry's KV cache held at its last
 	// load with these settings; 0 when not seen. FitsAtLeast: more may
-	// fit (radianceFitCapped).
+	// fit (radianceFitCapped). FitsAbout: estimated from one failed
+	// start.
 	Fits        int64
 	FitsAtLeast bool
+	FitsAbout   bool
 }
 
 // ContextK is the context field's value: K tokens, "" for the default.
@@ -354,7 +358,7 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
 		fit := s.radianceFits.get(inst, m)
-		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit, FitsAtLeast: radianceFitCapped(m, fit)})
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
 	}
 	for _, st := range radiance.Starters() {
 		v.Starters = append(v.Starters, radianceStarterView{Starter: st, Downloaded: v.hasFile(st.Entry.File)})
