@@ -92,7 +92,6 @@ To find the most a model can take, set a large context, save, and start the inst
 What fits can be moved:
 
 - `kv-cache-dtype: i8` in the model's Extra YAML halves what each token costs, so about twice the context fits. Every model takes it; Radiance defaults to bf16 because i8 changes the output slightly. The starters use it.
-- `state-cache-dtype: f16` halves the recurrent state of models that have it (the part that does not grow with the context).
 - A model with experts (MoE) keeps on the card the experts that its pinned host pool cannot hold. A larger `host-pool-mib` moves experts to host memory and leaves the cache more room, but generation is slower, because those experts are read over the PCIe link.
 
 A dense model whose context does not fit still starts: it refuses a prompt longer than its cache, and stops a reply that grows past it. A model with experts does not start at all.
