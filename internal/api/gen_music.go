@@ -317,7 +317,7 @@ func (s *Server) musicDir() string {
 // background. It fails at once when the GPU's queue is full.
 func (s *Server) submitMusic(inst generation.Instance, req musicRequest) (*musicJob, error) {
 	if req.OutputFormat != "" && req.OutputFormat != "mp3" && req.OutputFormat != "wav" {
-		return nil, fmt.Errorf("output_format must be mp3 or wav")
+		return nil, errors.New("output_format must be mp3 or wav")
 	}
 	ticket, err := s.genQueue.Submit(inst.GPU, inst.ID, generation.KindAce)
 	if err != nil {

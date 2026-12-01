@@ -442,7 +442,7 @@ func (m *Manager) finish(in *instance, r *run, state, msg string) bool {
 	in.status.Error = msg
 	in.status.HealthOK = false
 	if state == process.StateFailed {
-		slog.Warn("Radiance instance failed", "instance", r.inst.ID, "error", firstLine(msg))
+		slog.Warn("radiance instance failed", "instance", r.inst.ID, "error", firstLine(msg))
 	}
 	return true
 }
@@ -583,15 +583,15 @@ func (m *Manager) Adopt(ctx context.Context, insts []Instance, p Placement, gpus
 		if reason == "" {
 			reason = "cannot attach"
 		}
-		slog.Info("Removing Radiance container", "container", c.Name, "reason", reason)
+		slog.Info("removing a Radiance container", "container", c.Name, "reason", reason)
 		if ok {
 			m.logf(id)("Removing container " + c.Name + ": " + reason)
 		}
 		if err := m.eng.Stop(ctx, c.ID, stopTimeout); err != nil && !strings.Contains(err.Error(), "not running") {
-			slog.Warn("Stop Radiance container", "container", c.Name, "error", err)
+			slog.Warn("could not stop the Radiance container", "container", c.Name, "error", err)
 		}
 		if err := m.eng.Remove(ctx, c.ID, true); err != nil {
-			slog.Warn("Remove Radiance container", "container", c.Name, "error", err)
+			slog.Warn("could not remove the Radiance container", "container", c.Name, "error", err)
 		}
 	}
 	return nil
@@ -677,7 +677,7 @@ func (m *Manager) StopAll(ctx context.Context) error {
 // serves.
 func writeServed(dataDir, id, hash string) {
 	if err := atomicfile.WriteMode(filepath.Join(ConfigDir(dataDir, id), servedFile), []byte(hash+"\n"), 0o644); err != nil {
-		slog.Warn("Write Radiance served config hash", "instance", id, "error", err)
+		slog.Warn("could not write the Radiance served config hash", "instance", id, "error", err)
 	}
 }
 

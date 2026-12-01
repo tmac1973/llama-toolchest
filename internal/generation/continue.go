@@ -3,6 +3,7 @@ package generation
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -99,13 +100,13 @@ func RenderContinue(set ModelSet, args []string, job ContinueJob) (string, error
 	}
 	if job.Continuing() {
 		if job.StartImagePath != "" {
-			return "", fmt.Errorf("a continuing job cannot have a start image")
+			return "", errors.New("a continuing job cannot have a start image")
 		}
 		if err := ContinueOverlapOK(job.Overlap, job.Frames, job.SourceFrames); err != nil {
 			return "", err
 		}
 		if job.TailPath == "" {
-			return "", fmt.Errorf("a continuing job needs the source's tail clip")
+			return "", errors.New("a continuing job needs the source's tail clip")
 		}
 	}
 
@@ -237,7 +238,7 @@ func continueFlags(args []string) (continueSettings, error) {
 	s := continueSettings{method: "euler"}
 	v, ok := argValue(args, "--steps")
 	if !ok {
-		return s, fmt.Errorf("its flags give no --steps")
+		return s, errors.New("its flags give no --steps")
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > 1000 {
@@ -246,7 +247,7 @@ func continueFlags(args []string) (continueSettings, error) {
 	s.steps = n
 	cfg, ok := argValue(args, "--cfg-scale")
 	if !ok {
-		return s, fmt.Errorf("its flags give no --cfg-scale; continuing needs --cfg-scale 1")
+		return s, errors.New("its flags give no --cfg-scale; continuing needs --cfg-scale 1")
 	}
 	if f, err := strconv.ParseFloat(cfg, 64); err != nil || f != 1 {
 		return s, fmt.Errorf("continuing needs --cfg-scale 1 (a distilled model), not %s", cfg)
@@ -335,7 +336,7 @@ func loaderOptions(opts []loaderOption) (string, error) {
 // valid UTF-8, which JSON would change.
 func dglText(s string) (string, error) {
 	if !utf8.ValidString(s) {
-		return "", fmt.Errorf("text is not valid UTF-8")
+		return "", errors.New("text is not valid UTF-8")
 	}
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

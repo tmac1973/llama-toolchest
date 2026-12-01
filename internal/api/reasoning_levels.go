@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -111,7 +112,7 @@ func (s *Server) readReasoningLevels(ctx context.Context, routerName string) (le
 		return nil, false, err
 	}
 	if props.Caps == nil {
-		return nil, false, fmt.Errorf("/props has no chat_template_caps")
+		return nil, false, errors.New("/props has no chat_template_caps")
 	}
 	raw, ok := props.Caps["reasoning_effort_levels"]
 	if !ok {

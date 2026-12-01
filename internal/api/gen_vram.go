@@ -1368,7 +1368,7 @@ func videoMeasureSize(r *http.Request, set generation.ModelSet) (generation.Vide
 	for i, name := range []string{"frames", "width", "height"} {
 		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue(name)))
 		if err != nil || n <= 0 {
-			return generation.VideoSize{}, errors.New("Choose a video size to measure: frames, width and height")
+			return generation.VideoSize{}, errors.New("choose a video size to measure: frames, width and height")
 		}
 		v[i] = n
 	}

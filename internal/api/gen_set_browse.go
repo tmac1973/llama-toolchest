@@ -184,7 +184,10 @@ func (s *Server) handleGenSetFormSize(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(w, `<small%s>%s</small>`, style, html.EscapeString(text))
 	}
-	r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		line("The form could not be read: "+err.Error(), true)
+		return
+	}
 	comps, err := formComponents(r)
 	if err != nil {
 		line(err.Error(), true)

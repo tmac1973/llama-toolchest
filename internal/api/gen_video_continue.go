@@ -241,7 +241,7 @@ func (s *Server) runVideoContinue(ctx context.Context, id string, inst generatio
 	if c.StartImage != "" {
 		data, err := base64.StdEncoding.DecodeString(c.StartImage)
 		if err != nil {
-			return res, fmt.Errorf("the start image is not valid base64")
+			return res, errors.New("the start image is not valid base64")
 		}
 		name := id + ".start" + startImageExt(data)
 		work = append(work, filepath.Join(in, name))

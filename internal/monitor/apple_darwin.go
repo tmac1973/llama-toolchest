@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -46,7 +47,7 @@ func readAppleGPU() (appleGPUStats, error) {
 	}
 	s, ok := parseIOAccelerator(string(out))
 	if !ok {
-		return s, fmt.Errorf("ioreg lists no GPU")
+		return s, errors.New("ioreg lists no GPU")
 	}
 	return s, nil
 }

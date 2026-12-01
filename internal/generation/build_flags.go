@@ -2,7 +2,7 @@ package generation
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -169,7 +169,7 @@ func runHelp(binary string) (string, error) {
 	help := string(out)
 	if !helpLists(help, "--steps") {
 		if err == nil {
-			err = fmt.Errorf("the output has no --steps option")
+			err = errors.New("the output has no --steps option")
 		}
 		return "", err
 	}
