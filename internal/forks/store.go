@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
@@ -32,10 +31,7 @@ type storeFile struct {
 // <data>/config/forks.json. Nothing is written until the first change,
 // so installs that never use forks gain no file.
 type Store struct {
-	path string
-
-	mu   sync.RWMutex
-	data storeFile
+	f *jsonstore.File[storeFile]
 }
 
 // StorePath returns where the store lives under a data directory.
@@ -45,16 +41,11 @@ func StorePath(dataDir string) string {
 
 // Load reads the store under dataDir. A missing file is an empty store.
 func Load(dataDir string) (*Store, error) {
-	s := &Store{path: StorePath(dataDir), data: storeFile{SchemaVersion: SchemaVersion}}
-	if err := jsonstore.Load(s.path, SchemaVersion, &s.data); err != nil {
+	f, err := jsonstore.Open(StorePath(dataDir), "fork store", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
+	if err != nil {
 		return nil, err
 	}
-	return s, nil
-}
-
-// saveLocked writes the store. Callers must hold mu for writing.
-func (s *Store) saveLocked() error {
-	return jsonstore.Save(s.path, "fork store", s.data)
+	return &Store{f: f}, nil
 }
 
 // Instances go in and out of the store as deep copies, so a caller
@@ -66,67 +57,54 @@ func (inst Instance) clone() Instance {
 	return inst
 }
 
+var (
+	// A model set has no slices, so a plain copy is a deep one.
+	setList = jsonstore.List[ModelSet]{
+		Name: "model set for", ID: func(m ModelSet) string { return m.ForkID },
+		Clone: func(m ModelSet) ModelSet { return m }, NotFound: ErrNotFound, Taken: ErrIDTaken,
+	}
+	instanceList = jsonstore.List[Instance]{
+		Name: "fork instance", ID: func(inst Instance) string { return inst.ID }, Clone: Instance.clone,
+		NotFound: ErrNotFound, Taken: ErrIDTaken,
+	}
+)
+
 // ModelSets returns a copy of all model sets.
-func (s *Store) ModelSets() []ModelSet {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return slices.Clone(s.data.ModelSets)
+func (s *Store) ModelSets() (out []ModelSet) {
+	s.f.View(func(d *storeFile) { out = setList.All(d.ModelSets) })
+	return out
 }
 
 // ModelSet returns the model set of a fork.
-func (s *Store) ModelSet(forkID string) (ModelSet, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if i := s.setIndexLocked(forkID); i >= 0 {
-		return s.data.ModelSets[i], nil
-	}
-	return ModelSet{}, fmt.Errorf("model set for %q: %w", forkID, ErrNotFound)
+func (s *Store) ModelSet(forkID string) (m ModelSet, err error) {
+	s.f.View(func(d *storeFile) { m, err = setList.Get(d.ModelSets, forkID) })
+	return m, err
 }
 
 // PutModelSet stores a fork's model set, replacing the one it had.
 func (s *Store) PutModelSet(m ModelSet) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if i := s.setIndexLocked(m.ForkID); i >= 0 {
-		s.data.ModelSets[i] = m
-	} else {
-		s.data.ModelSets = append(s.data.ModelSets, m)
-	}
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error {
+		setList.Put(&d.ModelSets, m)
+		return nil
+	})
 }
 
 // DeleteModelSet removes a fork's model set. The files are the caller's
 // to delete.
 func (s *Store) DeleteModelSet(forkID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.setIndexLocked(forkID)
-	if i < 0 {
-		return fmt.Errorf("model set for %q: %w", forkID, ErrNotFound)
-	}
-	s.data.ModelSets = slices.Delete(s.data.ModelSets, i, i+1)
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return setList.Delete(&d.ModelSets, forkID) })
 }
 
 // Instances returns a copy of all fork instances.
-func (s *Store) Instances() []Instance {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Instance, len(s.data.Instances))
-	for i, inst := range s.data.Instances {
-		out[i] = inst.clone()
-	}
+func (s *Store) Instances() (out []Instance) {
+	s.f.View(func(d *storeFile) { out = instanceList.All(d.Instances) })
 	return out
 }
 
 // Instance returns the instance with the given ID.
-func (s *Store) Instance(id string) (Instance, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if i := s.instIndexLocked(id); i >= 0 {
-		return s.data.Instances[i].clone(), nil
-	}
-	return Instance{}, fmt.Errorf("fork instance %q: %w", id, ErrNotFound)
+func (s *Store) Instance(id string) (inst Instance, err error) {
+	s.f.View(func(d *storeFile) { inst, err = instanceList.Get(d.Instances, id) })
+	return inst, err
 }
 
 // AddInstance stores a new instance. Its ID must be valid and not taken.
@@ -134,13 +112,7 @@ func (s *Store) AddInstance(inst Instance) error {
 	if err := validateInstance(inst); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.instIndexLocked(inst.ID) >= 0 {
-		return fmt.Errorf("fork instance %q: %w", inst.ID, ErrIDTaken)
-	}
-	s.data.Instances = append(s.data.Instances, inst.clone())
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Add(&d.Instances, inst) })
 }
 
 // UpdateInstance replaces the stored instance with the same ID.
@@ -148,34 +120,12 @@ func (s *Store) UpdateInstance(inst Instance) error {
 	if err := validateInstance(inst); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.instIndexLocked(inst.ID)
-	if i < 0 {
-		return fmt.Errorf("fork instance %q: %w", inst.ID, ErrNotFound)
-	}
-	s.data.Instances[i] = inst.clone()
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Replace(&d.Instances, inst) })
 }
 
 // DeleteInstance removes an instance.
 func (s *Store) DeleteInstance(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.instIndexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("fork instance %q: %w", id, ErrNotFound)
-	}
-	s.data.Instances = slices.Delete(s.data.Instances, i, i+1)
-	return s.saveLocked()
-}
-
-func (s *Store) setIndexLocked(forkID string) int {
-	return slices.IndexFunc(s.data.ModelSets, func(m ModelSet) bool { return m.ForkID == forkID })
-}
-
-func (s *Store) instIndexLocked(id string) int {
-	return slices.IndexFunc(s.data.Instances, func(inst Instance) bool { return inst.ID == id })
+	return s.f.Update(func(d *storeFile) error { return instanceList.Delete(&d.Instances, id) })
 }
 
 var (

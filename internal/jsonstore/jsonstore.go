@@ -1,6 +1,8 @@
-// Package jsonstore reads and writes the versioned JSON files of the
-// generation and fork stores: one object with a "schema_version" field,
-// written with mode 0600 because instances can carry environment values.
+// Package jsonstore keeps the versioned JSON files of the generation,
+// fork, endpoint and Radiance stores: one object with a "schema_version"
+// field, written with mode 0600 because items can hold environment
+// values and API keys. File holds a store's data with its lock, and List
+// does the ID-keyed work on one slice of it.
 package jsonstore
 
 import (
