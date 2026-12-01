@@ -408,13 +408,7 @@ func (s *Server) radiancePort(inst *radiance.Instance, raw string) error {
 		inst.Port = 0
 		return nil
 	}
-	used := s.instancePorts("", "")
-	for p, who := range used {
-		if who == inst.ID+" (Radiance)" {
-			delete(used, p)
-		}
-	}
-	if _, err := s.pickPort(raw, &inst.Port, used); err != nil {
+	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", inst.ID)); err != nil {
 		return conflictf("%s", capitalize(err.Error()))
 	}
 	return nil
@@ -550,7 +544,7 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
 		}
 	}
 	if inst.Port != 0 {
-		if who, ok := s.instancePorts("", "")[inst.Port]; ok && who != inst.ID+" (Radiance)" {
+		if who, ok := s.instancePorts("", "", inst.ID)[inst.Port]; ok {
 			return conflictf("Port %d is already used by %s.", inst.Port, who)
 		}
 	}

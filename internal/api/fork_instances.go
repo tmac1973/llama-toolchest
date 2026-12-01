@@ -127,9 +127,11 @@ func (s *Server) forkNameTaken(id string) error {
 	return nil
 }
 
-// instancePorts maps each port a generation or fork instance holds to
-// the instance, leaving out the instance being saved.
-func (s *Server) instancePorts(skipGen, skipFork string) map[int]string {
+// instancePorts maps each port a generation, fork or Radiance instance
+// holds to a label for messages, leaving out the instance being saved:
+// skipGen, skipFork or skipRadiance ("" for the other kinds). Callers
+// leave an instance out by its ID here, never by comparing labels.
+func (s *Server) instancePorts(skipGen, skipFork, skipRadiance string) map[int]string {
 	used := map[int]string{}
 	if s.gen != nil {
 		for _, inst := range s.gen.Instances() {
@@ -148,7 +150,7 @@ func (s *Server) instancePorts(skipGen, skipFork string) map[int]string {
 	// A Radiance instance has a port only on a host install.
 	if s.radiance != nil {
 		for _, inst := range s.radiance.Instances() {
-			if inst.Port != 0 {
+			if inst.Port != 0 && inst.ID != skipRadiance {
 				used[inst.Port] = inst.ID + " (Radiance)"
 			}
 		}
@@ -169,7 +171,7 @@ func (s *Server) forkPortFromForm(r *http.Request, inst *forks.Instance) (int, e
 // instance's own port is always kept, also when the range changed so that
 // it is now outside. On an error it returns the HTTP status to send.
 func (s *Server) portFromForm(r *http.Request, port *int, skipGen, skipFork string) (int, error) {
-	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork))
+	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork, ""))
 }
 
 // pickPort is portFromForm with the asked-for port raw ("" for any) and
