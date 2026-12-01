@@ -33,7 +33,11 @@ class El {
   addEventListener(t,f){ (this.listeners[t]=this.listeners[t]||[]).push(f); }
   // dispatch calls the listeners for type with ev (default: an event with
   // only a type and a target).
-  dispatch(type, ev){ ev=ev||{type, target:this}; (this.listeners[type]||[]).forEach(f=>f(ev)); }
+  dispatch(type, ev){ ev=ev||{type, target:this}; (this.listeners[type]||[]).forEach(f=>f.call(this, ev)); }
+  // innerHTML keeps the markup as text; setting it drops the children, as
+  // a browser replaces them.
+  get innerHTML(){ return this._html || ''; }
+  set innerHTML(h){ this.children.forEach(c=>{ c.parent=null; }); this.children=[]; this._html=String(h); }
   click(){ this.dispatch('click'); }
   select(){}
   // Layout: the test sets rect; scrollIntoView records its options.
