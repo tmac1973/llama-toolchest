@@ -77,9 +77,9 @@ channel, not when `followLogs` has handled it).
 ### Logging
 - The full sd-server response body (up to 1 MiB) is logged at Error — `internal/api/gen_dgl.go:246`
 - An unredacted `*url.Error` from a request with a token can carry a presigned URL (the caller drops it today) — `internal/modelsource/remote.go:106`
-- git clone output for project and patch-set repos reaches the build log without redaction — `internal/builder/builder.go:1135`, `internal/builder/patchset.go:170`
+- git clone output for project and patch-set repos reaches the build log without redaction — `internal/builder/builder.go:1135`, `internal/builder/patchset.go:170` *(checked 2026-12-01, no change: every repo toolchest clones is a URL fixed in the code (llama.cpp, stable-diffusion.cpp, acestep.cpp, the curated forks and patch sets), so the output cannot hold a token.)*
 - The router start failure is logged at Info; it should be Warn — `internal/api/jobs_env.go:265`
-- `ListModels` failures are logged at Debug, so a blank models panel shows no cause — `internal/api/service.go:269`, `internal/api/service.go:326`
+- `ListModels` failures are logged at Debug, so a blank models panel shows no cause — `internal/api/service.go:269`, `internal/api/service.go:326` *(checked 2026-12-01, left at Debug with a comment: the Server page polls this every 5 s and it fails for a while on every router start, so Warn would fill the log with each start.)*
 - A failed autotune job cancel is logged at Debug — `internal/autotune/runner.go:231`
 
 ### Duplication

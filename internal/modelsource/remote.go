@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 // ErrProbeBudget is returned when reading a remote header would cost more
@@ -105,7 +107,9 @@ func (r *rangeReader) fetchAt(off int64) error {
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return err
+		// The URL can be a presigned CDN link; keep its signature out of
+		// any message this error reaches.
+		return redact.Error(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {

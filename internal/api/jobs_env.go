@@ -262,7 +262,7 @@ func (e *jobEnv) waitForStartingRouter(ctx context.Context) error {
 			"Wait until the Server page shows it running, then run this again", routerStartingWait)
 	}
 	if err != nil {
-		slog.Info("the starting router did not come up; the job starts its own", "error", err)
+		slog.Warn("the starting router did not come up; the job starts its own", "error", err)
 	}
 	return nil
 }

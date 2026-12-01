@@ -228,7 +228,7 @@ func (r *Runner) Cancel(id string) error {
 	if ok {
 		if st := runningStage(rec); st != nil && st.JobID != "" {
 			if err := r.deps.Jobs.Cancel(st.JobID); err != nil {
-				slog.Debug("cancel stage job", "job", st.JobID, "error", err)
+				slog.Warn("could not cancel the autotune stage's benchmark job", "job", st.JobID, "error", err)
 			}
 		}
 	}
