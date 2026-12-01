@@ -310,7 +310,7 @@ func TestJobRunsAgainstABaseProfile(t *testing.T) {
 	}
 	// The first request is the warm-up, which deliberately carries no
 	// sampling; the measured ones do.
-	bodies := router.completionBodies()
+	bodies := router.Bodies()
 	if len(bodies) < 2 {
 		t.Fatalf("recorded %d completion requests", len(bodies))
 	}
