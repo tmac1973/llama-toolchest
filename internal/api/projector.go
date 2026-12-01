@@ -175,8 +175,8 @@ func (s *Server) handleProjectorDownload(w http.ResponseWriter, r *http.Request)
 		reply("That projector is no longer offered. Close and open Configure again.", true)
 		return
 	}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 && file.Size > avail {
-		reply(fmt.Sprintf("Not enough disk space: the projector needs %s.", sizeText(file.Size)), true)
+	if err := s.checkDownloadSpace(file.Size); err != nil {
+		reply(err.Error(), true)
 		return
 	}
 

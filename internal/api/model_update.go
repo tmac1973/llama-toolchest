@@ -183,9 +183,8 @@ func (s *Server) handleModelUpdateApply(w http.ResponseWriter, r *http.Request) 
 	}
 	// The old files stay until each new one is complete, so the new ones
 	// need the room in full.
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 && need > avail {
-		u.fail(fmt.Sprintf("Not enough disk space: the update needs %.1f GiB and %.1f GiB is available, after keeping 2 GiB free and room for downloads in progress.",
-			models.BytesToGiB(need), models.BytesToGiB(avail)))
+	if err := s.checkDownloadSpace(need); err != nil {
+		u.fail(err.Error())
 		s.renderModelUpdate(w, id, u)
 		return
 	}

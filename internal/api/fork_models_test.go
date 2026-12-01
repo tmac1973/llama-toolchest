@@ -280,7 +280,7 @@ func TestForkModelDownloadNeedsSpace(t *testing.T) {
 	os.MkdirAll(filepath.Join(s.cfg.DataDir, "models"), 0o755)
 	rec := httptest.NewRecorder()
 	s.handleForkModelDownload(rec, withFork(htmxReq("POST", "/", nil), "avalon"))
-	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "Not enough free disk space") {
+	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "Not enough disk space") {
 		t.Errorf("download of a huge set = %d %s", rec.Code, rec.Body)
 	}
 }

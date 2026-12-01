@@ -107,7 +107,7 @@ func TestGenSetFormSize(t *testing.T) {
 		t.Errorf("one link: %q", got)
 	}
 	if got := size(url.Values{"slot_upscaler": {"https://huggingface.co/org/big/blob/main/huge.safetensors"}}); s.downloader.AvailableForDownload() >= 0 &&
-		(!strings.Contains(got, "GB is free in the models folder") || !strings.Contains(got, "del-color")) {
+		(!strings.Contains(got, "Not enough disk space") || !strings.Contains(got, "del-color")) {
 		t.Errorf("too big: %q", got)
 	}
 	if got := size(url.Values{"slot_upscaler": {"https://huggingface.co/org/up/blob/main/nope.pth"}}); !strings.Contains(got, "nope.pth is not in org/up") {

@@ -613,7 +613,7 @@ func (s *Server) setFromForm(r *http.Request, existing *generation.ModelSet) (ge
 	if err != nil {
 		return bad(err)
 	}
-	if err := s.checkDownloadSpace(comps); err != nil {
+	if err := s.checkDownloadSpace(downloadBytes(comps)); err != nil {
 		return generation.ModelSet{}, http.StatusInsufficientStorage, err
 	}
 	for _, c := range comps {

@@ -245,9 +245,8 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 			missing += need
 		}
 	}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 && avail < missing {
-		http.Error(w, fmt.Sprintf("Not enough free disk space: %.1f GB needed, %.1f GB free.",
-			float64(missing)/1e9, float64(avail)/1e9), http.StatusInsufficientStorage)
+	if err := s.checkDownloadSpace(missing); err != nil {
+		http.Error(w, err.Error(), http.StatusInsufficientStorage)
 		return
 	}
 	for _, g := range todo {

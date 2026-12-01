@@ -192,9 +192,8 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 			missing += f.Size
 		}
 	}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 && avail < missing {
-		return conflictf("Not enough free disk space: %.1f GiB needed, %.1f GiB free.",
-			models.BytesToGiB(missing), models.BytesToGiB(avail))
+	if err := s.checkDownloadSpace(missing); err != nil {
+		return &radianceConflict{msg: err.Error()}
 	}
 	for i, f := range files {
 		dest := huggingface.FilePath(root, t.Repo, f.Path)

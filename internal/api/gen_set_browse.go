@@ -203,7 +203,7 @@ func (s *Server) handleGenSetFormSize(w http.ResponseWriter, r *http.Request) {
 		line("Download: nothing. The linked files are already in the models folder.", false)
 		return
 	}
-	if err := s.checkDownloadSpace(comps); err != nil {
+	if err := s.checkDownloadSpace(downloadBytes(comps)); err != nil {
 		line(err.Error(), true)
 		return
 	}
