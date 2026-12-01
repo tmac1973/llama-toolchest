@@ -580,14 +580,7 @@ func (s *Server) forkVRAM(out map[int]*genVRAM, exclude string) {
 		}
 		using /= len(gpus)
 		for _, gpu := range gpus {
-			v := out[gpu]
-			if v == nil {
-				v = &genVRAM{}
-				out[gpu] = v
-			}
-			v.Using += using
-			v.Reserved += max(s.gpuTotalMiB(gpu), using)
-			v.Names = append(v.Names, inst.ID+" (fork, whole GPU)")
+			s.reserveWholeGPU(out, gpu, using, wholeGPUName(inst.ID, "fork"))
 		}
 	}
 }
