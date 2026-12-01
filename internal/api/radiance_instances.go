@@ -454,7 +454,7 @@ func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 // radianceProbeEndpoint is an instance as the prober sees it, keyed
 // "radiance:<id>" so it never meets an endpoint's ID.
 func radianceProbeEndpoint(inst radiance.Instance, baseURL string) endpoints.Endpoint {
-	ep := endpoints.Endpoint{ID: "radiance:" + inst.ID, BaseURL: baseURL, APIKey: inst.APIKey}
+	ep := endpoints.Endpoint{ID: radianceKey(inst.ID), BaseURL: baseURL, APIKey: inst.APIKey}
 	for _, m := range inst.Models {
 		ep.Models = append(ep.Models, m.Name)
 	}
@@ -536,7 +536,7 @@ func (s *Server) handleRadianceInstances(w http.ResponseWriter, r *http.Request)
 // things already use, GPUs that exist, and a free port.
 func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
 	for _, m := range inst.Models {
-		if what := s.modelNameOwner(m.Name, "radiance:"+inst.ID); what != "" {
+		if what := s.modelNameOwner(m.Name, radianceKey(inst.ID)); what != "" {
 			return conflictf("The model name %q is already %s. Use another name.", m.Name, what)
 		}
 	}
@@ -635,7 +635,7 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 		writeRadianceError(w, r, err)
 		return
 	}
-	s.endpointProber.Forget("radiance:" + inst.ID)
+	s.endpointProber.Forget(radianceKey(inst.ID))
 	respondJSON(w, s.radianceInstanceView(inst))
 }
 
@@ -657,7 +657,7 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	if err := os.RemoveAll(radiance.ConfigDir(s.cfgCopy().DataDir, id)); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
-	s.endpointProber.Forget("radiance:" + id)
+	s.endpointProber.Forget(radianceKey(id))
 	if isHTMX(r) {
 		s.radianceChanged(w, r)
 		return

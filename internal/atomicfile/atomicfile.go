@@ -45,6 +45,11 @@ func WriteMode(path string, data []byte, perm os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// PartSuffix ends the name of a file that is still being written: a copy
+// here, or a download. The file is renamed without it when complete, so
+// a name with it never belongs to a finished file.
+const PartSuffix = ".part"
+
 // Copy copies src to dst through dst.part, synced and renamed into place,
 // so a copy cut short never looks like a finished file. The new file has
 // the default mode for os.Create.
@@ -54,7 +59,7 @@ func Copy(src, dst string) (err error) {
 		return err
 	}
 	defer in.Close()
-	part := dst + ".part"
+	part := dst + PartSuffix
 	out, err := os.Create(part)
 	if err != nil {
 		return err

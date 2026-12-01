@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -164,7 +165,7 @@ func radianceFileInPlace(p string, size int64) bool {
 	if err != nil || !info.Mode().IsRegular() || (size > 0 && info.Size() != size) {
 		return false
 	}
-	_, err = os.Stat(p + ".part")
+	_, err = os.Stat(p + atomicfile.PartSuffix)
 	return err != nil
 }
 
@@ -302,7 +303,7 @@ func radianceTargetOnDisk(p string, whole bool) bool {
 	}
 	partial := false
 	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".part") {
+		if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), atomicfile.PartSuffix) {
 			partial = true
 			return filepath.SkipAll
 		}
@@ -667,7 +668,7 @@ func (s *Server) handleRadianceModelDelete(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	os.Remove(p + ".part")
+	os.Remove(p + atomicfile.PartSuffix)
 	// The repo folder goes once nothing is left in it.
 	if dir := filepath.Dir(p); dir != root {
 		os.Remove(dir)

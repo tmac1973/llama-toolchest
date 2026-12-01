@@ -858,7 +858,7 @@ func (r *Registry) Delete(id string) error {
 	}
 	var errs []error
 	for _, shard := range shards {
-		for _, f := range []string{shard, shard + ".part"} { // .part: a partial download
+		for _, f := range []string{shard, shard + atomicfile.PartSuffix} { // .part: a partial download
 			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
@@ -1299,7 +1299,7 @@ func (r *Registry) OrphanParts() []OrphanPart {
 		if isAppModelsDir(walkRoot, path, info) {
 			return filepath.SkipDir
 		}
-		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".part") {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, atomicfile.PartSuffix) {
 			return nil
 		}
 		// Remap back under modelsDir so derived IDs match registry conventions.
@@ -1308,7 +1308,7 @@ func (r *Registry) OrphanParts() []OrphanPart {
 				path = filepath.Join(modelsDir, rel)
 			}
 		}
-		finalPath := strings.TrimSuffix(path, ".part")
+		finalPath := strings.TrimSuffix(path, atomicfile.PartSuffix)
 		if registered[finalPath] {
 			return nil // belongs to a registered (incomplete) model
 		}
@@ -1349,7 +1349,7 @@ func (r *Registry) OrphanParts() []OrphanPart {
 		for _, sh := range g.set {
 			if info, err := os.Stat(sh); err == nil {
 				bytes += info.Size()
-			} else if pinfo, perr := os.Stat(sh + ".part"); perr == nil {
+			} else if pinfo, perr := os.Stat(sh + atomicfile.PartSuffix); perr == nil {
 				bytes += pinfo.Size()
 			}
 		}
@@ -1446,7 +1446,7 @@ func (r *Registry) ScanModels() int {
 			return nil
 		}
 		// Skip .part files (incomplete downloads)
-		if strings.HasSuffix(path, ".part") {
+		if strings.HasSuffix(path, atomicfile.PartSuffix) {
 			return nil
 		}
 		// Skip if already registered
