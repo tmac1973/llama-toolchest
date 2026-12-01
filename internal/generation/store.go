@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
@@ -34,10 +33,7 @@ type storeFile struct {
 // <data>/config/generation.json. Nothing is written until the first change,
 // so installs that never use generation backends gain no file.
 type Store struct {
-	path string
-
-	mu   sync.RWMutex
-	data storeFile
+	f *jsonstore.File[storeFile]
 }
 
 // StorePath returns where the store lives under a data directory.
@@ -47,14 +43,15 @@ func StorePath(dataDir string) string {
 
 // Load reads the store under dataDir. A missing file is an empty store.
 func Load(dataDir string) (*Store, error) {
-	s := &Store{path: StorePath(dataDir), data: storeFile{SchemaVersion: SchemaVersion}}
-	if err := jsonstore.Load(s.path, SchemaVersion, &s.data); err != nil {
+	path := StorePath(dataDir)
+	data := storeFile{SchemaVersion: SchemaVersion}
+	if err := jsonstore.Load(path, SchemaVersion, &data); err != nil {
 		return nil, err
 	}
-	for i := range s.data.ModelSets {
-		capMaxFrames(&s.data.ModelSets[i])
+	for i := range data.ModelSets {
+		capMaxFrames(&data.ModelSets[i])
 	}
-	return s, nil
+	return &Store{f: jsonstore.New(path, "generation store", data)}, nil
 }
 
 // capMaxFrames lowers a catalog set's stored max frames to its catalog
@@ -70,11 +67,6 @@ func capMaxFrames(m *ModelSet) {
 	if e, ok := LookupCatalog(m.CatalogID); ok && e.MaxFrames > 0 && e.MaxFrames < m.MaxFrames {
 		m.MaxFrames = e.MaxFrames
 	}
-}
-
-// saveLocked writes the store. Callers must hold mu for writing.
-func (s *Store) saveLocked() error {
-	return jsonstore.Save(s.path, "generation store", s.data)
 }
 
 // Sets and instances go in and out of the store as deep copies: their
@@ -100,169 +92,111 @@ func (inst Instance) clone() Instance {
 	return inst
 }
 
-// ModelSets returns a copy of all model sets.
-func (s *Store) ModelSets() []ModelSet {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]ModelSet, len(s.data.ModelSets))
-	for i, m := range s.data.ModelSets {
-		out[i] = m.clone()
+var (
+	setList = jsonstore.List[ModelSet]{
+		Name: "model set", ID: func(m ModelSet) string { return m.ID }, Clone: ModelSet.clone,
+		NotFound: ErrNotFound, Taken: ErrIDTaken,
 	}
+	instanceList = jsonstore.List[Instance]{
+		Name: "instance", ID: func(inst Instance) string { return inst.ID }, Clone: Instance.clone,
+		NotFound: ErrNotFound, Taken: ErrIDTaken,
+	}
+)
+
+// ModelSets returns a copy of all model sets.
+func (s *Store) ModelSets() (out []ModelSet) {
+	s.f.View(func(d *storeFile) { out = setList.All(d.ModelSets) })
 	return out
 }
 
 // ModelSet returns the set with the given ID.
-func (s *Store) ModelSet(id string) (ModelSet, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, m := range s.data.ModelSets {
-		if m.ID == id {
-			return m.clone(), nil
-		}
-	}
-	return ModelSet{}, fmt.Errorf("model set %q: %w", id, ErrNotFound)
+func (s *Store) ModelSet(id string) (m ModelSet, err error) {
+	s.f.View(func(d *storeFile) { m, err = setList.Get(d.ModelSets, id) })
+	return m, err
 }
 
 // AddModelSet stores a new set. Its ID must not be taken.
 func (s *Store) AddModelSet(m ModelSet) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.setIndexLocked(m.ID) >= 0 {
-		return fmt.Errorf("model set %q: %w", m.ID, ErrIDTaken)
-	}
-	s.data.ModelSets = append(s.data.ModelSets, m.clone())
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return setList.Add(&d.ModelSets, m) })
 }
 
 // UpdateModelSet replaces the stored set with the same ID.
 func (s *Store) UpdateModelSet(m ModelSet) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.setIndexLocked(m.ID)
-	if i < 0 {
-		return fmt.Errorf("model set %q: %w", m.ID, ErrNotFound)
-	}
-	s.data.ModelSets[i] = m.clone()
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return setList.Replace(&d.ModelSets, m) })
 }
 
 // DeleteModelSet removes a set. It is refused while an instance uses it.
 func (s *Store) DeleteModelSet(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.setIndexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("model set %q: %w", id, ErrNotFound)
-	}
-	for _, inst := range s.data.Instances {
-		if inst.ModelSetID == id {
-			return fmt.Errorf("model set %q is used by instance %q: %w", id, inst.ID, ErrInUse)
+	return s.f.Update(func(d *storeFile) error {
+		if setList.Index(d.ModelSets, id) < 0 {
+			return setList.NotFoundErr(id)
 		}
-	}
-	s.data.ModelSets = slices.Delete(s.data.ModelSets, i, i+1)
-	return s.saveLocked()
+		for _, inst := range d.Instances {
+			if inst.ModelSetID == id {
+				return fmt.Errorf("model set %q is used by instance %q: %w", id, inst.ID, ErrInUse)
+			}
+		}
+		return setList.Delete(&d.ModelSets, id)
+	})
 }
 
 // Instances returns a copy of all instances.
-func (s *Store) Instances() []Instance {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Instance, len(s.data.Instances))
-	for i, inst := range s.data.Instances {
-		out[i] = inst.clone()
-	}
+func (s *Store) Instances() (out []Instance) {
+	s.f.View(func(d *storeFile) { out = instanceList.All(d.Instances) })
 	return out
 }
 
 // Instance returns the instance with the given ID.
-func (s *Store) Instance(id string) (Instance, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, inst := range s.data.Instances {
-		if inst.ID == id {
-			return inst.clone(), nil
-		}
-	}
-	return Instance{}, fmt.Errorf("instance %q: %w", id, ErrNotFound)
+func (s *Store) Instance(id string) (inst Instance, err error) {
+	s.f.View(func(d *storeFile) { inst, err = instanceList.Get(d.Instances, id) })
+	return inst, err
 }
 
 // AddInstance stores a new instance. Its ID must not be taken and its
 // model set must exist.
 func (s *Store) AddInstance(inst Instance) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.instIndexLocked(inst.ID) >= 0 {
-		return fmt.Errorf("instance %q: %w", inst.ID, ErrIDTaken)
-	}
-	if s.setIndexLocked(inst.ModelSetID) < 0 {
-		return fmt.Errorf("model set %q: %w", inst.ModelSetID, ErrNotFound)
-	}
-	s.data.Instances = append(s.data.Instances, inst.clone())
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error {
+		if instanceList.Index(d.Instances, inst.ID) >= 0 {
+			return instanceList.TakenErr(inst.ID)
+		}
+		if setList.Index(d.ModelSets, inst.ModelSetID) < 0 {
+			return setList.NotFoundErr(inst.ModelSetID)
+		}
+		return instanceList.Add(&d.Instances, inst)
+	})
 }
 
 // UpdateInstance replaces the stored instance with the same ID.
 func (s *Store) UpdateInstance(inst Instance) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.instIndexLocked(inst.ID)
-	if i < 0 {
-		return fmt.Errorf("instance %q: %w", inst.ID, ErrNotFound)
-	}
-	s.data.Instances[i] = inst.clone()
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Replace(&d.Instances, inst) })
 }
 
 // EditInstance changes the stored instance with this ID through fn, in one
 // step, so that a change made meanwhile elsewhere is not overwritten.
 func (s *Store) EditInstance(id string, fn func(*Instance)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.instIndexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("instance %q: %w", id, ErrNotFound)
-	}
-	inst := s.data.Instances[i].clone()
-	fn(&inst)
-	s.data.Instances[i] = inst
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Edit(&d.Instances, id, fn) })
 }
 
 // DeleteInstance removes an instance.
 func (s *Store) DeleteInstance(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.instIndexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("instance %q: %w", id, ErrNotFound)
-	}
-	s.data.Instances = slices.Delete(s.data.Instances, i, i+1)
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Delete(&d.Instances, id) })
 }
 
 // AssignPort returns the lowest port in [start, start+count) that no
 // instance uses.
 func (s *Store) AssignPort(start, count int) (int, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	used := make(map[int]bool, len(s.data.Instances))
-	for _, inst := range s.data.Instances {
-		used[inst.Port] = true
-	}
+	used := map[int]bool{}
+	s.f.View(func(d *storeFile) {
+		for _, inst := range d.Instances {
+			used[inst.Port] = true
+		}
+	})
 	for p := start; p < start+count; p++ {
 		if !used[p] {
 			return p, nil
 		}
 	}
 	return 0, fmt.Errorf("%d–%d: %w", start, start+count-1, ErrNoPort)
-}
-
-func (s *Store) setIndexLocked(id string) int {
-	return slices.IndexFunc(s.data.ModelSets, func(m ModelSet) bool { return m.ID == id })
-}
-
-func (s *Store) instIndexLocked(id string) int {
-	return slices.IndexFunc(s.data.Instances, func(i Instance) bool { return i.ID == id })
 }
 
 // ModelsDir returns where generation model files are downloaded: a

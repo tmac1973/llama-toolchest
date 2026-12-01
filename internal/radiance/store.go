@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
@@ -33,10 +32,12 @@ type storeFile struct {
 // 0600 because each instance holds its API key. Nothing is written until
 // the first change.
 type Store struct {
-	path string
+	f *jsonstore.File[storeFile]
+}
 
-	mu   sync.RWMutex
-	data storeFile
+var instanceList = jsonstore.List[Instance]{
+	Name: "Radiance instance", ID: func(inst Instance) string { return inst.ID }, Clone: Instance.clone,
+	NotFound: ErrNotFound, Taken: ErrIDTaken,
 }
 
 // StorePath returns where the store lives under a data directory.
@@ -46,53 +47,39 @@ func StorePath(dataDir string) string {
 
 // Load reads the store under dataDir. A missing file is an empty store.
 func Load(dataDir string) (*Store, error) {
-	s := &Store{path: StorePath(dataDir), data: storeFile{SchemaVersion: SchemaVersion}}
-	if err := jsonstore.Load(s.path, SchemaVersion, &s.data); err != nil {
+	f, err := jsonstore.Open(StorePath(dataDir), "Radiance store", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
+	if err != nil {
 		return nil, err
 	}
-	return s, nil
-}
-
-func (s *Store) saveLocked() error {
-	return jsonstore.Save(s.path, "Radiance store", s.data)
+	return &Store{f: f}, nil
 }
 
 // Instances returns a copy of all instances.
-func (s *Store) Instances() []Instance {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Instance, len(s.data.Instances))
-	for i, inst := range s.data.Instances {
-		out[i] = inst.clone()
-	}
+func (s *Store) Instances() (out []Instance) {
+	s.f.View(func(d *storeFile) { out = instanceList.All(d.Instances) })
 	return out
 }
 
 // Instance returns the instance with the given ID.
-func (s *Store) Instance(id string) (Instance, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if i := s.indexLocked(id); i >= 0 {
-		return s.data.Instances[i].clone(), nil
-	}
-	return Instance{}, fmt.Errorf("Radiance instance %q: %w", id, ErrNotFound)
+func (s *Store) Instance(id string) (inst Instance, err error) {
+	s.f.View(func(d *storeFile) { inst, err = instanceList.Get(d.Instances, id) })
+	return inst, err
 }
 
 // ModelOwner returns the instance that serves the model name.
-func (s *Store) ModelOwner(name string) (Instance, bool) {
+func (s *Store) ModelOwner(name string) (owner Instance, ok bool) {
 	if name == "" {
 		return Instance{}, false
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, inst := range s.data.Instances {
-		for _, m := range inst.Models {
-			if m.Name == name {
-				return inst.clone(), true
+	s.f.View(func(d *storeFile) {
+		for _, inst := range d.Instances {
+			if slices.ContainsFunc(inst.Models, func(m ModelEntry) bool { return m.Name == name }) {
+				owner, ok = inst.clone(), true
+				return
 			}
 		}
-	}
-	return Instance{}, false
+	})
+	return owner, ok
 }
 
 // Add stores a new instance; its ID must be free. An empty APIKey gets a
@@ -104,62 +91,57 @@ func (s *Store) Add(inst Instance) (Instance, error) {
 	if err := validateInstance(inst); err != nil {
 		return Instance{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.indexLocked(inst.ID) >= 0 {
-		return Instance{}, fmt.Errorf("Radiance instance %q: %w", inst.ID, ErrIDTaken)
-	}
-	if err := s.nameClashLocked(inst); err != nil {
+	err := s.f.Update(func(d *storeFile) error {
+		if instanceList.Index(d.Instances, inst.ID) >= 0 {
+			return instanceList.TakenErr(inst.ID)
+		}
+		if err := nameClash(d.Instances, inst); err != nil {
+			return err
+		}
+		return instanceList.Add(&d.Instances, inst)
+	})
+	if err != nil {
 		return Instance{}, err
 	}
-	s.data.Instances = append(s.data.Instances, inst.clone())
-	return inst.clone(), s.saveLocked()
+	return inst.clone(), nil
 }
 
 // Update replaces the stored instance with the same ID. The stored API
 // key is kept when inst has none.
 func (s *Store) Update(inst Instance) (Instance, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(inst.ID)
-	if i < 0 {
-		return Instance{}, fmt.Errorf("Radiance instance %q: %w", inst.ID, ErrNotFound)
-	}
-	if inst.APIKey == "" {
-		inst.APIKey = s.data.Instances[i].APIKey
-	}
-	if err := validateInstance(inst); err != nil {
+	err := s.f.Update(func(d *storeFile) error {
+		i := instanceList.Index(d.Instances, inst.ID)
+		if i < 0 {
+			return instanceList.NotFoundErr(inst.ID)
+		}
+		if inst.APIKey == "" {
+			inst.APIKey = d.Instances[i].APIKey
+		}
+		if err := validateInstance(inst); err != nil {
+			return err
+		}
+		if err := nameClash(d.Instances, inst); err != nil {
+			return err
+		}
+		return instanceList.Replace(&d.Instances, inst)
+	})
+	if err != nil {
 		return Instance{}, err
 	}
-	if err := s.nameClashLocked(inst); err != nil {
-		return Instance{}, err
-	}
-	s.data.Instances[i] = inst.clone()
-	return inst.clone(), s.saveLocked()
+	return inst.clone(), nil
 }
 
 // Delete removes an instance. Its config folder is the caller's to
 // delete.
 func (s *Store) Delete(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("Radiance instance %q: %w", id, ErrNotFound)
-	}
-	s.data.Instances = slices.Delete(s.data.Instances, i, i+1)
-	return s.saveLocked()
+	return s.f.Update(func(d *storeFile) error { return instanceList.Delete(&d.Instances, id) })
 }
 
-func (s *Store) indexLocked(id string) int {
-	return slices.IndexFunc(s.data.Instances, func(inst Instance) bool { return inst.ID == id })
-}
-
-// nameClashLocked refuses a model name that another instance serves.
+// nameClash refuses a model name that another of the instances serves.
 // Clashes with router models, forks, generation instances and endpoints
 // are the API's to check: the store does not know them.
-func (s *Store) nameClashLocked(inst Instance) error {
-	for _, other := range s.data.Instances {
+func nameClash(instances []Instance, inst Instance) error {
+	for _, other := range instances {
 		if other.ID == inst.ID {
 			continue
 		}

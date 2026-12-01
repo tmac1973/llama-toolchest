@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
@@ -62,10 +61,12 @@ type storeFile struct {
 // because an endpoint can hold an API key. Nothing is written until the
 // first change.
 type Store struct {
-	path string
+	f *jsonstore.File[storeFile]
+}
 
-	mu   sync.RWMutex
-	data storeFile
+var endpointList = jsonstore.List[Endpoint]{
+	Name: "endpoint", ID: func(e Endpoint) string { return e.ID }, Clone: Endpoint.clone,
+	NotFound: ErrNotFound, Taken: ErrIDTaken,
 }
 
 // StorePath returns where the store lives under a data directory.
@@ -75,47 +76,36 @@ func StorePath(dataDir string) string {
 
 // Load reads the store under dataDir. A missing file is an empty store.
 func Load(dataDir string) (*Store, error) {
-	s := &Store{path: StorePath(dataDir), data: storeFile{SchemaVersion: SchemaVersion}}
-	if err := jsonstore.Load(s.path, SchemaVersion, &s.data); err != nil {
+	f, err := jsonstore.Open(StorePath(dataDir), "endpoint store", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
+	if err != nil {
 		return nil, err
 	}
-	return s, nil
+	return &Store{f: f}, nil
 }
 
 // List returns a copy of all endpoints.
-func (s *Store) List() []Endpoint {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]Endpoint, len(s.data.Endpoints))
-	for i, e := range s.data.Endpoints {
-		out[i] = e.clone()
-	}
+func (s *Store) List() (out []Endpoint) {
+	s.f.View(func(d *storeFile) { out = endpointList.All(d.Endpoints) })
 	return out
 }
 
 // Get returns the endpoint with the given ID.
-func (s *Store) Get(id string) (Endpoint, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if i := s.indexLocked(id); i >= 0 {
-		return s.data.Endpoints[i].clone(), nil
-	}
-	return Endpoint{}, fmt.Errorf("endpoint %q: %w", id, ErrNotFound)
+func (s *Store) Get(id string) (e Endpoint, err error) {
+	s.f.View(func(d *storeFile) { e, err = endpointList.Get(d.Endpoints, id) })
+	return e, err
 }
 
 // ForModel returns the enabled endpoint that serves model.
-func (s *Store) ForModel(model string) (Endpoint, bool) {
+func (s *Store) ForModel(model string) (e Endpoint, ok bool) {
 	if model == "" {
 		return Endpoint{}, false
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, e := range s.data.Endpoints {
-		if e.Serves(model) {
-			return e.clone(), true
+	s.f.View(func(d *storeFile) {
+		if i := slices.IndexFunc(d.Endpoints, func(e Endpoint) bool { return e.Serves(model) }); i >= 0 {
+			e, ok = d.Endpoints[i].clone(), true
 		}
-	}
-	return Endpoint{}, false
+	})
+	return e, ok
 }
 
 // Put stores e, normalized. With replacing set it replaces the endpoint
@@ -126,31 +116,27 @@ func (s *Store) Put(e Endpoint, replacing bool) (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(e.ID)
-	switch {
-	case replacing && i < 0:
-		return Endpoint{}, fmt.Errorf("endpoint %q: %w", e.ID, ErrNotFound)
-	case !replacing && i >= 0:
-		return Endpoint{}, fmt.Errorf("endpoint %q: %w", e.ID, ErrIDTaken)
-	}
-	for _, other := range s.data.Endpoints {
-		if other.ID == e.ID {
-			continue
+	err = s.f.Update(func(d *storeFile) error {
+		switch i := endpointList.Index(d.Endpoints, e.ID); {
+		case replacing && i < 0:
+			return endpointList.NotFoundErr(e.ID)
+		case !replacing && i >= 0:
+			return endpointList.TakenErr(e.ID)
 		}
-		for _, m := range e.Models {
-			if slices.Contains(other.Models, m) {
-				return Endpoint{}, fmt.Errorf("model name %q already goes to endpoint %q", m, other.ID)
+		for _, other := range d.Endpoints {
+			if other.ID == e.ID {
+				continue
+			}
+			for _, m := range e.Models {
+				if slices.Contains(other.Models, m) {
+					return fmt.Errorf("model name %q already goes to endpoint %q", m, other.ID)
+				}
 			}
 		}
-	}
-	if i >= 0 {
-		s.data.Endpoints[i] = e.clone()
-	} else {
-		s.data.Endpoints = append(s.data.Endpoints, e.clone())
-	}
-	if err := jsonstore.Save(s.path, "endpoint store", s.data); err != nil {
+		endpointList.Put(&d.Endpoints, e)
+		return nil
+	})
+	if err != nil {
 		return Endpoint{}, err
 	}
 	return e, nil
@@ -158,18 +144,7 @@ func (s *Store) Put(e Endpoint, replacing bool) (Endpoint, error) {
 
 // Delete removes an endpoint.
 func (s *Store) Delete(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(id)
-	if i < 0 {
-		return fmt.Errorf("endpoint %q: %w", id, ErrNotFound)
-	}
-	s.data.Endpoints = slices.Delete(s.data.Endpoints, i, i+1)
-	return jsonstore.Save(s.path, "endpoint store", s.data)
-}
-
-func (s *Store) indexLocked(id string) int {
-	return slices.IndexFunc(s.data.Endpoints, func(e Endpoint) bool { return e.ID == id })
+	return s.f.Update(func(d *storeFile) error { return endpointList.Delete(&d.Endpoints, id) })
 }
 
 var (
