@@ -66,17 +66,19 @@ class El {
     }
     // #id
     if(sel.startsWith('#')) return this.id===sel.slice(1) || this.getAttribute('id')===sel.slice(1);
-    // Parse: optional tag, optional .class, optional [attr] / [attr="v"]
-    const m=sel.match(/^([\w-]+)?(?:\.([\w-]+))?(?:\[([^=\]]+)(?:="?([^"\]]*)"?)?\])?$/);
+    // Parse: optional tag, optional .class, then any number of [attr] /
+    // [attr="v"]
+    const m=sel.match(/^([\w-]+)?(?:\.([\w-]+))?((?:\[[^\]]+\])*)$/);
     if(!m) throw new Error('harness cannot parse selector: '+sel);
-    const [,tag,cls,attr,val]=m;
+    const [,tag,cls,attrText]=m;
     if(tag && this.tag!==tag) return false;
     if(cls && !(' '+this.className+' ').includes(' '+cls+' ')) return false;
-    if(attr){
+    const attrs=[...attrText.matchAll(/\[([^=\]]+)(?:="?([^"\]]*)"?)?\]/g)];
+    for(const [,attr,val] of attrs){
       const got=this.getAttribute(attr);
       if(val===undefined ? got===null : got!==val) return false;
     }
-    return !!(tag||cls||attr);
+    return !!(tag||cls||attrs.length);
   }
   walk(){ let out=[]; for(const c of this.children){ out.push(c); out=out.concat(c.walk()); } return out; }
   querySelectorAll(sel){ const r=this.walk().filter(n=>n.matches(sel)); r.forEach=Array.prototype.forEach.bind(r); return r; }
