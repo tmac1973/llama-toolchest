@@ -1,5 +1,62 @@
 # Changelog
 
+## [2.70.0](https://github.com/tmac1973/llama-toolchest/compare/v2.69.0...v2.70.0) (2026-12-01)
+
+
+### Features
+
+* **api:** advertise the continue capability for LTX-2.5 video instances ([#740](https://github.com/tmac1973/llama-toolchest/issues/740)) ([#747](https://github.com/tmac1973/llama-toolchest/issues/747)) ([a697ca2](https://github.com/tmac1973/llama-toolchest/commit/a697ca249890fa63eaa44da106bae6a02cffa336))
+* **api:** hold GPUs for and route requests to Radiance instances ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#770](https://github.com/tmac1973/llama-toolchest/issues/770)) ([79c5461](https://github.com/tmac1973/llama-toolchest/commit/79c5461c8a019fbf038b8b1cc5f3c9e7c37eb5be))
+* **api:** keep and continue LTX videos through the video job API ([#740](https://github.com/tmac1973/llama-toolchest/issues/740)) ([#745](https://github.com/tmac1973/llama-toolchest/issues/745)) ([36a032a](https://github.com/tmac1973/llama-toolchest/commit/36a032a9b07a5452b0d15272bed4a6d1965bf27e))
+* **api:** route image, multipart, video and realtime requests to Radiance and endpoints ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#778](https://github.com/tmac1973/llama-toolchest/issues/778)) ([a901e19](https://github.com/tmac1973/llama-toolchest/commit/a901e19c986ada8ea540e2cd185c5646910e3051))
+* **api:** route model names to external OpenAI-compatible endpoints ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#758](https://github.com/tmac1973/llama-toolchest/issues/758)) ([15cdbac](https://github.com/tmac1973/llama-toolchest/commit/15cdbaca915519ed45485a17a6197db2c8c05281))
+* **containerapi:** add a Docker Engine API client for Docker and Podman ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#765](https://github.com/tmac1973/llama-toolchest/issues/765)) ([c74d6af](https://github.com/tmac1973/llama-toolchest/commit/c74d6af48aa05459015f0ce3dab6ed437c97cadf))
+* **generation:** add the DGL template for kept and continued LTX videos ([#740](https://github.com/tmac1973/llama-toolchest/issues/740)) ([#742](https://github.com/tmac1973/llama-toolchest/issues/742)) ([f32ca5b](https://github.com/tmac1973/llama-toolchest/commit/f32ca5b2b5260c5a10eadaad3bb463a82b48d40d))
+* **generation:** give continuable video instances their model folders ([#740](https://github.com/tmac1973/llama-toolchest/issues/740)) ([#743](https://github.com/tmac1973/llama-toolchest/issues/743)) ([f95164f](https://github.com/tmac1973/llama-toolchest/commit/f95164f67a15ef00cb8342049c0f4666f5e9325b))
+* **models:** default voice and language for speech models ([#755](https://github.com/tmac1973/llama-toolchest/issues/755)) ([#763](https://github.com/tmac1973/llama-toolchest/issues/763)) ([60172ac](https://github.com/tmac1973/llama-toolchest/commit/60172ac6497b162e3bba7f573076db76add9c3ba))
+* **models:** recognise DFlash2 draft heads ([#754](https://github.com/tmac1973/llama-toolchest/issues/754)) ([#762](https://github.com/tmac1973/llama-toolchest/issues/762)) ([b5a5d4b](https://github.com/tmac1973/llama-toolchest/commit/b5a5d4b56b9e44cfd7205a23cf0cacf3d3f583e0))
+* **monitor:** read AMD GPU unique IDs ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#764](https://github.com/tmac1973/llama-toolchest/issues/764)) ([6683140](https://github.com/tmac1973/llama-toolchest/commit/6683140280fbd2a62514d37a1ed3dfbc35a78652))
+* **radiance:** add the instance store, config writer and starter entries ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#768](https://github.com/tmac1973/llama-toolchest/issues/768)) ([80370eb](https://github.com/tmac1973/llama-toolchest/commit/80370eb953db536b9e230e9e29a292228f6c784f))
+* **radiance:** download Radiance models and starter files ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#772](https://github.com/tmac1973/llama-toolchest/issues/772)) ([73dc2bd](https://github.com/tmac1973/llama-toolchest/commit/73dc2bd1f9b8d6a4f79be15c90c5a2599c1f2d96))
+* **radiance:** enter context in K tokens and show how much fits ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#783](https://github.com/tmac1973/llama-toolchest/issues/783)) ([ac1a3ec](https://github.com/tmac1973/llama-toolchest/commit/ac1a3ec221f0aca6e9922add2fa22dbcb86addd0))
+* **radiance:** read the context that fits from a failed start, and list models in the table ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#785](https://github.com/tmac1973/llama-toolchest/issues/785)) ([694cb92](https://github.com/tmac1973/llama-toolchest/commit/694cb92e411da550bf0b8da9af19a2987535e516))
+* **radiance:** run Radiance instances on host installs ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#777](https://github.com/tmac1973/llama-toolchest/issues/777)) ([a0c3f2b](https://github.com/tmac1973/llama-toolchest/commit/a0c3f2b449ce364dac5a8f450bd7256c50777fde))
+* **radiance:** run, stop and adopt Radiance containers ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#769](https://github.com/tmac1973/llama-toolchest/issues/769)) ([ddf5820](https://github.com/tmac1973/llama-toolchest/commit/ddf582047ec6736ffe5c993226d1530fa385c6df))
+* **radiance:** unload idle router models on a Radiance instance's GPUs at start ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#776](https://github.com/tmac1973/llama-toolchest/issues/776)) ([6e7eeee](https://github.com/tmac1973/llama-toolchest/commit/6e7eeeee98b2775b4c34c30e95efd129bf3d98ce))
+* **server:** manage Radiance instances on the Server page ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#771](https://github.com/tmac1973/llama-toolchest/issues/771)) ([78ff499](https://github.com/tmac1973/llama-toolchest/commit/78ff499c0bb0fca2fcf1e94a1c6d67c722c5c611))
+* **settings:** add the Radiance (experimental) switch ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#761](https://github.com/tmac1973/llama-toolchest/issues/761)) ([39d2660](https://github.com/tmac1973/llama-toolchest/commit/39d2660eeed68be851a88585ed9aa090b1986c01))
+* **settings:** agent mode switch for the built-in Llama Chat ([#756](https://github.com/tmac1973/llama-toolchest/issues/756)) ([#766](https://github.com/tmac1973/llama-toolchest/issues/766)) ([151b57a](https://github.com/tmac1973/llama-toolchest/commit/151b57a62ca6e27d4bbfaed3343e634f0de7cb9f))
+* **setup:** offer container engine socket access for Radiance ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#767](https://github.com/tmac1973/llama-toolchest/issues/767)) ([d771324](https://github.com/tmac1973/llama-toolchest/commit/d77132465070c95c0ab3e0461092c8faf777361a))
+
+
+### Bug Fixes
+
+* **api:** refuse a fork instance name that anything else answers to ([#795](https://github.com/tmac1973/llama-toolchest/issues/795)) ([e232968](https://github.com/tmac1973/llama-toolchest/commit/e2329689232f5baeb360788acd7c18bd164f6730))
+* handle form errors and wrap errors the same way everywhere ([#808](https://github.com/tmac1973/llama-toolchest/issues/808)) ([8510735](https://github.com/tmac1973/llama-toolchest/commit/8510735b680e721cfae60b0603f92923c7498b01))
+* open damaged generation, fork, endpoint and Radiance stores read-only ([#799](https://github.com/tmac1973/llama-toolchest/issues/799)) ([7965f28](https://github.com/tmac1973/llama-toolchest/commit/7965f28b71888453f641f1c55f1b3fece6ac0dde))
+* **radiance:** check that Radiance is up with /v1/models, not /ping ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#773](https://github.com/tmac1973/llama-toolchest/issues/773)) ([6045990](https://github.com/tmac1973/llama-toolchest/commit/6045990a160edd56746662e77fb10bad14abab7e))
+* **radiance:** field test fixes: refusal wording, P2P line, model list JSON keys ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#774](https://github.com/tmac1973/llama-toolchest/issues/774)) ([4a92eed](https://github.com/tmac1973/llama-toolchest/commit/4a92eed5ccb7289a13e3b06aaf2eeeb52d574359))
+* **radiance:** keep the GPU in-use note on the GPU's line ([#782](https://github.com/tmac1973/llama-toolchest/issues/782)) ([34cead5](https://github.com/tmac1973/llama-toolchest/commit/34cead5f02a4f6a72322edcf54b09465320188a8))
+* **radiance:** wait for the last log lines before failing an exited instance ([#787](https://github.com/tmac1973/llama-toolchest/issues/787)) ([43e612d](https://github.com/tmac1973/llama-toolchest/commit/43e612decabf71c646d8a8a2f53e5e5942b0df93))
+* **setup:** check that the engine socket answers, not only that its file exists ([#746](https://github.com/tmac1973/llama-toolchest/issues/746)) ([#779](https://github.com/tmac1973/llama-toolchest/issues/779)) ([59c2984](https://github.com/tmac1973/llama-toolchest/commit/59c298430e883ee232e5bc04c01b7c4b77683515))
+* tidy the audit's logging findings ([#807](https://github.com/tmac1973/llama-toolchest/issues/807)) ([74c63be](https://github.com/tmac1973/llama-toolchest/commit/74c63be5c6415662176552bdb44380be327f6b9d))
+* **vram:** count one recurrent state on builds that replay drafts ([#752](https://github.com/tmac1973/llama-toolchest/issues/752)) ([#759](https://github.com/tmac1973/llama-toolchest/issues/759)) ([fb95f66](https://github.com/tmac1973/llama-toolchest/commit/fb95f66fa6626eb1727390c1bd17867d6015e572))
+* **web:** read error replies with errorMessageFrom and drop alert() ([#802](https://github.com/tmac1973/llama-toolchest/issues/802)) ([7ec9411](https://github.com/tmac1973/llama-toolchest/commit/7ec9411a825e160c929e993cd91acec560d3d50a))
+* **web:** tick every section again when another backup file is chosen ([#805](https://github.com/tmac1973/llama-toolchest/issues/805)) ([a2577d5](https://github.com/tmac1973/llama-toolchest/commit/a2577d5f0dd84c6c333ab5163b42bbaa97109e92))
+
+
+### Refactors
+
+* **api:** build random IDs and tokens with one randomHex helper ([#791](https://github.com/tmac1973/llama-toolchest/issues/791)) ([c6eecc0](https://github.com/tmac1973/llama-toolchest/commit/c6eecc04827ba77eef1d208454f0e28266021954))
+* **api:** check free disk space for downloads with one helper ([#792](https://github.com/tmac1973/llama-toolchest/issues/792)) ([b6f0642](https://github.com/tmac1973/llama-toolchest/commit/b6f0642f36c292f31022bfb6deb04ee8b56f082b))
+* **api:** leave a Radiance instance out of the port map by its ID ([#794](https://github.com/tmac1973/llama-toolchest/issues/794)) ([ab053b8](https://github.com/tmac1973/llama-toolchest/commit/ab053b8154abea421bfa59915cab103a4a215a2d))
+* **api:** one attachment header, BytesToGiB and one machine reading ([#809](https://github.com/tmac1973/llama-toolchest/issues/809)) ([3293165](https://github.com/tmac1973/llama-toolchest/commit/3293165e8aae45698cf46219d74c0c9a91d673b7))
+* **api:** share the whole-GPU reservation code of fork and Radiance instances ([#789](https://github.com/tmac1973/llama-toolchest/issues/789)) ([a10b14e](https://github.com/tmac1973/llama-toolchest/commit/a10b14eb351f0d36d7afcacd3eaf310adfdbf9c4))
+* build the four JSON stores on jsonstore.File and jsonstore.List ([#798](https://github.com/tmac1973/llama-toolchest/issues/798)) ([6530606](https://github.com/tmac1973/llama-toolchest/commit/65306065e96844d3b8c51a6437f1f4662a061c64))
+* name the .part suffix and the fork/radiance instance keys ([#793](https://github.com/tmac1973/llama-toolchest/issues/793)) ([5a7195c](https://github.com/tmac1973/llama-toolchest/commit/5a7195c7a0aae50cc15ebfaf2bad430b8c5d47d1))
+* **radiance:** send every request to an instance through Manager.Do ([#790](https://github.com/tmac1973/llama-toolchest/issues/790)) ([5528849](https://github.com/tmac1973/llama-toolchest/commit/5528849fb905bc6b5598a9c4a7f718249c9d6197))
+* share the locked map, the log stream and the checkpoint scan ([#796](https://github.com/tmac1973/llama-toolchest/issues/796)) ([445cf6b](https://github.com/tmac1973/llama-toolchest/commit/445cf6b9f987a60fbac6438fc68b8b99e95d5c9f))
+
 ## [2.69.0](https://github.com/tmac1973/llama-toolchest/compare/v2.68.0...v2.69.0) (2026-11-27)
 
 
