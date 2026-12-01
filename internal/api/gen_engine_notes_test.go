@@ -50,12 +50,13 @@ func TestGenInstanceCrashIsRecorded(t *testing.T) {
 	openTestNotes(t, s)
 	inst := generation.Instance{ID: "wan", Name: "Wan video", GPU: 2, Port: 8190}
 	// Waits for the health check before it fails, as a crash during a
-	// generation does.
+	// generation does. It exits 134, the status an abort gives, rather
+	// than sending itself SIGABRT, which leaves a core dump on the host.
 	startFakeGen(t, s, inst, generation.KindVideo, `sleep 0.5
 echo "[I] sampling completed --- video.cpp:1776"
 printf '  |===>   |  1/15\033[K\r[E] ggml: ggml_cuda_compute_forward: CONCAT failed --- ggml.cpp:1\n'
 echo "[E] ggml: CUDA error: an illegal memory access was encountered"
-kill -ABRT $$`)
+exit 134`)
 
 	testutil.Eventually(t, func() bool { return allNotes(s).Totals.Crashes == 1 }, "no crash recorded")
 	sum := allNotes(s)
