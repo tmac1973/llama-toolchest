@@ -26,9 +26,9 @@ channel, not when `followLogs` has handled it).
 ## Medium Priority
 
 ### Security
-- Outside `--secure`, `GET /api/backup?secrets=1` returns the HF token, the ModelScope token and the API key with no login, and compose publishes port 3000 on all interfaces by default. By design, but it is the easiest way for the secrets to leak — `internal/api/backup.go:23`, `docker-compose.cuda.yml:27`
-- The API key is on the llama-benchy command line, visible in `ps` and `/proc/<pid>/cmdline` — `internal/benchmark/benchy.go:104`
-- `cmd/agent` still accepts `-api-key`, which puts the key in argv and shell history — `cmd/agent/main.go:245`
+- Outside `--secure`, `GET /api/backup?secrets=1` returns the HF token, the ModelScope token and the API key with no login, and compose publishes port 3000 on all interfaces by default. By design, but it is the easiest way for the secrets to leak — `internal/api/backup.go:23`, `docker-compose.cuda.yml:27` *(decided 2026-12-01, left as is: the open `/api` is the documented default. Documented in #800: `docs/secure.md#who-can-reach-the-api` says who can download it and how `LLAMA_TOOLCHEST_BIND=127.0.0.1:` or `--secure` closes it.)*
+- The API key is on the llama-benchy command line, visible in `ps` and `/proc/<pid>/cmdline` — `internal/benchmark/benchy.go:104` *(checked 2026-12-01, no change: toolchest always passes the key `EMPTY`, because benchy talks to the router on 127.0.0.1 directly (`internal/benchmark/runner.go:229`). llama-benchy reads the key only from `--api-key`, so a real key could not move to the environment anyway.)*
+- `cmd/agent` still accepts `-api-key`, which puts the key in argv and shell history — `cmd/agent/main.go:245` *(decided 2026-12-01, left as is: `LLAMA_API_KEY` is already preferred and the flag's help warns about `ps` and shell history; the flag stays so old scripts keep working.)*
 
 ### Standards
 - The `r.ParseForm()` error is ignored — `internal/api/gen_set_browse.go:187`
@@ -60,8 +60,8 @@ channel, not when `followLogs` has handled it).
 ## Low Priority
 
 ### Security
-- Child processes inherit the whole parent environment, so secrets set for the service reach every child (note: #393 meant the service environment to reach llama-server) — `internal/process/supervisor.go:109`, `internal/api/jobs_env.go:99`, `internal/builder/builder.go:746`
-- The Radiance API key is a container environment variable, visible to `docker inspect` — `internal/radiance/spec.go:265`
+- Child processes inherit the whole parent environment, so secrets set for the service reach every child (note: #393 meant the service environment to reach llama-server) — `internal/process/supervisor.go:109`, `internal/api/jobs_env.go:99`, `internal/builder/builder.go:746` *(decided 2026-12-01, left as is: already decided in #393 (closed, won't fix). The service environment configures llama-server on purpose, and stripping secret-looking names would break downloads and build scripts that need them.)*
+- The Radiance API key is a container environment variable, visible to `docker inspect` — `internal/radiance/spec.go:265` *(decided 2026-12-01, left as is: whoever can run `docker inspect` controls the container engine, so they can also mount the data folder and read the key from `config/radiance.json`. The variable exposes nothing new. The instance's Radiance config holds only the variable's name.)*
 - Some environment variables are read directly instead of through the config layer (`LLAMA_API_KEY`, `ROCM_PATH`, socket path, `XDG_RUNTIME_DIR`) — `cmd/agent/main.go:268`, `internal/builder/detect.go:24`, `internal/containerapi/client.go:92`
 - `.gitignore` ignores `/data/` and `/models/` only at the repo root — `.gitignore:46`
 
