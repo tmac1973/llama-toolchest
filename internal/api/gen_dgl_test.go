@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // fakeDGL acts like sd-server's DGL job routes. By default it serves a job
@@ -43,6 +45,17 @@ type fakeDGL struct {
 	cancelable bool
 	cancelled  int
 	legacy     bool
+}
+
+// waitPolled waits until runDGLJob has polled the job once, so a cancel
+// after it reaches the poll loop and not the submit.
+func (f *fakeDGL) waitPolled(t *testing.T) {
+	t.Helper()
+	testutil.Eventually(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.requests > 0
+	}, "runDGLJob never polled the job")
 }
 
 // jobPrefix is where the fake serves a job's status and cancel routes.
@@ -235,7 +248,7 @@ func TestRunDGLJobStopsWaiting(t *testing.T) {
 		_, err := runDGLJob(ctx, f.srv.URL, "x", nil)
 		done <- err
 	}()
-	time.Sleep(30 * time.Millisecond)
+	f.waitPolled(t)
 	cancel()
 	select {
 	case err := <-done:
@@ -270,7 +283,7 @@ func TestRunDGLJobCancels(t *testing.T) {
 			_, err := runDGLJob(ctx, f.srv.URL, "x", nil)
 			done <- err
 		}()
-		time.Sleep(30 * time.Millisecond)
+		f.waitPolled(t)
 		cancel()
 		select {
 		case err := <-done:
@@ -309,7 +322,7 @@ func TestRunDGLJobCancelTimesOut(t *testing.T) {
 		_, err := runDGLJob(ctx, f.srv.URL, "x", nil)
 		done <- err
 	}()
-	time.Sleep(30 * time.Millisecond)
+	f.waitPolled(t)
 	cancel()
 	select {
 	case err := <-done:

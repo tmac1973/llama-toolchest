@@ -20,6 +20,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // radianceServer is a test server with Radiance on, two R9700s, a fake
@@ -75,14 +76,8 @@ func radianceAPI(s *Server, method, path, body string) *httptest.ResponseRecorde
 
 func waitRadianceState(t *testing.T, s *Server, id, want string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if s.radianceStatus(id).State == want {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("instance %s is %+v, want %s", id, s.radianceStatus(id), want)
+	testutil.EventuallyMsg(t, func() bool { return s.radianceStatus(id).State == want },
+		func() string { return fmt.Sprintf("instance %s is %+v, want %s", id, s.radianceStatus(id), want) })
 }
 
 // addAndStartRadiance adds "main" on GPU 0 through the API and waits
@@ -197,9 +192,7 @@ func TestRadianceStartingAnswers503(t *testing.T) {
 	}
 	radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
 	waitRadianceState(t, s, "main", process.StateStarting)
-	for deadline := time.Now().Add(3 * time.Second); s.radianceStatus("main").ContainerID == "" && time.Now().Before(deadline); {
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Eventually(t, func() bool { return s.radianceStatus("main").ContainerID != "" }, "no container for main")
 	rec := proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "30" || !strings.Contains(rec.Body.String(), "is loading") {
 		t.Errorf("starting: %d %v %s", rec.Code, rec.Header(), rec.Body)
@@ -335,13 +328,8 @@ func TestRadianceStartupAdoptsAndAutoStarts(t *testing.T) {
 	// Switching Radiance off stops them all.
 	s.cfg.RadianceEnabled = false
 	s.radianceSwitched(true, false)
-	deadline := time.Now().Add(3 * time.Second)
-	for eng.Containers() > 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if eng.Containers() != 0 {
-		t.Errorf("%d containers left after switching off", eng.Containers())
-	}
+	testutil.EventuallyMsg(t, func() bool { return eng.Containers() == 0 },
+		func() string { return fmt.Sprintf("%d containers left after switching off", eng.Containers()) })
 }
 
 // A start unloads the idle router models on the instance's GPUs, and

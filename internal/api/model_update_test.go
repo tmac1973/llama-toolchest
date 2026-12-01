@@ -18,6 +18,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 func sha256Hex(s string) string {
@@ -101,15 +102,12 @@ func (f *updateFixture) do(t *testing.T, method, path string) string {
 func (f *updateFixture) check(t *testing.T) string {
 	t.Helper()
 	f.do(t, http.MethodPost, "/update/check")
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if body := f.do(t, http.MethodGet, "/update"); !strings.Contains(body, `hx-trigger="every 1s"`) {
-			return body
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("check did not finish")
-	return ""
+	var body string
+	testutil.Eventually(t, func() bool {
+		body = f.do(t, http.MethodGet, "/update")
+		return !strings.Contains(body, `hx-trigger="every 1s"`)
+	}, "check did not finish")
+	return body
 }
 
 // The check finds the one changed file, and the update replaces only
