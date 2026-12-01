@@ -112,21 +112,6 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 	return 0, nil
 }
 
-// forkNameTaken reports why id cannot be a fork instance's name: it is
-// the name clients send, so it must not be a model the router or a
-// generation instance already answers to.
-func (s *Server) forkNameTaken(id string) error {
-	if m, err := s.registry.Get(id); err == nil && m != nil {
-		return fmt.Errorf("%q is already the name of a model", id)
-	}
-	if s.gen != nil {
-		if _, err := s.gen.Instance(id); err == nil {
-			return fmt.Errorf("%q is already the name of a generation instance", id)
-		}
-	}
-	return nil
-}
-
 // instancePorts maps each port a generation, fork or Radiance instance
 // holds to a label for messages, leaving out the instance being saved:
 // skipGen, skipFork or skipRadiance ("" for the other kinds). Callers
@@ -220,8 +205,10 @@ func (s *Server) handleForkAddInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst.ID = strings.TrimSpace(r.FormValue("id"))
-	if err := s.forkNameTaken(inst.ID); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+	// The ID is the model name clients send, so it must not be a name
+	// anything else already answers to.
+	if what := s.modelNameOwner(inst.ID, ""); what != "" {
+		http.Error(w, fmt.Sprintf("The name %q is already %s. Use another name.", inst.ID, what), http.StatusConflict)
 		return
 	}
 	if code, err := s.forkPortFromForm(r, &inst); err != nil {

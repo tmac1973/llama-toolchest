@@ -271,7 +271,8 @@ func (s *Server) endpointNameClash(name string) string {
 // model, the virtual default model, a fork instance, a generation
 // instance, an endpoint or a Radiance instance. "" when it is free.
 // self is what is being saved and is not counted: "endpoint" (all
-// endpoints) or "radiance:<id>" (that instance).
+// endpoints), "radiance:<id>" (that instance) or "" (nothing, for a new
+// fork instance).
 func (s *Server) modelNameOwner(name, self string) string {
 	cfg := s.cfgCopy()
 	if name == cfg.DefaultModelName() {
