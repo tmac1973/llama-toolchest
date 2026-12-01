@@ -57,6 +57,7 @@ func (s *Server) initRadiance(dataDir string) {
 		}
 	}
 	s.radianceMgr = radiance.NewManager(s.engine)
+	s.radianceMgr.SetFitHook(s.radianceFitFromLog)
 }
 
 // radianceEnabled reports whether Radiance is on and its store loaded.

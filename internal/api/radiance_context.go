@@ -139,6 +139,17 @@ func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 	}
 }
 
+// radianceFitFromLog keeps a fit read from an instance's log
+// (radiance.Manager's fit hook), for the instance as it ran.
+func (s *Server) radianceFitFromLog(inst radiance.Instance, model string, tokens int64) {
+	for _, m := range inst.Models {
+		if m.Name == model {
+			s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Tokens: tokens, Key: radianceFitKey(inst, m), Seen: time.Now()})
+			return
+		}
+	}
+}
+
 // parseKVMaxTokens picks radiance:kv_cache_max_tokens out of Prometheus
 // text, by the model_name label:
 //
@@ -209,7 +220,7 @@ func (s *Server) radianceContextWarnings(inst radiance.Instance) []string {
 		if fit == 0 || m.MaxModelLen == 0 || int64(m.MaxModelLen) <= fit {
 			continue
 		}
-		out = append(out, fmt.Sprintf("Model %s: a context of %sK is more than the %s its cache held at its last load, so longer prompts are refused. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
+		out = append(out, fmt.Sprintf("Model %s: a context of %sK is more than the %s that fits, as Radiance last reported it: the model does not start, or refuses longer prompts. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
 			m.Name, contextK(int64(m.MaxModelLen)), contextKShort(fit), contextKShort(fit)))
 	}
 	return out
