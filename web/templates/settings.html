@@ -138,10 +138,13 @@
         }
         boxes().forEach(function (b) { b.addEventListener('change', refreshSubmit); });
 
+        // Each new file starts from its own sections, all ticked: a
+        // section the last file lacked, or that was unticked for it, would
+        // otherwise stay unticked.
         function setSection(id, box, present, label) {
             document.getElementById(id).textContent = label;
             box.disabled = !present;
-            if (!present) box.checked = false;
+            box.checked = present;
         }
 
         fileInput.addEventListener('change', function () {
