@@ -48,13 +48,8 @@ func setupRadiance(t *testing.T, s *Server) (*radiancetest.FakeEngine, *fakeEndp
 	}
 	s.testGPUReadings = func() []monitor.GPUInfo { return gpus }
 	s.testHardware = &models.Hardware{GPUs: []models.GPUSpec{{Index: 0, VRAMTotalMiB: 32624}, {Index: 1, VRAMTotalMiB: 32624}}}
-	var err error
-	if s.radiance, err = radiance.Load(s.cfg.DataDir); err != nil {
-		t.Fatal(err)
-	}
-	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
-		t.Fatal(err)
-	}
+	s.radiance = radiance.Load(s.cfg.DataDir)
+	s.endpoints = endpoints.Load(s.cfg.DataDir)
 	eng := radiancetest.NewFakeEngine(s.cfg.DataDir)
 	s.engine = eng
 	fake := newFakeEndpoint(t)
@@ -142,7 +137,7 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 		t.Errorf("LLM on GPU 1: %v", err)
 	}
 	s.cfg.GenerationEnabled = true
-	s.gen, _ = generation.Load(s.cfg.DataDir)
+	s.gen = generation.Load(s.cfg.DataDir)
 	if err := s.genFitCheck(generation.Instance{ID: "flux", Name: "flux", GPU: 0}, 1024); err == nil {
 		t.Error("a generation instance fits on the Radiance GPU")
 	}

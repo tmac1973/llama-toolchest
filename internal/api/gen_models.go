@@ -59,11 +59,7 @@ func (s *Server) genStore(w http.ResponseWriter) *generation.Store {
 		return nil
 	}
 	if s.gen == nil {
-		msg := "generation store not loaded"
-		if s.genErr != nil {
-			msg = s.genErr.Error()
-		}
-		http.Error(w, msg, http.StatusInternalServerError)
+		http.Error(w, "generation store not loaded", http.StatusInternalServerError)
 		return nil
 	}
 	return s.gen

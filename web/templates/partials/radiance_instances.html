@@ -2,9 +2,10 @@
      radianceFormView, radianceSaveView and the warnings
      (internal/api/radiance_ui.go). The dialog's script is in server.html. */}}
 {{define "radiance_section"}}
-{{- if .StoreErr}}
-<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>The Radiance instances file could not be read: {{.StoreErr}} It is left as it is; fix or remove <code>config/radiance.json</code> in the data folder.</small></article>
-{{- else if .EngineErr}}
+{{- with .ReadOnly}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>&#9888; {{.}} Fix or remove <code>config/radiance.json</code> in the data folder, then restart llama-toolchest.</small></article>
+{{- end}}
+{{- if .EngineErr}}
 <article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);">
     <small>llama-toolchest cannot reach the container engine, so it cannot run Radiance containers. {{.EngineErr}}</small>
     {{- if .InContainer}}

@@ -20,10 +20,7 @@ func inkling() Instance {
 
 func TestStoreRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	if _, err := os.Stat(StorePath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("an empty store wrote a file")
 	}
@@ -48,10 +45,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("update: %v, key kept %v", err, got.APIKey == added.APIKey)
 	}
 
-	s2, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := Load(dir)
 	got, err := s2.Instance("rad0")
 	if err != nil || got.GPUs[0] != 1 || got.APIKey != added.APIKey || got.Models[0].MaxModelLen != 65536 {
 		t.Fatalf("reloaded = %+v, %v", got, err)
@@ -93,7 +87,7 @@ func TestStoreRoundTrip(t *testing.T) {
 // hand.
 func TestStoreJSONKeys(t *testing.T) {
 	dir := t.TempDir()
-	s, _ := Load(dir)
+	s := Load(dir)
 	inst := inkling()
 	inst.AllowIOURing, inst.AutoStart, inst.PrevImage = true, true, "stilldeadcode/radiance:2.4.0"
 	if _, err := s.Add(inst); err != nil {

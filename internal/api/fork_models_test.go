@@ -57,10 +57,7 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 
 	s := newTestServer(t)
 	s.cfg.ForksEnabled = true
-	store, err := forks.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := forks.Load(s.cfg.DataDir)
 	s.forks = store
 	fake := &forkFake{gets: map[string]int{}, revisions: map[string]bool{}}
 	sizes := map[string]int64{}

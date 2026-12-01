@@ -19,10 +19,7 @@ import (
 // deletes the files. Short conversations are not saved.
 func TestPromptCacheSavedAndRestored(t *testing.T) {
 	s, f, m := startFakeRouter(t)
-	store, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(s.cfg.DataDir)
 	s.gen = store
 	s.cfg.GenerationEnabled, s.cfg.GenEvict, s.cfg.GenKeepPromptCache = true, true, true
 	s.cfg.Eviction = config.EvictionToolchest
@@ -69,10 +66,7 @@ func TestPromptCacheSavedAndRestored(t *testing.T) {
 // compute2: the 27B came back between an unload and ace starting).
 func TestPromptCacheRestoredWhileCounted(t *testing.T) {
 	s, f, m := startFakeRouter(t)
-	store, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(s.cfg.DataDir)
 	s.gen = store
 	s.cfg.GenerationEnabled, s.cfg.GenEvict, s.cfg.GenKeepPromptCache = true, true, true
 	s.cfg.Eviction = config.EvictionToolchest
@@ -119,10 +113,7 @@ func TestPromptCacheRestoredWhileCounted(t *testing.T) {
 // and flux starting.
 func TestUnloadForGenSkipsAModelAlreadyOut(t *testing.T) {
 	s, f, m := startFakeRouter(t)
-	store, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(s.cfg.DataDir)
 	s.gen = store
 	s.cfg.GenerationEnabled, s.cfg.GenEvict, s.cfg.GenKeepPromptCache = true, true, true
 	s.cfg.Eviction = config.EvictionToolchest

@@ -40,10 +40,7 @@ func genServer(t *testing.T) *Server {
 	t.Helper()
 	s := newTestServer(t)
 	s.cfg.GenerationEnabled = true
-	store, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(s.cfg.DataDir)
 	s.gen = store
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write(append(slices.Clone(fakeGGUF), strings.TrimPrefix(r.URL.Path, "/")...))

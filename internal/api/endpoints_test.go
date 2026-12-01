@@ -79,10 +79,7 @@ func endpointServer(t *testing.T) (*Server, *fakeEndpoint) {
 	t.Helper()
 	s := newTestServer(t)
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
-	var err error
-	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
-		t.Fatal(err)
-	}
+	s.endpoints = endpoints.Load(s.cfg.DataDir)
 	fake := newFakeEndpoint(t)
 	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "rad", BaseURL: fake.srv.URL + "/v1", APIKey: "remote-key", Models: []string{"inkling", "minicpm"}}, false); err != nil {
 		t.Fatal(err)
@@ -286,7 +283,7 @@ func TestEndpointSaveForm(t *testing.T) {
 
 	// A name that belongs to something else is refused, and the form keeps
 	// what was typed.
-	s.forks, _ = forks.Load(s.cfg.DataDir)
+	s.forks = forks.Load(s.cfg.DataDir)
 	s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", GPU: 0, Port: 1})
 	for name, want := range map[string]string{"qwen-next": "a fork instance", "default": "the default model name"} {
 		rec = postEndpointForm(s, "/api/endpoints", url.Values{"id": {"new"}, "base_url": {"http://h:1"}, "models": {name}})

@@ -422,10 +422,7 @@ func TestToolchestModeIsNotReplacing(t *testing.T) {
 func withGen(t *testing.T, s *Server) {
 	t.Helper()
 	s.cfg.GenerationEnabled = true
-	store, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(s.cfg.DataDir)
 	s.gen = store
 	if err := store.AddModelSet(generation.ModelSet{ID: "ming-image", Name: "Ming-Image", Kind: generation.KindSD, Complete: true,
 		Components: []generation.Component{{Slot: "diffusion_model", Path: "/m/dit.gguf"}}}); err != nil {

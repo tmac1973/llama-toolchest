@@ -26,10 +26,7 @@ func instanceServer(t *testing.T) *Server {
 	s := newTestServer(t)
 	s.cfg.GenerationEnabled = true
 	dir := s.cfg.DataDir
-	store, err := generation.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := generation.Load(dir)
 	s.gen = store
 	if err := store.AddModelSet(generation.ModelSet{ID: "ming-image", Name: "Ming-Image", Kind: generation.KindSD, Complete: true,
 		Components: []generation.Component{{Slot: "diffusion_model", Path: "/m/dit.gguf"}}}); err != nil {
