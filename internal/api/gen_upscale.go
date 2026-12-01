@@ -13,9 +13,7 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -188,9 +186,7 @@ func (s *Server) runUpscaleDGL(ctx context.Context, inst generation.Instance, se
 	if err != nil {
 		return upscaleAnswer{}, err
 	}
-	var idb [8]byte
-	_, _ = rand.Read(idb[:])
-	name := "upscale-" + hex.EncodeToString(idb[:]) + ".png"
+	name := "upscale-" + randomHex(8) + ".png"
 	in, out := filepath.Join(inDir, name), filepath.Join(outDir, name)
 	defer removeFiles(in, out)
 	// The upscale op takes only RGB (#737); the alpha goes back on after.

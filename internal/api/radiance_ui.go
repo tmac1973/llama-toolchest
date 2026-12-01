@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -490,9 +488,7 @@ type radianceSaveJobs struct {
 }
 
 func (j *radianceSaveJobs) add(job *radianceSaveJob) string {
-	b := make([]byte, 8)
-	rand.Read(b)
-	token := hex.EncodeToString(b)
+	token := randomHex(8)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.jobs == nil {

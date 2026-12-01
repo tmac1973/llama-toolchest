@@ -6,8 +6,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -634,8 +632,4 @@ func jobStatusFilter(q string) ([]string, bool) {
 	return out, true
 }
 
-func newGenJobID() string {
-	var b [8]byte
-	rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
+func newGenJobID() string { return randomHex(8) }
