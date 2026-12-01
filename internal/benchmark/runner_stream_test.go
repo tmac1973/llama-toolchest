@@ -222,9 +222,10 @@ func TestHangBeforeTheReplyStartsIsAStall(t *testing.T) {
 // The warmup may wait for the model to load before its reply starts, and
 // that is no stall.
 func TestWarmupMayWaitForTheLoad(t *testing.T) {
-	shortTimeouts(t, 100*time.Millisecond, time.Minute)
+	// The reply comes three stall timeouts late.
+	shortTimeouts(t, 20*time.Millisecond, time.Minute)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(60 * time.Millisecond)
 		writeTimings(w)
 	}))
 	t.Cleanup(srv.Close)

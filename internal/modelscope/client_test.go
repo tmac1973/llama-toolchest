@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -250,5 +251,47 @@ func TestRepoFilesKeepsHashes(t *testing.T) {
 	}
 	if files[1].Path != "README.md" {
 		t.Errorf("a file with no Path takes its Name, got %q", files[1].Path)
+	}
+}
+
+// Swapping a token while requests are in flight must not race: that is
+// the reason the token lives behind a lock inside each client rather than
+// the server swapping client pointers. The race detector checks the
+// swaps; the last request checks that the last token is the one sent.
+func TestTokenSwapIsSafeUnderConcurrency(t *testing.T) {
+	var mu sync.Mutex
+	var lastAuth string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		lastAuth = r.Header.Get("Authorization")
+		mu.Unlock()
+		w.Write([]byte(`{"Code":200,"Success":true,"Data":{"Model":{"Models":[]}}}`))
+	})
+	c.SetToken("start")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				c.Search(context.Background(), "q")
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				c.SetToken("tok")
+			}
+		}()
+	}
+	wg.Wait()
+	if _, err := c.Search(context.Background(), "q"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if lastAuth != "Bearer tok" {
+		t.Errorf("Authorization = %q after the swaps, want Bearer tok", lastAuth)
 	}
 }

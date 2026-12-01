@@ -92,10 +92,10 @@ channel, not when `followLogs` has handled it).
 - 2 ms sleeps to make two timestamps differ — `internal/api/gen_evict_test.go:547`
 - Long fixed sleeps (700 ms, 300 ms) — `internal/process/wait_test.go:24`, `internal/benchmark/runner_stream_test.go:227`
 - Tests with no assertions that mean something only under `-race`; one is in the wrong package — `internal/broadcast/broadcast_test.go:87`, `internal/api/ms_token_test.go:318`
-- A test compares the whole generated YAML exactly — `internal/radiance/radiance_test.go:163`
-- Tests match exact markup strings — `internal/api/job_form_render_test.go:93`, `internal/api/gen_copy_test.go:254`, `internal/api/hf_handlers_test.go:498`
+- A test compares the whole generated YAML exactly — `internal/radiance/radiance_test.go:163` *(decided 2026-12-01, left as is: the file is written for people to read, so its header comment and key order are part of what it must produce; a golden comparison is the right test.)*
+- Tests match exact markup strings — `internal/api/job_form_render_test.go:93`, `internal/api/gen_copy_test.go:254`, `internal/api/hf_handlers_test.go:498` *(decided 2026-12-01, left as is: the strings are htmx attributes (`hx-get`, `hx-target`) and ids that scripts look up, which are the contract between page and server; a change there should fail a test.)*
 - `ParseHumanBytes` has no bad-input tests; `FitKey` can give the same key for two different settings — `internal/radiance/fitlog_test.go:86`, `internal/radiance/fitlog.go:57`
-- `cmd/llama-toolchest` has no tests; some `agentconfig` helpers are not named in any test — `cmd/llama-toolchest`, `internal/agentconfig/agents.go:59`
+- `cmd/llama-toolchest` has no tests; some `agentconfig` helpers are not named in any test — `cmd/llama-toolchest`, `internal/agentconfig/agents.go:59` *(decided 2026-12-01, left as is: `cmd/llama-toolchest` reads two flags, creates the data folders (`initDataDir`) and sets the log level, all of which run on every start, so a break shows at once; the `agentconfig` helpers run through that package's per-agent tests (`TestOpenCode` to `TestCrush`) and `handleAgentConfigs`'s test.)*
 
 ### Dependencies
 - `go` directive 1.26.0, toolchain 1.27.4; the 4 direct dependencies are current — `go.mod`

@@ -21,7 +21,7 @@ func TestWaitRunningWaitsForStateToFlip(t *testing.T) {
 	m := NewManager()
 	m.setState(StateStarting, "")
 	go func() {
-		time.Sleep(700 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 		m.setState(StateRunning, "")
 	}()
 

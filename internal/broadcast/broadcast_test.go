@@ -84,6 +84,9 @@ func TestClearHistory(t *testing.T) {
 	}
 }
 
+// Broadcasts, subscribes and unsubscribes from many goroutines at once.
+// The race detector checks the locking (CI runs -race); afterwards the
+// broadcaster still works for a new subscriber.
 func TestConcurrentUse(t *testing.T) {
 	b := New[int](16, 16)
 	var wg sync.WaitGroup
@@ -108,6 +111,12 @@ func TestConcurrentUse(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	b.ClearHistory()
+	ch := b.Subscribe()
+	b.Broadcast(42)
+	if v := <-ch; v != 42 {
+		t.Errorf("after the concurrent use a new subscriber got %d, want 42", v)
+	}
 }
 
 // History is how a caller reads everything still held. A subscription

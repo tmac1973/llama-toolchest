@@ -89,7 +89,22 @@ func TestParseHumanBytes(t *testing.T) {
 			t.Errorf("%q = %d %v", in, got, ok)
 		}
 	}
-	if _, ok := parseHumanBytes("12 parsecs"); ok {
-		t.Error("an unknown unit")
+	for _, bad := range []string{"12 parsecs", "", "1.00", "GiB", "x GiB", "1.00 gib", "NaN GiB", "Inf MiB", "-Inf B"} {
+		if got, ok := parseHumanBytes(bad); ok {
+			t.Errorf("%q = %d, want refused", bad, got)
+		}
+	}
+}
+
+// Settings that differ only in where a "|" falls give different keys.
+func TestFitKeyIsUnambiguous(t *testing.T) {
+	a := FitKey(Instance{GPUs: []int{0}, ExtraYAML: "x|y"}, ModelEntry{File: "f", TP: 1})
+	b := FitKey(Instance{GPUs: []int{0}, ExtraYAML: "x"}, ModelEntry{File: "y|f", TP: 1})
+	if a == b {
+		t.Errorf("two settings share the key %q", a)
+	}
+	same := FitKey(Instance{GPUs: []int{0}, ExtraYAML: "x|y"}, ModelEntry{File: "f", TP: 1})
+	if a != same {
+		t.Error("the same settings give two keys")
 	}
 }
