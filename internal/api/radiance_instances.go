@@ -130,20 +130,13 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 			continue
 		}
 		for _, gpu := range inst.GPUs {
-			v := out[gpu]
-			if v == nil {
-				v = &genVRAM{}
-				out[gpu] = v
-			}
 			using := 0
 			for _, g := range readings {
 				if g.Index == gpu {
 					using = g.VRAMUsedMiB
 				}
 			}
-			v.Using += using
-			v.Reserved += max(s.gpuTotalMiB(gpu), using)
-			v.Names = append(v.Names, inst.ID+" (Radiance, whole GPU)")
+			s.reserveWholeGPU(out, gpu, using, wholeGPUName(inst.ID, "Radiance"))
 		}
 	}
 }

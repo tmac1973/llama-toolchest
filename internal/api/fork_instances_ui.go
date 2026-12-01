@@ -233,25 +233,9 @@ func (s *Server) forkReservationAllocations(firstColor int) []models.GPUAllocati
 		if !s.forkMgr.IsActive(inst.ID) {
 			continue
 		}
-		a := models.GPUAllocation{
-			ModelID: "fork:" + inst.ID, ModelName: inst.ID + " (fork, whole GPU)",
-			Color: models.AllocationColor(firstColor + len(out)), Reserved: true,
-			GPULoadGB: map[int]float64{},
+		if a, ok := s.wholeGPUAllocation("fork:"+inst.ID, wholeGPUName(inst.ID, "fork"), inst.GPUs(), firstColor+len(out)); ok {
+			out = append(out, a)
 		}
-		for _, g := range inst.GPUs() {
-			gb := float64(s.gpuTotalMiB(g)) / 1024
-			if gb == 0 {
-				continue
-			}
-			a.GPUs = append(a.GPUs, g)
-			a.GPULoadGB[g] = gb
-			a.TotalGB += gb
-		}
-		if len(a.GPUs) == 0 {
-			continue
-		}
-		a.PerGPUGB = a.TotalGB / float64(len(a.GPUs))
-		out = append(out, a)
 	}
 	return out
 }
