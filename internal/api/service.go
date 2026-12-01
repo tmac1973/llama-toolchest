@@ -266,6 +266,8 @@ func (s *Server) renderLoadedModelsJSON(w http.ResponseWriter) {
 		out.Running = true
 		routerModels, err := s.process.ListModels()
 		if err != nil {
+			// Debug, not Warn: this fails for a while on every router
+			// start, before it answers, and clients poll it.
 			slog.Debug("failed to list router models", "error", err)
 		}
 		for _, rm := range routerModels {
@@ -323,6 +325,8 @@ func (s *Server) renderLoadedModelsHTML(w http.ResponseWriter) {
 
 	routerModels, err := s.process.ListModels()
 	if err != nil {
+		// Debug, not Warn: the Server page polls this every 5 s, and it
+		// fails for a while on every router start, before it answers.
 		slog.Debug("failed to list router models", "error", err)
 		return
 	}

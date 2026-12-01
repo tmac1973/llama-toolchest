@@ -174,3 +174,19 @@ func TestRangeReaderSeek(t *testing.T) {
 		t.Error("re-read inside the window issued another request")
 	}
 }
+
+// A request that fails before any answer (here, a closed server) does not
+// carry the URL's query, which on a CDN is the download's signature.
+func TestRangeReaderRedactsAFailedURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL + "/file.gguf?X-Amz-Signature=secret-signature"
+	srv.Close()
+	r := newRangeReader(context.Background(), http.DefaultClient, url, "", 100, 50, 1<<20)
+	_, err := r.Read(make([]byte, 10))
+	if err == nil {
+		t.Fatal("read from a closed server worked")
+	}
+	if strings.Contains(err.Error(), "secret-signature") {
+		t.Errorf("error shows the signature: %v", err)
+	}
+}

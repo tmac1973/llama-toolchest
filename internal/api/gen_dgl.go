@@ -243,7 +243,7 @@ func submitDGL(ctx context.Context, base, source string) (id, jobURL string, err
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return "", "", errDGLBusy
 	case resp.StatusCode == http.StatusForbidden:
-		slog.Error("sd-server refused a DGL request as not local; toolchest sends it to 127.0.0.1", "url", req.URL.String(), "host", req.Host, "body", string(out))
+		slog.Error("sd-server refused a DGL request as not local; toolchest sends it to 127.0.0.1", "url", req.URL.String(), "host", req.Host, "body", fmt.Sprintf("%.200s", out))
 		return "", "", errors.New("sd-server refused the DGL request (local-only check); this is a toolchest bug")
 	case resp.StatusCode >= 300:
 		return "", "", fmt.Errorf("sd-server answered HTTP %d to the upscale job: %.200s", resp.StatusCode, out)
