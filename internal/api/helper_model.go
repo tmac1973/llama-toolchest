@@ -426,8 +426,8 @@ func (s *Server) handleDownloadHelperModel(w http.ResponseWriter, r *http.Reques
 		s.renderHelperPanel(w, &panelBanner{"error", "The recommended helper model is not available right now. Choose an installed model instead."})
 		return
 	}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 && f.Size > avail {
-		s.renderHelperPanel(w, &panelBanner{"error", fmt.Sprintf("Not enough disk space: the model needs %.1f GiB.", models.BytesToGiB(f.Size))})
+	if err := s.checkDownloadSpace(f.Size); err != nil {
+		s.renderHelperPanel(w, &panelBanner{"error", err.Error()})
 		return
 	}
 	s.cfgMu.Lock()

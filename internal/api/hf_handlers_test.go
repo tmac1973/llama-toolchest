@@ -464,13 +464,13 @@ func TestHFDownloadRefusesAFileThatDoesNotFit(t *testing.T) {
 	form := url.Values{"model_id": {"org/Huge-GGUF"}, "filename": {"huge.gguf"}, "size": {"1152921504606846976"}} // 1 EiB
 
 	rec := hfhPost(s, form, true)
-	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "insufficient disk space") {
+	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "Not enough disk space") {
 		t.Errorf("htmx: status %d body %q, want 507 with the reason", rec.Code, rec.Body.String())
 	}
 
 	form.Set("inline", "1")
 	rec = hfhPost(s, form, true)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<mark>insufficient disk space") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<mark>Not enough disk space") {
 		t.Errorf("inline htmx: status %d body %q, want 200 with a marked reason", rec.Code, rec.Body.String())
 	}
 

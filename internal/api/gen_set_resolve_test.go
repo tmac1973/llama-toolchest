@@ -242,7 +242,7 @@ func TestCreateSetRefusesWhatDoesNotFit(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleGenCreateSet(rec, htmxReq("POST", "/", url.Values{"name": {"Big"}, "kind": {"upscale"},
 		"slot_upscaler": {"https://huggingface.co/org/big/blob/main/huge.safetensors"}}))
-	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "GB is free in the models folder") {
+	if rec.Code != http.StatusInsufficientStorage || !strings.Contains(rec.Body.String(), "Not enough disk space") {
 		t.Errorf("HTTP %d %s", rec.Code, rec.Body)
 	}
 	if _, err := s.gen.ModelSet("big"); !errors.Is(err, generation.ErrNotFound) {

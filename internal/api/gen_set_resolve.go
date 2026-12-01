@@ -165,16 +165,3 @@ func downloadBytes(comps []generation.Component) int64 {
 	}
 	return n
 }
-
-// checkDownloadSpace refuses files that do not fit in the space a new
-// download may use. Files already on disk do not count. Its error is
-// sent with http.StatusInsufficientStorage.
-func (s *Server) checkDownloadSpace(comps []generation.Component) error {
-	need := downloadBytes(comps)
-	avail := s.downloader.AvailableForDownload()
-	if need == 0 || avail < 0 || need <= avail {
-		return nil
-	}
-	return fmt.Errorf("The files to download need %.1f GB, and %.1f GB is free in the models folder.",
-		float64(need)/1e9, float64(avail)/1e9)
-}
