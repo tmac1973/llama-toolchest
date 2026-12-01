@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/llamatest"
 )
 
 // fakeEnv is the job environment the stages run in: it records the config
@@ -156,51 +156,40 @@ func (e *fakeEnv) speeds() (pp, tg float64) {
 
 // newFakeRouter answers model loads and chat completions with timings
 // taken from the config the last cell applied.
-func newFakeRouter(t *testing.T, env *fakeEnv) *httptest.Server {
+func newFakeRouter(t *testing.T, env *fakeEnv) *llamatest.Router {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/models/load"), strings.HasSuffix(r.URL.Path, "/models/unload"):
-			w.WriteHeader(http.StatusOK)
-		case strings.HasSuffix(r.URL.Path, "/models"):
-			json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
-		case strings.HasSuffix(r.URL.Path, "/v1/chat/completions"):
-			env.mu.Lock()
-			delay := env.delay
-			env.mu.Unlock()
-			if delay > 0 {
-				time.Sleep(delay)
-			}
-			var body struct {
-				MaxTokens int `json:"max_tokens"`
-				Messages  []struct {
-					Content string `json:"content"`
-				} `json:"messages"`
-			}
-			json.NewDecoder(r.Body).Decode(&body)
-			promptTokens := 0
-			if len(body.Messages) > 0 {
-				promptTokens = len(body.Messages[0].Content) / benchmark.BenchPromptCharsPerToken
-			}
-			pp, tg := env.speeds()
-			json.NewEncoder(w).Encode(map[string]any{
-				"choices": []map[string]any{{"message": map[string]any{"content": "ok"}, "finish_reason": "stop"}},
-				"timings": map[string]any{
-					"prompt_n":             promptTokens,
-					"prompt_ms":            float64(promptTokens) / pp * 1000,
-					"prompt_per_second":    pp,
-					"predicted_n":          body.MaxTokens,
-					"predicted_ms":         float64(body.MaxTokens) / tg * 1000,
-					"predicted_per_second": tg,
-				},
-			})
-		default:
-			w.WriteHeader(http.StatusOK)
+	r := llamatest.NewRouter(t, func(_ *http.Request, raw []byte) any {
+		env.mu.Lock()
+		delay := env.delay
+		env.mu.Unlock()
+		if delay > 0 {
+			time.Sleep(delay)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	env.url = srv.URL
-	return srv
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+			Messages  []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		json.Unmarshal(raw, &body)
+		promptTokens := 0
+		if len(body.Messages) > 0 {
+			promptTokens = len(body.Messages[0].Content) / benchmark.BenchPromptCharsPerToken
+		}
+		pp, tg := env.speeds()
+		reply := llamatest.Content("ok")
+		reply["timings"] = map[string]any{
+			"prompt_n":             promptTokens,
+			"prompt_ms":            float64(promptTokens) / pp * 1000,
+			"prompt_per_second":    pp,
+			"predicted_n":          body.MaxTokens,
+			"predicted_ms":         float64(body.MaxTokens) / tg * 1000,
+			"predicted_per_second": tg,
+		}
+		return reply
+	})
+	env.url = r.URL
+	return r
 }
 
 // tuneFixture is a runner with a model, a starting profile and a fake

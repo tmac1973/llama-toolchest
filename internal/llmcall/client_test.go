@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/testutil/llamatest"
 )
 
 type fakeBackend struct {
@@ -24,29 +26,6 @@ func (f *fakeBackend) Prepare(_ context.Context, id string) (Target, error) {
 	return Target{RouterName: "helper-router", Thinking: Thinking{Toggle: "chat_template_kwargs", Kwarg: "enable_thinking"}}, nil
 }
 
-// fakeRouter answers each chat request with the next canned content and
-// records the request bodies.
-type fakeRouter struct {
-	mu      sync.Mutex
-	answers []string
-	bodies  []map[string]any
-}
-
-func (r *fakeRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	var body map[string]any
-	json.NewDecoder(req.Body).Decode(&body)
-	r.mu.Lock()
-	r.bodies = append(r.bodies, body)
-	answer := r.answers[0]
-	if len(r.answers) > 1 {
-		r.answers = r.answers[1:]
-	}
-	r.mu.Unlock()
-	json.NewEncoder(w).Encode(map[string]any{
-		"choices": []map[string]any{{"message": map[string]any{"content": answer}, "finish_reason": "stop"}},
-	})
-}
-
 type answer struct {
 	Temperature float64 `json:"temperature"`
 	Reason      string  `json:"reason"`
@@ -56,12 +35,19 @@ var schema = map[string]any{"type": "object", "properties": map[string]any{
 	"temperature": map[string]any{"type": "number"}, "reason": map[string]any{"type": "string"},
 }}
 
-func newClient(t *testing.T, answers ...string) (*Client, *fakeRouter, *fakeBackend) {
+func newClient(t *testing.T, answers ...string) (*Client, *llamatest.Router, *fakeBackend) {
 	t.Helper()
-	router := &fakeRouter{answers: answers}
-	srv := httptest.NewServer(router)
-	t.Cleanup(srv.Close)
-	b := &fakeBackend{url: srv.URL}
+	var mu sync.Mutex
+	router := llamatest.NewRouter(t, func(*http.Request, []byte) any {
+		mu.Lock()
+		defer mu.Unlock()
+		a := answers[0]
+		if len(answers) > 1 {
+			answers = answers[1:]
+		}
+		return llamatest.Content(a)
+	})
+	b := &fakeBackend{url: router.URL}
 	return &Client{Backend: b}, router, b
 }
 
@@ -79,7 +65,7 @@ func TestJSONSendsSchemaAndTurnsThinkingOff(t *testing.T) {
 	if len(b.prepared) != 1 || b.prepared[0] != "helper-id" {
 		t.Errorf("Prepare calls = %v", b.prepared)
 	}
-	body := router.bodies[0]
+	body := router.Bodies()[0]
 	if body["model"] != "helper-router" || body["temperature"] != float64(0) {
 		t.Errorf("model/temperature = %v/%v", body["model"], body["temperature"])
 	}
@@ -100,10 +86,10 @@ func TestJSONRetriesOnceThenGivesUp(t *testing.T) {
 	if err := c.JSON(context.Background(), "h", "advice", schema, []Message{{Role: "user", Content: "q"}}, &got); err != nil {
 		t.Fatalf("second answer was valid, got %v", err)
 	}
-	if len(router.bodies) != 2 {
-		t.Fatalf("requests = %d, want 2", len(router.bodies))
+	if len(router.Bodies()) != 2 {
+		t.Fatalf("requests = %d, want 2", len(router.Bodies()))
 	}
-	msgs, _ := router.bodies[1]["messages"].([]any)
+	msgs, _ := router.Bodies()[1]["messages"].([]any)
 	last, _ := msgs[len(msgs)-1].(map[string]any)
 	if !strings.Contains(last["content"].(string), "could not be read") {
 		t.Errorf("retry does not explain the error: %v", last)
@@ -113,8 +99,8 @@ func TestJSONRetriesOnceThenGivesUp(t *testing.T) {
 	if err := c.JSON(context.Background(), "h", "advice", schema, []Message{{Role: "user", Content: "q"}}, &got); err == nil {
 		t.Error("an answer with a field outside the schema was accepted twice")
 	}
-	if len(router.bodies) != 2 {
-		t.Errorf("requests = %d, want exactly 2", len(router.bodies))
+	if len(router.Bodies()) != 2 {
+		t.Errorf("requests = %d, want exactly 2", len(router.Bodies()))
 	}
 }
 
@@ -126,7 +112,7 @@ func TestJSONRefusesWhenBusy(t *testing.T) {
 	if !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "benchmark") {
 		t.Errorf("err = %v, want ErrBusy with the reason", err)
 	}
-	if len(router.bodies) != 0 || len(b.prepared) != 0 {
+	if len(router.Bodies()) != 0 || len(b.prepared) != 0 {
 		t.Error("a busy backend still loaded or asked the model")
 	}
 }

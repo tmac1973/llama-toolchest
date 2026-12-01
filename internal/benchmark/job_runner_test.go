@@ -2,12 +2,9 @@ package benchmark
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
@@ -20,6 +17,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/llamatest"
 )
 
 // fakeEnv records the calls the cell loop makes so a test can assert
@@ -405,49 +403,10 @@ func (f *fakeEnv) snapshotCalls() ([]ConfigSnapshot, int) {
 	return append([]ConfigSnapshot(nil), f.applied...), f.cleared
 }
 
-// fakeRouter serves the minimum surface Runner needs, and captures every
-// chat-completion body so sampling params can be asserted on the wire.
-type fakeRouter struct {
-	*httptest.Server
-	mu     sync.Mutex
-	bodies []map[string]any
-}
-
-func newFakeRouter(t *testing.T) *fakeRouter {
-	t.Helper()
-	fr := &fakeRouter{}
-	mux := http.NewServeMux()
-
-	// No models loaded, so unloadAllModels returns without its 2s waits.
-	mux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"data":[],"object":"list"}`)
-	})
-	mux.HandleFunc("/models/load", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		fr.mu.Lock()
-		fr.bodies = append(fr.bodies, body)
-		fr.mu.Unlock()
-
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"timings":{"prompt_n":256,"prompt_ms":100,"prompt_per_second":2560,
-			"predicted_n":128,"predicted_ms":1000,"predicted_per_second":128}}`)
-	})
-
-	fr.Server = httptest.NewServer(mux)
-	t.Cleanup(fr.Close)
-	return fr
-}
-
-func (fr *fakeRouter) completionBodies() []map[string]any {
-	fr.mu.Lock()
-	defer fr.mu.Unlock()
-	return append([]map[string]any(nil), fr.bodies...)
-}
+// newFakeRouter serves the minimum surface Runner needs, and records
+// every chat-completion body so sampling params can be checked on the
+// wire.
+func newFakeRouter(t *testing.T) *llamatest.Router { return llamatest.NewRouter(t, nil) }
 
 func runJob(t *testing.T, job BenchmarkJob, env *fakeEnv) (*BenchmarkJob, *Store) {
 	t.Helper()
@@ -684,31 +643,16 @@ func TestCancelledJobStillRestoresConfig(t *testing.T) {
 
 // newSlowRouter blocks completions until release is closed, giving a
 // test a window in which the job is reliably mid-cell.
-func newSlowRouter(t *testing.T, release <-chan struct{}) *fakeRouter {
-	t.Helper()
-	fr := &fakeRouter{}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"data":[],"object":"list"}`)
-	})
-	mux.HandleFunc("/models/load", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+func newSlowRouter(t *testing.T, release <-chan struct{}) *llamatest.Router {
+	return llamatest.NewRouter(t, func(r *http.Request, _ []byte) any {
 		select {
 		case <-release:
 		case <-r.Context().Done():
-			return
+			return nil
 		case <-time.After(20 * time.Second):
 		}
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"timings":{"prompt_n":256,"prompt_ms":100,"prompt_per_second":2560,
-			"predicted_n":128,"predicted_ms":1000,"predicted_per_second":128}}`)
+		return llamatest.Timings
 	})
-	fr.Server = httptest.NewServer(mux)
-	t.Cleanup(fr.Close)
-	return fr
 }
 
 // Sampling overrides aren't router config — they have to show up in the
@@ -729,7 +673,7 @@ func TestSamplingOverridesReachTheRequest(t *testing.T) {
 		t.Fatalf("job status = %s, want completed", job.Status)
 	}
 
-	bodies := router.completionBodies()
+	bodies := router.Bodies()
 	if len(bodies) < 2 {
 		t.Fatalf("expected a warmup and at least one measured request, got %d", len(bodies))
 	}
@@ -830,7 +774,7 @@ func TestSamplingSweepCostsNoRestarts(t *testing.T) {
 
 	// Each swept temperature must reach the wire.
 	var temps []any
-	for _, b := range router.completionBodies() {
+	for _, b := range router.Bodies() {
 		if v, ok := b["temperature"]; ok {
 			temps = append(temps, v)
 		}
