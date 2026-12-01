@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -112,6 +113,12 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 	if err := s.registry.Add(&models.Model{ID: "qwen-chat", ModelID: "org/qwen", Filename: "q.gguf"}); err != nil {
 		t.Fatal(err)
 	}
+	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "ext", BaseURL: "http://x", Models: []string{"remote-chat"}}, false); err != nil {
+		t.Fatal(err)
+	}
 
 	add := func(form url.Values) *httptest.ResponseRecorder {
 		base := url.Values{"id": {"avalon-qwen"}, "fork": {"avalon"}, "gpu": {"1"}}
@@ -129,6 +136,8 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 		"bad name":          {url.Values{"id": {"Avalon Qwen"}}, http.StatusBadRequest},
 		"model name":        {url.Values{"id": {"qwen-chat"}}, http.StatusConflict},
 		"generation name":   {url.Values{"id": {"flux"}}, http.StatusConflict},
+		"default name":      {url.Values{"id": {"default"}}, http.StatusConflict},
+		"endpoint model":    {url.Values{"id": {"remote-chat"}}, http.StatusConflict},
 		"unknown fork":      {url.Values{"fork": {"nope"}}, http.StatusBadRequest},
 		"no GPU":            {url.Values{"gpu": {""}}, http.StatusBadRequest},
 		"bad env":           {url.Values{"extra_env": {"lower=1"}}, http.StatusBadRequest},
