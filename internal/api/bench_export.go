@@ -114,7 +114,7 @@ func newJobLookup(jobs []*benchmark.BenchmarkJob) jobLookup {
 // writeJSONExport serializes the envelope with stable indentation.
 func writeJSONExport(w http.ResponseWriter, filename string, env ExportEnvelope) error {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
+	attachment(w, filename)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(env)
@@ -125,7 +125,7 @@ func writeJSONExport(w http.ResponseWriter, filename string, env ExportEnvelope)
 // per the column schema in plan/archive/batch-benchmarks.md.
 func writeCSVExport(w http.ResponseWriter, filename string, runs []benchmark.BenchmarkRun, jobs jobLookup, scope string) error {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
+	attachment(w, filename)
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
 

@@ -291,7 +291,7 @@ func (s *Server) handleEngineNotesDownload(w http.ResponseWriter, r *http.Reques
 	}
 	name := "engine-notes-" + time.Now().UTC().Format("2006-01-02") + ".json"
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	attachment(w, name)
 	w.Write(raw)
 }
 

@@ -190,7 +190,7 @@ func (s *Server) handleAgentConfigDownload(w http.ResponseWriter, r *http.Reques
 		ctype = "text/plain"
 	}
 	w.Header().Set("Content-Type", ctype+"; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", a.FileName))
+	attachment(w, a.FileName)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(body)
 }

@@ -103,7 +103,7 @@ type radianceFleetModel struct {
 }
 
 // VRAMGiB is ChargeBytes in GiB.
-func (m radianceFleetModel) VRAMGiB() float64 { return float64(m.ChargeBytes) / (1 << 30) }
+func (m radianceFleetModel) VRAMGiB() float64 { return models.BytesToGiB(m.ChargeBytes) }
 
 func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	v := radianceSectionView{InContainer: s.inContainer()}
@@ -734,15 +734,7 @@ func yamlInt(text, key string) int {
 }
 
 // hostRAMMiB is this machine's RAM; 0 when unknown.
-func (s *Server) hostRAMMiB() int {
-	if s.testHardware != nil {
-		return s.testHardware.RAMTotalMiB
-	}
-	if s.monitor == nil {
-		return 0
-	}
-	return s.monitor.Current().Memory.TotalMiB
-}
+func (s *Server) hostRAMMiB() int { return s.machine().RAMTotalMiB }
 
 // handleRadianceWarnings answers the dialog's changes with its notes.
 func (s *Server) handleRadianceWarnings(w http.ResponseWriter, r *http.Request) {
