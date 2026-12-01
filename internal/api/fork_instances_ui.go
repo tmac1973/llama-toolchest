@@ -4,39 +4,32 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // forkStartNotes keeps, per fork instance, the hardware warnings of its
 // last start, so the Server page can show them under its state. Cleared
 // on stop; lost on restart.
 type forkStartNotes struct {
-	mu   sync.Mutex
-	byID map[string][]string
+	byID syncmap.Map[string, []string]
 }
 
 func (n *forkStartNotes) set(id string, notes []string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.byID == nil {
-		n.byID = map[string][]string{}
-	}
 	if len(notes) == 0 {
-		delete(n.byID, id)
+		n.byID.Delete(id)
 		return
 	}
-	n.byID[id] = notes
+	n.byID.Set(id, notes)
 }
 
 func (n *forkStartNotes) get(id string) []string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.byID[id]
+	notes, _ := n.byID.Get(id)
+	return notes
 }
 
 // forkRow is one fork instance in the Server page card.
