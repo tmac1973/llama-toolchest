@@ -38,6 +38,12 @@ nothing but Caddy faces the network.
 | Text-to-speech (`/tts`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
 | Generation backend web UIs (`:8081`–`:8088`, opt-in) | open, HTTP | HTTPS + admin login via Caddy, one site per port |
 
+### Who can reach the API { #who-can-reach-the-api }
+
+Without the secure install, the management API is open to anyone who can reach port 3000. They can change any setting, and they can download the backup with secrets (`GET /api/backup?secrets=1`), which returns the Hugging Face and ModelScope tokens and the API key in one file. The settings pages never show those values, so this download is the one way to read them. It is open by design for a trusted LAN, but it is the easiest way for the secrets to leak.
+
+If you don't need the UI from other machines, publish the ports on this machine only: put `LLAMA_TOOLCHEST_BIND=127.0.0.1:` (with the trailing colon) in `.env` and run `docker compose up -d` again. The secure install sets this for you, so that only Caddy faces the network.
+
 **Not** addressed (your responsibility): OS/container hardening, firewalling,
 keeping images patched, rate limiting, DDoS, securing the host itself, and
 anything specific to your environment. One admin account is the only identity —

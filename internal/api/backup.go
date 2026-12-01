@@ -17,9 +17,10 @@ import (
 
 // handleBackupExport serves the configuration backup as a JSON download.
 // Same-origin UI route like the rest of /api (apiKeyAuth guards /v1
-// only) — a secrets-bearing export has the same exposure as the existing
-// settings API, which the help page states; secrets are included only on
-// the explicit ?secrets=1 opt-in.
+// only), so outside --secure anyone who reaches the port can call it.
+// Secrets are included only on the explicit ?secrets=1 opt-in; this is
+// the one route that returns them, which is kept open on purpose and
+// documented in docs/secure.md#who-can-reach-the-api.
 func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	includeSecrets := r.URL.Query().Get("secrets") == "1"
 

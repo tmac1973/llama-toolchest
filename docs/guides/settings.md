@@ -18,6 +18,8 @@ Environment variables for llama-server and every model, applied at the next rest
 
 One JSON file with settings, environment, flag sets and per-model configs. Configs match by repo and quant, so they restore on another machine. Secrets only if you tick the box. Restore merges and never deletes. Configs for models you do not have wait as *pending* until the download. Benchmark history is not included. Scripts: `GET /api/backup`, `POST /api/restore`.
 
+A backup with secrets holds your Hugging Face and ModelScope tokens and the API key in plain text, so keep the file somewhere private. Without a [secure install](../secure.md), `/api` has no login, which means anyone who can reach port 3000 can download that same file with `GET /api/backup?secrets=1`. On a network you don't fully trust, use the secure install, or publish the ports on this machine only (see [Who can reach the API](../secure.md#who-can-reach-the-api)).
+
 ## Eviction { #eviction }
 
 The eviction mode, *Max loaded models*, and the switch that lets LLMs and generation backends take turns on a GPU. See [Eviction modes](../gpu/eviction.md) and [LLMs and generation backends on one GPU](../gpu/taking-turns.md#take-turns).
