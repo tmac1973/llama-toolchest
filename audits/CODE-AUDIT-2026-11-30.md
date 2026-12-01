@@ -67,12 +67,12 @@ channel, not when `followLogs` has handled it).
 
 ### Standards
 - The benchmark validation uses `alert()` — `web/templates/benchmarks.html:147`, `web/templates/benchmarks.html:1107`
-- `gen-set-browse.js` does not match the other scripts (`const`, 2-space indentation, no IIFE) — `web/static/gen-set-browse.js:5`
+- `gen-set-browse.js` does not match the other scripts (`const`, 2-space indentation, no IIFE) — `web/static/gen-set-browse.js:5` *(decided 2026-12-01, left as is: it is one global function that the page calls from an `onclick` and its jstest loads with `require`; an IIFE would only add a `window` assignment, and restyling it changes no behaviour.)*
 - Error strings are capitalized inconsistently; some end with a period — `internal/api/gen_set_resolve.go:178`, `internal/api/gen_vram.go:1371`, `internal/api/autoconfig.go:440`, `internal/api/llm_room.go:263`
 - Radiance slog messages start with a capital letter — `internal/api/radiance_instances.go:46`, `internal/radiance/manager.go:431`, `internal/radiance/manager.go:577`
 - The `Content-Disposition` filename is quoted three ways — `internal/api/backup.go:39`, `internal/api/engine_notes.go:294`, `internal/api/bench_export.go:117`
 - `fmt.Errorf` with no format verbs — `internal/api/respond.go:112`, `internal/api/gen_music.go:320`, `internal/generation/continue.go:102`
-- `sort.Slice` mixed with `slices.Sort*`; jstest file names use snake_case while static file names use kebab-case — `internal/benchmark/benchmark.go`, `web/jstest/gen_set_browse_test.js`
+- `sort.Slice` mixed with `slices.Sort*`; jstest file names use snake_case while static file names use kebab-case — `internal/benchmark/benchmark.go`, `web/jstest/gen_set_browse_test.js` *(decided 2026-12-01, left as is: 64 `sort` calls in 38 files against 44 `slices.Sort*`; rewriting them all changes no behaviour, so new code uses `slices` and old code changes when it is touched. The jstest files follow the Go test file names (`*_test`), on purpose.)*
 
 ### Logging
 - The full sd-server response body (up to 1 MiB) is logged at Error — `internal/api/gen_dgl.go:246`
@@ -86,7 +86,7 @@ channel, not when `followLogs` has handled it).
 - The Radiance log stream does not use `streamInstanceLogs` — `internal/api/radiance_ui.go:773`
 - The Radiance checkpoint check and WalkDir scan are written twice — `internal/radiance/files.go:58` and `internal/api/radiance_models.go:301`
 - `1<<30` inline instead of `models.BytesToGiB` — `internal/api/radiance_ui.go:105`
-- The "testHardware, else monitor" lookup is repeated in each accessor — `internal/api/radiance_ui.go:753`, `internal/api/fork_instances.go:598`, `internal/api/autoconfig.go:87`
+- The "testHardware, else monitor" lookup is repeated in each accessor — `internal/api/radiance_ui.go:753`, `internal/api/fork_instances.go:598`, `internal/api/autoconfig.go:87` *(2026-12-01: `gpuTotalMiB` and `hostRAMMiB` now read one `machine()`. `sharedMemory` and `readHardware` keep their own branch: they go through the planner's card choice and the reservations, which need the full reading.)*
 
 ### Testing
 - 2 ms sleeps to make two timestamps differ — `internal/api/gen_evict_test.go:547`

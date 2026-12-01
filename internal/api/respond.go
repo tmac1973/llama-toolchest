@@ -64,6 +64,12 @@ func parseForm(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// attachment marks the answer as a download saved as filename. The name is
+// quoted with %q, so a name with a quote or a space stays one name.
+func attachment(w http.ResponseWriter, filename string) {
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+}
+
 // respondJSON writes v as JSON with the appropriate Content-Type header.
 func respondJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")

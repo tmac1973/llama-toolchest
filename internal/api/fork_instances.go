@@ -578,21 +578,28 @@ func (s *Server) forkVRAM(out map[int]*genVRAM, exclude string) {
 // 0 when unknown. Not from hardware(), which counts the reservations and
 // so calls back into genVRAM.
 func (s *Server) gpuTotalMiB(gpu int) int {
-	if s.testHardware != nil {
-		for _, g := range s.testHardware.GPUs {
-			if g.Index == gpu {
-				return g.VRAMTotalMiB
-			}
-		}
-		return 0
-	}
-	if s.monitor == nil {
-		return 0
-	}
-	for _, g := range s.monitor.Current().GPU {
+	for _, g := range s.machine().GPUs {
 		if g.Index == gpu {
 			return g.VRAMTotalMiB
 		}
 	}
 	return 0
+}
+
+// machine is the hardware as found, without reservations or margins: the
+// test hardware, or the monitor's last reading of the GPUs' memory and
+// the RAM. Empty when neither is there.
+func (s *Server) machine() models.Hardware {
+	if s.testHardware != nil {
+		return *s.testHardware
+	}
+	if s.monitor == nil {
+		return models.Hardware{}
+	}
+	m := s.monitor.Current()
+	hw := models.Hardware{RAMTotalMiB: m.Memory.TotalMiB}
+	for _, g := range m.GPU {
+		hw.GPUs = append(hw.GPUs, models.GPUSpec{Index: g.Index, Name: g.Name, VRAMTotalMiB: g.VRAMTotalMiB, IsIGPU: g.IsIGPU, SharesRAM: g.SharesRAM})
+	}
+	return hw
 }
