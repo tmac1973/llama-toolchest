@@ -344,7 +344,6 @@ func TestRadianceFitFromFailedStart(t *testing.T) {
 	cid := s.radianceMgr.Status("main").ContainerID
 	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
 	eng.Emit(cid, "W one --max-model-len sequence's cache (54.52 GiB) leaves the experts -31501861128 B, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
-	time.Sleep(20 * time.Millisecond)
 	eng.ExitCtr(cid, 1)
 	waitRadianceState(t, s, "main", process.StateFailed)
 
@@ -371,7 +370,6 @@ func TestRadianceFitFromFailedStart(t *testing.T) {
 	cid = s.radianceMgr.Status("main").ContainerID
 	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
 	eng.Emit(cid, "W one --max-model-len sequence's cache (14.57 GiB) leaves the experts 10.82 GiB, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
-	time.Sleep(20 * time.Millisecond)
 	eng.ExitCtr(cid, 1)
 	waitRadianceState(t, s, "main", process.StateFailed)
 

@@ -18,6 +18,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // --- helpers ---
@@ -287,7 +288,6 @@ func TestUnaskedExitFails(t *testing.T) {
 	r.waitState("main", process.StateRunning)
 	r.eng.Emit(cid, "loading model")
 	r.eng.Emit(cid, "HIP error: out of memory")
-	time.Sleep(20 * time.Millisecond)
 	r.eng.ExitCtr(cid, 134)
 	st := r.waitState("main", process.StateFailed)
 	if !strings.Contains(st.Error, "code 134") || !strings.Contains(st.Error, "HIP error: out of memory") {
@@ -299,8 +299,10 @@ func TestP2P(t *testing.T) {
 	t.Run("line", func(t *testing.T) {
 		r := newRig(t)
 		cid := r.start(testInstance(0, 1))
-		r.eng.Emit(cid, "  cards 0,1 reach each other's memory directly (xGMI)  ")
-		time.Sleep(20 * time.Millisecond)
+		line := "  cards 0,1 reach each other's memory directly (xGMI)  "
+		r.eng.Emit(cid, line)
+		testutil.Eventually(t, func() bool { return slices.Contains(r.m.RecentLogs("main"), line) },
+			"the P2P line never reached the instance log")
 		r.up.Store(true)
 		st := r.waitState("main", process.StateRunning)
 		if st.P2P != "cards 0,1 reach each other's memory directly (xGMI)" {
