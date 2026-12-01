@@ -35,10 +35,7 @@ type itemFile struct {
 // and a second Open reads it back.
 func TestFileOpenUpdate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config", "items.json")
-	f, err := Open(path, "item store", 1, itemFile{SchemaVersion: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := Open(path, "item store", 1, itemFile{SchemaVersion: 1})
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Open wrote the file: %v", err)
 	}
@@ -50,23 +47,20 @@ func TestFileOpenUpdate(t *testing.T) {
 	if err := f.Update(func(*itemFile) error { return boom }); err != boom {
 		t.Errorf("Update = %v, want boom", err)
 	}
-	g, err := Open(path, "item store", 1, itemFile{SchemaVersion: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	g := Open(path, "item store", 1, itemFile{SchemaVersion: 1})
 	var got []item
 	g.View(func(d *itemFile) { got = items.All(d.Items) })
 	if len(got) != 1 || got[0].ID != "a" {
 		t.Errorf("reopened: %+v", got)
 	}
-	if _, err := Open(path, "item store", 2, itemFile{SchemaVersion: 2}); err == nil {
-		t.Error("Open read a file of another schema version")
+	if Open(path, "item store", 2, itemFile{SchemaVersion: 2}).ReadOnlyReason() == "" {
+		t.Error("a file of an older schema version opened writable")
 	}
 }
 
 // Under -race: View and Update from several goroutines.
 func TestFileConcurrent(t *testing.T) {
-	f := New(filepath.Join(t.TempDir(), "items.json"), "item store", itemFile{SchemaVersion: 1})
+	f := Open(filepath.Join(t.TempDir(), "items.json"), "item store", 1, itemFile{SchemaVersion: 1})
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Add(2)

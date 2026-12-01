@@ -39,14 +39,15 @@ func StorePath(dataDir string) string {
 	return filepath.Join(dataDir, "config", "forks.json")
 }
 
-// Load reads the store under dataDir. A missing file is an empty store.
-func Load(dataDir string) (*Store, error) {
-	f, err := jsonstore.Open(StorePath(dataDir), "fork store", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
-	if err != nil {
-		return nil, err
-	}
-	return &Store{f: f}, nil
+// Load reads the store under dataDir. A missing file is an empty store;
+// a file it cannot use gives a read-only store (ReadOnlyReason).
+func Load(dataDir string) *Store {
+	return &Store{f: jsonstore.Open(StorePath(dataDir), "fork settings", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})}
 }
+
+// ReadOnlyReason says why the store does not save: its file could not be
+// read or parsed, or a newer version wrote it. "" when it saves.
+func (s *Store) ReadOnlyReason() string { return s.f.ReadOnlyReason() }
 
 // Instances go in and out of the store as deep copies, so a caller
 // changing one never writes into memory another goroutine reads.

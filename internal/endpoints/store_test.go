@@ -60,10 +60,7 @@ func TestSplitModels(t *testing.T) {
 
 func TestStorePutGetDelete(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	if _, err := os.Stat(StorePath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("an empty store wrote a file")
 	}
@@ -86,10 +83,7 @@ func TestStorePutGetDelete(t *testing.T) {
 	}
 
 	// The store is read back from disk.
-	s2, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := Load(dir)
 	got, err := s2.Get("rad")
 	if err != nil || got.APIKey != "secret" || !slices.Equal(got.Models, []string{"inkling"}) {
 		t.Fatalf("reloaded = %+v, %v", got, err)

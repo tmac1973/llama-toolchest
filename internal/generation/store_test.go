@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
 func testSet(id string) ModelSet {
@@ -17,10 +18,7 @@ func testSet(id string) ModelSet {
 
 func TestStoreRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	if err := s.AddModelSet(testSet("ming-image")); err != nil {
 		t.Fatal(err)
 	}
@@ -30,10 +28,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := Load(dir)
 	got, err := again.Instance("ming")
 	if err != nil {
 		t.Fatal(err)
@@ -53,10 +48,7 @@ func TestStoreRoundTrip(t *testing.T) {
 // use generation backends gain nothing on disk.
 func TestStoreMissingFileIsEmptyAndNotCreated(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	if len(s.ModelSets()) != 0 || len(s.Instances()) != 0 {
 		t.Error("a missing file should load as an empty store")
 	}
@@ -74,14 +66,17 @@ func TestStoreRejectsUnknownSchema(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"schema_version": 99}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Load(dir)
-	if err == nil || !strings.Contains(err.Error(), "schema version 99") {
-		t.Fatalf("Load: %v, want a schema version error", err)
+	s := Load(dir)
+	if r := s.ReadOnlyReason(); !strings.Contains(r, "schema 99") {
+		t.Fatalf("reason %q, want the newer schema version", r)
+	}
+	if err := s.AddModelSet(testSet("a")); !errors.Is(err, jsonstore.ErrReadOnly) {
+		t.Errorf("AddModelSet = %v, want a read-only refusal", err)
 	}
 }
 
 func TestStoreIDsAreUnique(t *testing.T) {
-	s, _ := Load(t.TempDir())
+	s := Load(t.TempDir())
 	if err := s.AddModelSet(testSet("a")); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +95,7 @@ func TestStoreIDsAreUnique(t *testing.T) {
 }
 
 func TestDeleteModelSetRefusedWhileUsed(t *testing.T) {
-	s, _ := Load(t.TempDir())
+	s := Load(t.TempDir())
 	_ = s.AddModelSet(testSet("a"))
 	_ = s.AddInstance(Instance{ID: "x", ModelSetID: "a"})
 
@@ -116,7 +111,7 @@ func TestDeleteModelSetRefusedWhileUsed(t *testing.T) {
 }
 
 func TestAssignPort(t *testing.T) {
-	s, _ := Load(t.TempDir())
+	s := Load(t.TempDir())
 	_ = s.AddModelSet(testSet("a"))
 	for _, p := range []int{8081, 8083} {
 		_ = s.AddInstance(Instance{ID: string(rune('a' + p - 8081)), ModelSetID: "a", Port: p})
@@ -131,13 +126,13 @@ func TestAssignPort(t *testing.T) {
 
 func TestEditInstance(t *testing.T) {
 	dir := t.TempDir()
-	s, _ := Load(dir)
+	s := Load(dir)
 	_ = s.AddModelSet(testSet("a"))
 	_ = s.AddInstance(Instance{ID: "x", ModelSetID: "a", Port: 8081, ReservedMiB: 1024})
 	if err := s.EditInstance("x", func(i *Instance) { i.LastVideo = LastVideo{Frames: 33, Seconds: 68} }); err != nil {
 		t.Fatal(err)
 	}
-	reloaded, _ := Load(dir)
+	reloaded := Load(dir)
 	got, err := reloaded.Instance("x")
 	if err != nil || got.LastVideo.Seconds != 68 || got.ReservedMiB != 1024 {
 		t.Errorf("after EditInstance and reload: %+v, %v", got, err)
@@ -160,7 +155,7 @@ func TestModelsDir(t *testing.T) {
 // caller holds must not change the store's, or a download recording a
 // file's path races with a page reading the same set.
 func TestStoreHandsOutCopies(t *testing.T) {
-	s, _ := Load(t.TempDir())
+	s := Load(t.TempDir())
 	set := testSet("a")
 	if err := s.AddModelSet(set); err != nil {
 		t.Fatal(err)
@@ -190,10 +185,7 @@ func TestStoreHandsOutCopies(t *testing.T) {
 // lowered on load; custom sets and smaller values stay.
 func TestLoadCapsMaxFrames(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	old := ModelSet{ID: "hy720", Name: "hy720", Kind: KindVideo, CatalogID: "hunyuan15-i2v-720p", MaxFrames: 121}
 	short := ModelSet{ID: "hy720-short", Name: "short", Kind: KindVideo, CatalogID: "hunyuan15-i2v-720p", MaxFrames: 33}
 	custom := ModelSet{ID: "mine", Name: "mine", Kind: KindVideo, MaxFrames: 121}
@@ -202,10 +194,7 @@ func TestLoadCapsMaxFrames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	again, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := Load(dir)
 	for id, want := range map[string]int{"hy720": hunyuan720MaxFrames, "hy720-short": 33, "mine": 121} {
 		got, err := again.ModelSet(id)
 		if err != nil {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
@@ -42,9 +43,7 @@ const radianceEngineNeeded = "Radiance instances need access to the container en
 // initRadiance loads the store and looks for the container engine. A
 // missing engine is not an error until an instance is started.
 func (s *Server) initRadiance(dataDir string) {
-	if s.radiance, s.radianceErr = radiance.Load(dataDir); s.radianceErr != nil {
-		slog.Error("Radiance store not loaded", "error", s.radianceErr)
-	}
+	s.radiance = radiance.Load(dataDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, err := containerapi.Discover(ctx)
@@ -474,12 +473,13 @@ func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJS
 }
 
 // writeRadianceError answers a refused Radiance request: 409 for a
-// conflict, 404 for an unknown instance, 400 otherwise.
+// conflict or a read-only store, 404 for an unknown instance, 400
+// otherwise.
 func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *radianceConflict
 	code := http.StatusBadRequest
 	switch {
-	case errors.As(err, &conflict), errors.Is(err, radiance.ErrIDTaken):
+	case errors.As(err, &conflict), errors.Is(err, radiance.ErrIDTaken), errors.Is(err, jsonstore.ErrReadOnly):
 		code = http.StatusConflict
 	case errors.Is(err, radiance.ErrNotFound):
 		code = http.StatusNotFound
@@ -491,12 +491,9 @@ func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
 	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
 }
 
-// radianceAPIReady refuses the API while Radiance is off or its store is
-// not loaded.
+// radianceAPIReady refuses the API while Radiance is off.
 func (s *Server) radianceAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	switch {
-	case s.radiance == nil && s.radianceErr != nil:
-		writeRadianceError(w, r, conflictf("The Radiance store could not be read: %v", s.radianceErr))
 	case !s.radianceEnabled():
 		writeRadianceError(w, r, conflictf("Radiance is switched off; switch it on in Settings."))
 	default:

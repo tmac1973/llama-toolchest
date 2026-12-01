@@ -85,10 +85,7 @@ func (f *fakeMedia) requests() []mediaRequest {
 func mediaServer(t *testing.T) (*Server, *fakeMedia) {
 	t.Helper()
 	s := newTestServer(t)
-	var err error
-	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
-		t.Fatal(err)
-	}
+	s.endpoints = endpoints.Load(s.cfg.DataDir)
 	f := newFakeMedia(t)
 	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "media", BaseURL: f.srv.URL + "/v1", APIKey: "media-key", Models: []string{"painter"}}, false); err != nil {
 		t.Fatal(err)

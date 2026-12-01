@@ -39,11 +39,7 @@ func (s *Server) forkStore(w http.ResponseWriter) *forks.Store {
 		return nil
 	}
 	if s.forks == nil {
-		msg := "fork store not loaded"
-		if s.forksErr != nil {
-			msg = s.forksErr.Error()
-		}
-		http.Error(w, msg, http.StatusInternalServerError)
+		http.Error(w, "fork store not loaded", http.StatusInternalServerError)
 		return nil
 	}
 	return s.forks

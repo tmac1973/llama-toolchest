@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
 func TestCuratedForksAreComplete(t *testing.T) {
@@ -78,10 +80,7 @@ func TestAvalonModelSet(t *testing.T) {
 
 func TestStoreRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(dir)
 	if _, err := os.Stat(StorePath(dir)); !os.IsNotExist(err) {
 		t.Error("an empty store wrote a file")
 	}
@@ -95,10 +94,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s2, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s2 := Load(dir)
 	if got, err := s2.ModelSet("avalon"); err != nil || got != set {
 		t.Errorf("model set = %+v, %v", got, err)
 	}
@@ -133,10 +129,7 @@ func TestStoreRoundTrip(t *testing.T) {
 }
 
 func TestStoreRefusesBadInstances(t *testing.T) {
-	s, err := Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(t.TempDir())
 	ok := Instance{ID: "avalon-qwen", ForkID: "avalon"}
 	if err := s.AddInstance(ok); err != nil {
 		t.Fatal(err)
@@ -164,12 +157,18 @@ func TestStoreRefusesBadInstances(t *testing.T) {
 	}
 }
 
-func TestLoadRefusesOtherSchema(t *testing.T) {
+// A store of a newer schema version opens read-only and refuses changes,
+// so the newer file is not overwritten.
+func TestLoadNewerSchemaIsReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
 	os.WriteFile(StorePath(dir), []byte(`{"schema_version": 2}`), 0o600)
-	if _, err := Load(dir); err == nil {
-		t.Error("loaded a store of another schema version")
+	s := Load(dir)
+	if !strings.Contains(s.ReadOnlyReason(), "newer version") {
+		t.Errorf("reason %q", s.ReadOnlyReason())
+	}
+	if err := s.PutModelSet(ModelSet{ForkID: "avalon"}); !errors.Is(err, jsonstore.ErrReadOnly) {
+		t.Errorf("PutModelSet = %v, want a read-only refusal", err)
 	}
 }
 
@@ -256,10 +255,7 @@ func TestCheckNeeds(t *testing.T) {
 }
 
 func TestInstanceGPUs(t *testing.T) {
-	s, err := Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := Load(t.TempDir())
 	for name, gpus := range map[string][]int{
 		"three GPUs": {1, 2},
 		"same GPU":   {0},

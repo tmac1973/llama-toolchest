@@ -115,11 +115,11 @@ type Server struct {
 	// model name (default_model_state.go).
 	defaultState *defaultModelState
 
-	// gen holds the generation backends' model sets and instances. It is
-	// nil when generation.json could not be read; genErr then says why,
-	// and the file is left alone rather than replaced by an empty store.
-	gen    *generation.Store
-	genErr error
+	// gen holds the generation backends' model sets and instances. Like
+	// forks, endpoints and radiance, it is read-only when its file could
+	// not be used (storeNotices), and nil only in tests that do not set
+	// it.
+	gen *generation.Store
 	// genSetMu serializes read-modify-write updates of model sets, which
 	// download completions make from their own goroutines.
 	genSetMu     sync.Mutex
@@ -129,10 +129,8 @@ type Server struct {
 	hfRepoCache hfRepoCache
 	hfRepoFake  hfRepoAPI
 
-	// forks holds the curated forks' model sets and fork instances; nil
-	// when forks.json could not be read, with forksErr saying why.
-	forks    *forks.Store
-	forksErr error
+	// forks holds the curated forks' model sets and fork instances.
+	forks *forks.Store
 	// forkSetMu serializes read-modify-write updates of fork model sets,
 	// which download completions make from their own goroutines.
 	forkSetMu sync.Mutex
@@ -151,17 +149,13 @@ type Server struct {
 	// forkUse keeps when each fork instance last took a chat request.
 	forkUse forkUse
 	// endpoints holds the external endpoints and the model names routed
-	// to them; nil when endpoints.json could not be read, with
-	// endpointsErr saying why.
-	endpoints    *endpoints.Store
-	endpointsErr error
+	// to them.
+	endpoints *endpoints.Store
 	// endpointProber keeps each endpoint's and Radiance instance's last
 	// /v1/models answer.
 	endpointProber endpoints.Prober
-	// radiance holds the Radiance instances (#746); nil when
-	// radiance.json could not be read, with radianceErr saying why.
-	radiance    *radiance.Store
-	radianceErr error
+	// radiance holds the Radiance instances (#746).
+	radiance *radiance.Store
 	// radianceMgr runs the Radiance containers through engine, the
 	// container engine's API; engine is nil when no socket answered at
 	// startup, with engineErr saying why.
@@ -552,16 +546,13 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.genVideoJobs.max = videoJobMax
 	s.genVUpscaleJobs.max = videoJobMax
 	s.genQueue = generation.NewQueue()
-	if s.gen, s.genErr = generation.Load(cfg.DataDir); s.genErr != nil {
-		slog.Error("generation backends store not loaded", "error", s.genErr)
-	}
-	if s.forks, s.forksErr = forks.Load(cfg.DataDir); s.forksErr != nil {
-		slog.Error("llama.cpp forks store not loaded", "error", s.forksErr)
-	}
-	if s.endpoints, s.endpointsErr = endpoints.Load(cfg.DataDir); s.endpointsErr != nil {
-		slog.Error("external endpoints store not loaded", "error", s.endpointsErr)
-	}
+	s.gen = generation.Load(cfg.DataDir)
+	s.forks = forks.Load(cfg.DataDir)
+	s.endpoints = endpoints.Load(cfg.DataDir)
 	s.initRadiance(cfg.DataDir)
+	for _, reason := range s.storeNotices(true) {
+		slog.Warn("settings store is read-only", "reason", reason)
+	}
 	s.startGenMove()
 	// Subscribes to the router log for the life of the process. Started
 	// before anything can launch the router, so no load goes unwatched.
@@ -1419,6 +1410,7 @@ func (s *Server) handleModelsPage(w http.ResponseWriter, r *http.Request) {
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
 		RadianceOn:        s.radianceOn(),
+		StoreNotices:      s.storeNotices(false),
 	})
 }
 
@@ -1431,6 +1423,8 @@ type modelsPageData struct {
 	GenerationEnabled bool
 	ForksEnabled      bool
 	RadianceOn        bool
+	// StoreNotices say why generation.json or forks.json is not saved.
+	StoreNotices []string
 }
 
 // benchmarksPageData is what benchmarks.html renders.
@@ -1498,6 +1492,8 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		RadianceOn bool
 		// Eviction is the line that links to Settings → Eviction.
 		Eviction evictionView
+		// StoreNotices say why generation.json or forks.json is not saved.
+		StoreNotices []string
 	}{
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
@@ -1507,6 +1503,7 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		BuildChoices:      choices,
 		AutoMismatch:      autoMismatch,
 		Eviction:          s.evictionInfo(),
+		StoreNotices:      s.storeNotices(false),
 	}
 	data.PickerHint = s.buildPickerHint(choices, allMismatched)
 	s.render(w, "server.html", data)

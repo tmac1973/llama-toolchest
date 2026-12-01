@@ -45,14 +45,15 @@ func StorePath(dataDir string) string {
 	return filepath.Join(dataDir, "config", "radiance.json")
 }
 
-// Load reads the store under dataDir. A missing file is an empty store.
-func Load(dataDir string) (*Store, error) {
-	f, err := jsonstore.Open(StorePath(dataDir), "Radiance store", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
-	if err != nil {
-		return nil, err
-	}
-	return &Store{f: f}, nil
+// Load reads the store under dataDir. A missing file is an empty store;
+// a file it cannot use gives a read-only store (ReadOnlyReason).
+func Load(dataDir string) *Store {
+	return &Store{f: jsonstore.Open(StorePath(dataDir), "Radiance settings", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})}
 }
+
+// ReadOnlyReason says why the store does not save: its file could not be
+// read or parsed, or a newer version wrote it. "" when it saves.
+func (s *Store) ReadOnlyReason() string { return s.f.ReadOnlyReason() }
 
 // Instances returns a copy of all instances.
 func (s *Store) Instances() (out []Instance) {

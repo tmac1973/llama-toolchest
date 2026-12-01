@@ -43,8 +43,10 @@ type radianceSectionView struct {
 	// PlacementErr says why instances cannot run here (an old engine, a
 	// host install).
 	PlacementErr string
-	StoreErr     string
-	Rows         []radianceRow
+	// ReadOnly says why radiance.json is not saved; changes are refused
+	// then, and the instances it read are still shown and run.
+	ReadOnly string
+	Rows     []radianceRow
 }
 
 // radianceRow is one instance in the table.
@@ -106,11 +108,9 @@ func (m radianceFleetModel) VRAMGiB() float64 { return float64(m.ChargeBytes) / 
 func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	v := radianceSectionView{InContainer: s.inContainer()}
 	if s.radiance == nil {
-		if s.radianceErr != nil {
-			v.StoreErr = s.radianceErr.Error()
-		}
 		return v
 	}
+	v.ReadOnly = s.radiance.ReadOnlyReason()
 	if s.engine == nil {
 		v.EngineErr = "No container engine answered."
 		if s.engineErr != nil {

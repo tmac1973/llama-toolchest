@@ -41,18 +41,21 @@ func StorePath(dataDir string) string {
 	return filepath.Join(dataDir, "config", "generation.json")
 }
 
-// Load reads the store under dataDir. A missing file is an empty store.
-func Load(dataDir string) (*Store, error) {
-	path := StorePath(dataDir)
-	data := storeFile{SchemaVersion: SchemaVersion}
-	if err := jsonstore.Load(path, SchemaVersion, &data); err != nil {
-		return nil, err
-	}
-	for i := range data.ModelSets {
-		capMaxFrames(&data.ModelSets[i])
-	}
-	return &Store{f: jsonstore.New(path, "generation store", data)}, nil
+// Load reads the store under dataDir. A missing file is an empty store;
+// a file it cannot use gives a read-only store (ReadOnlyReason).
+func Load(dataDir string) *Store {
+	f := jsonstore.Open(StorePath(dataDir), "generation settings", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
+	f.Fix(func(d *storeFile) {
+		for i := range d.ModelSets {
+			capMaxFrames(&d.ModelSets[i])
+		}
+	})
+	return &Store{f: f}
 }
+
+// ReadOnlyReason says why the store does not save: its file could not be
+// read or parsed, or a newer version wrote it. "" when it saves.
+func (s *Store) ReadOnlyReason() string { return s.f.ReadOnlyReason() }
 
 // capMaxFrames lowers a catalog set's stored max frames to its catalog
 // entry's when the entry's is lower now. A set keeps the copy it got at

@@ -36,10 +36,7 @@ func forkInstanceServer(t *testing.T) (*Server, int) {
 	s := newTestServer(t)
 	s.cfg.ForksEnabled = true
 	dir := s.cfg.DataDir
-	store, err := forks.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := forks.Load(dir)
 	s.forks = store
 	s.testHardware = &models.Hardware{GPUs: []models.GPUSpec{
 		{Index: 0, Name: "RX 7900 XTX", VRAMTotalMiB: 24560},
@@ -101,10 +98,7 @@ func TestForkInstanceRoutesHiddenWhileOff(t *testing.T) {
 func TestForkInstanceSaveValidates(t *testing.T) {
 	s, _ := forkInstanceServer(t)
 	s.cfg.GenerationEnabled = true
-	gen, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	gen := generation.Load(s.cfg.DataDir)
 	s.gen = gen
 	gen.AddModelSet(generation.ModelSet{ID: "set", Name: "Set", Kind: generation.KindSD, Complete: true})
 	if err := gen.AddInstance(generation.Instance{ID: "flux", Name: "flux", ModelSetID: "set", Port: 8081}); err != nil {
@@ -113,9 +107,7 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 	if err := s.registry.Add(&models.Model{ID: "qwen-chat", ModelID: "org/qwen", Filename: "q.gguf"}); err != nil {
 		t.Fatal(err)
 	}
-	if s.endpoints, err = endpoints.Load(s.cfg.DataDir); err != nil {
-		t.Fatal(err)
-	}
+	s.endpoints = endpoints.Load(s.cfg.DataDir)
 	if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "ext", BaseURL: "http://x", Models: []string{"remote-chat"}}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +203,7 @@ func TestForkInstanceStartChecks(t *testing.T) {
 
 	// Something else on the GPU: the start is refused and names it.
 	s.cfg.GenerationEnabled = true
-	gen, _ := generation.Load(s.cfg.DataDir)
+	gen := generation.Load(s.cfg.DataDir)
 	s.gen = gen
 	gen.AddModelSet(generation.ModelSet{ID: "set", Name: "Set", Kind: generation.KindSD, Complete: true})
 	gen.AddInstance(generation.Instance{ID: "flux", Name: "flux", ModelSetID: "set", GPU: 1, Port: 8081, Enabled: true})
@@ -347,10 +339,7 @@ func TestForkInstanceListJSON(t *testing.T) {
 func TestForkBusyCheckFollowsAutoEvict(t *testing.T) {
 	s, _ := forkInstanceServer(t)
 	s.cfg.GenerationEnabled = true
-	gen, err := generation.Load(s.cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	gen := generation.Load(s.cfg.DataDir)
 	s.gen = gen
 	gen.AddModelSet(generation.ModelSet{ID: "set", Name: "Set", Kind: generation.KindSD, Complete: true})
 	gen.AddInstance(generation.Instance{ID: "free", Name: "free", ModelSetID: "set", GPU: 1, Port: 8081, Enabled: true})

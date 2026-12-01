@@ -14,9 +14,9 @@ import (
 
 // endpointsView is the Settings page's External endpoints card.
 type endpointsView struct {
-	// StoreErr says why endpoints.json could not be read; nothing can be
-	// saved then.
-	StoreErr string
+	// ReadOnly says why endpoints.json is not saved (it could not be read
+	// or parsed, or a newer version wrote it); changes are refused then.
+	ReadOnly string
 	Rows     []endpointRow
 	// Message and Error report the last change.
 	Message, Error string
@@ -62,13 +62,9 @@ type endpointModelRow struct {
 func (s *Server) endpointsView(ctx context.Context) endpointsView {
 	var v endpointsView
 	if s.endpoints == nil {
-		if s.endpointsErr != nil {
-			v.StoreErr = s.endpointsErr.Error()
-		} else {
-			v.StoreErr = "the endpoint store is not loaded"
-		}
 		return v
 	}
+	v.ReadOnly = s.endpoints.ReadOnlyReason()
 	for _, ep := range s.endpoints.List() {
 		row := endpointRow{Endpoint: ep, Form: endpointForm{
 			Editing: true, ID: ep.ID, BaseURL: ep.BaseURL, Models: strings.Join(ep.Models, "\n"),

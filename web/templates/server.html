@@ -228,6 +228,7 @@
     <div id="gen-banner" hx-get="/api/gen/banner" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
     {{end}}
     <div class="server-top">
+    {{template "store_notices" .StoreNotices}}
         <div class="grid">
             <article class="server-card">
                 <header>Server</header>

@@ -8,10 +8,9 @@
        server, such as a Radiance container you run yourself. llama-toolchest
        does not start or stop that server, and does not reserve its GPUs.
        <a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a>.</small></p>
-    {{with .StoreErr}}<div class="callout" style="border-left-color:var(--pico-del-color);">The endpoint list could not be read: {{.}}</div>{{end}}
+    {{with .ReadOnly}}<div class="callout" style="border-left-color:var(--pico-del-color);">&#9888; {{.}}</div>{{end}}
     {{with .Error}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;border-left-color:var(--pico-del-color);">{{.}}</div>{{end}}
     {{with .Message}}<p><small>{{.}}</small></p>{{end}}
-    {{if not .StoreErr}}
     {{range .Rows}}
     <details class="endpoint" {{if eq $.Open .ID}}open{{end}}>
         <summary>
@@ -43,7 +42,6 @@
         <summary>Add an endpoint</summary>
         {{template "endpoint_form" .New}}
     </details>
-    {{end}}
 </article>
 {{end}}
 
