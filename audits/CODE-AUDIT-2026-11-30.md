@@ -36,7 +36,7 @@ channel, not when `followLogs` has handled it).
 - Errors wrapped with `%v`, not `%w`, so `errors.Is` stops working — `internal/api/gen_models.go:479`, `internal/evaluate/evaluate.go:414`
 - The stores do not agree on what to do when a file fails to load or is corrupt: some use the `readonly` guard, others keep a nil store plus an `xErr` field, filehash starts empty, enginenotes moves the file aside — `internal/api/server.go:555`, `internal/filehash/store.go:41`, `internal/enginenotes/store.go:152`
 - Inline scripts call raw `fetch` instead of `apiCall`/`errorMessageFrom` — `web/templates/benchmarks.html:1005`, `web/templates/models.html:224`, `web/templates/server.html:1138`, `web/static/traffic.js:311`
-- The JS mixes `async`/`await` with `.then()` chains — `web/templates/models.html:215`, `web/templates/server.html:1126`
+- The JS mixes `async`/`await` with `.then()` chains — `web/templates/models.html:215`, `web/templates/server.html:1126` *(decided 2026-12-01, left as is: only these two restart helpers use `async`, where it makes a sequence of requests read top to bottom; both styles are correct, and rewriting either changes no behaviour.)*
 - Empty `.catch(function(){})` handlers hide errors — `web/templates/benchmarks.html:367`, `web/templates/benchmarks.html:384`, `web/static/log-panel.js:77`
 
 ### Duplication
@@ -62,8 +62,8 @@ channel, not when `followLogs` has handled it).
 ### Security
 - Child processes inherit the whole parent environment, so secrets set for the service reach every child (note: #393 meant the service environment to reach llama-server) — `internal/process/supervisor.go:109`, `internal/api/jobs_env.go:99`, `internal/builder/builder.go:746` *(decided 2026-12-01, left as is: already decided in #393 (closed, won't fix). The service environment configures llama-server on purpose, and stripping secret-looking names would break downloads and build scripts that need them.)*
 - The Radiance API key is a container environment variable, visible to `docker inspect` — `internal/radiance/spec.go:265` *(decided 2026-12-01, left as is: whoever can run `docker inspect` controls the container engine, so they can also mount the data folder and read the key from `config/radiance.json`. The variable exposes nothing new. The instance's Radiance config holds only the variable's name.)*
-- Some environment variables are read directly instead of through the config layer (`LLAMA_API_KEY`, `ROCM_PATH`, socket path, `XDG_RUNTIME_DIR`) — `cmd/agent/main.go:268`, `internal/builder/detect.go:24`, `internal/containerapi/client.go:92`
-- `.gitignore` ignores `/data/` and `/models/` only at the repo root — `.gitignore:46`
+- Some environment variables are read directly instead of through the config layer (`LLAMA_API_KEY`, `ROCM_PATH`, socket path, `XDG_RUNTIME_DIR`) — `cmd/agent/main.go:268`, `internal/builder/detect.go:24`, `internal/containerapi/client.go:92` *(checked 2026-12-01, no change: `LLAMA_API_KEY` belongs to the separate `cmd/agent` program, which has no config layer; `ROCM_PATH`, the socket variable and `XDG_RUNTIME_DIR` describe the host and are read only to find ROCm and the container engine, the same way the tools themselves find them.)*
+- `.gitignore` ignores `/data/` and `/models/` only at the repo root — `.gitignore:46` *(checked 2026-12-01, no change: root-only is needed, since `models/` at any depth would also ignore the source package `internal/models`.)*
 
 ### Standards
 - The benchmark validation uses `alert()` — `web/templates/benchmarks.html:147`, `web/templates/benchmarks.html:1107`
