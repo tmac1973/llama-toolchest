@@ -120,12 +120,7 @@ func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) radian
 func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.radianceBaseURL(inst)+"/metrics", nil)
-	if err != nil {
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.radianceGet(ctx, inst, "/metrics")
 	if err != nil {
 		return
 	}

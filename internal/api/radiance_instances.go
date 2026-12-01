@@ -381,11 +381,22 @@ func (s *Server) routeTarget(model string) (upstream, bool) {
 // container's name on the Radiance network, or 127.0.0.1:<port> on a host
 // install. Neither needs an engine call.
 func (s *Server) radianceBaseURL(inst radiance.Instance) string {
-	p := radiance.Placement{Mode: radiance.PlaceContainer}
-	if !s.inContainer() {
-		p.Mode = radiance.PlaceHost
+	return s.radianceMgr.BaseURL(inst, s.radianceReach())
+}
+
+// radianceReach is the placement that says how toolchest reaches an
+// instance: by container name, or on a port of 127.0.0.1.
+func (s *Server) radianceReach() radiance.Placement {
+	if s.inContainer() {
+		return radiance.Placement{Mode: radiance.PlaceContainer}
 	}
-	return s.radianceMgr.BaseURL(inst, p)
+	return radiance.Placement{Mode: radiance.PlaceHost}
+}
+
+// radianceGet sends a GET with the instance's API key to path on its
+// server; the caller closes the body.
+func (s *Server) radianceGet(ctx context.Context, inst radiance.Instance, path string) (*http.Response, error) {
+	return s.radianceMgr.Do(ctx, inst, s.radianceReach(), http.MethodGet, path)
 }
 
 // radiancePort gives inst its port on a host install, where each

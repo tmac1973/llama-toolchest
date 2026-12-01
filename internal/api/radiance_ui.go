@@ -211,12 +211,7 @@ func (s *Server) radianceTags(ctx context.Context) ([]containerapi.Tag, error) {
 func (s *Server) radianceFleet(ctx context.Context, inst radiance.Instance) ([]radianceFleetModel, string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.radianceBaseURL(inst)+"/admin/fleet", nil)
-	if err != nil {
-		return nil, err.Error()
-	}
-	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.radianceGet(ctx, inst, "/admin/fleet")
 	if err != nil {
 		return nil, "Radiance did not answer."
 	}

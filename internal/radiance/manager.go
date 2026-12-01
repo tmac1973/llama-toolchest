@@ -384,12 +384,11 @@ const readyPath = "/v1/models"
 // pollReady asks readyPath every pollInterval until Radiance answers,
 // and fails the start when it does not within startTimeout.
 func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placement) {
-	url := m.baseURL(r.inst, p) + readyPath
 	deadline := time.Now().Add(m.startTimeout)
 	t := time.NewTicker(m.pollInterval)
 	defer t.Stop()
 	for {
-		if m.answers(ctx, url, r.inst.APIKey) {
+		if m.answers(ctx, r.inst, p) {
 			in.mu.Lock()
 			if in.run == r && in.status.State == process.StateStarting {
 				in.status.State = process.StateRunning
@@ -418,13 +417,8 @@ func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placeme
 	}
 }
 
-func (m *Manager) answers(ctx context.Context, url, key string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	resp, err := m.http.Do(req)
+func (m *Manager) answers(ctx context.Context, inst Instance, p Placement) bool {
+	resp, err := m.Do(ctx, inst, p, http.MethodGet, readyPath)
 	if err != nil {
 		return false
 	}
@@ -544,12 +538,7 @@ func (m *Manager) Reload(ctx context.Context, inst Instance, p Placement) error 
 	if err := SaveConfig(p.DataDir, inst.ID, config); err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL(inst, p)+"/admin/reload", nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
-	resp, err := m.http.Do(req)
+	resp, err := m.Do(ctx, inst, p, http.MethodPost, "/admin/reload")
 	if err != nil {
 		return fmt.Errorf("reload Radiance: %w", err)
 	}
@@ -698,6 +687,17 @@ func readServed(dataDir, id string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// Do sends a request with the instance's API key to path on its server,
+// and gives the response; the caller closes its body.
+func (m *Manager) Do(ctx context.Context, inst Instance, p Placement, method, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, m.baseURL(inst, p)+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
+	return m.http.Do(req)
 }
 
 // BaseURL is where toolchest reaches the instance's server: the
