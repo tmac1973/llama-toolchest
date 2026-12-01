@@ -138,13 +138,19 @@ function expandAllBenchGroups(btn) {
 }
 
 // checkedIDs returns the comma-joined values of the boxes matching
-// selector under root, or "" after telling the user when fewer than two
-// are checked. Runs and job cells are two selection surfaces with the
-// same actions, so both go through here.
+// selector under root, or "" after telling the user, in the page's error
+// notice, when fewer than two are checked. Runs and job cells are two
+// selection surfaces with the same actions, so both go through here.
+var selectionNoticeShown = false;
 function checkedIDs(root, selector, noun, verb) {
     if (!root) return '';
     var checks = root.querySelectorAll(selector + ':checked');
-    if (checks.length < 2) { alert('Select at least 2 ' + noun + ' to ' + verb + '.'); return ''; }
+    if (checks.length < 2) {
+        showError('Select at least 2 ' + noun + ' to ' + verb + '.', root);
+        selectionNoticeShown = true;
+        return '';
+    }
+    if (selectionNoticeShown) { hideError(); selectionNoticeShown = false; }
     return Array.from(checks).map(function(c){return c.value;}).join(',');
 }
 
@@ -364,6 +370,8 @@ function filterBenchmarks(input, q) {
                     document.body.dispatchEvent(new CustomEvent('jobChanged'));
                 }
             })
+            // A background check: a failure stays quiet, as the error
+            // notice does for htmx polling, and the next tick tries again.
             .catch(function() {})
             .then(function() { checking = false; });
     }, 3000);
@@ -381,7 +389,7 @@ function openBenchHelp() {
         apiCall('/api/benchmarks/about', {headers:{'HX-Request':'true'}}, 'Loading the benchmark help failed')
             .then(function(r){ return r.text(); })
             .then(function(html){ slot.innerHTML = html; slot.dataset.loaded = '1'; })
-            .catch(function(){});
+            .catch(function(){ /* apiCall has already shown the error */ });
     }
     dialog.showModal();
 }
@@ -1009,8 +1017,8 @@ function submitNewJob() {
                 document.body.dispatchEvent(new CustomEvent('jobChanged'));
                 return;
             }
-            return r.text().then(function(t){ throw new Error('HTTP '+r.status+': '+t); });
-        })
+            return r.text().then(function(t){ throw new Error(errorMessageFrom(r.status, t, r.headers.get('Content-Type'))); });
+        }, function(){ throw new Error('The server could not be reached.'); })
         .catch(function(e){ err.textContent = e.message; err.style.display = ''; });
 }
 
@@ -1104,13 +1112,13 @@ function deleteSelectedJobs(disposition) {
             if (skipped.length) {
                 var byID = {};
                 picked.forEach(function(c){ byID[c.value] = c.dataset.name; });
-                alert((res.deleted || []).length + ' deleted. These were not deleted:\n\n' +
-                    skipped.map(function(id){ return (byID[id] || id) + ': ' + res.skipped[id]; }).join('\n'));
+                showError((res.deleted || []).length + ' deleted. These were not deleted: ' +
+                    skipped.map(function(id){ return (byID[id] || id) + ' (' + res.skipped[id] + ')'; }).join('; '));
             }
         });
     }).then(function(){
         document.body.dispatchEvent(new CustomEvent('jobChanged'));
-    }, function(){});
+    }, function(){ /* apiCall has already shown the error */ });
 }
 
 // The job matrix and the ad-hoc run list are two separate selection

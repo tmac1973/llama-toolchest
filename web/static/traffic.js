@@ -313,11 +313,18 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ target: x.target, body: JSON.parse(x.body) })
             }).then(function (resp) {
+                if (!resp.ok) {
+                    return resp.text().then(function (t) {
+                        throw new Error(window.errorMessageFrom(resp.status, t, resp.headers.get('Content-Type')));
+                    });
+                }
                 return resp.json();
+            }, function () {
+                throw new Error('the server could not be reached.');
             }).then(function (j) {
                 rendered[x.id] = j.prompt !== undefined ? j.prompt : 'Could not render: ' + (j.error || 'no answer');
             }).catch(function (e) {
-                rendered[x.id] = 'Could not render: ' + e;
+                rendered[x.id] = 'Could not render: ' + (e && e.message ? e.message : e);
             }).then(function () {
                 render();
             });

@@ -224,7 +224,7 @@ async function confirmRestart(btn) {
         // benchmark job is using the server; show why and keep the dialog open.
         var resp = await fetch('/api/service/restart', { method: 'POST', headers: { 'HX-Request': 'true' } });
         if (!resp.ok) {
-            err.textContent = 'Not restarted: ' + ((await resp.text()).trim() || ('server returned ' + resp.status));
+            err.textContent = 'Not restarted: ' + errorMessageFrom(resp.status, await resp.text(), resp.headers.get('Content-Type'));
             err.hidden = false;
             return;
         }
