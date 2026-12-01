@@ -40,11 +40,32 @@ class El {
   getBoundingClientRect(){ return this.rect; }
   scrollIntoView(o){ this.scrolled=o; }
   closest(sel){ let n=this; while(n){ if(n.matches(sel)) return n; n=n.parent; } return null; }
+  // classList over className, for the scripts that add and test classes.
+  get classList(){
+    const el=this, list=()=>el.className.split(/\s+/).filter(Boolean);
+    return {
+      add(...c){ el.className=[...new Set(list().concat(c))].join(' '); },
+      remove(...c){ el.className=list().filter(x=>!c.includes(x)).join(' '); },
+      contains(c){ return list().includes(c); },
+      toggle(c, on){ if(on===undefined) on=!this.contains(c); on?this.add(c):this.remove(c); return on; },
+    };
+  }
   matches(sel){
+    // A descendant selector ("#form .row"): the last part matches this
+    // element and the rest matches an ancestor.
+    const parts=sel.trim().split(/\s+/);
+    if(parts.length>1){
+      if(!this.matches(parts.pop())) return false;
+      const rest=parts.join(' ');
+      for(let n=this.parent; n; n=n.parent) if(n.matches(rest)) return true;
+      return false;
+    }
     // :checked pseudo-class
     if(sel.endsWith(':checked')){
       return this.checked && this.matches(sel.slice(0,-':checked'.length));
     }
+    // #id
+    if(sel.startsWith('#')) return this.id===sel.slice(1) || this.getAttribute('id')===sel.slice(1);
     // Parse: optional tag, optional .class, optional [attr] / [attr="v"]
     const m=sel.match(/^([\w-]+)?(?:\.([\w-]+))?(?:\[([^=\]]+)(?:="?([^"\]]*)"?)?\])?$/);
     if(!m) throw new Error('harness cannot parse selector: '+sel);
