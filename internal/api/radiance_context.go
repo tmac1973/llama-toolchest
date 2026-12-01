@@ -71,6 +71,9 @@ type radianceFit struct {
 	// only shown while the key matches.
 	Key  string
 	Seen time.Time
+	// Approx: estimated from one failed start (radiance.Fit), so likely a
+	// little more than fits.
+	Approx bool
 }
 
 // radianceFits are the fits seen since toolchest started, by instance
@@ -87,7 +90,7 @@ func radianceFitID(instID, model string) string { return instID + "/" + model }
 // context itself changes little: the pool is what is left after the
 // weights, whatever the limit.
 func radianceFitKey(inst radiance.Instance, m radiance.ModelEntry) string {
-	return fmt.Sprintf("%v|%s|%s|%d|%s", inst.GPUs, inst.ExtraYAML, m.File, m.TP, m.ExtraYAML)
+	return radiance.FitKey(inst, m)
 }
 
 func (f *radianceFits) put(id string, fit radianceFit) {
@@ -99,16 +102,16 @@ func (f *radianceFits) put(id string, fit radianceFit) {
 	f.m[id] = fit
 }
 
-// get is the fit of the model entry m of inst, 0 when none was seen
-// with its current settings.
-func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) int64 {
+// get is the fit of the model entry m of inst; its Tokens are 0 when
+// none was seen with its current settings.
+func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) radianceFit {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fit, ok := f.m[radianceFitID(inst.ID, m.Name)]
 	if !ok || fit.Key != radianceFitKey(inst, m) {
-		return 0
+		return radianceFit{}
 	}
-	return fit.Tokens
+	return fit
 }
 
 // radianceReadFits reads a running instance's /metrics and keeps each
@@ -135,6 +138,17 @@ func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 	for _, m := range inst.Models {
 		if n := got[m.Name]; n > 0 {
 			s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Tokens: n, Key: radianceFitKey(inst, m), Seen: now})
+		}
+	}
+}
+
+// radianceFitFromLog keeps a fit read from an instance's log
+// (radiance.Manager's fit hook), for the instance as it ran.
+func (s *Server) radianceFitFromLog(inst radiance.Instance, fit radiance.Fit) {
+	for _, m := range inst.Models {
+		if m.Name == fit.Model {
+			s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Tokens: fit.Tokens, Key: radianceFitKey(inst, m), Seen: time.Now(), Approx: fit.Approx})
+			return
 		}
 	}
 }
@@ -206,11 +220,15 @@ func (s *Server) radianceContextWarnings(inst radiance.Instance) []string {
 	var out []string
 	for _, m := range inst.Models {
 		fit := s.radianceFits.get(inst, m)
-		if fit == 0 || m.MaxModelLen == 0 || int64(m.MaxModelLen) <= fit {
+		if fit.Tokens == 0 || m.MaxModelLen == 0 || int64(m.MaxModelLen) <= fit.Tokens {
 			continue
 		}
-		out = append(out, fmt.Sprintf("Model %s: a context of %sK is more than the %s its cache held at its last load, so longer prompts are refused. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
-			m.Name, contextK(int64(m.MaxModelLen)), contextKShort(fit), contextKShort(fit)))
+		about := ""
+		if fit.Approx {
+			about = "about "
+		}
+		out = append(out, fmt.Sprintf("Model %s: a context of %sK is more than the %s%s that fits, as Radiance last reported it: the model does not start, or refuses longer prompts. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
+			m.Name, contextK(int64(m.MaxModelLen)), about, contextKShort(fit.Tokens), contextKShort(fit.Tokens)))
 	}
 	return out
 }

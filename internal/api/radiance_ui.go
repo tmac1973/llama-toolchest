@@ -59,7 +59,29 @@ type radianceRow struct {
 	Status     radiance.Status
 	Fleet      []radianceFleetModel
 	FleetErr   string
+	// Models are the instance's entries with their context and fit.
+	Models []radianceModelView
 }
+
+// radianceModelView is one model entry in the instance table.
+type radianceModelView struct {
+	Name string
+	// Context is the entry's context in tokens (0: Radiance's default);
+	// Fits is the most its KV cache can hold, as Radiance last reported
+	// it (0: not seen). FitsAtLeast: more may fit (radianceFitCapped).
+	// FitsAbout: estimated from one failed start.
+	Context     int64
+	Fits        int64
+	FitsAtLeast bool
+	FitsAbout   bool
+}
+
+// ContextShort and FitsShort are Context and Fits as "256K".
+func (m radianceModelView) ContextShort() string { return contextKShort(m.Context) }
+func (m radianceModelView) FitsShort() string    { return contextKShort(m.Fits) }
+
+// TooLong reports whether the context is more than the cache holds.
+func (m radianceModelView) TooLong() bool { return m.Fits > 0 && m.Context > m.Fits }
 
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
@@ -77,21 +99,7 @@ type radianceFleetModel struct {
 	Waiting  int    `json:"waiting"`
 	// ChargeBytes is the VRAM it holds on each of its cards.
 	ChargeBytes int64 `json:"charge_bytes_per_card"`
-	// Context is the entry's context in tokens (0: Radiance's default);
-	// Fits is the most its KV cache held at its last load (0: not seen).
-	Context int64 `json:"-"`
-	Fits    int64 `json:"-"`
-	// FitsAtLeast: the cache reached its max-num-seqs bound, so more
-	// may fit.
-	FitsAtLeast bool `json:"-"`
 }
-
-// ContextShort and FitsShort are Context and Fits as "256K".
-func (m radianceFleetModel) ContextShort() string { return contextKShort(m.Context) }
-func (m radianceFleetModel) FitsShort() string    { return contextKShort(m.Fits) }
-
-// TooLong reports whether the context is more than the cache holds.
-func (m radianceFleetModel) TooLong() bool { return m.Fits > 0 && m.Context > m.Fits }
 
 // VRAMGiB is ChargeBytes in GiB.
 func (m radianceFleetModel) VRAMGiB() float64 { return float64(m.ChargeBytes) / (1 << 30) }
@@ -129,15 +137,10 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 			if row.FleetErr == "" {
 				s.radianceReadFits(ctx, inst)
 			}
-			for i := range row.Fleet {
-				for _, m := range inst.Models {
-					if m.Name == row.Fleet[i].ID {
-						row.Fleet[i].Context = int64(m.MaxModelLen)
-						row.Fleet[i].Fits = s.radianceFits.get(inst, m)
-						row.Fleet[i].FitsAtLeast = radianceFitCapped(m, row.Fleet[i].Fits)
-					}
-				}
-			}
+		}
+		for _, m := range inst.Models {
+			fit := s.radianceFits.get(inst, m)
+			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -285,9 +288,11 @@ type radianceEntryView struct {
 	FileKnown bool
 	// Fits is the most context the entry's KV cache held at its last
 	// load with these settings; 0 when not seen. FitsAtLeast: more may
-	// fit (radianceFitCapped).
+	// fit (radianceFitCapped). FitsAbout: estimated from one failed
+	// start.
 	Fits        int64
 	FitsAtLeast bool
+	FitsAbout   bool
 }
 
 // ContextK is the context field's value: K tokens, "" for the default.
@@ -353,7 +358,7 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
 		fit := s.radianceFits.get(inst, m)
-		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit, FitsAtLeast: radianceFitCapped(m, fit)})
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
 	}
 	for _, st := range radiance.Starters() {
 		v.Starters = append(v.Starters, radianceStarterView{Starter: st, Downloaded: v.hasFile(st.Entry.File)})

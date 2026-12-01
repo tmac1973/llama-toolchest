@@ -61,7 +61,17 @@ type Manager struct {
 
 	mu    sync.Mutex
 	insts map[string]*instance
+
+	// fitHook gets each model's fit that a run's log gives (fitlog.go).
+	fitHook func(inst Instance, fit Fit)
+	// fits carries the log's numbers from one run to the next.
+	fits fitMemo
 }
+
+// SetFitHook sets the function that gets the KV cache fits read from
+// the instances' logs: the most context a model's cache can hold with
+// the instance as it ran. Call it before anything starts.
+func (m *Manager) SetFitHook(f func(inst Instance, fit Fit)) { m.fitHook = f }
 
 type instance struct {
 	logs *broadcast.Broadcaster[string]
@@ -323,9 +333,14 @@ func p2pText(line string) string {
 var logLevelTag = regexp.MustCompile(`^[A-Z](\[[^\]]*\])?$`)
 
 // followLogs copies the container's log lines to the instance log,
-// keeping the last lines for a failure message and the P2P line.
+// keeping the last lines for a failure message and the P2P line, and
+// passing the fits the lines give to fitHook.
 func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
+	fits := newFitScanner(r.inst, &m.fits)
 	for line := range ch {
+		if fit, ok := fits.line(line); ok && m.fitHook != nil {
+			m.fitHook(r.inst, fit)
+		}
 		in.mu.Lock()
 		r.tail = append(r.tail, line)
 		if len(r.tail) > tailLines {

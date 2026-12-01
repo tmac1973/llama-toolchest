@@ -215,7 +215,7 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	// about one within it.
 	edit := url.Values{"id": {"main"}, "gpu": {"0", "1"}, "model_name": {"inkling"}, "model_file": {"o--r/inkling.rad"},
 		"model_tp": {"2"}, "model_context_k": {"512"}}
-	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); !strings.Contains(body, "a context of 512K is more than the 402K") {
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); !strings.Contains(body, "a context of 512K is more than the 402K that fits") {
 		t.Errorf("no context warning:\n%s", body)
 	}
 	edit["model_context_k"] = []string{"402"}
@@ -321,6 +321,68 @@ func TestRadianceEditRunningInstance(t *testing.T) {
 		t.Errorf("container image after rollback %q", img)
 	}
 	s.radianceMgr.Stop("main")
+}
+
+// A start that fails because the context does not fit still gives the
+// fit, read from Radiance's log, and the table names the models.
+func TestRadianceFitFromFailedStart(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	inst := radiance.Instance{ID: "main", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling2mini", File: "o--r/inkling.rad", TP: 1, MaxModelLen: 262144}}}
+	if _, err := s.radiance.Add(inst); err != nil {
+		t.Fatal(err)
+	}
+	// Before any start: the name and context, no fit.
+	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, ">256K<") || strings.Contains(body, " fits</small>") || strings.Contains(body, ">fits ") {
+		t.Errorf("table before a start:\n%s", body)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil); rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	cid := s.radianceMgr.Status("main").ContainerID
+	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
+	eng.Emit(cid, "W one --max-model-len sequence's cache (54.52 GiB) leaves the experts -31501861128 B, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
+	time.Sleep(20 * time.Millisecond)
+	eng.ExitCtr(cid, 1)
+	waitRadianceState(t, s, "main", process.StateFailed)
+
+	// One start's numbers price all of the cache as context: an estimate.
+	body = radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, "only about 63K fits") {
+		t.Errorf("table after the failed start:\n%s", body)
+	}
+	form := radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
+	if !strings.Contains(form, "About 63K fits") || !strings.Contains(form, "Use 63K") {
+		t.Errorf("edit form lacks About 63K and Use 63K:\n%s", form)
+	}
+
+	// Use 63K, and start again: it fails too, and the two starts give
+	// the exact figure.
+	inst.Models[0].MaxModelLen = 63 * 1024
+	if _, err := s.radiance.Update(inst); err != nil {
+		t.Fatal(err)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil); rec.Code != http.StatusOK {
+		t.Fatalf("second start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	cid = s.radianceMgr.Status("main").ContainerID
+	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
+	eng.Emit(cid, "W one --max-model-len sequence's cache (14.57 GiB) leaves the experts 10.82 GiB, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
+	time.Sleep(20 * time.Millisecond)
+	eng.ExitCtr(cid, 1)
+	waitRadianceState(t, s, "main", process.StateFailed)
+
+	body = radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
+	if !strings.Contains(body, "only 59K fits") {
+		t.Errorf("table after the second failed start:\n%s", body)
+	}
+	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
+	if !strings.Contains(form, "Fits up to 59K") || !strings.Contains(form, "Use 59K") {
+		t.Errorf("edit form lacks Fits up to 59K:\n%s", form)
+	}
 }
 
 func TestRadianceWarnings(t *testing.T) {

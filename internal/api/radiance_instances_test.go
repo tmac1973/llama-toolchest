@@ -58,6 +58,7 @@ func setupRadiance(t *testing.T, s *Server) (*radiancetest.FakeEngine, *fakeEndp
 	s.engine = eng
 	fake := newFakeEndpoint(t)
 	s.radianceMgr = radiance.NewManager(eng)
+	s.radianceMgr.SetFitHook(s.radianceFitFromLog)
 	s.radianceMgr.SetTestHooks(fake.srv.URL, 10*time.Millisecond)
 	return eng, fake
 }
