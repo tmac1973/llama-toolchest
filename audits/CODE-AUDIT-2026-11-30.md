@@ -99,9 +99,9 @@ channel, not when `followLogs` has handled it).
 
 ### Dependencies
 - `go` directive 1.26.0, toolchain 1.27.4; the 4 direct dependencies are current — `go.mod`
-- Deprecated upstream (indirect) — `github.com/hajimehoshi/oto/v2@v2.3.1 (v2.3.1 -> v2.4.3)`
+- Deprecated upstream (indirect) — `github.com/hajimehoshi/oto/v2@v2.3.1 (v2.3.1 -> v2.4.3)` *(checked 2026-12-01, no change: `go mod why` says the build does not need it; it is only in `go-mp3`'s go.mod.)*
 - Patch updates (indirect) — `github.com/shirou/gopsutil/v4@v4.26.10 (-> v4.26.11)`, `golang.org/x/sys@v0.49.0 (-> v0.50.0)`
-- Old versions in the module graph, not used by the build — `golang.org/x/net@v0.38.0`, `golang.org/x/image@v0.23.0`
+- Old versions in the module graph, not used by the build — `golang.org/x/net@v0.38.0`, `golang.org/x/image@v0.23.0` *(checked 2026-12-01, no change: not built, so nothing to bump.)*
 - pnpm pinned to 9.x (build time only) — `pnpm@9.15.4 (-> 10.x)`
 - CUDA base image on 12.8 (not EOL) — `nvidia/cuda:12.8.1-devel-ubuntu24.04 (-> 13.x)`
 
