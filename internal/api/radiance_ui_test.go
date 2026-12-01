@@ -22,6 +22,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // fakeRadiance answers /v1/models, /admin/fleet, /metrics and
@@ -125,16 +126,11 @@ func waitRadianceSave(t *testing.T, s *Server, rec *httptest.ResponseRecorder) *
 	if m == nil {
 		t.Fatalf("no save in progress: %d %s", rec.Code, rec.Body)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	testutil.EventuallyMsg(t, func() bool {
 		rec = radianceHTMX(s, "GET", "/api/radiance/instances/save/"+m[1], nil)
-		if !saveToken.MatchString(rec.Body.String()) || strings.Contains(rec.Body.String(), "radiance-edit-form") {
-			return rec
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("save not done: %s", rec.Body)
-	return nil
+		return !saveToken.MatchString(rec.Body.String()) || strings.Contains(rec.Body.String(), "radiance-edit-form")
+	}, func() string { return "save not done: " + rec.Body.String() })
+	return rec
 }
 
 func TestRadianceSectionStates(t *testing.T) {

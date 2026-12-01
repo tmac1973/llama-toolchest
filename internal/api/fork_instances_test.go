@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tmac1973/llama-toolchest/internal/config"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,9 +18,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // forkInstanceServer is a test server with forks on, two 24 GiB GPUs,
@@ -292,13 +293,7 @@ func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 
 	// Turning forks off stops it, and the reservation goes.
 	s.forksSwitched(true, false)
-	deadline := time.Now().Add(10 * time.Second)
-	for s.forkMgr.IsActive(inst.ID) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if s.forkMgr.IsActive(inst.ID) {
-		t.Fatal("still running after forks were switched off")
-	}
+	testutil.Eventually(t, func() bool { return !s.forkMgr.IsActive(inst.ID) }, "still running after forks were switched off")
 	s.cfg.ForksEnabled = true
 	if v := s.genVRAM("", false)[1]; v != nil {
 		t.Errorf("reservation kept after stop: %+v", v)

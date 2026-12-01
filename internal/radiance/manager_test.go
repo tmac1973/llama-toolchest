@@ -3,6 +3,7 @@ package radiance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,15 +75,10 @@ func testInstance(gpus ...int) Instance {
 
 func (r *rig) waitState(id, want string) Status {
 	r.t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if st := r.m.Status(id); st.State == want {
-			return st
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	r.t.Fatalf("state %q, want %q", r.m.Status(id).State, want)
-	return Status{}
+	var st Status
+	testutil.EventuallyMsg(r.t, func() bool { st = r.m.Status(id); return st.State == want },
+		func() string { return fmt.Sprintf("state %q, want %q", st.State, want) })
+	return st
 }
 
 func (r *rig) start(inst Instance) string {

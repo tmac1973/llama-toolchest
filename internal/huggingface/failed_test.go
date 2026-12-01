@@ -8,7 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // failFixture is a downloader whose "fake" source answers every request
@@ -26,18 +27,16 @@ func failFixture(t *testing.T, handler http.HandlerFunc) *Downloader {
 // waitFailed waits for a download to fail and returns its status.
 func waitFailed(t *testing.T, d *Downloader, id string) DownloadStatus {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if s, ok := d.Status(id); ok && s.Status != "downloading" {
-			if s.Status != "failed" {
-				t.Fatalf("status = %q, want failed", s.Status)
-			}
-			return s
-		}
-		time.Sleep(10 * time.Millisecond)
+	var s DownloadStatus
+	testutil.Eventually(t, func() bool {
+		var ok bool
+		s, ok = d.Status(id)
+		return ok && s.Status != "downloading"
+	}, "download did not end")
+	if s.Status != "failed" {
+		t.Fatalf("status = %q, want failed", s.Status)
 	}
-	t.Fatal("download did not end")
-	return DownloadStatus{}
+	return s
 }
 
 // expire does what the 30-second timer at the end of run does.

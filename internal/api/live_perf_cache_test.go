@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,20 +10,17 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // waitTimings waits for the timing capture, which runs in its own
 // goroutine, to record a sample for model.
 func waitTimings(t *testing.T, s *Server, model string, n int) []benchmark.TimingSample {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		got := s.bench.Timings(model)
-		if len(got) >= n || time.Now().After(deadline) {
-			return got
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	var got []benchmark.TimingSample
+	testutil.EventuallyMsg(t, func() bool { got = s.bench.Timings(model); return len(got) >= n },
+		func() string { return fmt.Sprintf("%s: %d samples, want %d", model, len(got), n) })
+	return got
 }
 
 // A fork instance's chats reach Live Performance under the instance
