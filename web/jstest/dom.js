@@ -21,6 +21,7 @@ class El {
   // does before it inserts a node somewhere else.
   detach(){ if(this.parent){ const s=this.parent.children, i=s.indexOf(this); if(i>=0) s.splice(i,1); } this.parent=null; }
   appendChild(c){ c.detach(); c.parent=this; this.children.push(c); return c; }
+  append(...nodes){ nodes.forEach(n=>this.appendChild(n)); }
   insertBefore(n, ref){ n.detach(); n.parent=this; const i=ref?this.children.indexOf(ref):-1;
     if(i<0) this.children.push(n); else this.children.splice(i,0,n); return n; }
   removeChild(c){ if(c.parent!==this) throw new Error('not a child'); c.detach(); return c; }
