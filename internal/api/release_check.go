@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -98,7 +99,7 @@ func (c *releaseChecker) fetch(ctx context.Context) (latestRelease, error) {
 		return latestRelease{}, err
 	}
 	if rel.Tag == "" {
-		return latestRelease{}, fmt.Errorf("github: release has no tag")
+		return latestRelease{}, errors.New("github: release has no tag")
 	}
 	if !strings.HasPrefix(rel.URL, "https://github.com/") {
 		rel.URL = latestReleasePage

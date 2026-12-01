@@ -411,7 +411,7 @@ func runProcess(ctx context.Context, binary string, args []string) (string, erro
 	if ctx.Err() != nil {
 		return combined.String(), fmt.Errorf("evaluation cancelled: %w", ctx.Err())
 	}
-	return combined.String(), fmt.Errorf("%s failed: %v — output tail: %s", filepath.Base(binary), err, tailSnippet(combined.String()))
+	return combined.String(), fmt.Errorf("%s failed: %w — output tail: %s", filepath.Base(binary), err, tailSnippet(combined.String()))
 }
 
 // tailSnippet returns the last errorTailBytes of s, for embedding in

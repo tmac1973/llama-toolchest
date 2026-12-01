@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -109,7 +110,7 @@ func toFloat64(v any) float64 {
 // and html/template then escapes the result for the attribute.
 func hxVals(pairs ...any) (string, error) {
 	if len(pairs)%2 != 0 {
-		return "", fmt.Errorf("hxVals: odd number of arguments")
+		return "", errors.New("hxVals: odd number of arguments")
 	}
 	var b strings.Builder
 	b.WriteByte('{')

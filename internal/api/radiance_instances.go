@@ -280,12 +280,12 @@ func (s *Server) startRadiance(afterRouter bool) {
 	}
 	p, err := s.radiancePlacement(ctx)
 	if err != nil {
-		slog.Warn("Radiance instances not started", "error", err)
+		slog.Warn("could not start the Radiance instances", "error", err)
 		return
 	}
 	if p.Mode == radiance.PlaceContainer {
 		if err := s.radianceMgr.PrepareNetwork(ctx, p.SelfName); err != nil {
-			slog.Warn("Radiance network", "error", err)
+			slog.Warn("could not set up the Radiance network", "error", err)
 		}
 	}
 	insts := s.radiance.Instances()

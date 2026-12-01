@@ -3,6 +3,7 @@ package videofile
 import (
 	"bufio"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -243,7 +244,7 @@ func sampleAt(i int, rate, fpsNum, fpsDen int) int64 {
 // written next to dst and renamed into place.
 func WriteAVIParts(dst string, parts []AVIPart, audio bool, fade time.Duration) error {
 	if len(parts) == 0 {
-		return fmt.Errorf("no parts to write")
+		return errors.New("no parts to write")
 	}
 	clips := make([]*mjpegAVI, len(parts))
 	defer func() {
@@ -461,7 +462,7 @@ func writeAVI(w io.Writer, clips []*mjpegAVI, parts []AVIPart, plan *audioPlan) 
 	idx1 := int64(entries) * 16
 	riff := 4 + (8 + hdrl) + (8 + movi) + (8 + idx1)
 	if riff > 1<<32-9 {
-		return fmt.Errorf("the video would be larger than 4 GiB, which AVI 1.0 cannot hold")
+		return errors.New("the video would be larger than 4 GiB, which AVI 1.0 cannot hold")
 	}
 
 	bw := bufio.NewWriterSize(w, 1<<20)

@@ -106,8 +106,7 @@ func (s *Server) handleEndpointsCard(w http.ResponseWriter, r *http.Request) {
 // it edits one. A blank API key field keeps the stored key unless
 // clear_key is set.
 func (s *Server) handleEndpointSave(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if !parseForm(w, r) {
 		return
 	}
 	editing := r.FormValue("editing") == "1"
@@ -199,8 +198,7 @@ type endpointReadModelsView struct {
 // and fills the model names field with what it lists. A blank key uses
 // the stored endpoint's key.
 func (s *Server) handleEndpointReadModels(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if !parseForm(w, r) {
 		return
 	}
 	v := endpointReadModelsView{Field: r.FormValue("field"), Models: r.FormValue("models")}

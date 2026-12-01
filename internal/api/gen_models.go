@@ -473,7 +473,7 @@ func (s *Server) startSetDownloads(set generation.ModelSet) error {
 		id, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, c.Repo, c.Revision, c.File, root, c.Bytes,
 			func(path string, size int64) { s.genFileDone(set.ID, slot, path, size) })
 		if err != nil && id == "" {
-			return fmt.Errorf("starting %s: %v", c.File, err)
+			return fmt.Errorf("starting %s: %w", c.File, err)
 		}
 		// "already in progress" still returns the running download's ID.
 		ids = append(ids, id)

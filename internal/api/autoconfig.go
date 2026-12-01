@@ -437,7 +437,7 @@ func (s *Server) handleAutoconfigStart(w http.ResponseWriter, r *http.Request) {
 			s.unloadHelper(helper.ID)
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("Autoconfigure took longer than %s and was stopped", autoconfigTimeout)
+			err = fmt.Errorf("it took longer than %s and was stopped", autoconfigTimeout)
 		}
 		s.autoconf.mu.Lock()
 		run.done, run.result, run.err = true, res, err

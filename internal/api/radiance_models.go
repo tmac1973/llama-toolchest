@@ -292,8 +292,7 @@ func radianceTargetFromRequest(w http.ResponseWriter, r *http.Request) (radiance
 			return radianceTarget{}, false
 		}
 	} else {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !parseForm(w, r) {
 			return radianceTarget{}, false
 		}
 		req.Starter = r.FormValue("starter")
