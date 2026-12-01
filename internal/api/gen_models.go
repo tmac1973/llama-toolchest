@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -652,7 +653,7 @@ func (s *Server) handleGenDeleteSet(w http.ResponseWriter, r *http.Request) {
 			if shared.has(path) {
 				continue
 			}
-			for _, p := range []string{path, path + ".part"} {
+			for _, p := range []string{path, path + atomicfile.PartSuffix} {
 				if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 					slog.Warn("failed to remove a generation model file", "path", p, "error", err)
 				}

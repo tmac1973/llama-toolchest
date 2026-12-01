@@ -621,7 +621,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		fail(err)
 		return
 	}
-	s.endpointProber.Forget("radiance:" + saved.ID)
+	s.endpointProber.Forget(radianceKey(saved.ID))
 	msg, ask := "Saved.", false
 	if editing && s.radianceActive(saved.ID) {
 		switch {
@@ -786,7 +786,7 @@ func (s *Server) radianceReservationAllocations(firstColor int) []models.GPUAllo
 		if !s.radianceActive(inst.ID) {
 			continue
 		}
-		if a, ok := s.wholeGPUAllocation("radiance:"+inst.ID, wholeGPUName(inst.ID, "Radiance"), inst.GPUs, firstColor+len(out)); ok {
+		if a, ok := s.wholeGPUAllocation(radianceKey(inst.ID), wholeGPUName(inst.ID, "Radiance"), inst.GPUs, firstColor+len(out)); ok {
 			out = append(out, a)
 		}
 	}

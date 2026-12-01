@@ -496,7 +496,7 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 		env = builder.SetEnv(env, name, value)
 	}
 	cfg := process.SupervisorConfig{
-		Name:          "fork:" + inst.ID,
+		Name:          forkKey(inst.ID),
 		BinaryPath:    build.BinaryPath,
 		Args:          forks.Args(f, set, inst),
 		Env:           env,

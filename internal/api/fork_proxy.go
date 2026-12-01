@@ -78,7 +78,7 @@ func bodyModel(body []byte) string {
 // x records the request for the live traffic viewer (nil when none is
 // open).
 func (s *Server) serveFork(w http.ResponseWriter, r *http.Request, inst forks.Instance, body []byte, x *trafficExchange) {
-	target := "fork:" + inst.ID
+	target := forkKey(inst.ID)
 	x.request(target, body)
 	switch st := s.forkMgr.Status(inst.ID); st.State {
 	case process.StateRunning:
@@ -204,7 +204,7 @@ func (s *Server) forkV1Model(inst forks.Instance) map[string]any {
 		"id":       inst.ID,
 		"object":   "model",
 		"created":  st.StartedAt.Unix(),
-		"owned_by": "fork:" + inst.ForkID,
+		"owned_by": forkKey(inst.ForkID),
 		"meta": map[string]any{
 			"kind":  "text",
 			"fork":  inst.ForkID,

@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
@@ -207,7 +208,7 @@ func (s *Server) startModelUpdate(m *models.Model, changed []updateFile) error {
 	// an earlier, interrupted update is resumed: the hash check catches
 	// one that belongs to an older version.
 	for _, f := range changed {
-		part := f.Local + ".part"
+		part := f.Local + atomicfile.PartSuffix
 		if _, err := os.Stat(part); err != nil {
 			if err := os.WriteFile(part, nil, 0o644); err != nil {
 				return err

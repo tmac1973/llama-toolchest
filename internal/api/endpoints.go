@@ -298,7 +298,7 @@ func (s *Server) modelNameOwner(name, self string) string {
 		}
 	}
 	if s.radiance != nil {
-		if inst, ok := s.radiance.ModelOwner(name); ok && self != "radiance:"+inst.ID {
+		if inst, ok := s.radiance.ModelOwner(name); ok && self != radianceKey(inst.ID) {
 			return "a model of the Radiance instance " + inst.ID
 		}
 	}

@@ -233,7 +233,7 @@ func (s *Server) forkReservationAllocations(firstColor int) []models.GPUAllocati
 		if !s.forkMgr.IsActive(inst.ID) {
 			continue
 		}
-		if a, ok := s.wholeGPUAllocation("fork:"+inst.ID, wholeGPUName(inst.ID, "fork"), inst.GPUs(), firstColor+len(out)); ok {
+		if a, ok := s.wholeGPUAllocation(forkKey(inst.ID), wholeGPUName(inst.ID, "fork"), inst.GPUs(), firstColor+len(out)); ok {
 			out = append(out, a)
 		}
 	}

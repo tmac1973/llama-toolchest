@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
@@ -524,7 +525,7 @@ func (s *Server) handleIncompleteDiscard(w http.ResponseWriter, r *http.Request)
 		if rel, err := filepath.Rel(root, final); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
-		for _, path := range []string{final, final + ".part"} {
+		for _, path := range []string{final, final + atomicfile.PartSuffix} {
 			if err := os.Remove(path); err == nil {
 				removed++
 			}

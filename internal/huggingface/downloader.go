@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/broadcast"
 	"github.com/tmac1973/llama-toolchest/internal/filehash"
 	"github.com/tmac1973/llama-toolchest/internal/redact"
@@ -691,7 +692,7 @@ func (d *Downloader) downloadFile(ctx context.Context, source, downloadID, model
 	// A renamed GGUF ("*.gguf_file") is saved as "*.gguf", so llama.cpp
 	// and the model scan see it; the URL keeps the repository's name.
 	local := models.LocalGGUFName(filename)
-	partPath := filepath.Join(modelDir, local+".part")
+	partPath := filepath.Join(modelDir, local+atomicfile.PartSuffix)
 	finalPath := filepath.Join(modelDir, local)
 	wantSize = d.expectedSize(finalPath, wantSize)
 
