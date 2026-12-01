@@ -29,6 +29,10 @@ const (
 	pollInterval = 2 * time.Second
 	logHistory   = 500
 	tailLines    = 20
+	// logDrainTimeout is how long an exit waits for the log stream to
+	// deliver its last lines: the engine can report the exit first, and
+	// those lines hold the error for the failure message.
+	logDrainTimeout = 2 * time.Second
 	// p2pPhrase is in the log line where Radiance says its GPUs reach
 	// each other's memory directly.
 	p2pPhrase = "reach each other's memory directly"
@@ -290,13 +294,29 @@ func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
 	r.cancel = cancel
 	in.mu.Unlock()
 
+	logsDone := make(chan struct{})
 	if ch, err := m.eng.Logs(ctx, r.containerID, true, since); err == nil {
-		go m.followLogs(in, r, ch)
+		go func() {
+			m.followLogs(in, r, ch)
+			close(logsDone)
+		}()
 	} else {
+		close(logsDone)
 		m.logf(r.inst.ID)("Cannot read the container's log: " + err.Error())
 	}
 	go func() {
 		code, err := m.eng.Wait(ctx, r.containerID)
+		if ctx.Err() != nil {
+			return
+		}
+		// The last log lines can come after the exit; they hold the
+		// error, and a fit for fitHook.
+		select {
+		case <-logsDone:
+		case <-time.After(logDrainTimeout):
+		case <-ctx.Done():
+			return
+		}
 		in.mu.Lock()
 		stopping := r.stopping
 		tail := strings.Join(r.tail, "\n")
