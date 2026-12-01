@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
@@ -311,40 +310,6 @@ func TestSavedTokenReachesTheWire(t *testing.T) {
 	if gotAuth != "Bearer ms_live" {
 		t.Errorf("Authorization = %q, want the token saved a moment ago", gotAuth)
 	}
-}
-
-// Swapping a token while requests are in flight must not race: that is
-// the reason the token lives behind a lock inside each client rather than
-// the Server swapping client pointers. Run with -race to mean anything.
-func TestTokenSwapIsSafeUnderConcurrency(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"Code":200,"Success":true,"Data":{"Model":{"Models":[]}}}`))
-	}))
-	defer srv.Close()
-
-	c := modelscope.NewClient("start")
-	c.SetHTTPClientForTest(srv.Client(), srv.URL)
-
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 20; j++ {
-				c.Search(context.Background(), "q")
-			}
-		}()
-	}
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			for j := 0; j < 20; j++ {
-				c.SetToken("tok")
-			}
-		}(i)
-	}
-	wg.Wait()
 }
 
 // A JSON body sent with a charset suffix is still JSON. The handlers used

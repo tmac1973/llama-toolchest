@@ -544,14 +544,22 @@ func TestLLMUseLastUse(t *testing.T) {
 	if began.IsZero() {
 		t.Fatal("begin did not count a use")
 	}
-	time.Sleep(2 * time.Millisecond)
+	waitPast(began)
 	end()
 	if !u.lastUse("qwen").After(began) {
 		t.Error("end did not count a use")
 	}
-	time.Sleep(2 * time.Millisecond)
+	waitPast(u.lastUse("qwen"))
 	u.touch("gemma")
 	if !u.lastUse("gemma").After(u.lastUse("qwen")) {
 		t.Error("touch did not count a use")
+	}
+}
+
+// waitPast returns once the clock reads later than t, so the next
+// timestamp is after it, whatever the clock's resolution.
+func waitPast(t time.Time) {
+	for !time.Now().After(t) {
+		time.Sleep(time.Microsecond)
 	}
 }

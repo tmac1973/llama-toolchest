@@ -2,6 +2,7 @@ package radiance
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -54,8 +55,10 @@ type Fit struct {
 
 // FitKey is what decides how much of the card a model's KV cache gets:
 // the GPUs, the instance YAML, and the entry without its context.
+// The text fields are quoted, so a "|" in the YAML cannot make two
+// settings give the same key.
 func FitKey(inst Instance, m ModelEntry) string {
-	return fmt.Sprintf("%v|%s|%s|%d|%s", inst.GPUs, inst.ExtraYAML, m.File, m.TP, m.ExtraYAML)
+	return fmt.Sprintf("%v|%q|%q|%d|%q", inst.GPUs, inst.ExtraYAML, m.File, m.TP, m.ExtraYAML)
 }
 
 // fitObs is one experts-short line: the context, one sequence's cache
@@ -203,7 +206,7 @@ func parseHumanBytes(s string) (int64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(num, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	mult := map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}[unit]
