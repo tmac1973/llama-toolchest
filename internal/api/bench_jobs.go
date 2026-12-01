@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1264,9 +1262,7 @@ func jobInTerminalState(status string) bool {
 // IDs sortable; the random suffix avoids collisions when a UI submits
 // twice within the same millisecond.
 func newJobID() string {
-	var buf [4]byte
-	_, _ = rand.Read(buf[:])
-	return fmt.Sprintf("job-%d-%s", time.Now().UnixMilli(), hex.EncodeToString(buf[:]))
+	return fmt.Sprintf("job-%d-%s", time.Now().UnixMilli(), randomHex(4))
 }
 
 // paramView is a sweep field with its choices resolved for rendering.
