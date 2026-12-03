@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.70.1](https://github.com/tmac1973/llama-toolchest/compare/v2.70.0...v2.70.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **builder:** keep library soname symlinks when installing a build ([#813](https://github.com/tmac1973/llama-toolchest/issues/813)) ([161da75](https://github.com/tmac1973/llama-toolchest/commit/161da754369750defe41bdda20aa5c176b5eb1c7))
+
 ## [2.70.0](https://github.com/tmac1973/llama-toolchest/compare/v2.69.0...v2.70.0) (2026-12-01)
 
 
