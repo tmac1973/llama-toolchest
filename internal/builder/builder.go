@@ -914,7 +914,7 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 		for _, e := range entries {
 			name := e.Name()
 			if isSharedLib(name) {
-				if err := atomicfile.Copy(filepath.Join(dir, name), filepath.Join(outDir, name)); err == nil {
+				if err := installLib(filepath.Join(dir, name), filepath.Join(outDir, name)); err == nil {
 					sendLog(fmt.Sprintf("    Installed lib: %s", name))
 				}
 			}
@@ -1783,6 +1783,27 @@ func prependPath(env []string, dir string) []string {
 		out = append(out, "PATH="+dir)
 	}
 	return out
+}
+
+// installLib installs one shared library from the build output. A symlink to
+// a file in the same folder (libggml-hip.so -> libggml-hip.so.1) stays a
+// symlink: as a copy, a dlopen by the other name loads a second instance of
+// the library beside the linked one, whose static initializers run against
+// the first instance and whose unload then leaves it pointing at unmapped
+// code. Any other file, or a symlink elsewhere, is copied.
+func installLib(src, dst string) error {
+	if st, err := os.Lstat(src); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(src)
+		if err == nil && target == filepath.Base(target) {
+			part := dst + atomicfile.PartSuffix
+			os.Remove(part)
+			if err := os.Symlink(target, part); err != nil {
+				return err
+			}
+			return os.Rename(part, dst)
+		}
+	}
+	return atomicfile.Copy(src, dst)
 }
 
 // isSharedLib reports whether name is a shared library a build binary may
