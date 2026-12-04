@@ -15,6 +15,7 @@ const (
 	ContextMedium ContextClass = "medium" // about 32,000 tokens
 	ContextLong   ContextClass = "long"   // about 128,000 tokens
 	ContextHuge   ContextClass = "huge"   // about 256,000 tokens
+	ContextXL     ContextClass = "xl"     // about 512,000 tokens
 	ContextMax    ContextClass = "max"    // the model's trained limit
 )
 
@@ -25,6 +26,7 @@ var ContextClassTokens = map[ContextClass]int{
 	ContextMedium: 32768,
 	ContextLong:   131072,
 	ContextHuge:   262144,
+	ContextXL:     524288,
 }
 
 // minFitContext is the smallest context the planner reduces to. Below it a
