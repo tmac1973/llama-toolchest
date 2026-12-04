@@ -2003,6 +2003,35 @@ func (r *Registry) FindDraftCandidates(id, mode string) []DraftCandidate {
 // shardRe matches shard filenames like "model-00002-of-00005.gguf"
 var shardRe = regexp.MustCompile(`-(\d{5})-of-(\d{5})\.gguf$`)
 
+// ShardPart splits a shard file name such as "model-00002-of-00005.gguf"
+// into its base ("model"), its part number (2) and the number of parts
+// (5). ok is false for a file that is not one part of a split model.
+func ShardPart(filename string) (base string, part, total int, ok bool) {
+	m := shardRe.FindStringSubmatch(filename)
+	if m == nil {
+		return "", 0, 0, false
+	}
+	part, _ = strconv.Atoi(m[1])
+	total, _ = strconv.Atoi(m[2])
+	if part < 1 || total < 2 || part > total {
+		return "", 0, 0, false
+	}
+	loc := shardRe.FindStringIndex(filename)
+	return filename[:loc[0]], part, total, true
+}
+
+// IsAppModelsDirName reports whether name is one of the folders directly
+// under the models directory that belong to other parts of toolchest
+// (generation, fork and Radiance models), compared without case.
+func IsAppModelsDirName(name string) bool {
+	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName} {
+		if strings.EqualFold(name, d) {
+			return true
+		}
+	}
+	return false
+}
+
 // isNonFirstShard returns true if filename is a shard part other than 00001.
 func isNonFirstShard(filename string) bool {
 	m := shardRe.FindStringSubmatch(filename)

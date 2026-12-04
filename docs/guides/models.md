@@ -4,7 +4,11 @@ Downloaded GGUFs, grouped by publisher and base model.
 
 ## Scan for Models { #scan-for-models }
 
-Adds GGUF files that you copied into the models folder yourself. The scan also runs when toolchest starts. See [Add your own models](custom-models.md) for where to put the files and how to name the folders.
+Adds GGUF files that you copied into the models folder yourself. The scan also runs when toolchest starts. See [Copy the files and scan](custom-models.md#scan) for where to put the files and how to name the folders.
+
+## Upload Model { #upload-model }
+
+Sends GGUF files or a whole model folder from the computer your browser runs on to the models folder, then scans. Large files resume after a break. See [Upload Model](custom-models.md#upload).
 
 ## Filter, Collapse / Expand All { #filter-collapse-expand-all }
 
