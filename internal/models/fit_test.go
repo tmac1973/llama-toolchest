@@ -707,3 +707,31 @@ func TestPlanFitExtraLong(t *testing.T) {
 	}
 	assertOneNotePerChange(t, base, r)
 }
+
+// The other-programs note offers what freed memory could buy this plan:
+// fewer layers in system memory only when part of the model is there.
+func TestOtherProgramsNoteMatchesThePlan(t *testing.T) {
+	busy := func(mib int) Hardware {
+		hw := oneGPU(mib)
+		hw.GPUs[0].OtherUsedMiB = 2048
+		return hw
+	}
+	cases := []struct {
+		name string
+		m    *Model
+		hw   Hardware
+		want string
+	}{
+		{"all on the GPU", dense8B, busy(24 * 1024), "more context may fit"},
+		{"experts in system memory", moe30B, busy(18 * 1024), "more context or fewer layers in system memory may fit"},
+		{"kept on the GPU by choice", moe30B, keepOnGPU(busy(22 * 1024)), "more context may fit"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := PlanFit(c.m, defaultBase(), c.hw, ContextMedium)
+			if !notesMention(r, "", c.want) {
+				t.Errorf("want %q; cpu_moe %d, notes %+v", c.want, r.Config.CPUMoE, r.Notes)
+			}
+		})
+	}
+}

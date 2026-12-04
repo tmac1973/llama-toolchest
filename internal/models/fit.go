@@ -861,11 +861,16 @@ func finishFit(m *Model, base, cfg ModelConfig, b VRAMBreakdown, budget float64,
 		note("threads", fmt.Sprintf("Part of the model runs on the CPU, so it uses %d threads: one per %s.", cfg.Threads, per))
 	}
 	if other := otherUsedGiB(hw); other >= 0.5 {
-		less := "fewer layers in system memory"
-		if shared {
-			less = "less work on the CPU"
+		// Offer what the freed memory could buy this plan: less work on
+		// the CPU only when part of the model runs there.
+		more := "more context"
+		switch {
+		case onCPU && shared:
+			more = "more context or less work on the CPU"
+		case onCPU:
+			more = "more context or fewer layers in system memory"
 		}
-		note("", fmt.Sprintf("Other programs are using %.1f GiB of GPU memory right now (the desktop, another AI tool). These settings leave it to them. With that memory free, more context or %s may fit.", other, less))
+		note("", fmt.Sprintf("Other programs are using %.1f GiB of GPU memory right now (the desktop, another AI tool). These settings leave it to them. With that memory free, %s may fit.", other, more))
 	}
 	if shared && onCPU {
 		note("", fmt.Sprintf("macOS lets the GPU use only %.1f GiB of this Mac's memory, so the CPU runs part of the model. Raising that limit (the iogpu.wired_limit_mb setting, see macOS → Memory in the docs) lets the GPU run more of it.", wiredLimitGiB(hw)))
