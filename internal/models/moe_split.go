@@ -104,7 +104,37 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 	}
 	base := float64(body) / float64(m.NLayers)
 	slots := m.NLayers + m.LoopSlots
-	perLayerState := (b.KVCache + b.Recurrent + b.IndexerCache) * (1 << 30) / float64(slots)
+	// The MTP layer's indexer cache is the draft context's, on the last
+	// card with the rest of it (moeSplitInputs).
+	idxCache := b.IndexerCache - b.DraftCache
+	perLayerState := (b.KVCache + b.Recurrent + idxCache) * (1 << 30) / float64(slots)
+	// On a hybrid whose cache layers the file states, the KV and indexer
+	// caches go to those layers and the recurrent state to the rest:
+	// Qwen4-35B-A3B split 18,23 holds 6 of its 10 attention layers on the
+	// second card, which took 60% of the cache where spreading it over
+	// all 41 layers gave it 56%. The MTP layer holds neither; its cache is
+	// the draft context's.
+	var stateAt []float64
+	if kv := m.KVLayers; len(kv) > 0 && m.LoopSlots == 0 {
+		trunk := m.NLayers - m.NextNLayers
+		stateAt = make([]float64, slots)
+		perKV := (b.KVCache + idxCache) * (1 << 30) / float64(len(kv))
+		isKV := make(map[int]bool, len(kv))
+		for _, il := range kv {
+			if il >= 0 && il < slots {
+				isKV[il] = true
+				stateAt[il] += perKV
+			}
+		}
+		if rec := trunk - len(isKV); rec > 0 {
+			perRec := b.Recurrent * (1 << 30) / float64(rec)
+			for il := 0; il < trunk; il++ {
+				if !isKV[il] {
+					stateAt[il] += perRec
+				}
+			}
+		}
+	}
 	// llama.cpp gives the MoE cache to the cards that hold the layers
 	// whose experts it caches. Spreading it over those layers puts it on
 	// the same cards, roughly in the same proportion.
@@ -116,6 +146,9 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 	out := make([]float64, slots)
 	for il := range out {
 		out[il] = perLayerState
+		if stateAt != nil {
+			out[il] = stateAt[il]
+		}
 		if il < m.NLayers {
 			out[il] += base
 		}
@@ -258,7 +291,7 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 	shared := b.Compute - loopExperts + b.Overhead + b.IndexerScratch
 	draftFirst, draftLast := b.SpecKV, 0.0
 	if cfg.SpecType == "draft-mtp" && m.NextNLayers > 0 {
-		draftFirst, draftLast = 0, b.SpecKV+b.Draft
+		draftFirst, draftLast = 0, b.SpecKV+b.Draft+b.DraftCache
 		shared -= b.Draft
 	}
 	perCard := shared / float64(len(active))

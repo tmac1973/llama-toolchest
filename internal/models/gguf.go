@@ -117,6 +117,11 @@ type GGUFMeta struct {
 	// hybrid, where the rest carry recurrent state, and on a model with
 	// built-in MTP layers, whose cache is the draft context's.
 	AttnLayers int `json:"attn_layers,omitempty"`
+	// KVLayers lists, by block, the layers that hold the model's KV cache
+	// when that is not every layer: on a hybrid, the attention layers
+	// between the recurrent ones. nil on a plain model. The layer split
+	// puts the cache on the cards that run these layers.
+	KVLayers []int `json:"kv_layers,omitempty"`
 	// RecurrentStateBytes is the recurrent state one conversation needs on
 	// a hybrid model; llama.cpp keeps one for every conversation it serves.
 	// See recurrentStateBytes.
@@ -253,6 +258,7 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.OutputBytes = meta.OutputBytes
 	m.IndexerKeyLength = meta.IndexerKeyLength
 	m.AttnLayers = meta.AttnLayers
+	m.KVLayers = meta.KVLayers
 	m.RecurrentStateBytes = meta.RecurrentStateBytes
 	m.RecurrentReplayTokenBytes = meta.RecurrentReplayTokenBytes
 	m.LoopStart, m.LoopEnd, m.LoopSlots = meta.LoopStart, meta.LoopEnd, meta.LoopSlots
@@ -1017,15 +1023,19 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 		layers -= n
 	}
 	full, swa, maxKV := 0, 0, meta.NKVHead
+	var kvLayers []int
+	hybrid := false
 	for i := 0; i < layers; i++ {
 		// A recurrent layer carries linear-attention state instead of a KV
 		// cache, so it contributes nothing here. Counting them made the
 		// estimate for a hybrid too large by the full-attention interval —
 		// four times over on both Qwen hybrids measured.
 		if isRecurrentLayer(i, fullAttnInterval, recurrentLayers) {
+			hybrid = true
 			continue
 		}
 		meta.AttnLayers++
+		kvLayers = append(kvLayers, i)
 		kv := defaultKV
 		if i < len(kvHeadCounts) {
 			kv = kvHeadCounts[i]
@@ -1051,6 +1061,10 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 	}
 	meta.KVFullPerTok = full
 	meta.KVSWAPerTok = swa
+	meta.KVLayers = nil
+	if hybrid {
+		meta.KVLayers = kvLayers
+	}
 	if swa > 0 {
 		meta.SlidingWindow = slidingWindow
 	}

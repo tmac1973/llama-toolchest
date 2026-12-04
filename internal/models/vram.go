@@ -648,8 +648,9 @@ type VRAMBreakdown struct {
 
 	// Draft is not a term of its own: it is the part of Compute and
 	// IndexerScratch that the draft context holds, which with MTP is on
-	// the card that runs the MTP layer, the last.
-	Draft float64
+	// the card that runs the MTP layer, the last. DraftCache is likewise
+	// the part of IndexerCache that is the MTP layer's.
+	Draft, DraftCache float64
 
 	// CPURAM is not part of the GPU total: it is what the config keeps in
 	// system memory instead — the weights and KV cache of layers left off
@@ -863,7 +864,8 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			// split 680 in all.
 			mainLayers *= float64(cards)
 		}
-		b.IndexerCache = (mainLayers*bpe + float64(mtpLayers)*mtpBPE) * float64(ctx) * float64(m.IndexerKeyLength) / (1024 * 1024 * 1024)
+		b.DraftCache = float64(mtpLayers) * mtpBPE * float64(ctx) * float64(m.IndexerKeyLength) / (1024 * 1024 * 1024)
+		b.IndexerCache = mainLayers*bpe*float64(ctx)*float64(m.IndexerKeyLength)/(1024*1024*1024) + b.DraftCache
 		b.IndexerScratch = float64(cards) * perCard
 		if mtpLayers > 0 {
 			dub := ub

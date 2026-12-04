@@ -101,6 +101,9 @@ type Model struct {
 	OutputBytes      int64 `json:"output_bytes,omitempty"`
 	IndexerKeyLength int   `json:"indexer_key_length,omitempty"`
 	AttnLayers       int   `json:"attn_layers,omitempty"`
+	// KVLayers is which layers hold the KV cache on a hybrid; see
+	// GGUFMeta.KVLayers.
+	KVLayers []int `json:"kv_layers,omitempty"`
 	// RecurrentStateBytes is a hybrid model's recurrent state for one
 	// conversation; see GGUFMeta.RecurrentStateBytes.
 	RecurrentStateBytes int64 `json:"recurrent_state_bytes,omitempty"`
@@ -1096,7 +1099,9 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	    when llama.cpp replays drafts (RecurrentReplayTokenBytes), read
 //	    from the ssm.* keys with ssm.time_step_rank.
 //	16 — DFlash2 heads told apart from DFlash heads (HasSelectorHead).
-const GGUFMetaVersion = 16
+//	17 — which layers of a hybrid hold the KV cache (KVLayers), so the
+//	    layer split puts the cache on the cards that run them.
+const GGUFMetaVersion = 17
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.
