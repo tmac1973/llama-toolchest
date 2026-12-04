@@ -36,7 +36,7 @@ type Fork struct {
 	// Only the model's files come from the router; none of its settings.
 	AnyModel     bool
 	AnyModelArgs []string
-	License string
+	License      string
 	// Notes is one or two sentences on what the fork is for, shown as a
 	// tooltip.
 	Notes string

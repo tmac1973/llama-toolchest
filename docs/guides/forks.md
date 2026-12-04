@@ -1,10 +1,15 @@
 # llama.cpp forks (experimental)
 
-Some forks of llama.cpp are much faster for one model. llama-toolchest can build a short list of curated forks. Each fork comes with one or more *model sets*: the model files it is made for, pinned to one version. Each one runs as a *fork instance*: its own llama-server, for one of those model sets, on one whole GPU (or two, when the fork can use two). It runs next to the router and the generation backends. Now the list has one fork, **Avalon**. It runs Qwen3.8-Flash-Next on one RDNA3 GPU, with most experts in system RAM, or on two GPUs (see [Avalon on two GPUs](#two-gpus)). Forks need ROCm or CUDA, so they are not offered on a Mac.
+Some forks of llama.cpp are much faster for one model. llama-toolchest can build a short list of curated forks. Each fork comes with one or more *model sets*: the model files it is made for, pinned to one version. Each one runs as a *fork instance*: its own llama-server, for one of those model sets, on one whole GPU (or two, when the fork can use two). It runs next to the router and the generation backends. Now the list has two forks:
+
+- **Avalon** runs Qwen3.8-Flash-Next on one RDNA3 GPU, with most experts in system RAM, or on two GPUs (see [Avalon on two GPUs](#two-gpus)).
+- **llamAmpere** runs Qwen3.8 27B and Inkling 2 Mini on RTX 30-series (Ampere) GPUs, with card presets. It can also run a chat model you downloaded for the router (see [llamAmpere](#llamampere)).
+
+Forks need ROCm or CUDA, so they are not offered on a Mac.
 
 1. **Turn on** *llama.cpp forks (experimental)* in Settings (`/settings`). With eviction set to llama.cpp, toolchest then decides what to unload (see [Eviction](../gpu/eviction.md#modes)).
 2. **Build** the fork on Builds (`/builds`). It builds the newest commit of the fork. The fork changes fast, so toolchest does not pin one commit. Build again to get the newest fixes.
-3. **Download a model set** on Models (`/models`), under *Fork model sets*. Each set has its own row. Avalon has one set, of about 90 GiB.
+3. **Download a model set** on Models (`/models`), under *Fork model sets*. Each set has its own row. Avalon has one set, of about 90 GiB. llamAmpere has four, from 11 to 19 GB.
 4. **Add an instance** on Server (`/server`), under *llama.cpp forks*. Choose the fork, the *Model* (one of the fork's model sets), the GPU, and a *Second GPU* if you want the fork to use two. The dialog warns when the machine has too little RAM, no AVX2, or another GPU type. You can still start it.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
@@ -38,6 +43,32 @@ Some forks also run ordinary GGUF files. For those forks, the *Model* list in th
 - Requests get the model's sampling defaults, as they do from the router.
 - Card presets are only for the fork's own model sets.
 - While a fork instance uses a model, you can't delete that model on the Models page. Change or delete the instance first.
+
+## llamAmpere { #llamampere }
+
+llamAmpere is tuned for NVIDIA RTX 30-series GPUs (Ampere, `sm_86`): RTX 3060 to 3090 Ti, and the RTX A4000 to A6000. It builds for CUDA only. On another NVIDIA GPU the dialog warns that it may run slower. You can still start it.
+
+It has four model sets. Each set lists the card presets it supports:
+
+| Model set | Size | Card presets |
+|---|---:|---|
+| Qwen3.8 27B Swift 1.5 ATX-AI3 (12 and 16 GB cards) | 11.3 GB | `16dense`, `12dense` |
+| Qwen3.8 27B Swift 1.5 ATX-AI4 (24 GB cards) | 14.4 GB | `24dense` |
+| Inkling 2 Mini ATX 4.1 bpw (12 and 16 GB cards) | 14.1 GB | `12ink` |
+| Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards) | 18.7 GB | `24ink` |
+
+- The model files only run on llamAmpere. The Qwen3.8 27B files are the *Swift 1.5 Uncensored* fine-tune, not the base model.
+- The Inkling sets take images. The 12 GB Inkling preset keeps most experts in system RAM: the machine needs 32 GB of RAM or more.
+- A preset serves one request at a time. On a 24 GB card, add `-np 2` to `-np 4` in *Extra arguments* to serve more at once.
+- An instance can use two GPUs. For Qwen3.8 27B, `--split-mode tensor` in *Extra arguments* splits each layer between them.
+- To run a [downloaded chat model](#any-model), llamAmpere starts it with `--fit on -fa on --jinja`.
+
+Measured on one RTX A4000 with llamAmpere v0.8.0.4, after a 100K-token prompt: Qwen3.8 27B (ATX-AI3, `16dense`) writes 38 to 46 tokens/s, and Inkling 2 Mini (`12ink`) writes 49 tokens/s. Stock llama.cpp on two A4000 cards wrote 13.6 and 8.3 tokens/s with similar files.
+
+What changes in the answers:
+
+- The presets use *LSA*, a sparse attention: on long prompts the model reads only the parts of the context that look most useful. They also store the KV cache in 4 bits. Both are approximations. In our test, Qwen3.8 27B on llamAmpere found 30 of 30 facts in a 100K-token prompt, the same as stock llama.cpp.
+- The presets end a thinking block 512 tokens before `max_tokens`, so the model always has room to answer.
 
 ## Avalon on two GPUs { #two-gpus }
 

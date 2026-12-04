@@ -119,7 +119,7 @@ type forkFormData struct {
 	// ChatModels are the router's downloaded chat models, for forks that
 	// run any model, sorted by ID.
 	ChatModels []string
-	GPUs  []genGPUChoice
+	GPUs       []genGPUChoice
 	// PortStart and PortEnd are the shared generation port range.
 	PortStart, PortEnd int
 	// Editing is set when the form changes a stopped instance.

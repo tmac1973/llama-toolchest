@@ -36,6 +36,10 @@ func TestForkProjects(t *testing.T) {
 			t.Errorf("%s options differ from llama.cpp's", f.ID)
 		}
 	}
+	amp, ok := FindProject("llamampere")
+	if !ok || !amp.SupportsBackend("cuda") || amp.SupportsBackend("rocm") || amp.Repo != "https://github.com/JakeATX/llamAmpere" {
+		t.Errorf("llamampere project = %+v (found %v)", amp, ok)
+	}
 	avalon, ok := FindProject("avalon")
 	if !ok || avalon.SupportsBackend("vulkan") {
 		t.Errorf("avalon project = %v, vulkan %v", ok, avalon.SupportsBackend("vulkan"))
