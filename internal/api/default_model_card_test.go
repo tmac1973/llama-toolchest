@@ -78,7 +78,7 @@ func TestDefaultModelCardOptions(t *testing.T) {
 	addChatModel(t, s, "alpha", models.ModelConfig{Enabled: true}, false)
 	addChatModel(t, s, "off", models.ModelConfig{Enabled: false}, false)
 	addChatModel(t, s, "embedder", models.ModelConfig{Enabled: true}, true)
-	s.forks.AddInstance(forks.Instance{ID: "ik", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "ik", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 
 	var labels []string
 	for _, o := range s.defaultModelInfo().Options {
@@ -179,7 +179,7 @@ func TestDefaultModelBadges(t *testing.T) {
 	s, _ := forkInstanceServer(t)
 	p := addChatModel(t, s, "pinned", models.ModelConfig{Enabled: true}, false)
 	other := addChatModel(t, s, "other", models.ModelConfig{Enabled: true}, false)
-	s.forks.AddInstance(forks.Instance{ID: "ik", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "ik", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	s.cfg.DefaultModel.Pin = p.ID
 
 	card := func(m *models.Model) string {

@@ -52,10 +52,26 @@ func (s *Server) forkModelsDir() string {
 	return filepath.Join(cfg.ModelsPath(), models.ForkModelsDirName)
 }
 
-// forkSetDir is the folder that holds a fork's model files, laid out as
-// in the fork's ModelFiles.
-func (s *Server) forkSetDir(f forks.Fork) string {
-	return huggingface.FilePath(s.forkModelsDir(), f.ModelRepo, "")
+// forkSetDir is the folder that holds a set's files, laid out as in its
+// Files. It is named after the set's repo, so Avalon's folder is the one
+// it had before forks had several sets.
+func (s *Server) forkSetDir(set forks.SetSpec) string {
+	return huggingface.FilePath(s.forkModelsDir(), set.Repo, "")
+}
+
+// findForkSet returns a curated fork and one of its sets.
+func findForkSet(forkID, setID string) (forks.Fork, forks.SetSpec, bool) {
+	f, ok := findFork(forkID)
+	if !ok {
+		return forks.Fork{}, forks.SetSpec{}, false
+	}
+	set, ok := f.Set(setID)
+	return f, set, ok
+}
+
+// forkDownloadKey keys a set's file group in s.forkDownloads.
+func forkDownloadKey(forkID, setID, first string) string {
+	return forkID + "/" + setID + "|" + first
 }
 
 // forkFileGroup is files one download fetches: all shards of a split
@@ -67,13 +83,13 @@ type forkFileGroup struct {
 	Bytes int64
 }
 
-// forkFileGroups splits a fork's files into download groups. A shard
+// forkFileGroups splits a set's files into download groups. A shard
 // must never get a download of its own: each would fetch all the shards,
 // several at once, into the same files.
-func forkFileGroups(f forks.Fork) []forkFileGroup {
+func forkFileGroups(set forks.SetSpec) []forkFileGroup {
 	var out []forkFileGroup
 	at := map[string]int{}
-	for _, m := range f.ModelFiles {
+	for _, m := range set.Files {
 		key := m.Path
 		if base, _, ok := models.SplitShardName(m.Path); ok {
 			key = "shards:" + base
@@ -101,9 +117,10 @@ func forkFileOnDisk(dir string, m forks.ModelFile) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() == m.Bytes
 }
 
-// forkModelRow is one fork's line in the Models page section.
+// forkModelRow is one set's line in the Models page section.
 type forkModelRow struct {
 	Fork        forks.Fork
+	Set         forks.SetSpec
 	SizeGB      float64
 	Complete    bool
 	Downloading bool
@@ -130,52 +147,60 @@ func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
 	}
 	instances := map[string]int{}
 	for _, inst := range store.Instances() {
-		instances[inst.ForkID]++
+		instances[inst.ForkID+"/"+inst.SetID]++
 	}
 	for _, f := range curatedForks() {
-		row := forkModelRow{Fork: f, Instances: instances[f.ID]}
-		var total, done int64
-		for _, g := range forkFileGroups(f) {
-			total += g.Bytes
-			var onDisk int64
-			for _, m := range g.Files {
-				if forkFileOnDisk(s.forkSetDir(f), m) {
-					onDisk += m.Bytes
-				}
-			}
-			// A running download's count includes the files it found
-			// already in place, so it replaces the group's count from disk
-			// when it is larger rather than adding to it.
-			for _, id := range s.forkDownloads.get(f.ID + "|" + g.First) {
-				st, ok := s.downloader.Status(id)
-				if !ok {
-					continue
-				}
-				switch st.Status {
-				case "downloading":
-					row.Downloading = true
-					onDisk = max(onDisk, st.BytesDownloaded)
-				case "failed":
-					row.FailedError = st.Error
-				}
-			}
-			done += min(onDisk, g.Bytes)
+		for _, set := range f.Sets {
+			data.Rows = append(data.Rows, s.forkModelRow(store, f, set, instances[f.ID+"/"+set.ID]))
 		}
-		row.SizeGB = float64(total) / 1e9
-		row.DoneGB = float64(done) / 1e9
-		if total > 0 {
-			row.Percent = int(done * 100 / total)
-		}
-		if set, err := store.ModelSet(f.ID); err == nil {
-			row.Complete = set.Complete
-			row.Started = !set.Complete && !row.Downloading
-		}
-		if row.Complete {
-			row.Percent = 100
-		}
-		data.Rows = append(data.Rows, row)
 	}
 	return data
+}
+
+// forkModelRow is the Models page line of one set.
+func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpec, instances int) forkModelRow {
+	row := forkModelRow{Fork: f, Set: set, Instances: instances}
+	var total, done int64
+	dir := s.forkSetDir(set)
+	for _, g := range forkFileGroups(set) {
+		total += g.Bytes
+		var onDisk int64
+		for _, m := range g.Files {
+			if forkFileOnDisk(dir, m) {
+				onDisk += m.Bytes
+			}
+		}
+		// A running download's count includes the files it found
+		// already in place, so it replaces the group's count from disk
+		// when it is larger rather than adding to it.
+		for _, id := range s.forkDownloads.get(forkDownloadKey(f.ID, set.ID, g.First)) {
+			st, ok := s.downloader.Status(id)
+			if !ok {
+				continue
+			}
+			switch st.Status {
+			case "downloading":
+				row.Downloading = true
+				onDisk = max(onDisk, st.BytesDownloaded)
+			case "failed":
+				row.FailedError = st.Error
+			}
+		}
+		done += min(onDisk, g.Bytes)
+	}
+	row.SizeGB = float64(total) / 1e9
+	row.DoneGB = float64(done) / 1e9
+	if total > 0 {
+		row.Percent = int(done * 100 / total)
+	}
+	if ms, err := store.ModelSet(f.ID, set.ID); err == nil {
+		row.Complete = ms.Complete
+		row.Started = !ms.Complete && !row.Downloading
+	}
+	if row.Complete {
+		row.Percent = 100
+	}
+	return row
 }
 
 func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
@@ -200,22 +225,22 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 	if store == nil {
 		return
 	}
-	f, ok := findFork(chi.URLParam(r, "fork"))
+	f, spec, ok := findForkSet(chi.URLParam(r, "fork"), chi.URLParam(r, "set"))
 	if !ok {
-		http.Error(w, "unknown fork", http.StatusNotFound)
+		http.Error(w, "unknown fork or model set", http.StatusNotFound)
 		return
 	}
-	dir := s.forkSetDir(f)
+	dir := s.forkSetDir(spec)
 
 	s.forkSetMu.Lock()
-	set, err := store.ModelSet(f.ID)
+	set, err := store.ModelSet(f.ID, spec.ID)
 	switch {
 	case err == nil && set.Complete:
 		s.forkSetMu.Unlock()
-		http.Error(w, fmt.Sprintf("%s is already downloaded", f.ModelName), http.StatusConflict)
+		http.Error(w, fmt.Sprintf("%s is already downloaded", spec.Name), http.StatusConflict)
 		return
 	case errors.Is(err, forks.ErrNotFound):
-		if err := store.PutModelSet(forks.ModelSet{ForkID: f.ID, Dir: dir}); err != nil {
+		if err := store.PutModelSet(forks.ModelSet{ForkID: f.ID, SetID: spec.ID, Dir: dir}); err != nil {
 			s.forkSetMu.Unlock()
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -229,7 +254,7 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 
 	var todo []forkFileGroup
 	var missing int64
-	for _, g := range forkFileGroups(f) {
+	for _, g := range forkFileGroups(spec) {
 		need := int64(0)
 		for _, m := range g.Files {
 			if !forkFileOnDisk(dir, m) {
@@ -254,41 +279,41 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		for _, m := range g.Files {
 			s.downloader.ExpectSize(filepath.Join(dir, filepath.FromSlash(m.Path)), m.Bytes)
 		}
-		id, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, f.ModelRepo, f.ModelRevision, g.First,
-			s.forkModelsDir(), g.Bytes, func(string, int64) { s.forkFileDone(f.ID) })
+		id, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, spec.Repo, spec.Revision, g.First,
+			s.forkModelsDir(), g.Bytes, func(string, int64) { s.forkFileDone(f.ID, spec.ID) })
 		if err != nil && id == "" {
 			http.Error(w, fmt.Sprintf("starting %s: %v", g.First, err), http.StatusInternalServerError)
 			return
 		}
 		// "already in progress" still returns the running download's ID.
-		s.forkDownloads.set(f.ID+"|"+g.First, []string{id})
+		s.forkDownloads.set(forkDownloadKey(f.ID, spec.ID, g.First), []string{id})
 	}
 	if len(todo) == 0 {
 		// Every file was already there, for example after a restart.
-		s.forkFileDone(f.ID)
+		s.forkFileDone(f.ID, spec.ID)
 	}
-	slog.Info("fork model set download started", "fork", f.ID, "downloads", len(todo), "revision", f.ModelRevision)
+	slog.Info("fork model set download started", "fork", f.ID, "set", spec.ID, "downloads", len(todo), "revision", spec.Revision)
 	// The downloads list shows the new files without waiting for its poll.
 	w.Header().Set("HX-Trigger", "dlPanelRefresh")
 	s.handleForkModels(w, r)
 }
 
-// forkFileDone marks a fork's set complete once every file is in place at
-// its listed size.
-func (s *Server) forkFileDone(forkID string) {
-	f, ok := findFork(forkID)
+// forkFileDone marks a set complete once every file is in place at its
+// listed size.
+func (s *Server) forkFileDone(forkID, setID string) {
+	_, spec, ok := findForkSet(forkID, setID)
 	if !ok || s.forks == nil {
 		return
 	}
 	s.forkSetMu.Lock()
 	defer s.forkSetMu.Unlock()
-	set, err := s.forks.ModelSet(forkID)
+	set, err := s.forks.ModelSet(forkID, setID)
 	if err != nil {
 		// Deleted while downloading.
 		return
 	}
 	complete := true
-	for _, m := range f.ModelFiles {
+	for _, m := range spec.Files {
 		if !forkFileOnDisk(set.Dir, m) {
 			complete = false
 			break
@@ -299,34 +324,34 @@ func (s *Server) forkFileDone(forkID string) {
 	}
 	set.Complete = complete
 	if err := s.forks.PutModelSet(set); err != nil {
-		slog.Error("failed to record a fork model set", "fork", forkID, "error", err)
+		slog.Error("failed to record a fork model set", "fork", forkID, "set", setID, "error", err)
 		return
 	}
 	if complete {
-		slog.Info("fork model set complete", "fork", forkID)
+		slog.Info("fork model set complete", "fork", forkID, "set", setID)
 	}
 }
 
-// handleForkModelDelete stops a fork set's downloads and deletes its
-// files. Refused while a fork instance is set up to use it.
+// handleForkModelDelete stops a set's downloads and deletes its files.
+// Refused while a fork instance is set up to use it.
 func (s *Server) handleForkModelDelete(w http.ResponseWriter, r *http.Request) {
 	store := s.forkStore(w)
 	if store == nil {
 		return
 	}
-	f, ok := findFork(chi.URLParam(r, "fork"))
+	f, spec, ok := findForkSet(chi.URLParam(r, "fork"), chi.URLParam(r, "set"))
 	if !ok {
-		http.Error(w, "unknown fork", http.StatusNotFound)
+		http.Error(w, "unknown fork or model set", http.StatusNotFound)
 		return
 	}
 	for _, inst := range store.Instances() {
-		if inst.ForkID == f.ID {
+		if inst.ForkID == f.ID && inst.SetID == spec.ID {
 			http.Error(w, "Delete the fork instances that use this model set first.", http.StatusConflict)
 			return
 		}
 	}
-	for _, g := range forkFileGroups(f) {
-		key := f.ID + "|" + g.First
+	for _, g := range forkFileGroups(spec) {
+		key := forkDownloadKey(f.ID, spec.ID, g.First)
 		for _, id := range s.forkDownloads.get(key) {
 			if st, ok := s.downloader.Status(id); ok && st.Status == "downloading" {
 				s.downloader.Cancel(id)
@@ -335,20 +360,20 @@ func (s *Server) handleForkModelDelete(w http.ResponseWriter, r *http.Request) {
 		s.forkDownloads.drop(key)
 	}
 
-	if status, err := s.deleteForkSet(store, f); err != nil {
+	if status, err := s.deleteForkSet(store, f.ID, spec.ID); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	slog.Info("fork model set deleted", "fork", f.ID)
+	slog.Info("fork model set deleted", "fork", f.ID, "set", spec.ID)
 	s.handleForkModels(w, r)
 }
 
-// deleteForkSet removes a fork's set folder and store entry, and returns
-// the HTTP status for an error.
-func (s *Server) deleteForkSet(store *forks.Store, f forks.Fork) (int, error) {
+// deleteForkSet removes a set's folder and store entry, and returns the
+// HTTP status for an error.
+func (s *Server) deleteForkSet(store *forks.Store, forkID, setID string) (int, error) {
 	s.forkSetMu.Lock()
 	defer s.forkSetMu.Unlock()
-	set, err := store.ModelSet(f.ID)
+	set, err := store.ModelSet(forkID, setID)
 	if errors.Is(err, forks.ErrNotFound) {
 		return http.StatusNotFound, errors.New("nothing to delete")
 	}
@@ -364,7 +389,7 @@ func (s *Server) deleteForkSet(store *forks.Store, f forks.Fork) (int, error) {
 	if err := os.RemoveAll(set.Dir); err != nil {
 		return http.StatusInternalServerError, err
 	}
-	if err := store.DeleteModelSet(f.ID); err != nil {
+	if err := store.DeleteModelSet(forkID, setID); err != nil {
 		return http.StatusInternalServerError, err
 	}
 	return 0, nil

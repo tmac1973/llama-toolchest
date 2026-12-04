@@ -53,7 +53,7 @@ func TestForkInstancesTable(t *testing.T) {
 	if body := forkTable(t, s); !strings.Contains(body, "No fork instances yet") {
 		t.Errorf("empty table:\n%s", body)
 	}
-	s.forks.AddInstance(forks.Instance{ID: "avalon-qwen", ForkID: "avalon", GPU: 1, Port: port, AutoStart: true})
+	s.forks.AddInstance(forks.Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port, AutoStart: true})
 	body := forkTable(t, s)
 	for _, want := range []string{"avalon-qwen", "Avalon", "auto-start", "avalon-ad2c6e7-rocm", "stopped", `hx-post="/api/forks/instances/avalon-qwen/start"`, "Edit", "Delete"} {
 		if !strings.Contains(body, want) {
@@ -113,7 +113,7 @@ func TestForkInstanceForm(t *testing.T) {
 		}
 	}
 
-	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", GPU: 1, Port: port,
+	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port,
 		ExtraArgs: []string{"-c", "32768", "--alias", "two words"}, ExtraEnv: []string{"A=1", "B=2"}, AutoStart: true})
 	edit := get("/api/forks/instances/form?id=q").Body.String()
 	for _, want := range []string{`hx-put="/api/forks/instances/q"`, `value="q" disabled`, `-c 32768 --alias &#39;two words&#39;`, "A=1\nB=2", "checked", "Save changes"} {
@@ -138,7 +138,7 @@ func TestForkNeedsBox(t *testing.T) {
 	s, _ := forkInstanceServer(t)
 	get := func() string {
 		rec := httptest.NewRecorder()
-		s.handleForkNeeds(rec, htmxReq("GET", "/api/forks/needs?fork=avalon&gpu=1", nil))
+		s.handleForkNeeds(rec, htmxReq("GET", "/api/forks/needs?fork=avalon&set=iq3ks&gpu=1", nil))
 		return rec.Body.String()
 	}
 	s.testForkHostInfo = &forks.HostInfo{RAMGiB: 128, AVX2Known: true, AVX2: true, GPUArchs: []string{"gfx1100"}}
@@ -152,12 +152,18 @@ func TestForkNeedsBox(t *testing.T) {
 			t.Errorf("needs box lacks %q:\n%s", want, body)
 		}
 	}
+	// Without a set only the fork's needs count: no RAM line.
+	rec := httptest.NewRecorder()
+	s.handleForkNeeds(rec, htmxReq("GET", "/api/forks/needs?fork=avalon&gpu=1", nil))
+	if body := rec.Body.String(); strings.Contains(body, "GiB of RAM") || !strings.Contains(body, "gfx1201") {
+		t.Errorf("needs box without a set:\n%s", body)
+	}
 }
 
 // A running fork instance shows on the GPU map as its whole GPU.
 func TestForkOnGPUMap(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", GPU: 1, Port: port})
+	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port})
 	if got := s.forkReservationAllocations(0); len(got) != 0 {
 		t.Errorf("stopped instance on the map: %+v", got)
 	}

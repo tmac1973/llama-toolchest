@@ -44,7 +44,7 @@ func forkInstanceServer(t *testing.T) (*Server, int) {
 	}}
 	setDir := filepath.Join(dir, "models", "fork-models", "avalon")
 	os.MkdirAll(setDir, 0o755)
-	if err := store.PutModelSet(forks.ModelSet{ForkID: "avalon", Dir: setDir, Complete: true}); err != nil {
+	if err := store.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: setDir, Complete: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,6 +140,7 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 		"build of no fork":  {url.Values{"build": {"b9000-rocm"}}, http.StatusBadRequest},
 		"second GPU twice":  {url.Values{"second_gpu": {"1"}}, http.StatusBadRequest},
 		"second GPU bad":    {url.Values{"second_gpu": {"x"}}, http.StatusBadRequest},
+		"unknown set":       {url.Values{"set": {"nope"}}, http.StatusBadRequest},
 	} {
 		if rec := add(c.form); rec.Code != c.code {
 			t.Errorf("%s: %d %s, want %d", name, rec.Code, strings.TrimSpace(rec.Body.String()), c.code)
@@ -155,7 +156,8 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The generation instance holds 8081, so the fork gets the next port.
-	if inst.Port != 8082 || !inst.AutoStart || len(inst.ExtraEnv) != 2 || len(inst.ExtraArgs) != 2 {
+	// Avalon has one set, so a form without a set gets it.
+	if inst.Port != 8082 || !inst.AutoStart || len(inst.ExtraEnv) != 2 || len(inst.ExtraArgs) != 2 || inst.SetID != "iq3ks" {
 		t.Errorf("saved %+v", inst)
 	}
 	if rec := add(nil); rec.Code != http.StatusConflict {
@@ -186,13 +188,13 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 
 func TestForkInstanceStartChecks(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	inst := forks.Instance{ID: "avalon-qwen", ForkID: "avalon", GPU: 1, Port: port}
+	inst := forks.Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port}
 	if err := s.forks.AddInstance(inst); err != nil {
 		t.Fatal(err)
 	}
 
 	// The model set is not complete.
-	set, _ := s.forks.ModelSet("avalon")
+	set, _ := s.forks.ModelSet("avalon", "iq3ks")
 	set.Complete = false
 	s.forks.PutModelSet(set)
 	if _, err := s.startForkInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "not fully downloaded") {
@@ -237,7 +239,7 @@ func TestForkInstanceStartChecks(t *testing.T) {
 // directory; while it runs, its GPU is reserved whole.
 func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	inst := forks.Instance{ID: "avalon-qwen", ForkID: "avalon", GPU: 1, Port: port,
+	inst := forks.Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port,
 		ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0"}}
 	if err := s.forks.AddInstance(inst); err != nil {
 		t.Fatal(err)
@@ -258,7 +260,7 @@ func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 		}
 	}
 	cwd, _ := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
-	if set, _ := s.forks.ModelSet("avalon"); cwd != set.Dir {
+	if set, _ := s.forks.ModelSet("avalon", "iq3ks"); cwd != set.Dir {
 		t.Errorf("working directory %s, want %s", cwd, set.Dir)
 	}
 
@@ -315,8 +317,8 @@ func TestForkSwitchOnAutoStarts(t *testing.T) {
 
 func TestAutoStartForkInstancesSkipsAndLogs(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	s.forks.AddInstance(forks.Instance{ID: "on", ForkID: "avalon", GPU: 0, Port: port, AutoStart: true})
-	s.forks.AddInstance(forks.Instance{ID: "off", ForkID: "avalon", GPU: 1, Port: port + 1})
+	s.forks.AddInstance(forks.Instance{ID: "on", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: port, AutoStart: true})
+	s.forks.AddInstance(forks.Instance{ID: "off", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port + 1})
 	s.autoStartForkInstances(false)
 	if !s.forkMgr.IsActive("on") || s.forkMgr.IsActive("off") {
 		t.Errorf("auto-start: on %v, off %v", s.forkMgr.IsActive("on"), s.forkMgr.IsActive("off"))
@@ -325,7 +327,7 @@ func TestAutoStartForkInstancesSkipsAndLogs(t *testing.T) {
 
 func TestForkInstanceListJSON(t *testing.T) {
 	s, _ := forkInstanceServer(t)
-	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", Port: 8081})
+	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", Port: 8081})
 	rec := httptest.NewRecorder()
 	s.handleForkInstances(rec, httptest.NewRequest("GET", "/", nil))
 	var got []forkInstanceView
@@ -364,8 +366,8 @@ func TestForkBusyCheckFollowsAutoEvict(t *testing.T) {
 // start while either holds something else, and reserves both whole.
 func TestForkInstanceOnTwoGPUs(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	other := forks.Instance{ID: "avalon-one", ForkID: "avalon", GPU: 0, Port: port}
-	pair := forks.Instance{ID: "avalon-pair", ForkID: "avalon", GPU: 1, ExtraGPUs: []int{0}, Port: port}
+	other := forks.Instance{ID: "avalon-one", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: port}
+	pair := forks.Instance{ID: "avalon-pair", ForkID: "avalon", SetID: "iq3ks", GPU: 1, ExtraGPUs: []int{0}, Port: port}
 	for _, inst := range []forks.Instance{other, pair} {
 		if err := s.forks.AddInstance(inst); err != nil {
 			t.Fatal(err)

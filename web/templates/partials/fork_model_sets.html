@@ -1,5 +1,5 @@
-{{/* The Models page's Fork model sets section: one row per curated
-     fork, with the model it is made for. Data: forkModelsData
+{{/* The Models page's Fork model sets section: one row per model set
+     of each curated fork. Data: forkModelsData
      (fork_models.go). While any set is downloading, the hidden poller
      re-fetches the section every 3 seconds. */}}
 {{define "fork_model_sets"}}
@@ -15,11 +15,11 @@
     <tbody>
     {{- range .Rows}}
         <tr>
-            <td><a href="https://huggingface.co/{{.Fork.ModelRepo}}/tree/{{.Fork.ModelRevision}}" target="_blank" rel="noopener"
-                   title="{{.Fork.License}}">{{.Fork.ModelName}}</a></td>
+            <td><a href="https://huggingface.co/{{.Set.Repo}}/tree/{{.Set.Revision}}" target="_blank" rel="noopener"
+                   title="{{with .Set.Notes}}{{.}} {{end}}{{.Fork.License}}">{{.Set.Name}}</a></td>
             <td><span title="{{.Fork.Notes}}" style="cursor:help;">{{.Fork.Name}}</span></td>
             <td>{{printf "%.1f" .SizeGB}} GB</td>
-            <td><code>{{slice .Fork.ModelRevision 0 7}}</code></td>
+            <td><code>{{slice .Set.Revision 0 7}}</code></td>
             <td>
                 {{- if .Complete}}Ready
                 {{- else if .Downloading}}
@@ -35,7 +35,7 @@
                 {{- if and (not .Complete) (not .Downloading)}}
                 <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Download all files of this model set. Downloads continue after a restart."
-                        hx-post="/api/forks/models/{{.Fork.ID}}/download"
+                        hx-post="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}/download"
                         hx-target="#fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Download not started">{{if .Started}}Resume{{else}}Download{{end}}</button>
                 {{- end}}
@@ -47,8 +47,8 @@
                 {{- else}}
                 <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Delete the downloaded files of this model set."
-                        hx-delete="/api/forks/models/{{.Fork.ID}}"
-                        hx-confirm="Delete {{.Fork.ModelName}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?"
+                        hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}"
+                        hx-confirm="Delete {{.Set.Name}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?"
                         hx-target="#fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Not deleted">Delete</button>
                 {{- end}}

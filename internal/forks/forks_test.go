@@ -16,47 +16,80 @@ func TestCuratedForksAreComplete(t *testing.T) {
 	idOK := regexp.MustCompile(`^[a-z0-9-]+$`)
 	shaOK := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	seen := map[string]bool{}
+	repos := map[string]string{}
 	for _, f := range Curated() {
 		if !idOK.MatchString(f.ID) || seen[f.ID] {
 			t.Errorf("fork ID %q is not a unique lowercase slug", f.ID)
 		}
 		seen[f.ID] = true
-		if len(f.Backends) == 0 || len(f.ModelFiles) == 0 || f.ModelRepo == "" {
-			t.Errorf("%s: needs backends, model files and a model repo", f.ID)
+		if len(f.Backends) == 0 || len(f.Sets) == 0 {
+			t.Errorf("%s: needs backends and at least one model set", f.ID)
 		}
-		if !shaOK.MatchString(f.ModelRevision) {
-			t.Errorf("%s: model revision %q is not a full commit SHA", f.ID, f.ModelRevision)
-		}
-		paths := map[string]bool{}
-		for _, m := range f.ModelFiles {
-			if m.Bytes <= 0 || paths[m.Path] {
-				t.Errorf("%s: file %q has no size or is listed twice", f.ID, m.Path)
+		setIDs := map[string]bool{}
+		for _, set := range f.Sets {
+			where := f.ID + "/" + set.ID
+			if !idOK.MatchString(set.ID) || setIDs[set.ID] {
+				t.Errorf("%s: set ID is not a unique lowercase slug", where)
 			}
-			paths[m.Path] = true
-		}
-		if !paths[f.Recipe.ModelFileArg] {
-			t.Errorf("%s: model file %q is not in the model files", f.ID, f.Recipe.ModelFileArg)
-		}
-		if f.Recipe.DraftFileArg != "" && !paths[f.Recipe.DraftFileArg] {
-			t.Errorf("%s: draft file %q is not in the model files", f.ID, f.Recipe.DraftFileArg)
-		}
-		if err := CheckExtraArgs(f.Recipe.Args); err != nil {
-			t.Errorf("%s: recipe sets an option toolchest sets: %v", f.ID, err)
-		}
-		if err := CheckEnv(f.Recipe.Env); err != nil {
-			t.Errorf("%s: recipe env: %v", f.ID, err)
+			setIDs[set.ID] = true
+			if set.Name == "" || set.Repo == "" || len(set.Files) == 0 {
+				t.Errorf("%s: needs a name, a repo and files", where)
+			}
+			// A set's folder is named after its repo, so two sets in one
+			// repo would share a folder and delete each other's files.
+			if other, ok := repos[set.Repo]; ok {
+				t.Errorf("%s and %s share the repo %s", where, other, set.Repo)
+			}
+			repos[set.Repo] = where
+			if !shaOK.MatchString(set.Revision) {
+				t.Errorf("%s: revision %q is not a full commit SHA", where, set.Revision)
+			}
+			paths := map[string]bool{}
+			for _, m := range set.Files {
+				if m.Bytes <= 0 || paths[m.Path] {
+					t.Errorf("%s: file %q has no size or is listed twice", where, m.Path)
+				}
+				paths[m.Path] = true
+			}
+			if !paths[set.ModelFileArg] {
+				t.Errorf("%s: model file %q is not in the files", where, set.ModelFileArg)
+			}
+			for _, p := range []string{set.DraftFileArg, set.MmprojFileArg} {
+				if p != "" && !paths[p] {
+					t.Errorf("%s: file %q is not in the files", where, p)
+				}
+			}
+			if err := CheckExtraArgs(set.Args); err != nil {
+				t.Errorf("%s: set sets an option toolchest sets: %v", where, err)
+			}
+			if err := CheckEnv(set.Env); err != nil {
+				t.Errorf("%s: set env: %v", where, err)
+			}
 		}
 	}
 }
 
-func TestAvalonModelSet(t *testing.T) {
+func avalonSetSpec(t *testing.T) (Fork, SetSpec) {
+	t.Helper()
 	f, ok := Find("avalon")
 	if !ok {
 		t.Fatal("avalon not curated")
 	}
+	set, ok := f.Set("iq3ks")
+	if !ok {
+		t.Fatal("avalon has no set iq3ks")
+	}
+	return f, set
+}
+
+func TestAvalonModelSet(t *testing.T) {
+	f, set := avalonSetSpec(t)
+	if len(f.Sets) != 1 {
+		t.Errorf("avalon has %d sets, want 1", len(f.Sets))
+	}
 	var total int64
 	shards := 0
-	for _, m := range f.ModelFiles {
+	for _, m := range set.Files {
 		total += m.Bytes
 		if strings.Contains(m.Path, "-IQ3KS-") {
 			shards++
@@ -68,13 +101,16 @@ func TestAvalonModelSet(t *testing.T) {
 	if gib := float64(total) / (1 << 30); gib < 89 || gib > 90.5 {
 		t.Errorf("model set is %.1f GiB, want about 89.7", gib)
 	}
-	for _, want := range []string{"moe-cache-ranking.bin", f.Recipe.DraftFileArg} {
-		if !slices.ContainsFunc(f.ModelFiles, func(m ModelFile) bool { return m.Path == want }) {
+	for _, want := range []string{"moe-cache-ranking.bin", set.DraftFileArg} {
+		if !slices.ContainsFunc(set.Files, func(m ModelFile) bool { return m.Path == want }) {
 			t.Errorf("%s missing from the model files", want)
 		}
 	}
 	if _, ok := Find("nope"); ok {
 		t.Error("Find found an unknown fork")
+	}
+	if _, ok := f.Set("nope"); ok {
+		t.Error("Set found an unknown set")
 	}
 }
 
@@ -84,8 +120,8 @@ func TestStoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(StorePath(dir)); !os.IsNotExist(err) {
 		t.Error("an empty store wrote a file")
 	}
-	set := ModelSet{ForkID: "avalon", Dir: "/models/fork-models/x", Complete: true}
-	inst := Instance{ID: "avalon-qwen", ForkID: "avalon", GPU: 1, ExtraGPUs: []int{0}, Port: 8082,
+	set := ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: "/models/fork-models/x", Complete: true}
+	inst := Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, ExtraGPUs: []int{0}, Port: 8082,
 		ExtraArgs: []string{"-c", "32768"}, ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0"}, AutoStart: true}
 	if err := s.PutModelSet(set); err != nil {
 		t.Fatal(err)
@@ -95,7 +131,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 
 	s2 := Load(dir)
-	if got, err := s2.ModelSet("avalon"); err != nil || got != set {
+	if got, err := s2.ModelSet("avalon", "iq3ks"); err != nil || got != set {
 		t.Errorf("model set = %+v, %v", got, err)
 	}
 	got, err := s2.Instance("avalon-qwen")
@@ -117,20 +153,20 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err := s2.DeleteInstance("avalon-qwen"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s2.DeleteModelSet("avalon"); err != nil {
+	if err := s2.DeleteModelSet("avalon", "iq3ks"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s2.Instance("avalon-qwen"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("deleted instance: %v", err)
 	}
-	if err := s2.DeleteModelSet("avalon"); !errors.Is(err, ErrNotFound) {
+	if err := s2.DeleteModelSet("avalon", "iq3ks"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("deleting a missing set: %v", err)
 	}
 }
 
 func TestStoreRefusesBadInstances(t *testing.T) {
 	s := Load(t.TempDir())
-	ok := Instance{ID: "avalon-qwen", ForkID: "avalon"}
+	ok := Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks"}
 	if err := s.AddInstance(ok); err != nil {
 		t.Fatal(err)
 	}
@@ -138,21 +174,23 @@ func TestStoreRefusesBadInstances(t *testing.T) {
 		t.Errorf("duplicate ID: %v", err)
 	}
 	for name, inst := range map[string]Instance{
-		"empty ID":        {ForkID: "avalon"},
-		"upper case ID":   {ID: "Avalon", ForkID: "avalon"},
-		"space in ID":     {ID: "a b", ForkID: "avalon"},
+		"empty ID":        {ForkID: "avalon", SetID: "iq3ks"},
+		"upper case ID":   {ID: "Avalon", ForkID: "avalon", SetID: "iq3ks"},
+		"space in ID":     {ID: "a b", ForkID: "avalon", SetID: "iq3ks"},
+		"no set":          {ID: "x", ForkID: "avalon"},
+		"unknown set":     {ID: "x", ForkID: "avalon", SetID: "nope"},
 		"unknown fork":    {ID: "x", ForkID: "nope"},
-		"port in args":    {ID: "x", ForkID: "avalon", ExtraArgs: []string{"--port=9000"}},
-		"model in args":   {ID: "x", ForkID: "avalon", ExtraArgs: []string{"-m", "other.gguf"}},
-		"env without =":   {ID: "x", ForkID: "avalon", ExtraEnv: []string{"FOO"}},
-		"lower case env":  {ID: "x", ForkID: "avalon", ExtraEnv: []string{"foo=1"}},
-		"digit-first env": {ID: "x", ForkID: "avalon", ExtraEnv: []string{"1FOO=1"}},
+		"port in args":    {ID: "x", ForkID: "avalon", SetID: "iq3ks", ExtraArgs: []string{"--port=9000"}},
+		"model in args":   {ID: "x", ForkID: "avalon", SetID: "iq3ks", ExtraArgs: []string{"-m", "other.gguf"}},
+		"env without =":   {ID: "x", ForkID: "avalon", SetID: "iq3ks", ExtraEnv: []string{"FOO"}},
+		"lower case env":  {ID: "x", ForkID: "avalon", SetID: "iq3ks", ExtraEnv: []string{"foo=1"}},
+		"digit-first env": {ID: "x", ForkID: "avalon", SetID: "iq3ks", ExtraEnv: []string{"1FOO=1"}},
 	} {
 		if err := s.AddInstance(inst); err == nil {
 			t.Errorf("%s: saved", name)
 		}
 	}
-	if err := s.UpdateInstance(Instance{ID: "missing", ForkID: "avalon"}); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateInstance(Instance{ID: "missing", ForkID: "avalon", SetID: "iq3ks"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("updating a missing instance: %v", err)
 	}
 }
@@ -162,7 +200,7 @@ func TestStoreRefusesBadInstances(t *testing.T) {
 func TestLoadNewerSchemaIsReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
-	os.WriteFile(StorePath(dir), []byte(`{"schema_version": 2}`), 0o600)
+	os.WriteFile(StorePath(dir), []byte(`{"schema_version": 3}`), 0o600)
 	s := Load(dir)
 	if !strings.Contains(s.ReadOnlyReason(), "newer version") {
 		t.Errorf("reason %q", s.ReadOnlyReason())
@@ -172,61 +210,121 @@ func TestLoadNewerSchemaIsReadOnly(t *testing.T) {
 	}
 }
 
-func TestArgs(t *testing.T) {
-	f, _ := Find("avalon")
-	set := ModelSet{ForkID: "avalon", Dir: "/m/avalon"}
-	inst := Instance{ID: "q", ForkID: "avalon", Port: 8085, ExtraArgs: []string{"-c", "32768"}}
-	args := Args(f, set, inst)
-	joined := strings.Join(args, " ")
-	for _, want := range []string{
-		"--host 0.0.0.0 --port 8085",
-		"-m /m/avalon/" + f.Recipe.ModelFileArg,
-		"-md /m/avalon/" + f.Recipe.DraftFileArg,
-		"--spec-type draft-mtp",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("args lack %q: %s", want, joined)
+// A version 1 file (one set per fork, no set on instances) loads with
+// Avalon's set filled in, is kept as it is on disk until a change, and is
+// then written as version 2.
+func TestLoadUpgradesV1(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
+	v1 := `{"schema_version": 1,
+	  "model_sets": [{"fork_id": "avalon", "dir": "/m/avalon", "complete": true},
+	                 {"fork_id": "gone", "dir": "/m/gone", "complete": true}],
+	  "instances": [{"id": "a1", "fork_id": "avalon", "gpu": 0, "port": 8082},
+	                {"id": "a2", "fork_id": "avalon", "gpu": 1, "port": 8083, "auto_start": true}]}`
+	os.WriteFile(StorePath(dir), []byte(v1), 0o600)
+	s := Load(dir)
+	if r := s.ReadOnlyReason(); r != "" {
+		t.Fatalf("read-only: %s", r)
+	}
+	if set, err := s.ModelSet("avalon", "iq3ks"); err != nil || !set.Complete || set.Dir != "/m/avalon" {
+		t.Errorf("avalon set = %+v, %v", set, err)
+	}
+	if set, err := s.ModelSet("gone", ""); err != nil || set.Dir != "/m/gone" {
+		t.Errorf("unknown fork's set = %+v, %v", set, err)
+	}
+	for _, id := range []string{"a1", "a2"} {
+		if inst, err := s.Instance(id); err != nil || inst.SetID != "iq3ks" {
+			t.Errorf("%s = %+v, %v", id, inst, err)
 		}
 	}
-	if !slices.Equal(args[len(args)-2:], []string{"-c", "32768"}) {
-		t.Errorf("extra arguments are not last: %s", joined)
+	if raw, _ := os.ReadFile(StorePath(dir)); !strings.Contains(string(raw), `"schema_version": 1`) {
+		t.Error("the file was written at load")
 	}
+	inst, _ := s.Instance("a1")
+	inst.Port = 8090
+	if err := s.UpdateInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(StorePath(dir))
+	if !strings.Contains(string(raw), `"schema_version": 2`) || strings.Count(string(raw), `"set_id": "iq3ks"`) != 3 {
+		t.Errorf("saved file:\n%s", raw)
+	}
+}
 
-	f.Recipe.DraftFileArg = ""
-	if slices.Contains(Args(f, set, inst), "-md") {
-		t.Error("-md given with no draft file")
+// Avalon's launch arguments and environment are the same as before model
+// sets came in.
+func TestAvalonLaunchUnchanged(t *testing.T) {
+	_, set := avalonSetSpec(t)
+	inst := Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", Port: 8085, ExtraArgs: []string{"-c", "32768"},
+		ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0"}}
+	got := Args(SetModel(set, "/m/avalon"), inst)
+	want := []string{
+		"--host", "0.0.0.0", "--port", "8085",
+		"-m", "/m/avalon/Qwen3.8-Flash-Next-Avalon-IQ3KS-00001-of-00033.gguf",
+		"-md", "/m/avalon/MTP/mtp-Qwen3.8-Flash-Next-shared-IQ3K-IQ4NL-FR65k.gguf",
+		"-c", "262144", "-b", "9536", "-ub", "9536",
+		"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
+		"--jinja", "--parallel", "1",
+		"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+		"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
+		"-c", "32768",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("args =\n%q\nwant\n%q", got, want)
+	}
+	if env := Env(SetModel(set, "/m/avalon"), inst, "rocm", []int{1}); !slices.Equal(env,
+		[]string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0"}) {
+		t.Errorf("env = %v", env)
+	}
+}
+
+func TestArgs(t *testing.T) {
+	m := Model{Path: "/m/x/model.gguf", DraftPath: "/m/x/draft.gguf", MmprojPath: "/m/x/mmproj.gguf",
+		Args: []string{"--jinja"}}
+	inst := Instance{Port: 8085, ExtraArgs: []string{"-c", "32768"}}
+	want := []string{"--host", "0.0.0.0", "--port", "8085", "-m", "/m/x/model.gguf",
+		"-md", "/m/x/draft.gguf", "--mmproj", "/m/x/mmproj.gguf", "--jinja", "-c", "32768"}
+	if got := Args(m, inst); !slices.Equal(got, want) {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+	m.DraftPath, m.MmprojPath = "", ""
+	if got := Args(m, inst); slices.Contains(got, "-md") || slices.Contains(got, "--mmproj") {
+		t.Errorf("draft or mmproj given with no file: %q", got)
+	}
+	set := SetSpec{ModelFileArg: "a/model.gguf", MmprojFileArg: "mmproj.gguf"}
+	if got := SetModel(set, "/d"); got.Path != "/d/a/model.gguf" || got.MmprojPath != "/d/mmproj.gguf" || got.DraftPath != "" {
+		t.Errorf("SetModel = %+v", got)
 	}
 }
 
 func TestEnv(t *testing.T) {
-	f, _ := Find("avalon")
-	f.Recipe.Env = []string{"GGML_CUDA_MOE_PIN=1", "A=1"}
+	m := Model{Env: []string{"GGML_CUDA_MOE_PIN=1", "A=1"}}
 	inst := Instance{ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0", "B=2"}}
-	got := Env(f, inst, "rocm", []int{1})
+	got := Env(m, inst, "rocm", []int{1})
 	want := []string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0", "A=1", "B=2"}
 	if !slices.Equal(got, want) {
 		t.Errorf("rocm env = %v, want %v", got, want)
 	}
-	if got := Env(f, Instance{}, "cuda", []int{0}); got[0] != "CUDA_VISIBLE_DEVICES=0" {
+	if got := Env(m, Instance{}, "cuda", []int{0}); got[0] != "CUDA_VISIBLE_DEVICES=0" {
 		t.Errorf("cuda env = %v", got)
 	}
 	// Two GPUs: both visible, the first one first.
-	if got := Env(f, Instance{}, "rocm", []int{2, 0}); got[0] != "HIP_VISIBLE_DEVICES=2,0" {
+	if got := Env(m, Instance{}, "rocm", []int{2, 0}); got[0] != "HIP_VISIBLE_DEVICES=2,0" {
 		t.Errorf("two-GPU env = %v", got)
 	}
 	// An instance can also replace the GPU selector.
-	if got := Env(f, Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=0"}}, "rocm", []int{1}); got[0] != "HIP_VISIBLE_DEVICES=0" {
+	if got := Env(m, Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=0"}}, "rocm", []int{1}); got[0] != "HIP_VISIBLE_DEVICES=0" {
 		t.Errorf("selector not replaced: %v", got)
 	}
 }
 
 func TestCheckNeeds(t *testing.T) {
-	f, _ := Find("avalon")
+	f, set := avalonSetSpec(t)
 	good := HostInfo{RAMGiB: 64, AVX2Known: true, AVX2: true, GPUArchs: []string{"gfx1100"}, Backend: "rocm", FreeDiskGiB: 200}
-	if got := CheckNeeds(f, good); len(got) != 0 {
+	if got := CheckNeeds(f, &set, good); len(got) != 0 {
 		t.Errorf("a host that meets all needs got %v", got)
 	}
-	if got := CheckNeeds(f, HostInfo{}); len(got) != 0 {
+	if got := CheckNeeds(f, &set, HostInfo{}); len(got) != 0 {
 		t.Errorf("an unknown host got %v", got)
 	}
 	for name, c := range map[string]struct {
@@ -241,16 +339,20 @@ func TestCheckNeeds(t *testing.T) {
 		"vulkan":         {HostInfo{Backend: "vulkan"}, "vulkan"},
 		"little space":   {HostInfo{FreeDiskGiB: 50}, "50 GiB free"},
 	} {
-		got := CheckNeeds(f, c.host)
+		got := CheckNeeds(f, &set, c.host)
 		if len(got) != 1 || !strings.Contains(got[0], c.word) {
 			t.Errorf("%s: %v, want one sentence with %q", name, got, c.word)
 		}
 	}
-	if got := CheckNeeds(f, HostInfo{Backend: "rocm", GPUArchs: []string{"gfx1100", "gfx1100"}}); len(got) != 0 {
+	if got := CheckNeeds(f, &set, HostInfo{Backend: "rocm", GPUArchs: []string{"gfx1100", "gfx1100"}}); len(got) != 0 {
 		t.Errorf("7900 XTX pair: %v", got)
 	}
-	if got := CheckNeeds(f, HostInfo{Backend: "cuda"}); len(got) != 0 {
+	if got := CheckNeeds(f, &set, HostInfo{Backend: "cuda"}); len(got) != 0 {
 		t.Errorf("cuda host: %v", got)
+	}
+	// Without a set only the fork's needs count.
+	if got := CheckNeeds(f, nil, HostInfo{RAMGiB: 8, FreeDiskGiB: 1}); len(got) != 0 {
+		t.Errorf("no set: %v", got)
 	}
 }
 
@@ -261,12 +363,12 @@ func TestInstanceGPUs(t *testing.T) {
 		"same GPU":   {0},
 		"negative":   {-1},
 	} {
-		inst := Instance{ID: "x", ForkID: "avalon", GPU: 0, ExtraGPUs: gpus}
+		inst := Instance{ID: "x", ForkID: "avalon", SetID: "iq3ks", GPU: 0, ExtraGPUs: gpus}
 		if err := s.AddInstance(inst); err == nil {
 			t.Errorf("%s: added", name)
 		}
 	}
-	if err := s.AddInstance(Instance{ID: "pair", ForkID: "avalon", GPU: 1, ExtraGPUs: []int{0}}); err != nil {
+	if err := s.AddInstance(Instance{ID: "pair", ForkID: "avalon", SetID: "iq3ks", GPU: 1, ExtraGPUs: []int{0}}); err != nil {
 		t.Errorf("a two-GPU Avalon instance: %v", err)
 	}
 	f, _ := Find("avalon")

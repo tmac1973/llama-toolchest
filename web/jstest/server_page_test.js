@@ -37,7 +37,13 @@ const secondLabel = el('label', { id: 'fork-form-second-gpu-label' });
 const build = select('fork-form-build', 'b-other', [
   { value: '' }, { value: 'b-avalon', dataset: { fork: 'avalon' } }, { value: 'b-other', dataset: { fork: 'other' } },
 ]);
-doc.body.appendChild(el('form', { id: 'fork-form' }, [fork, aboutAvalon, aboutOther, gpu, secondLabel, second, build]));
+const set = select('fork-form-set', 'b', [
+  { value: 'iq3ks', dataset: { fork: 'avalon', ready: 'false' } },
+  { value: 'a', dataset: { fork: 'other', ready: 'false' } },
+  { value: 'b', dataset: { fork: 'other', ready: 'true' } },
+]);
+const setMissing = el('p', { id: 'fork-form-set-missing' });
+doc.body.appendChild(el('form', { id: 'fork-form' }, [fork, aboutAvalon, aboutOther, set, setMissing, gpu, secondLabel, second, build]));
 
 forkFormChanged();
 assert.strictEqual(aboutAvalon.hidden, false, 'the chosen fork\'s notes show');
@@ -49,8 +55,11 @@ assert.strictEqual(second.value, '', 'a second GPU equal to the first is cleared
 assert.strictEqual(build.options[1].hidden, false, 'the fork\'s own build is offered');
 assert.strictEqual(build.options[2].hidden, true, 'another fork\'s build is hidden');
 assert.strictEqual(build.value, '', 'a hidden build is no longer chosen');
+assert.deepStrictEqual(set.options.map(o => o.hidden), [false, true, true], 'only the fork\'s own sets are offered');
+assert.strictEqual(set.value, 'iq3ks', 'a set of another fork is replaced by one of this fork');
+assert.strictEqual(setMissing.hidden, false, 'a set not downloaded yet says so');
 let q = new URLSearchParams(ajax.pop().url.split('?')[1]);
-assert.deepStrictEqual([q.get('fork'), q.get('gpu'), q.get('second_gpu'), q.get('build')], ['avalon', '0', '', '']);
+assert.deepStrictEqual([q.get('fork'), q.get('set'), q.get('gpu'), q.get('second_gpu'), q.get('build')], ['avalon', 'iq3ks', '0', '', '']);
 
 // Another first GPU frees GPU 0 for the second and asks the server again.
 gpu.value = '1';
@@ -68,8 +77,19 @@ assert.strictEqual(secondLabel.hidden, true);
 assert.strictEqual(second.disabled, true);
 assert.strictEqual(build.options[1].hidden, true);
 assert.strictEqual(build.options[2].hidden, false);
+assert.strictEqual(set.value, 'b', 'the fork\'s downloaded set is chosen first');
+assert.strictEqual(setMissing.hidden, true);
 q = new URLSearchParams(ajax.pop().url.split('?')[1]);
 assert.strictEqual(q.get('second_gpu'), '', 'a disabled second GPU is not sent');
+assert.strictEqual(q.get('set'), 'b');
+
+// Choosing another set of the same fork keeps it.
+set.options.forEach(o => { o.selected = o.value === 'a'; });
+set.value = 'a';
+forkFormChanged();
+assert.strictEqual(set.value, 'a', 'a chosen set of this fork is kept');
+assert.strictEqual(setMissing.hidden, false);
+ajax.pop();
 
 // --- Radiance tp limit ---
 const tp = n => select('', String(n), [1, 2, 3, 4].map(v => ({ value: String(v) })));

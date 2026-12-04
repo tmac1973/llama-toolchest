@@ -32,26 +32,40 @@ func avalon() Fork {
 		Repo:     "https://github.com/freriadoc/Avalon",
 		Backends: []string{"rocm", "cuda"},
 		MaxGPUs:  2,
+		Sets:     []SetSpec{avalonSet()},
+		License:  "MIT (Avalon); Qwen Community License 1.0 (model)",
+		Notes:    "Runs Qwen3.8-Flash-Next on one RDNA3 GPU with the experts in system RAM, or on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
+		Needs: Needs{
+			AVX2:      true,
+			ROCmArchs: []string{"gfx1100", "gfx1101", "gfx1102"},
+			CUDA:      true,
+		},
+	}
+}
+
+// avalonSet is Avalon's one model set, Qwen3.8-Flash-Next in quant types
+// only Avalon has.
+func avalonSet() SetSpec {
+	return SetSpec{
+		ID:   "iq3ks",
+		Name: "Qwen3.8-Flash-Next Avalon IQ3_KS",
 		// The launch command of Avalon's README. --fit, on by default,
 		// puts the dense weights on the GPU and the experts in RAM, and
 		// the expert cache takes the rest of the VRAM; --parallel 1 keeps
 		// other slots from holding part of the KV cache.
-		Recipe: Recipe{
-			Args: []string{
-				"-c", "262144", "-b", "9536", "-ub", "9536",
-				"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
-				"--jinja", "--parallel", "1",
-				"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
-				"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
-			},
-			ModelFileArg: avalonModelFile,
-			DraftFileArg: avalonDraftFile,
+		Args: []string{
+			"-c", "262144", "-b", "9536", "-ub", "9536",
+			"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
+			"--jinja", "--parallel", "1",
+			"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+			"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
 		},
-		ModelRepo:     "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
-		ModelRevision: "372fe3a4e572c5ba75a90e579de0695633d083a8",
-		ModelName:     "Qwen3.8-Flash-Next Avalon IQ3_KS",
+		ModelFileArg: avalonModelFile,
+		DraftFileArg: avalonDraftFile,
+		Repo:         "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
+		Revision:     "372fe3a4e572c5ba75a90e579de0695633d083a8",
 		// Sizes from the Hugging Face tree API on 2026-10-31.
-		ModelFiles: []ModelFile{
+		Files: []ModelFile{
 			{avalonModelFile, 693388160},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00002-of-00033.gguf", 38400184512},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00003-of-00033.gguf", 1959834208},
@@ -90,15 +104,8 @@ func avalon() Fork {
 			// reads it from beside the model.
 			{"moe-cache-ranking.bin", 177192},
 		},
-		License: "MIT (Avalon); Qwen Community License 1.0 (model)",
-		Notes:   "Runs Qwen3.8-Flash-Next on one RDNA3 GPU with the experts in system RAM, or on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
-		Needs: Needs{
-			MinRAMGiB:  32,
-			AVX2:       true,
-			ROCmArchs:  []string{"gfx1100", "gfx1101", "gfx1102"},
-			CUDA:       true,
-			MinDiskGiB: 98,
-		},
+		MinRAMGiB:  32,
+		MinDiskGiB: 98,
 		// The thinking-mode values on the model card,
 		// https://huggingface.co/Qwen/Qwen3.8-Flash-Next.
 		SamplingDefaults: map[string]any{

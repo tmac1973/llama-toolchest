@@ -36,6 +36,8 @@ func (n *forkStartNotes) get(id string) []string {
 type forkRow struct {
 	forks.Instance
 	ForkName string
+	// SetName is the name of the instance's model set.
+	SetName string
 	// GPUList is the instance's GPUs with their names, the first one
 	// first.
 	GPUList []genGPUChoice
@@ -43,7 +45,7 @@ type forkRow struct {
 	// the newest of the fork; empty when there is none.
 	BuildLabel string
 	Status     process.Status
-	// SetReady reports whether the fork's model set is downloaded.
+	// SetReady reports whether the instance's model set is downloaded.
 	SetReady bool
 	Warnings []string
 	// DefaultBadge titles the "default" badge of the instance requests
@@ -73,13 +75,17 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 		for _, g := range inst.GPUs() {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
+		row.SetName = inst.SetID
 		if f, ok := findFork(inst.ForkID); ok {
 			row.ForkName = f.Name
+			if spec, ok := f.Set(inst.SetID); ok {
+				row.SetName = spec.Name
+			}
 			if b := s.resolveForkBuild(f.ID, inst.BuildID); b != nil {
 				row.BuildLabel = b.ID
 			}
 		}
-		if set, err := store.ModelSet(inst.ForkID); err == nil {
+		if set, err := store.ModelSet(inst.ForkID, inst.SetID); err == nil {
 			row.SetReady = set.Complete
 		}
 		if inst.ID == defaultID {
@@ -112,8 +118,24 @@ type forkFormData struct {
 // forkChoice is one fork in the form, with what the form says about it.
 type forkChoice struct {
 	forks.Fork
-	SetReady bool
-	Builds   []forkBuildChoice
+	Sets   []forkSetChoice
+	Builds []forkBuildChoice
+}
+
+// forkSetChoice is one model set of a fork in the form.
+type forkSetChoice struct {
+	forks.SetSpec
+	Ready bool
+}
+
+// SetReady reports whether any of the fork's sets is downloaded.
+func (c forkChoice) SetReady() bool {
+	for _, set := range c.Sets {
+		if set.Ready {
+			return true
+		}
+	}
+	return false
 }
 
 type forkBuildChoice struct {
@@ -130,8 +152,12 @@ func (s *Server) forkFormChoices(store *forks.Store) forkFormData {
 	vendor := s.monitor.GPUVendor()
 	for _, f := range curatedForks() {
 		c := forkChoice{Fork: f}
-		if set, err := store.ModelSet(f.ID); err == nil {
-			c.SetReady = set.Complete
+		for _, spec := range f.Sets {
+			sc := forkSetChoice{SetSpec: spec}
+			if set, err := store.ModelSet(f.ID, spec.ID); err == nil {
+				sc.Ready = set.Complete
+			}
+			c.Sets = append(c.Sets, sc)
 		}
 		for _, b := range s.builder.SuccessfulBuildsRankedFor(f.ID) {
 			// Only builds this machine's GPUs can run.
@@ -211,8 +237,12 @@ func (s *Server) handleForkNeeds(w http.ResponseWriter, r *http.Request) {
 	} else if s.monitor.GPUVendor() == "rocm" {
 		backend = "rocm"
 	}
+	var set *forks.SetSpec
+	if spec, ok := f.Set(r.URL.Query().Get("set")); ok {
+		set = &spec
+	}
 	respondHTML(w)
-	s.renderPartial(w, "fork_needs", forks.CheckNeeds(f, s.forkHostInfo(gpus, backend)))
+	s.renderPartial(w, "fork_needs", forks.CheckNeeds(f, set, s.forkHostInfo(gpus, backend)))
 }
 
 // forkReservationAllocations adds the running fork instances to the GPU

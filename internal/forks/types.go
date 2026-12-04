@@ -9,7 +9,10 @@
 // import the builder, nor internal/generation (which does).
 package forks
 
-import "strconv"
+import (
+	"path/filepath"
+	"strconv"
+)
 
 // Fork is one curated fork.
 type Fork struct {
@@ -25,24 +28,61 @@ type Fork struct {
 	// MaxGPUs is how many GPUs one instance can use; 0 means 1. The fork
 	// itself decides how to use them: it sees only the instance's GPUs.
 	MaxGPUs int
-	Recipe  Recipe
-	// ModelRepo is the Hugging Face repo of the paired model, ModelName
-	// its display name, and ModelFiles every file a fork instance needs.
-	// ModelRevision is the repo commit the files are downloaded from: the
-	// sizes in ModelFiles are that commit's, so a later upload cannot
-	// change the set. Move it with ModelFiles, never alone.
-	ModelRepo     string
-	ModelRevision string
-	ModelName     string
-	ModelFiles    []ModelFile
-	License       string
+	// Sets are the model sets the fork is made for, in the order the UI
+	// lists them. Every fork has at least one.
+	Sets    []SetSpec
+	License string
 	// Notes is one or two sentences on what the fork is for, shown as a
 	// tooltip.
 	Notes string
 	Needs Needs
+}
+
+// SetSpec is one curated model set of a fork: the files of one Hugging
+// Face repo, pinned to a commit, and how the fork launches them.
+type SetSpec struct {
+	// ID is a lowercase slug, unique within the fork ("iq3ks").
+	ID string
+	// Name is the set's display name.
+	Name string
+	// Repo is the Hugging Face repo of the files and Revision the repo
+	// commit they are downloaded from: the sizes in Files are that
+	// commit's, so a later upload cannot change the set. Move Revision
+	// with Files, never alone. No two sets share a repo, because a set's
+	// folder is named after its repo.
+	Repo     string
+	Revision string
+	// Files is every file an instance needs.
+	Files []ModelFile
+	// ModelFileArg is the model file passed as -m, DraftFileArg the draft
+	// model passed as -md and MmprojFileArg the vision projector passed
+	// as --mmproj ("" for none); all are paths in Files.
+	ModelFileArg  string
+	DraftFileArg  string
+	MmprojFileArg string
+	// Args are the set's fixed llama-server options, and Env its
+	// NAME=value lines.
+	Args []string
+	Env  []string
 	// SamplingDefaults are added to a chat request that does not set
 	// them, as the router's sampling defaults are.
 	SamplingDefaults map[string]any
+	// Notes is one sentence on the set, shown as a tooltip.
+	Notes string
+	// MinRAMGiB and MinDiskGiB are the host RAM and the models folder
+	// space the set needs; 0 means no need.
+	MinRAMGiB  int
+	MinDiskGiB int
+}
+
+// Set returns the fork's set with the given ID.
+func (f Fork) Set(id string) (SetSpec, bool) {
+	for _, set := range f.Sets {
+		if set.ID == id {
+			return set, true
+		}
+	}
+	return SetSpec{}, false
 }
 
 // GPULimit is how many GPUs one instance of f can use.
@@ -50,42 +90,56 @@ func (f Fork) GPULimit() int {
 	return max(1, f.MaxGPUs)
 }
 
-// Recipe is how a fork instance is launched.
-type Recipe struct {
-	// Args are the fixed llama-server options.
-	Args []string
-	// ModelFileArg is the model file passed as -m, and DraftFileArg the
-	// draft model passed as -md ("" for none); both are paths in
-	// ModelFiles.
-	ModelFileArg string
-	DraftFileArg string
-	// Env is NAME=value lines set for every instance of the fork.
-	Env []string
+// Model is what an instance launches: absolute paths of its files, and
+// the options and environment lines that go with them.
+type Model struct {
+	Path       string
+	DraftPath  string
+	MmprojPath string
+	Args       []string
+	Env        []string
+}
+
+// SetModel is the launch input of a curated set downloaded to dir.
+func SetModel(set SetSpec, dir string) Model {
+	join := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		return filepath.Join(dir, filepath.FromSlash(p))
+	}
+	return Model{
+		Path:       join(set.ModelFileArg),
+		DraftPath:  join(set.DraftFileArg),
+		MmprojPath: join(set.MmprojFileArg),
+		Args:       set.Args,
+		Env:        set.Env,
+	}
 }
 
 // Needs is what the host should have for the fork to run well. Falling
-// short gives a warning, not a refusal.
+// short gives a warning, not a refusal. The RAM and disk needs are the
+// set's (SetSpec).
 type Needs struct {
-	MinRAMGiB int
-	AVX2      bool
+	AVX2 bool
 	// ROCmArchs are the AMD GPU architectures the fork is tuned for; CUDA
 	// reports whether NVIDIA GPUs are supported.
-	ROCmArchs  []string
-	CUDA       bool
-	MinDiskGiB int
+	ROCmArchs []string
+	CUDA      bool
 }
 
-// ModelFile is one file of a fork's model set. Path may name a
-// subfolder ("MTP/draft.gguf").
+// ModelFile is one file of a set. Path may name a subfolder
+// ("MTP/draft.gguf").
 type ModelFile struct {
 	Path  string
 	Bytes int64
 }
 
-// ModelSet is a fork's downloaded model, one per fork.
+// ModelSet is a downloaded curated set, one per fork and set.
 type ModelSet struct {
 	ForkID string `json:"fork_id"`
-	// Dir holds the set's files, laid out as in ModelFiles.
+	SetID  string `json:"set_id"`
+	// Dir holds the set's files, laid out as in the set's Files.
 	Dir      string `json:"dir"`
 	Complete bool   `json:"complete"`
 }
@@ -96,6 +150,8 @@ type Instance struct {
 	// ID is the instance's name and the model name clients send.
 	ID     string `json:"id"`
 	ForkID string `json:"fork_id"`
+	// SetID is the curated set the instance runs.
+	SetID string `json:"set_id,omitempty"`
 	// BuildID is the fork build to run; "" means the newest successful
 	// build of the fork.
 	BuildID string `json:"build_id,omitempty"`

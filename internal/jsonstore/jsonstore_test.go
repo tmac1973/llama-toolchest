@@ -88,3 +88,49 @@ func TestOpenUnreadable(t *testing.T) {
 		t.Errorf("reason %q", f.ReadOnlyReason())
 	}
 }
+
+// OpenUpgrading reads an older file through the upgrade function, keeps
+// the result in memory, and writes the new version only at the next
+// Update. A failing upgrade gives a read-only store.
+func TestOpenUpgrading(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.json")
+	os.WriteFile(path, []byte(`{"schema_version": 1, "items": ["x"]}`), 0o600)
+	var from int
+	up := func(v int, d *file) error {
+		from = v
+		d.SchemaVersion = 2
+		d.Items = append(d.Items, "upgraded")
+		return nil
+	}
+	f := OpenUpgrading(path, "test store", 2, file{SchemaVersion: 2}, up)
+	var got file
+	f.View(func(d *file) { got = *d })
+	if f.ReadOnlyReason() != "" || from != 1 || got.SchemaVersion != 2 || strings.Join(got.Items, ",") != "x,upgraded" {
+		t.Fatalf("upgraded = %+v (from %d), read-only %q", got, from, f.ReadOnlyReason())
+	}
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), `"schema_version": 1`) {
+		t.Fatalf("file written at open: %s", raw)
+	}
+	if err := f.Update(func(d *file) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), `"schema_version": 2`) {
+		t.Fatalf("file after update: %s", raw)
+	}
+
+	// The current version does not go through the upgrade.
+	called := false
+	OpenUpgrading(path, "test store", 2, file{SchemaVersion: 2}, func(int, *file) error { called = true; return nil })
+	if called {
+		t.Fatal("upgrade called for a current file")
+	}
+
+	os.WriteFile(path, []byte(`{"schema_version": 1, "items": ["x"]}`), 0o600)
+	bad := OpenUpgrading(path, "test store", 2, file{SchemaVersion: 2}, func(int, *file) error { return errors.New("no way") })
+	if !strings.Contains(bad.ReadOnlyReason(), "no way") {
+		t.Fatalf("failed upgrade reason = %q", bad.ReadOnlyReason())
+	}
+	if err := bad.Update(func(d *file) error { return nil }); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("update after failed upgrade = %v", err)
+	}
+}

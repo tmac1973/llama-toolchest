@@ -102,7 +102,7 @@ func runningFork(t *testing.T) (*Server, *fakeFork) {
 	s, _ := forkInstanceServer(t)
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
 	fake := newFakeFork(t)
-	if err := s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", GPU: 1, Port: fake.port}); err != nil {
+	if err := s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: fake.port}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.startForkInstance("qwen-next"); err != nil {
@@ -174,7 +174,7 @@ func TestOtherModelsStillGoToTheRouter(t *testing.T) {
 
 func TestForkNotRunningOrLoading(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: port})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: port})
 	rec := proxyPost(s, "/v1/chat/completions", `{"model":"stopped","messages":[]}`)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "is not running. Start it on the Server page") {
 		t.Errorf("stopped: %d %s", rec.Code, rec.Body)
@@ -184,7 +184,7 @@ func TestForkNotRunningOrLoading(t *testing.T) {
 	// this port), so it stays loading.
 	closed := newFakeFork(t)
 	closed.srv.Close()
-	s.forks.AddInstance(forks.Instance{ID: "loading", ForkID: "avalon", GPU: 1, Port: closed.port})
+	s.forks.AddInstance(forks.Instance{ID: "loading", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: closed.port})
 	if _, err := s.startForkInstance("loading"); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestForkNotRunningOrLoading(t *testing.T) {
 
 func TestV1ModelsListsRunningForks(t *testing.T) {
 	s, _ := runningFork(t)
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	list := func(query string) []map[string]any {
 		rec := httptest.NewRecorder()
 		s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models"+query, nil))
@@ -255,7 +255,7 @@ func TestV1ModelsListsRunningForks(t *testing.T) {
 // the router is stopped. A stopped instance is not listed.
 func TestLoadedModelsListsRunningForks(t *testing.T) {
 	s, _ := runningFork(t)
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	rec := httptest.NewRecorder()
 	s.handleLoadedModels(rec, httptest.NewRequest("GET", "/api/service/loaded-models", nil))
 	var out struct {
@@ -299,7 +299,7 @@ func TestForkChatNotesForkUse(t *testing.T) {
 		t.Errorf("a fork went into the state file: %+v", got)
 	}
 
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	proxyPost(s, "/v1/chat/completions", `{"model":"stopped","messages":[]}`)
 	if !s.forkUse.lastUse("stopped").IsZero() {
 		t.Error("a request to a stopped fork was counted")

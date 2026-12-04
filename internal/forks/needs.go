@@ -20,18 +20,20 @@ type HostInfo struct {
 	GPUArchs []string
 	Backend  string
 	// FreeDiskGiB is the models folder's free space. Callers leave it
-	// zero once the fork's model set is downloaded, since the space is
+	// zero once the set is downloaded, since the space is
 	// then already used.
 	FreeDiskGiB int
 }
 
-// CheckNeeds returns one sentence for each need of f the host does not
-// meet. An empty result means all known needs are met.
-func CheckNeeds(f Fork, host HostInfo) []string {
+// CheckNeeds returns one sentence for each need of fork f and its set the
+// host does not meet. set may be nil (no set chosen yet, or a model that
+// is not a curated set): then only the fork's needs are checked. An empty
+// result means all known needs are met.
+func CheckNeeds(f Fork, set *SetSpec, host HostInfo) []string {
 	var out []string
 	n := f.Needs
-	if n.MinRAMGiB > 0 && host.RAMGiB > 0 && host.RAMGiB < n.MinRAMGiB {
-		out = append(out, fmt.Sprintf("This host has %d GiB of RAM. %s needs %d GiB or more.", host.RAMGiB, f.Name, n.MinRAMGiB))
+	if set != nil && set.MinRAMGiB > 0 && host.RAMGiB > 0 && host.RAMGiB < set.MinRAMGiB {
+		out = append(out, fmt.Sprintf("This host has %d GiB of RAM. %s needs %d GiB or more.", host.RAMGiB, set.Name, set.MinRAMGiB))
 	}
 	if n.AVX2 && host.AVX2Known && !host.AVX2 {
 		out = append(out, fmt.Sprintf("This CPU does not have AVX2. %s needs it.", f.Name))
@@ -65,8 +67,8 @@ func CheckNeeds(f Fork, host HostInfo) []string {
 			out = append(out, fmt.Sprintf("%s does not support %s GPUs.", f.Name, host.Backend))
 		}
 	}
-	if n.MinDiskGiB > 0 && host.FreeDiskGiB > 0 && host.FreeDiskGiB < n.MinDiskGiB {
-		out = append(out, fmt.Sprintf("The models folder has %d GiB free. %s needs about %d GiB.", host.FreeDiskGiB, f.Name, n.MinDiskGiB))
+	if set != nil && set.MinDiskGiB > 0 && host.FreeDiskGiB > 0 && host.FreeDiskGiB < set.MinDiskGiB {
+		out = append(out, fmt.Sprintf("The models folder has %d GiB free. %s needs about %d GiB.", host.FreeDiskGiB, set.Name, set.MinDiskGiB))
 	}
 	return out
 }

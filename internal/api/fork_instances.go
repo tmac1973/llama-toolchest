@@ -61,6 +61,16 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		return http.StatusBadRequest, errors.New("choose a fork")
 	}
 	inst.ForkID = f.ID
+	// A fork with one set needs no choice, so API clients that predate
+	// sets keep working.
+	setID := strings.TrimSpace(r.FormValue("set"))
+	if setID == "" && len(f.Sets) == 1 {
+		setID = f.Sets[0].ID
+	}
+	if _, ok := f.Set(setID); !ok {
+		return http.StatusBadRequest, fmt.Errorf("choose a model set of %s", f.Name)
+	}
+	inst.SetID = setID
 	buildID := r.FormValue("build")
 	if buildID != "" {
 		if b := s.resolveForkBuild(f.ID, buildID); b == nil || b.ID != buildID {
@@ -446,10 +456,15 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("instance %s uses fork %q, which this toolchest does not know", id, inst.ForkID)
 	}
-	set, err := s.forks.ModelSet(f.ID)
-	if err != nil || !set.Complete {
-		return nil, fmt.Errorf("%s is not fully downloaded yet; download it on the Models page", f.ModelName)
+	spec, ok := f.Set(inst.SetID)
+	if !ok {
+		return nil, fmt.Errorf("instance %s uses model set %q, which %s does not have", id, inst.SetID, f.Name)
 	}
+	set, err := s.forks.ModelSet(f.ID, spec.ID)
+	if err != nil || !set.Complete {
+		return nil, fmt.Errorf("%s is not fully downloaded yet; download it on the Models page", spec.Name)
+	}
+	model := forks.SetModel(spec, set.Dir)
 	build := s.resolveForkBuild(f.ID, inst.BuildID)
 	if build == nil {
 		return nil, fmt.Errorf("there is no successful %s build; build one on the Builds page", f.Name)
@@ -470,7 +485,7 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	if len(held) > 0 {
 		return nil, &forkGPUBusyError{msg: strings.Join(held, " ") + " A fork instance uses each of its GPUs whole; unload or stop them first."}
 	}
-	warnings := forks.CheckNeeds(f, s.forkHostInfo(inst.GPUs(), backend))
+	warnings := forks.CheckNeeds(f, &spec, s.forkHostInfo(inst.GPUs(), backend))
 
 	env := process.BuildEnv(filepath.Dir(build.BinaryPath), nil)
 	// The GPU selector and the instance's own lines must not follow
@@ -480,14 +495,14 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	for _, gpu := range inst.GPUs() {
 		devices = append(devices, models.BackendDeviceIndex(backend, gpu))
 	}
-	for _, line := range forks.Env(f, inst, backend, devices) {
+	for _, line := range forks.Env(model, inst, backend, devices) {
 		name, value, _ := strings.Cut(line, "=")
 		env = builder.SetEnv(env, name, value)
 	}
 	cfg := process.SupervisorConfig{
 		Name:          forkKey(inst.ID),
 		BinaryPath:    build.BinaryPath,
-		Args:          forks.Args(f, set, inst),
+		Args:          forks.Args(model, inst),
 		Env:           env,
 		WorkDir:       set.Dir,
 		HealthURL:     inst.BaseURL() + "/health",

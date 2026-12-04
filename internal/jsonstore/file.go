@@ -27,8 +27,17 @@ type File[D any] struct {
 // Nothing is written until the first Update. what names the store in
 // messages ("fork settings").
 func Open[D any](path, what string, version int, empty D) *File[D] {
+	return OpenUpgrading(path, what, version, empty, nil)
+}
+
+// OpenUpgrading is Open for a store that can read its older schema
+// versions: upgrade gets the data of an older file, read as the current
+// type, and changes it to version (the schema version field included).
+// The upgraded data is written at the next Update, not at open. An error
+// from upgrade gives a read-only File.
+func OpenUpgrading[D any](path, what string, version int, empty D, upgrade func(from int, d *D) error) *File[D] {
 	f := &File[D]{path: path, what: what, data: empty}
-	f.readOnly = load(path, what, version, &f.data)
+	f.readOnly = load(path, what, version, &f.data, upgrade)
 	return f
 }
 

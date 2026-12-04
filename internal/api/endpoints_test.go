@@ -284,7 +284,7 @@ func TestEndpointSaveForm(t *testing.T) {
 	// A name that belongs to something else is refused, and the form keeps
 	// what was typed.
 	s.forks = forks.Load(s.cfg.DataDir)
-	s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "qwen-next", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	for name, want := range map[string]string{"qwen-next": "a fork instance", "default": "the default model name"} {
 		rec = postEndpointForm(s, "/api/endpoints", url.Values{"id": {"new"}, "base_url": {"http://h:1"}, "models": {name}})
 		if !strings.Contains(rec.Body.String(), "is already "+want) || !strings.Contains(rec.Body.String(), "http://h:1") {

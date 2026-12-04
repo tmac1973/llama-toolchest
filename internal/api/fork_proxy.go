@@ -96,8 +96,8 @@ func (s *Server) serveFork(w http.ResponseWriter, r *http.Request, inst forks.In
 		s.forkUse.note(inst.ID)
 	}
 	if strings.HasSuffix(r.URL.Path, "/chat/completions") {
-		if f, ok := findFork(inst.ForkID); ok {
-			body = addSamplingDefaults(body, f.SamplingDefaults)
+		if _, set, ok := findForkSet(inst.ForkID, inst.SetID); ok {
+			body = addSamplingDefaults(body, set.SamplingDefaults)
 			x.request(target, body)
 		}
 	}
