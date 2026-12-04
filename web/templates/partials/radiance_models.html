@@ -40,11 +40,32 @@
     <div class="rec-card">
         <div class="rec-card-main">
             <span>{{.Title}}</span>
-            <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · about {{.MinVRAMGiB}} GiB VRAM</small>
+            <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · about {{.MinVRAMGiB}} GiB VRAM{{if gt .Entry.TP 1}} on each of {{.Entry.TP}} GPUs{{end}}{{with .MinImage}} · needs Radiance {{.}} or newer{{end}}</small>
         </div>
         {{template "radiance_download" .Download}}
     </div>
     {{- end}}
+    <p style="margin:1rem 0 0.25rem;"><small><strong>Community models</strong> <span class="rec-muted">· Hugging Face repos tagged radiance. You set tp and the context when you add one to an instance.</span></small></p>
+    <form hx-get="/api/radiance/models/search" hx-target="#radiance-search-results" hx-swap="innerHTML" hx-trigger="submit, change from:#radiance-search-kind, change from:#radiance-search-sort" data-error-label="Hugging Face not searched">
+        <fieldset role="group" style="margin-bottom:0.5rem;">
+            <input type="search" name="q" placeholder="Name, e.g. qwen4" aria-label="Search Radiance models" autocomplete="off" style="flex:3 1 12rem;min-width:8rem;">
+            <select name="kind" id="radiance-search-kind" aria-label="Kind" style="flex:0 1 9rem;width:auto;min-width:6rem;" title="Show only this kind of model.">
+                <option value="">All kinds</option>
+                <option value="chat">Chat</option>
+                <option value="image">Image</option>
+                <option value="video">Video</option>
+                <option value="audio">Audio</option>
+                <option value="embedding">Embedding</option>
+            </select>
+            <select name="sort" id="radiance-search-sort" aria-label="Sort" style="flex:0 1 11rem;width:auto;min-width:6rem;" title="The order of the results.">
+                <option value="lastModified">Newest</option>
+                <option value="downloads">Most downloaded</option>
+                <option value="likes">Most liked</option>
+            </select>
+            <button type="submit" style="white-space:nowrap;width:auto;" title="Search Hugging Face for repos tagged radiance.">Search</button>
+        </fieldset>
+    </form>
+    <div id="radiance-search-results" hx-get="/api/radiance/models/search?sort=lastModified" hx-trigger="load" hx-swap="innerHTML"><small class="rec-muted">Searching Hugging Face…</small></div>
     <p style="margin:1rem 0 0.25rem;"><small><strong>Other repos</strong> <span class="rec-muted">· the .rad files of a Hugging Face repo, or a whole checkpoint repo</span></small></p>
     <form hx-get="/api/radiance/models/repo" hx-target="#radiance-repo-files" hx-swap="innerHTML" data-error-label="Files not listed">
         <fieldset role="group" style="margin-bottom:0.5rem;">
@@ -54,6 +75,30 @@
     </form>
     <div id="radiance-repo-files"></div>
 </article>
+{{end}}
+
+{{/* Hugging Face repos tagged radiance. Data: the rows, the query, and
+     Full when the Hub had more than one search returns. */}}
+{{define "radiance_search_results"}}
+{{- if .Rows}}
+<div style="max-height:28rem;overflow-y:auto;">
+{{- range $i, $r := .Rows}}{{with $r}}
+<div class="rec-card">
+    <div class="rec-card-main">
+        <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Starter}} <small class="rec-muted" title="A starter downloads from this repo, with the settings upstream uses.">· starter</small>{{end}}</span>
+        <small class="rec-muted">{{.Kind}} · {{.Downloads}} downloads · {{.Likes}} likes{{with .Updated}} · updated {{.}}{{end}}</small>
+        {{- if .OldFormat}}<small class="rec-muted" title="Radiance 2.x refuses some files made for 1.x.">Last changed before Radiance 2.0. It may not load.</small>{{end}}
+        {{- if .Gated}}<small class="rec-muted" title="Accept the terms on the repo page first, and set a Hugging Face token in Settings.">Gated: accept its terms on Hugging Face first.</small>{{end}}
+        <div id="radiance-row-files-{{$i}}"></div>
+    </div>
+    <div class="rec-actions"><button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" hx-get="/api/radiance/models/repo?repo={{.Repo}}" hx-target="#radiance-row-files-{{$i}}" hx-swap="innerHTML" title="List the files of this repo that Radiance loads." data-error-label="Files not listed">Files</button></div>
+</div>
+{{- end}}{{end}}
+</div>
+{{- if .Full}}<p><small class="rec-muted">Hugging Face has more matches than one search reads ({{.Limit}}). Type a name to narrow the search.</small></p>{{end}}
+{{- else}}
+<p><small>No repos tagged radiance{{with .Query}} match “{{.}}”{{end}}.</small></p>
+{{- end}}
 {{end}}
 
 {{/* What one repo offers Radiance. Data: radianceRepoView. */}}

@@ -396,6 +396,32 @@ func TestRadianceWarnings(t *testing.T) {
 	}
 }
 
+// A starter that needs a newer release than the image is noted; latest
+// and local builds are not checked.
+func TestRadianceImageTooOld(t *testing.T) {
+	st, _ := radiance.FindStarter("qwen4-35b-a3b")
+	for _, c := range []struct {
+		image string
+		warn  bool
+	}{
+		{"stilldeadcode/radiance:2.4.1", true},
+		{"docker.io/stilldeadcode/radiance:2.5.0", false},
+		{"stilldeadcode/radiance:2.6.0", false},
+		{"stilldeadcode/radiance:latest", false},
+		{"radiance:2.4.1", false},
+	} {
+		inst := radiance.Instance{Image: c.image, Models: []radiance.ModelEntry{st.Entry}}
+		got := radianceImageTooOld(inst)
+		if (len(got) > 0) != c.warn {
+			t.Errorf("%s: %q", c.image, got)
+		}
+	}
+	other, _ := radiance.FindStarter("minicpm5-2b")
+	if got := radianceImageTooOld(radiance.Instance{Image: "stilldeadcode/radiance:2.0.0", Models: []radiance.ModelEntry{other.Entry}}); len(got) > 0 {
+		t.Errorf("minicpm5-2b on 2.0.0: %q", got)
+	}
+}
+
 func TestRadianceFormLeavesOutIGPUs(t *testing.T) {
 	s, _, _ := radianceUIServer(t)
 	gpus := []monitor.GPUInfo{

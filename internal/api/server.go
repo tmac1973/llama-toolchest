@@ -128,6 +128,10 @@ type Server struct {
 	// hfRepoFake replaces the Hugging Face client for them in tests.
 	hfRepoCache hfRepoCache
 	hfRepoFake  hfRepoAPI
+	// radianceSearches keeps recent Radiance model searches;
+	// radianceSearchFake replaces the Hub tag search in tests.
+	radianceSearches   radianceSearchCache
+	radianceSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
 
 	// forks holds the curated forks' model sets and fork instances.
 	forks *forks.Store
@@ -1119,6 +1123,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/", s.handleRadianceModelDelete)
 			r.Get("/catalog", s.handleRadianceModelCatalog)
 			r.Get("/repo", s.handleRadianceRepoFiles)
+			r.Get("/search", s.handleRadianceModelSearch)
 			r.Get("/status", s.handleRadianceModelStatus)
 			r.Post("/download", s.handleRadianceModelDownload)
 		})

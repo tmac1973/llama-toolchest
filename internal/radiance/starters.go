@@ -16,8 +16,12 @@ type Starter struct {
 	WholeRepo bool
 	// SizeGiB is the download size, shown before a download.
 	SizeGiB float64
-	// MinVRAMGiB is about what one GPU needs to serve it as given.
+	// MinVRAMGiB is about what one GPU needs to serve it as given; a
+	// starter with Entry.TP above 1 needs it on each of that many GPUs.
 	MinVRAMGiB int
+	// MinImage is the oldest Radiance release that loads the model,
+	// "2.5.0"; empty when every supported release does.
+	MinImage string
 	// Entry is the model entry it adds; Entry.File is
 	// "<Owner>--<repo>/<file>", where downloads put it.
 	Entry ModelEntry
@@ -29,8 +33,13 @@ type Starter struct {
 // from: deploy/compose/tp1.radiance.yaml and the model cards.
 const upstreamSource = "radiance fe12b49 (2026-11-29): deploy/compose/tp1.radiance.yaml and the model card"
 
+// qwen4Source is where the Qwen4-35B-A3B starter's keys come from: the
+// release that added the model, and the serve block of its model card.
+const qwen4Source = "radiance e96d7d3 (2.5.0, 2026-12-04) and the model card's serve block"
+
 // starters are the built-in entries. File names and sizes were checked
-// against the Hugging Face file lists on 2026-11-29.
+// against the Hugging Face file lists on 2026-11-29 (Qwen4-35B-A3B on
+// 2026-12-04).
 var starters = []Starter{
 	{
 		ID: "inkling-2-mini", Title: "Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision)",
@@ -53,6 +62,17 @@ var starters = []Starter{
 			ExtraYAML: "kv-cache-dtype: i8\nmax-num-seqs: 8\n",
 		},
 		Source: upstreamSource,
+	},
+	{
+		ID: "qwen4-35b-a3b", Title: "Qwen4-35B-A3B (IQ8R, DFlash2 drafter, vision, two GPUs)",
+		Repo: "StillDeadcode/qwen4-35b-a3b-iq8r-rtn", Files: []string{"qwen4-35b-a3b-iq8r-df2.rad"},
+		SizeGiB: 54.2, MinVRAMGiB: 30, MinImage: "2.5.0",
+		Entry: ModelEntry{
+			Name: "qwen4-35b-a3b", File: "StillDeadcode--qwen4-35b-a3b-iq8r-rtn/qwen4-35b-a3b-iq8r-df2.rad",
+			TP: 2, MaxModelLen: 200000,
+			ExtraYAML: "kv-cache-dtype: i8\nmax-num-seqs: 16\ncheckpoint-slots: 32\n",
+		},
+		Source: qwen4Source,
 	},
 	{
 		ID: "minicpm5-2b", Title: "MiniCPM5-2B (IQ8R, DSpark drafter)",
