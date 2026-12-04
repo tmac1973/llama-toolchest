@@ -184,8 +184,12 @@ func TestGroupDigits(t *testing.T) {
 // copies of the compute graph, a hybrid model keeps recurrent state, and
 // speculative decoding runs a second context with a cache of its own.
 // None of the three were modelled. Measured on that machine: 40.27 GiB
-// at 131,072 tokens.
+// at 131,072 tokens. The machine runs CUDA, whose coefficients the test
+// uses: on CUDA an 8-bit cache needs scratch that ROCm builds from b12973
+// do not.
 func TestPlanFitDoesNotOfferAContextThatCannotLoad(t *testing.T) {
+	SetVRAMBackend("cuda")
+	defer SetVRAMBackend("")
 	hw := Hardware{
 		GPUs: []GPUSpec{
 			{Index: 0, Name: "NVIDIA RTX A4000", VRAMTotalMiB: 16376},

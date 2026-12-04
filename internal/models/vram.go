@@ -284,6 +284,17 @@ type vramCoefficients struct {
 	// indexerScratchCopies scales a sparse-attention model's ranking
 	// scratch (context x micro-batch, f32) on every device.
 	indexerScratchCopies float64
+	// fusedIndexerScratchCopies, when set, replaces indexerScratchCopies
+	// on builds from versionFusedIndexer, where llama.cpp always runs its
+	// fused indexer; fusedIndexerTensorCopies on a tensor-parallel split.
+	fusedIndexerScratchCopies, fusedIndexerTensorCopies float64
+	// fusedIndexerCacheValues, when set, is how many values of the KV
+	// cache's K type the indexer's key cache holds per key element on
+	// such builds (the MTP layer's at f16, as its KV cache is).
+	fusedIndexerCacheValues float64
+	// indexerCopied: a pipelined layer split keeps the indexer's scratch
+	// once for every graph in flight, as it does the attention masks.
+	indexerCopied bool
 	// indexerCacheAtKType stores the sparse-attention key cache at the KV
 	// cache's K type, when that is quantized, rather than f32.
 	indexerCacheAtKType bool
@@ -292,7 +303,8 @@ type vramCoefficients struct {
 	overheadFirst, overheadExtra float64
 	// A hybrid model's linear-attention state, per recurrent layer and
 	// conversation, for a record without the state size from its file;
-	// and how many copies a layer split keeps.
+	// and how many copies a layer split keeps (from versionOneRecurrentCopy
+	// on a set with layerPipeline: one).
 	recurrentPerLayerSeq, recurrentLayerSplitCopies float64
 	// recurrentPerDraftToken: with speculative decoding the recurrent
 	// layers keep what undoing a rejected draft needs: a state copy per
@@ -318,7 +330,25 @@ type vramCoefficients struct {
 	// copy: the graph's other inputs, which the scheduler copies with the
 	// mask.
 	layerCopyPerUB float64
+	// layerPipeline: a layer split follows the pipeline copies as
+	// pipelineFallback has it, while one card and a tensor split keep
+	// the set's own terms. layerSpecCompute is the draft context's
+	// scratch on such a split, in specCompute's pipelined form.
+	layerPipeline    bool
+	layerSpecCompute computeCoeffs
+	// noLayerQuantKVScratch: a layer split pays no quantKVScratch.
+	noLayerQuantKVScratch bool
 }
+
+// versionFusedIndexer is b12606 (#32650), from which llama.cpp always
+// runs the fused lightning indexer: it dropped the switch and the
+// unfused fallbacks.
+const versionFusedIndexer = 12606
+
+// versionOneRecurrentCopy is b12973, the first build a layer split was
+// seen to keep one copy of the recurrent state on ROCm. When that began
+// is not known; earlier builds keep the copies measured before.
+const versionOneRecurrentCopy = 12973
 
 // pipelineCopies is how many graphs llama.cpp keeps in flight on a layer
 // split with pipeline parallelism (GGML_SCHED_MAX_COPIES). The scheduler
@@ -340,21 +370,49 @@ var rocmCoefficients = vramCoefficients{
 	// Tensor-parallel, per card: linear in micro-batch, weakly in context,
 	// 0.2911 MiB per micro-batch token and 0.0009 MiB per context token.
 	tensor: computeCoeffs{perUB: 0.2911 / 1024, perCtx: 0.00090 / 1024},
-	// A layer split at 6.5 times that: the measured ratio of one pair (the
-	// same 27B split by layer over three NVIDIA cards against
-	// tensor-parallel over four AMD ones), kept although the backend
-	// differed as well as the split, because promising a fit that fails is
-	// the error worth avoiding.
-	layer: computeCoeffs{perUB: 6.5 * 0.2911 / 1024, perCtx: 6.5 * 0.00090 / 1024},
-	// About six tensors of context x micro-batch at once while ranking.
+	// Split by layer, per card, as on CUDA: four pipeline copies of the
+	// attention mask and the graph's other inputs (layerPipeline). Two
+	// R9700s on b12973 (asmodean, 2026-12-04), Qwen3.6-35B-A3B with a
+	// q8_0 cache, 131K and 262K, micro-batches 512 to 2048: 1.42-4.91
+	// GiB a card, up to 0.28 GiB above CUDA's terms, more at longer
+	// context, hence the context term. No 8-bit cache scratch here
+	// (noLayerQuantKVScratch): Qwen4-35B-A3B's cards held the same with
+	// f16 and q8_0. The terms this replaced were a guess (6.5 times the
+	// tensor split's) and came within 0.9 GiB of too little at 262K and
+	// 2048.
+	layer:          computeCoeffs{base: 0.10, perUB: 2.95e-4, perCtx: 1.1e-6, perUBCtx: 7.95e-9},
+	layerCopyPerUB: pipelineCopies * 2.4e-5,
+	layerPipeline:  true,
+	// See layer.
+	noLayerQuantKVScratch: true,
+	// The draft context on a layer split, CUDA's form with a smaller
+	// base: Qwen3.6-35B-A3B's MTP context held 2.25 GiB at 262K and 1024
+	// with four copies, 2.52 estimated.
+	layerSpecCompute: computeCoeffs{base: 0.25, perUB: pipelineCopies * 6.5e-5, perUBCtx: pipelineCopies * 2.0 / (1 << 30)},
+	// About six tensors of context x micro-batch at once while ranking,
+	// on b10679 (Flash-Next, four cards tensor-parallel).
 	indexerScratchCopies: 5.69,
+	// With the fused indexer, much less, and not copied by the pipeline.
+	// Qwen4-35B-A3B on two R9700s, b12973: split by layer, 5.3-5.7 bytes
+	// a card per micro-batch token and context position above
+	// Qwen3.6-35B-A3B's cards, with four copies and with one (the
+	// pipeline turned itself off at 512K and 2048), so 1.4 f32 copies;
+	// tensor-parallel, 6.3-7.0 above the tensor terms, so 1.75.
+	fusedIndexerScratchCopies: 1.4,
+	fusedIndexerTensorCopies:  1.75,
+	// Its key cache: 1360 MiB for ten layers at 512K with a q8_0 cache,
+	// 1280 for ten at 262K with f16, 256 for the MTP layer at 512K (f16
+	// whatever the cache): two values per key element at the K type.
+	fusedIndexerCacheValues: 2,
 	// 0.21-0.37 GiB on the RX 9070 XT alone; about 0.6 a card more across
 	// the R9700s, which the further cards' figure still covers.
 	overheadFirst: 0.40,
 	overheadExtra: 0.85,
 	// Flat with context: the 27B held 0.60 GiB from 8,192 to 262,144
 	// tokens, at llama.cpp's four conversations (0.0125 a layer, shared by
-	// four). 1.75 GiB split by layer, hence the copies.
+	// four). 1.75 GiB split by layer, hence the copies. b12973 kept one
+	// copy over two R9700s, with MTP and without (0.25-0.29 GiB on the
+	// 35B-A3Bs); the builds between were not measured.
 	recurrentPerLayerSeq:      0.0125 / defaultServerSlots,
 	recurrentLayerSplitCopies: 2.9,
 	// The costs found on CUDA, seen on the RX 9070 XT: an 8-bit cache
@@ -418,6 +476,7 @@ var cudaCoefficients = vramCoefficients{
 	// The key cache: 0.75 GiB for twelve layers at 128K with an f16 cache
 	// (f32), 0.20 with q8_0 (the K type).
 	indexerScratchCopies: 0.7,
+	indexerCopied:        true,
 	indexerCacheAtKType:  true,
 	// 0.50-0.51 GiB on one card; 0.55-0.59 in all on three.
 	overheadFirst: 0.53,
@@ -587,6 +646,11 @@ type VRAMBreakdown struct {
 	MoECache float64
 	Overhead float64
 
+	// Draft is not a term of its own: it is the part of Compute and
+	// IndexerScratch that the draft context holds, which with MTP is on
+	// the card that runs the MTP layer, the last.
+	Draft float64
+
 	// CPURAM is not part of the GPU total: it is what the config keeps in
 	// system memory instead — the weights and KV cache of layers left off
 	// the GPU (gpu_layers below the layer count), expert layers kept on
@@ -660,8 +724,10 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	}
 	// A built-in MTP layer is loaded only when MTP drafting is on; without
 	// it llama.cpp leaves that layer off the GPU (Qwen3.6-35B-A3B: 0.72
-	// GiB, one layer in 41).
-	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != "draft-mtp" {
+	// GiB, one layer in 41). A tensor-parallel split loads it all the
+	// same: Qwen4-35B-A3B held 0.6 GiB more without MTP than split by
+	// layer (two R9700s, b12973).
+	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != "draft-mtp" && !(cards >= 2 && cfg.SplitMode == "tensor") {
 		resident -= resident * int64(m.NextNLayers) / int64(m.NLayers)
 	}
 	onCPU := CPUWeightBytes(m, cfg)
@@ -688,8 +754,11 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 
 	// Graph scratch, per device.
 	layerSplit := isLayerSplit(cfg, cards)
+	// pipelined: a layer split whose terms count llama.cpp's pipeline
+	// copies.
+	pipelined := layerSplit && (co.pipelineFallback || co.layerPipeline)
 	maskCtx := ctx
-	if co.pipelineFallback {
+	if co.pipelineFallback || pipelined {
 		maskCtx = maskContext(cfg, ctx)
 	}
 	perCard := co.single.atMask(ub, ctx, maskCtx)
@@ -704,7 +773,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// Not on a tensor-parallel split: the only such quantized-cache point
 	// (ROCm, Flash-Next) is inside the fit of the tensor coefficients.
 	tensorSplit := cards >= 2 && !layerSplit
-	if co.quantKVScratch && !tensorSplit && cfg.KVCacheQuant != "" && cfg.KVCacheQuant != "f16" && m.KVFullPerTok > 0 && m.AttnLayers > 0 {
+	if co.quantKVScratch && !tensorSplit && !(layerSplit && co.noLayerQuantKVScratch) && cfg.KVCacheQuant != "" && cfg.KVCacheQuant != "f16" && m.KVFullPerTok > 0 && m.AttnLayers > 0 {
 		perCard += float64(m.KVFullPerTok) / float64(m.AttnLayers) * float64(ctx) * 2 / (1024 * 1024 * 1024)
 	}
 	b.Compute = float64(cards) * perCard
@@ -726,8 +795,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		if cfg.DraftUBatchSize > 0 {
 			dub = min(ub, cfg.DraftUBatchSize)
 		}
-		spec = co.specCompute.atMask(dub, ctx, maskCtx)
-		specCopies = spec - co.specCompute.base
+		sc := co.specCompute
+		if pipelined && co.layerPipeline {
+			sc = co.layerSpecCompute
+		}
+		spec = sc.atMask(dub, ctx, maskCtx)
+		specCopies = spec - sc.base
 		if co.pipelineFallback && !layerSplit {
 			// No pipeline on one card or tensor-parallel: one mask. On a
 			// tensor split the draft context spans the cards as the
@@ -740,7 +813,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			}
 		}
 		b.Compute += spec
+		b.Draft = spec
 	}
+
+	// copiedScratch is the part of IndexerScratch that a pipelined split
+	// keeps once for every graph in flight.
+	var copiedScratch float64
 
 	// Sparse attention: a key cache of its own, plus scratch that scales
 	// with context times micro-batch on every device.
@@ -753,13 +831,55 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		if co.indexerCacheAtKType && cfg.KVCacheQuant != "" && cfg.KVCacheQuant != "f16" {
 			bpe = kvBytesPerElem(cfg.KVCacheQuant)
 		}
-		b.IndexerCache = float64(layers) * float64(ctx) * float64(m.IndexerKeyLength) * bpe / (1024 * 1024 * 1024)
+		mtpBPE := bpe
+		fused := vramBuildVersion == 0 || vramBuildVersion >= versionFusedIndexer
+		if fused && co.fusedIndexerCacheValues > 0 {
+			bpe = co.fusedIndexerCacheValues * kvBytesPerElem(cfg.KVCacheQuant)
+			mtpBPE = co.fusedIndexerCacheValues * kvBytesPerElem("")
+		}
+		copies := co.indexerScratchCopies
+		if fused && co.fusedIndexerScratchCopies > 0 {
+			copies = co.fusedIndexerScratchCopies
+			if tensorSplit && co.fusedIndexerTensorCopies > 0 {
+				copies = co.fusedIndexerTensorCopies
+			}
+		}
 		// The indexer ranks the whole context whatever the slots: four
 		// separate slots took Flash-Next's attention masks down by their
 		// share and left the rest as it was.
-		b.IndexerScratch = float64(cards) * co.indexerScratchCopies * float64(ctx) * float64(ub) * 4 / (1024 * 1024 * 1024)
-		if co.pipelineFallback && layerSplit {
+		perCard := copies * float64(ctx) * float64(ub) * 4 / (1024 * 1024 * 1024)
+		// An MTP layer is an attention layer with an indexer of its own,
+		// in the draft context, on the card that holds it: Qwen4-35B-A3B's
+		// draft context held a key cache of 256 MiB at 512K and 1.7 GiB
+		// more scratch than Qwen3.6-35B-A3B's at 262K and 1024.
+		mtpLayers := 0
+		if cfg.SpecType == "draft-mtp" {
+			mtpLayers = m.NextNLayers
+		}
+		mainLayers := float64(layers)
+		if fused && co.fusedIndexerCacheValues > 0 && tensorSplit {
+			// Tensor-parallel, every card keeps the whole key cache:
+			// Qwen4-35B-A3B's two held 680 MiB each at 262K, the layer
+			// split 680 in all.
+			mainLayers *= float64(cards)
+		}
+		b.IndexerCache = (mainLayers*bpe + float64(mtpLayers)*mtpBPE) * float64(ctx) * float64(m.IndexerKeyLength) / (1024 * 1024 * 1024)
+		b.IndexerScratch = float64(cards) * perCard
+		if mtpLayers > 0 {
+			dub := ub
+			if cfg.DraftUBatchSize > 0 {
+				dub = min(ub, cfg.DraftUBatchSize)
+			}
+			draftIdx := perCard * float64(dub) / float64(ub)
+			b.IndexerScratch += draftIdx
+			if co.indexerCopied && pipelined {
+				draftIdx *= pipelineCopies
+			}
+			b.Draft += draftIdx
+		}
+		if co.indexerCopied && pipelined {
 			b.IndexerScratch *= pipelineCopies
+			copiedScratch = b.IndexerScratch
 		}
 	}
 
@@ -769,8 +889,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// copied for every graph a pipelined layer split keeps in flight.
 	if m.RelAttnHeads > 0 && m.Kind() == KindChat {
 		rel := float64(cards) * relAttnBytesPerHead * float64(m.RelAttnHeads) * float64(ctx) * float64(ub) / (1024 * 1024 * 1024)
-		if co.pipelineFallback && layerSplit {
+		if pipelined {
 			rel *= pipelineCopies
+			copiedScratch += rel
 		}
 		b.IndexerScratch += rel
 	}
@@ -791,7 +912,8 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			perSeq += draftRecurrentGiB(m, cfg, perSeq, vramBuildVersion)
 		}
 		b.Recurrent = perSeq * float64(serverSlots(cfg))
-		if layerSplit {
+		oneCopy := co.layerPipeline && (vramBuildVersion == 0 || vramBuildVersion >= versionOneRecurrentCopy)
+		if layerSplit && !oneCopy {
 			b.Recurrent *= co.recurrentLayerSplitCopies
 		}
 	}
@@ -800,12 +922,13 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	b.Aux = AuxFilesVRAMGB(cfg) + SpeechGenScratchGiB(cfg)
 	b.CPURAM += ProjectorRAMGB(cfg)
 	b.Overhead = co.overheadFirst + float64(cards-1)*co.overheadExtra
-	if co.pipelineFallback && layerSplit {
+	if pipelined {
 		if pipelineOff(m, cfg) {
 			b.Compute -= (masks + specCopies) * (pipelineCopies - 1) / pipelineCopies
-			b.IndexerScratch /= pipelineCopies
+			b.Draft -= specCopies * (pipelineCopies - 1) / pipelineCopies
+			b.IndexerScratch -= copiedScratch * (pipelineCopies - 1) / pipelineCopies
 		} else {
-			pipelineCopiesFit(&b, cards, masks, spec, specCopies, cardGiB)
+			pipelineCopiesFit(&b, cards, masks, copiedScratch, spec, specCopies, cardGiB, drafterCardShare(cfg, cards))
 		}
 	}
 	return b
@@ -830,13 +953,15 @@ const relAttnBytesPerHead = 8.5
 // and caches already on the cards; the draft context follows, on the
 // card that holds the drafter, with the model's buffers there too.
 //
-// masks is what the model context's copies hold, in Compute; spec is
+// masks is what the model context's copies hold, in Compute, and
+// copiedScratch what they hold in IndexerScratch; spec is
 // the draft context's whole scratch there, and specMasks its masks. A
 // card is judged by the average share of the load, which is below what
 // the busiest card holds, so the estimate drops a context to one copy
-// only where llama.cpp surely does. Unknown card size (0) keeps every
+// only where llama.cpp surely does. The drafter's card is judged by its
+// share of the split (drafterShare). Unknown card size (0) keeps every
 // copy.
-func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, spec, specCopies, cardGiB float64) {
+func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, copiedScratch, spec, specCopies, cardGiB, drafterShare float64) {
 	if cardGiB <= 0 || cards < 2 {
 		return
 	}
@@ -847,7 +972,7 @@ func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, spec, specCopies, car
 	if model/float64(cards) > cardGiB {
 		cut := masks * (pipelineCopies - 1) / pipelineCopies
 		b.Compute -= cut
-		idx := b.IndexerScratch * (pipelineCopies - 1) / pipelineCopies
+		idx := copiedScratch * (pipelineCopies - 1) / pipelineCopies
 		b.IndexerScratch -= idx
 		model -= cut + idx
 	}
@@ -857,9 +982,33 @@ func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, spec, specCopies, car
 	// keeping them errs high, which costs some context where a guess too
 	// low costs a load. Qwen3.6-35B-A3B with MTP and four slots came out
 	// 0.11 GiB over the card this way, and llama.cpp kept all four copies.
-	if specCopies > 0 && model/float64(cards)+b.SpecKV+specCopies > cardGiB+b.Overhead/float64(cards) {
+	if specCopies > 0 && model*drafterShare+b.SpecKV+specCopies > cardGiB+b.Overhead/float64(cards) {
 		b.Compute -= specCopies * (pipelineCopies - 1) / pipelineCopies
+		b.Draft -= specCopies * (pipelineCopies - 1) / pipelineCopies
 	}
+}
+
+// drafterCardShare is the share of a layer split's load on the card that
+// runs the draft context. For MTP that is the card with the last layers,
+// whose share a written split states: Qwen4-35B-A3B split 18,23 over two
+// R9700s at 512K and 1024 had room for the drafter's four copies on the
+// average card but not on the second, and llama.cpp kept one.
+// Otherwise, and without a split, the average card.
+func drafterCardShare(cfg *ModelConfig, cards int) float64 {
+	avg := 1 / float64(max(cards, 1))
+	if cfg.SpecType != "draft-mtp" {
+		return avg
+	}
+	var sum, last float64
+	for _, x := range splitWeights(cfg.TensorSplit, cards) {
+		if x > 0 {
+			sum, last = sum+x, x
+		}
+	}
+	if sum == 0 {
+		return avg
+	}
+	return last / sum
 }
 
 // encoderTokenScratch is the graph scratch per micro-batch token of an

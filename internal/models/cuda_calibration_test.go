@@ -75,7 +75,7 @@ func TestVRAMBackendSelectsCoefficients(t *testing.T) {
 	if other != rocm {
 		t.Errorf("an unfitted backend got %.2f, ROCm %.2f", other, rocm)
 	}
-	if cuda >= rocm-2 {
-		t.Errorf("CUDA %.2f GiB is not well below ROCm's %.2f on a layer split", cuda, rocm)
+	if cuda >= rocm {
+		t.Errorf("CUDA %.2f GiB is not below ROCm's %.2f on a layer split", cuda, rocm)
 	}
 }

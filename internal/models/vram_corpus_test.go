@@ -32,13 +32,23 @@ type corpusPoint struct {
 	// backend is the llama.cpp backend the load ran on, which picks the
 	// coefficients the point is held to.
 	backend string
+	// version is the llama.cpp build the point ran on, where it matters;
+	// 0 is any build before b12676 (buildVersion).
+	version int
+	// cardMiB is the size of the cards, where the point records it.
+	cardMiB int
 }
 
 // buildVersion is the llama.cpp version a point is estimated for. Every
 // point so far was measured before b12676, on builds that kept a
 // recurrent state copy per draft token; a point from a later build needs
 // a version of its own here.
-func (p corpusPoint) buildVersion() int { return versionGDNReplay - 1 }
+func (p corpusPoint) buildVersion() int {
+	if p.version > 0 {
+		return p.version
+	}
+	return versionGDNReplay - 1
+}
 
 // coeffs is the coefficient set a point is checked against.
 func (p corpusPoint) coeffs() *vramCoefficients { return coefficientsFor(p.backend) }
@@ -57,6 +67,9 @@ const a4000MiB = 15352
 // is from compute2; the ROCm points leave it unknown, as their
 // coefficients do not model the copies.
 func (p corpusPoint) cardGiB() float64 {
+	if p.cardMiB > 0 {
+		return float64(p.cardMiB) / 1024
+	}
 	if p.backend == "cuda" {
 		return a4000MiB / 1024.0
 	}
@@ -84,12 +97,14 @@ func gibBytes(f float64) int64 { return int64(f * gib) }
 // corpus is every measured load, on both backends.
 func corpus() []corpusPoint {
 	out := append(rocmCorpus(), rocmLocalCorpus()...)
+	out = append(out, rocmSplitCorpus()...)
 	out = append(out, cudaCorpus()...)
 	out = append(out, cudaBenchCorpus()...)
 	return append(out, cudaLaunchCorpus()...)
 }
 
-// rocmCorpus: one machine, 4x Radeon AI PRO R9700, tensor-parallel.
+// rocmCorpus: one machine, 4x Radeon AI PRO R9700, tensor-parallel,
+// build b10679-rocm.
 func rocmCorpus() []corpusPoint {
 	// Qwen3.8-Flash-Next: qwen4exp, 48 layers, 12 attending (interval 4),
 	// sparse attention with a 128-wide indexer, 26.82 GiB per-layer table.
@@ -137,23 +152,23 @@ func rocmCorpus() []corpusPoint {
 		return &reportedTerms{weights: 27.51, kv: kv, recurrent: 0.60, compute: compute}
 	}
 	return []corpusPoint{
-		{"Flash-Next ctx32k ub1024", fn(32768, 1024), c(32768, 1024), 4, 84.48, nil, "rocm"},
-		{"Flash-Next ctx128k ub1024", fn(131072, 1024), c(131072, 1024), 4, 95.96, nil, "rocm"},
-		{"Flash-Next ctx262k ub512", fn(262144, 512), c(262144, 512), 4, 98.96, nil, "rocm"},
+		{"Flash-Next ctx32k ub1024", fn(32768, 1024), c(32768, 1024), 4, 84.48, nil, "rocm", 10679, 0},
+		{"Flash-Next ctx128k ub1024", fn(131072, 1024), c(131072, 1024), 4, 95.96, nil, "rocm", 10679, 0},
+		{"Flash-Next ctx262k ub512", fn(262144, 512), c(262144, 512), 4, 98.96, nil, "rocm", 10679, 0},
 		// The one sparse-attention load that was decomposed: its saved
 		// config, quantized KV cache and all. See "The decomposition,
 		// measured" in plan/ple-vram-findings.md.
 		{"Flash-Next ctx262k ub1024 kv-q8_0", fn(262144, 1024),
 			ModelConfig{ContextSize: 262144, UBatchSize: 1024, KVCacheQuant: "q8_0", SplitMode: "tensor"}, 4, 107.35,
-			&reportedTerms{weights: 76.23, kv: 4.38, recurrent: 0.44, compute: 24.40}, "rocm"},
-		{"27B ctx8k ub512", q27, c(8192, 512), 4, 31.43, q27terms(0.48, 0.52), "rocm"},
-		{"27B ctx32k ub512", q27, c(32768, 512), 4, 33.01, q27terms(2.00, 0.60), "rocm"},
-		{"27B ctx128k ub512", q27, c(131072, 512), 4, 39.38, q27terms(8.00, 0.96), "rocm"},
-		{"27B ctx262k ub512", q27, c(262144, 512), 4, 47.87, q27terms(16.00, 1.48), "rocm"},
-		{"27B ctx32k ub128", q27, c(32768, 128), 4, 32.61, q27terms(2.00, 0.20), "rocm"},
-		{"27B ctx32k ub2048", q27, c(32768, 2048), 4, 34.82, q27terms(2.00, 2.40), "rocm"},
-		{"35B-A3B ctx32k ub512", q35, c(32768, 512), 4, 38.08, nil, "rocm"},
-		{"gemma-4-E4B ctx4k ub512", gem, c(4096, 512), 1, 3.42, nil, "rocm"},
+			&reportedTerms{weights: 76.23, kv: 4.38, recurrent: 0.44, compute: 24.40}, "rocm", 10679, 0},
+		{"27B ctx8k ub512", q27, c(8192, 512), 4, 31.43, q27terms(0.48, 0.52), "rocm", 10679, 0},
+		{"27B ctx32k ub512", q27, c(32768, 512), 4, 33.01, q27terms(2.00, 0.60), "rocm", 10679, 0},
+		{"27B ctx128k ub512", q27, c(131072, 512), 4, 39.38, q27terms(8.00, 0.96), "rocm", 10679, 0},
+		{"27B ctx262k ub512", q27, c(262144, 512), 4, 47.87, q27terms(16.00, 1.48), "rocm", 10679, 0},
+		{"27B ctx32k ub128", q27, c(32768, 128), 4, 32.61, q27terms(2.00, 0.20), "rocm", 10679, 0},
+		{"27B ctx32k ub2048", q27, c(32768, 2048), 4, 34.82, q27terms(2.00, 2.40), "rocm", 10679, 0},
+		{"35B-A3B ctx32k ub512", q35, c(32768, 512), 4, 38.08, nil, "rocm", 10679, 0},
+		{"gemma-4-E4B ctx4k ub512", gem, c(4096, 512), 1, 3.42, nil, "rocm", 10679, 0},
 	}
 }
 
@@ -217,6 +232,74 @@ func rocmLocalCorpus() []corpusPoint {
 		// the model's context (1.35), the drafter's (0.32) and h_nextn.
 		{name: "r9700 thinkingcap27b ctx262k q8 mtp", model: thinkingCap27B, cfg: ModelConfig{ContextSize: 262144, GPULayers: 999, KVCacheQuant: "q8_0", SpecType: "draft-mtp", DraftMax: 3}, cards: 1, measured: 28.83,
 			reported: &reportedTerms{weights: 14.98, kv: 9.50, recurrent: 2.34, compute: 1.70}, backend: "rocm"},
+	}
+}
+
+// rocmSplitCorpus: asmodean, two Radeon AI PRO R9700s (32 GiB), build
+// b12973-rocm, 2026-12-04. llama-server started by hand with flash
+// attention, every layer offloaded, the default four slots in one pool
+// and no projector. measured is the two cards' counters once loaded,
+// less what they held idle (0.52 GiB, most of it the desktop on the
+// first card); reported is llama.cpp's buffer report, both contexts with
+// MTP on. Qwen4-35B-A3B (sparse attention) split 18,23 by layer, as
+// Autoconfigure planned it, and tensor-parallel; Qwen3.6-35B-A3B, the
+// same shape without the indexer, split evenly by layer. The pipeline
+// kept its four copies everywhere but the 512K, 1024 point, where the
+// draft context fell back to one. At 262K and 2048 the second card was
+// full: the h_nextn rows went to host memory.
+func rocmSplitCorpus() []corpusPoint {
+	q4 := Model{Arch: "qwen4exp", SizeBytes: 36239364384, PLEBytes: 11520258048, TokenEmbdBytes: 286064640, OutputBytes: 417177600,
+		NLayers: 41, AttnLayers: 10, NEmbd: 2048, NHead: 16, NKVHead: 2, KVFullPerTok: 10240, ContextLength: 1048576,
+		ExpertCount: 256, ExpertUsedCount: 8, ExpertBytes: 21944598528, ExpertLayers: 41, IndexerKeyLength: 128,
+		RecurrentStateBytes: 65863680, RecurrentReplayTokenBytes: 1728000, NextNLayers: 1}
+	q36 := Model{Arch: "qwen35moe", SizeBytes: 22853663008, TokenEmbdBytes: 540344320, OutputBytes: 540344320,
+		NLayers: 41, AttnLayers: 10, NEmbd: 2048, NHead: 16, NKVHead: 2, KVFullPerTok: 10240, ContextLength: 262144,
+		ExpertCount: 256, ExpertUsedCount: 8, ExpertBytes: 20122173440, ExpertLayers: 41,
+		RecurrentStateBytes: 65863680, RecurrentReplayTokenBytes: 1728000, NextNLayers: 1}
+	c := func(ctx, ub int, kv, split string, mtp bool) ModelConfig {
+		cfg := ModelConfig{ContextSize: ctx, UBatchSize: ub, BatchSize: max(ub, 2048), GPULayers: 999, KVCacheQuant: kv}
+		switch split {
+		case "tensor":
+			cfg.SplitMode = "tensor"
+		case "":
+		default:
+			cfg.GPUAssign, cfg.TensorSplit = "custom", split
+		}
+		if mtp {
+			cfg.SpecType, cfg.DraftMax = "draft-mtp", 6
+		}
+		return cfg
+	}
+	rep := func(w, kv, rs, compute float64) *reportedTerms {
+		return &reportedTerms{weights: w, kv: kv, recurrent: rs, compute: compute}
+	}
+	const k131, k262, k524 = 131072, 262144, 524288
+	pt := func(name string, m Model, cfg ModelConfig, measured float64, r *reportedTerms) corpusPoint {
+		return corpusPoint{name: name, model: m, cfg: cfg, cards: 2, measured: measured, reported: r,
+			backend: "rocm", version: 12973, cardMiB: 32624}
+	}
+	return []corpusPoint{
+		pt("r9700x2 q4 ctx131k ub512 mtp", q4, c(k131, 512, "q8_0", "18,23", true), 29.86, rep(22.75, 1.97, 0.29, 3.39)),
+		pt("r9700x2 q4 ctx131k ub1024 mtp", q4, c(k131, 1024, "q8_0", "18,23", true), 32.86, rep(22.75, 1.97, 0.29, 6.42)),
+		pt("r9700x2 q4 ctx131k ub2048 mtp", q4, c(k131, 2048, "q8_0", "18,23", true), 39.12, rep(22.75, 1.97, 0.29, 12.51)),
+		pt("r9700x2 q4 ctx262k ub512 mtp", q4, c(k262, 512, "q8_0", "18,23", true), 34.75, rep(22.75, 3.95, 0.29, 6.28)),
+		pt("r9700x2 q4 ctx262k ub1024 mtp", q4, c(k262, 1024, "q8_0", "18,23", true), 40.40, rep(22.75, 3.95, 0.29, 11.96)),
+		pt("r9700x2 q4 ctx262k ub2048 mtp", q4, c(k262, 2048, "q8_0", "18,23", true), 51.57, rep(22.75, 3.95, 0.29, 23.22)),
+		pt("r9700x2 q4 ctx524k ub512 mtp", q4, c(k524, 512, "q8_0", "18,23", true), 44.46, rep(22.75, 7.89, 0.29, 12.09)),
+		pt("r9700x2 q4 ctx524k ub1024 mtp", q4, c(k524, 1024, "q8_0", "18,23", true), 51.16, rep(22.75, 7.89, 0.29, 18.78)),
+		pt("r9700x2 q4 ctx262k ub1024 f16 mtp", q4, c(k262, 1024, "f16", "18,23", true), 42.53, rep(22.75, 6.88, 0.29, 11.99)),
+		pt("r9700x2 q4 ctx131k ub1024", q4, c(k131, 1024, "q8_0", "18,23", false), 29.02, rep(22.19, 1.66, 0.25, 4.28)),
+		pt("r9700x2 q4 ctx262k ub1024", q4, c(k262, 1024, "q8_0", "18,23", false), 34.28, rep(22.19, 3.32, 0.25, 7.99)),
+		pt("r9700x2 q4 ctx524k ub1024", q4, c(k524, 1024, "q8_0", "18,23", false), 45.03, rep(22.19, 6.64, 0.25, 15.33)),
+		pt("r9700x2 q4 tensor ctx131k ub1024", q4, c(k131, 1024, "q8_0", "tensor", false), 28.20, rep(22.80, 1.99, 0.25, 2.39)),
+		pt("r9700x2 q4 tensor ctx131k ub2048", q4, c(k131, 2048, "q8_0", "tensor", false), 30.44, rep(22.80, 1.99, 0.25, 4.64)),
+		pt("r9700x2 q4 tensor ctx262k ub1024", q4, c(k262, 1024, "q8_0", "tensor", false), 32.33, rep(22.80, 3.98, 0.25, 4.53)),
+		pt("r9700x2 q36 ctx131k ub1024", q36, c(k131, 1024, "q8_0", "", false), 25.32, rep(20.28, 1.33, 0.25, 2.84)),
+		pt("r9700x2 q36 ctx131k ub2048", q36, c(k131, 2048, "q8_0", "", false), 27.66, rep(20.28, 1.33, 0.25, 5.18)),
+		pt("r9700x2 q36 ctx262k ub512", q36, c(k262, 512, "q8_0", "", false), 26.97, rep(20.28, 2.66, 0.25, 3.17)),
+		pt("r9700x2 q36 ctx262k ub1024", q36, c(k262, 1024, "q8_0", "", false), 29.15, rep(20.28, 2.66, 0.25, 5.34)),
+		pt("r9700x2 q36 ctx262k ub2048", q36, c(k262, 2048, "q8_0", "", false), 33.49, rep(20.28, 2.66, 0.25, 9.68)),
+		pt("r9700x2 q36 ctx262k ub1024 mtp", q36, c(k262, 1024, "q8_0", "", true), 32.46, rep(20.77, 3.16, 0.29, 7.61)),
 	}
 }
 
