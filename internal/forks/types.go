@@ -69,10 +69,35 @@ type SetSpec struct {
 	SamplingDefaults map[string]any
 	// Notes is one sentence on the set, shown as a tooltip.
 	Notes string
+	// Presets are the fork's card presets for this set, from the largest
+	// card to the smallest; empty when the fork has none.
+	Presets []Preset
 	// MinRAMGiB and MinDiskGiB are the host RAM and the models folder
 	// space the set needs; 0 means no need.
 	MinRAMGiB  int
 	MinDiskGiB int
+}
+
+// Preset is a fork's card preset: one --preset value, made for GPUs with
+// at least MinVRAMMiB of total memory.
+type Preset struct {
+	Name string
+	// Label names the card size ("16 GB card").
+	Label      string
+	MinVRAMMiB int
+	// Headless reports whether the fork has a "<Name>-headless" variant,
+	// for a GPU with no display connected.
+	Headless bool
+}
+
+// Preset returns the set's preset with the given name.
+func (set SetSpec) Preset(name string) (Preset, bool) {
+	for _, p := range set.Presets {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Preset{}, false
 }
 
 // Set returns the fork's set with the given ID.
@@ -155,6 +180,10 @@ type Instance struct {
 	ForkID string `json:"fork_id"`
 	// SetID is the curated set the instance runs.
 	SetID string `json:"set_id,omitempty"`
+	// Preset is the set's card preset the instance runs with ("" for
+	// none), and Headless picks its variant for a GPU with no display.
+	Preset   string `json:"preset,omitempty"`
+	Headless bool   `json:"headless,omitempty"`
 	// BuildID is the fork build to run; "" means the newest successful
 	// build of the fork.
 	BuildID string `json:"build_id,omitempty"`

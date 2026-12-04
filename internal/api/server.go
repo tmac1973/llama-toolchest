@@ -1098,6 +1098,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/sets/{id}/download", s.handleGenSetDownload)
 		})
 		r.Get("/forks/needs", s.handleForkNeeds)
+		r.Get("/forks/preset", s.handleForkPreset)
 		r.Route("/forks/instances", func(r chi.Router) {
 			r.Get("/", s.handleForkInstances)
 			r.Get("/form", s.handleForkInstanceForm)

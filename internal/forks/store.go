@@ -171,7 +171,7 @@ var (
 // deniedArgs are the options a fork instance gets from toolchest or its
 // recipe's model files; a second copy in the extra arguments would win
 // over them and break the instance.
-var deniedArgs = []string{"--host", "--port", "-m", "--model", "-md", "--model-draft"}
+var deniedArgs = []string{"--host", "--port", "-m", "--model", "-md", "--model-draft", "--preset"}
 
 // validateInstance checks what the store can check alone: the ID, the
 // fork, the extra arguments and the environment lines. Ports and GPUs
@@ -184,8 +184,12 @@ func validateInstance(inst Instance) error {
 	if !ok {
 		return fmt.Errorf("unknown fork %q", inst.ForkID)
 	}
-	if _, ok := f.Set(inst.SetID); !ok {
+	set, ok := f.Set(inst.SetID)
+	if !ok {
 		return fmt.Errorf("unknown model set %q for %s", inst.SetID, f.Name)
+	}
+	if err := checkPreset(set, inst); err != nil {
+		return err
 	}
 	if err := checkGPUs(f, inst.GPUs()); err != nil {
 		return err
@@ -194,6 +198,24 @@ func validateInstance(inst Instance) error {
 		return err
 	}
 	return CheckEnv(inst.ExtraEnv)
+}
+
+// checkPreset checks an instance's card preset against its set.
+func checkPreset(set SetSpec, inst Instance) error {
+	if inst.Preset == "" {
+		if inst.Headless {
+			return errors.New("choose a preset for the no-display option")
+		}
+		return nil
+	}
+	p, ok := set.Preset(inst.Preset)
+	if !ok {
+		return fmt.Errorf("%s has no preset %q", set.Name, inst.Preset)
+	}
+	if inst.Headless && !p.Headless {
+		return fmt.Errorf("the %s preset has no variant for a GPU with no display", p.Name)
+	}
+	return nil
 }
 
 // checkGPUs checks an instance's GPUs: no more than the fork can use, and

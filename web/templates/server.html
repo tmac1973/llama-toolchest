@@ -474,6 +474,7 @@ function forkSetChanged() {
     var missing = document.getElementById('fork-form-set-missing');
     if (missing) missing.hidden = !o || o.dataset.ready === 'true';
     forkNeedsRefresh();
+    forkPresetRefresh();
 }
 // The second GPU cannot be the first one.
 function forkSecondGPUOptions() {
@@ -489,6 +490,42 @@ function forkSecondGPUOptions() {
 function forkGPUChanged() {
     forkSecondGPUOptions();
     forkNeedsRefresh();
+    forkPresetRefresh();
+}
+function forkSecondGPUChanged() {
+    forkNeedsRefresh();
+    forkPresetRefresh();
+}
+// The card preset field comes from the server: the set's presets with
+// the one for the chosen GPUs selected. Right after the Edit form opens
+// it keeps the instance's stored preset instead (data-keep).
+function forkPresetRefresh() {
+    var field = document.getElementById('fork-preset-field');
+    var fork = document.getElementById('fork-form-fork');
+    if (!field || !fork) return;
+    var second = document.getElementById('fork-form-second-gpu');
+    var params = {
+        fork: fork.value,
+        set: (forkSelectedSet() || {value: ''}).value,
+        gpu: document.getElementById('fork-form-gpu').value,
+        second_gpu: second && !second.disabled ? second.value : '',
+    };
+    if (field.dataset.keep === 'true') {
+        params.preset = field.dataset.preset || '';
+        params.headless = field.dataset.headless || 'false';
+        field.dataset.keep = 'false';
+    }
+    htmx.ajax('GET', '/api/forks/preset?' + new URLSearchParams(params), {target: '#fork-preset-field', swap: 'innerHTML'});
+}
+// The no-display box shows only for a preset that has that variant.
+function forkPresetChanged() {
+    var sel = document.getElementById('fork-form-preset');
+    var label = document.getElementById('fork-form-headless-label');
+    if (!sel || !label) return;
+    var opt = null;
+    for (var i = 0; i < sel.options.length; i++) if (sel.options[i].selected) opt = sel.options[i];
+    label.hidden = !opt || opt.dataset.headless !== 'true';
+    if (label.hidden) document.getElementById('fork-form-headless').checked = false;
 }
 function forkNeedsRefresh() {
     var fork = document.getElementById('fork-form-fork');

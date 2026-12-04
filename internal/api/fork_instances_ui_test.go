@@ -175,3 +175,97 @@ func TestForkOnGPUMap(t *testing.T) {
 		t.Errorf("map entry = %+v", got)
 	}
 }
+
+// presetFork is Avalon with presets on its set, as llamAmpere's sets have.
+func presetFork(t *testing.T) {
+	t.Helper()
+	f, _ := forks.Find("avalon")
+	f.Sets[0].Presets = []forks.Preset{
+		{Name: "24dense", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+		{Name: "16dense", Label: "16 GB card", MinVRAMMiB: 15000, Headless: true},
+		{Name: "12dense", Label: "12 GB card", MinVRAMMiB: 11000},
+	}
+	old := curatedForks
+	curatedForks = func() []forks.Fork { return []forks.Fork{f} }
+	t.Cleanup(func() { curatedForks = old })
+}
+
+// The preset field suggests the preset for the smallest chosen GPU,
+// keeps a stored one, and is empty for a set without presets.
+func TestForkPresetField(t *testing.T) {
+	s, _ := forkInstanceServer(t)
+	get := func(q string) string {
+		rec := httptest.NewRecorder()
+		s.handleForkPreset(rec, htmxReq("GET", "/api/forks/preset?"+q, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", q, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if body := strings.TrimSpace(get("fork=avalon&set=iq3ks&gpu=0")); body != "" {
+		t.Errorf("a set without presets got a field:\n%s", body)
+	}
+	presetFork(t)
+	selected := func(body string) string {
+		for _, name := range []string{"24dense", "16dense", "12dense"} {
+			if strings.Contains(body, `value="`+name+`" data-headless="`) &&
+				strings.Contains(body, `value="`+name+`" data-headless="true" selected`) ||
+				strings.Contains(body, `value="`+name+`" data-headless="false" selected`) {
+				return name
+			}
+		}
+		if strings.Contains(body, `<option value="" data-headless="false" selected>`) {
+			return "none"
+		}
+		return "?"
+	}
+	// The test machine has two 24 GB cards.
+	if got := selected(get("fork=avalon&set=iq3ks&gpu=0")); got != "24dense" {
+		t.Errorf("24 GB card: %s", got)
+	}
+	s.testHardware.GPUs[1].VRAMTotalMiB = 15352
+	body := get("fork=avalon&set=iq3ks&gpu=0&second_gpu=1")
+	if got := selected(body); got != "16dense" {
+		t.Errorf("24 GB + 16 GB cards: %s", got)
+	}
+	if strings.Contains(body, "made for") {
+		t.Errorf("a fitting preset got a note:\n%s", body)
+	}
+	body = get("fork=avalon&set=iq3ks&gpu=1&preset=24dense&headless=true")
+	if got := selected(body); got != "24dense" || !strings.Contains(body, "checked") || !strings.Contains(body, "made for a 24 GB card") {
+		t.Errorf("stored 24dense on a 16 GB card: %s\n%s", got, body)
+	}
+	if got := selected(get("fork=avalon&set=iq3ks&gpu=1&preset=")); got != "none" {
+		t.Errorf("stored None: %s", got)
+	}
+	if got := selected(get("fork=avalon&set=iq3ks&gpu=1&preset=8dense")); got != "16dense" {
+		t.Errorf("an unknown stored preset falls back to the suggestion: %s", got)
+	}
+	body = get("fork=avalon&set=iq3ks&gpu=1&preset=12dense&headless=true")
+	if strings.Contains(body, "checked") || !strings.Contains(body, `id="fork-form-headless-label" style="align-self:end;" title="Use when no screen is connected to this GPU. The fork then uses more of its memory." hidden`) {
+		t.Errorf("a preset without the variant shows the box:\n%s", body)
+	}
+}
+
+// The store refuses a preset the set does not have, and the no-display
+// box alone saves nothing. (Saving a real preset is tested with
+// llamAmpere, whose sets have them.)
+func TestForkAddInstancePresetRefused(t *testing.T) {
+	s, _ := forkInstanceServer(t)
+	add := func(id string, form url.Values) int {
+		form.Set("id", id)
+		form.Set("fork", "avalon")
+		form.Set("gpu", "1")
+		rec := httptest.NewRecorder()
+		s.handleForkAddInstance(rec, forkForm("POST", "/", form))
+		return rec.Code
+	}
+	if code := add("q2", url.Values{"preset": {"16dense"}}); code != http.StatusBadRequest {
+		t.Errorf("Avalon has no presets, but 16dense saved: %d", code)
+	}
+	if code := add("q3", url.Values{"headless": {"on"}}); code != http.StatusOK {
+		t.Errorf("no preset with the box ticked: %d", code)
+	} else if inst, _ := s.forks.Instance("q3"); inst.Headless || inst.Preset != "" {
+		t.Errorf("saved %+v", inst)
+	}
+}

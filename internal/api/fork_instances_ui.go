@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,8 +37,10 @@ func (n *forkStartNotes) get(id string) []string {
 type forkRow struct {
 	forks.Instance
 	ForkName string
-	// SetName is the name of the instance's model set.
-	SetName string
+	// SetName is the name of the instance's model set, and PresetLabel
+	// its card preset ("16dense, no display"; "" for none).
+	SetName     string
+	PresetLabel string
 	// GPUList is the instance's GPUs with their names, the first one
 	// first.
 	GPUList []genGPUChoice
@@ -76,6 +79,12 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
 		row.SetName = inst.SetID
+		if inst.Preset != "" {
+			row.PresetLabel = inst.Preset
+			if inst.Headless {
+				row.PresetLabel += ", no display"
+			}
+		}
 		if f, ok := findFork(inst.ForkID); ok {
 			row.ForkName = f.Name
 			if spec, ok := f.Set(inst.SetID); ok {
@@ -243,6 +252,65 @@ func (s *Server) handleForkNeeds(w http.ResponseWriter, r *http.Request) {
 	}
 	respondHTML(w)
 	s.renderPartial(w, "fork_needs", forks.CheckNeeds(f, set, s.forkHostInfo(gpus, backend)))
+}
+
+// forkPresetData feeds the fork_preset_field partial.
+type forkPresetData struct {
+	Presets  []forks.Preset
+	Selected string
+	Headless bool
+	// ShowHeadless reports whether the selected preset has a variant
+	// for a GPU with no display.
+	ShowHeadless bool
+	// Note warns that the smallest chosen GPU is below the selected
+	// preset's card size.
+	Note string
+}
+
+// handleForkPreset is the instance form's card preset field for a fork,
+// set and GPUs: the set's presets and None, with the stored preset
+// selected (preset=, headless=) when it is one of them, else the one
+// SuggestPreset picks. Empty for a set without presets.
+func (s *Server) handleForkPreset(w http.ResponseWriter, r *http.Request) {
+	if s.forkStore(w) == nil {
+		return
+	}
+	q := r.URL.Query()
+	respondHTML(w)
+	_, set, ok := findForkSet(q.Get("fork"), q.Get("set"))
+	if !ok || len(set.Presets) == 0 {
+		return
+	}
+	var totals []int
+	gpu, err := strconv.Atoi(q.Get("gpu"))
+	if err == nil {
+		totals = append(totals, s.gpuTotalMiB(gpu))
+	}
+	if second, err := strconv.Atoi(q.Get("second_gpu")); err == nil && second != gpu {
+		totals = append(totals, s.gpuTotalMiB(second))
+	}
+	data := forkPresetData{Presets: set.Presets, Selected: forks.SuggestPreset(set, totals)}
+	if q.Has("preset") {
+		want := q.Get("preset")
+		if _, ok := set.Preset(want); ok || want == "" {
+			data.Selected = want
+			data.Headless = q.Get("headless") == "true"
+		}
+	}
+	if p, ok := set.Preset(data.Selected); ok {
+		data.Headless = data.Headless && p.Headless
+		data.ShowHeadless = p.Headless
+		smallest := 0
+		for i, mib := range totals {
+			if i == 0 || mib < smallest {
+				smallest = mib
+			}
+		}
+		if smallest > 0 && smallest < p.MinVRAMMiB {
+			data.Note = fmt.Sprintf("This GPU has %.1f GiB. The %s preset is made for a %s.", float64(smallest)/1024, p.Name, p.Label)
+		}
+	}
+	s.renderPartial(w, "fork_preset_field", data)
 }
 
 // forkReservationAllocations adds the running fork instances to the GPU

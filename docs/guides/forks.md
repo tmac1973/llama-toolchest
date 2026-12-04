@@ -20,6 +20,15 @@ Known Avalon problems. Put the line in the instance's *Extra environment*:
 - `GGML_CUDA_MOE_PIN=0`: the machine has less RAM than the model. Without it, the load can stop and not finish.
 - `GGML_CUDA_MOE_CACHE_MODE=off`: gfx1201 GPUs, for example the Radeon AI PRO R9700. Without it, the first request can stop and not finish.
 
+## Card presets { #presets }
+
+Some forks have *card presets*: one set of launch options for each card size. A preset sets the context size, the KV cache, the draft model and how much GPU memory the fork leaves free. A model set lists the presets it supports.
+
+- When you choose a model set with presets, the instance dialog shows **Card preset**. It selects the preset for the chosen GPU. With a second GPU, it uses the smaller of the two, because the fork sizes everything for the smallest GPU in use.
+- **No display on this GPU** uses the preset's variant for a GPU with no screen connected. The fork then leaves less memory free and fits more context. Leave it off when the GPU also drives your desktop.
+- You can choose another preset, or **None** to use the fork's own defaults. The dialog warns when the GPU is smaller than the preset's card size. You can still use it.
+- *Extra arguments* come after the preset, so an option there changes the preset's value. `--preset` itself cannot be an extra argument.
+
 ## Avalon on two GPUs { #two-gpus }
 
 Avalon can run Qwen3.8-Flash-Next on two GPUs. Choose a *Second GPU* in the instance dialog. The Second GPU field shows only when the machine has two or more GPUs. Avalon then runs the model as a two-stage pipeline:

@@ -71,6 +71,9 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		return http.StatusBadRequest, fmt.Errorf("choose a model set of %s", f.Name)
 	}
 	inst.SetID = setID
+	// The store checks the preset against the set.
+	inst.Preset = strings.TrimSpace(r.FormValue("preset"))
+	inst.Headless = inst.Preset != "" && (r.FormValue("headless") == "on" || r.FormValue("headless") == "true")
 	buildID := r.FormValue("build")
 	if buildID != "" {
 		if b := s.resolveForkBuild(f.ID, buildID); b == nil || b.ID != buildID {

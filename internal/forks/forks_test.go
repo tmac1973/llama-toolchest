@@ -405,3 +405,65 @@ func TestInstanceGPUs(t *testing.T) {
 		t.Error("a one-GPU fork took two GPUs")
 	}
 }
+
+func presetSet() SetSpec {
+	return SetSpec{ID: "s", Name: "Set", Presets: []Preset{
+		{Name: "24dense", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+		{Name: "16dense", Label: "16 GB card", MinVRAMMiB: 15000, Headless: true},
+		{Name: "12dense", Label: "12 GB card", MinVRAMMiB: 11000},
+	}}
+}
+
+func TestSuggestPreset(t *testing.T) {
+	set := presetSet()
+	for name, c := range map[string]struct {
+		gpus []int
+		want string
+	}{
+		"A4000":         {[]int{15352}, "16dense"},
+		"3090":          {[]int{24576}, "24dense"},
+		"3090 + A4000":  {[]int{24576, 15352}, "16dense"},
+		"8 GB card":     {[]int{8192}, "12dense"},
+		"unknown":       {[]int{0}, "12dense"},
+		"no GPU given":  {nil, "12dense"},
+		"exactly 11000": {[]int{11000}, "12dense"},
+	} {
+		if got := SuggestPreset(set, c.gpus); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if got := SuggestPreset(SetSpec{}, []int{24576}); got != "" {
+		t.Errorf("no presets: %q", got)
+	}
+}
+
+func TestCheckPresetAndArgs(t *testing.T) {
+	set := presetSet()
+	for name, c := range map[string]struct {
+		inst Instance
+		ok   bool
+	}{
+		"none":                     {Instance{}, true},
+		"known":                    {Instance{Preset: "16dense"}, true},
+		"headless":                 {Instance{Preset: "16dense", Headless: true}, true},
+		"unknown":                  {Instance{Preset: "8dense"}, false},
+		"headless without variant": {Instance{Preset: "12dense", Headless: true}, false},
+		"headless without preset":  {Instance{Headless: true}, false},
+	} {
+		if err := checkPreset(set, c.inst); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := CheckExtraArgs([]string{"--preset", "24dense"}); err == nil {
+		t.Error("--preset accepted in extra arguments")
+	}
+
+	m := Model{Path: "/m.gguf", Args: []string{"--jinja"}}
+	got := Args(m, Instance{Port: 1, Preset: "16dense", Headless: true, ExtraArgs: []string{"-c", "1"}})
+	if !slices.Equal(got[len(got)-5:], []string{"--jinja", "--preset", "16dense-headless", "-c", "1"}) {
+		t.Errorf("preset not between the model's options and the extra arguments: %q", got)
+	}
+	if got := Args(m, Instance{Port: 1}); slices.Contains(got, "--preset") {
+		t.Errorf("no preset chosen, but --preset given: %q", got)
+	}
+}

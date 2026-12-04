@@ -91,6 +91,40 @@ assert.strictEqual(set.value, 'a', 'a chosen set of this fork is kept');
 assert.strictEqual(setMissing.hidden, false);
 ajax.pop();
 
+// --- Card preset field ---
+// The Edit form keeps the stored preset on its first fetch; later changes
+// ask for the suggestion.
+const presetField = el('div', { id: 'fork-preset-field', dataset: { keep: 'true', preset: '16dense', headless: 'true' } });
+doc.getElementById('fork-form').appendChild(presetField);
+ajax.length = 0;
+forkFormChanged();
+let pq = new URLSearchParams(ajax.pop().url.split('?')[1]);
+assert.strictEqual(ajax.pop().url.split('?')[0], '/api/forks/needs', 'the needs check is asked too');
+assert.deepStrictEqual([pq.get('fork'), pq.get('set'), pq.get('preset'), pq.get('headless')], ['other', 'a', '16dense', 'true'],
+  'the stored preset goes with the first fetch');
+forkGPUChanged();
+pq = new URLSearchParams(ajax.pop().url.split('?')[1]);
+assert.strictEqual(pq.has('preset'), false, 'a GPU change asks for the suggestion');
+assert.strictEqual(pq.get('gpu'), '1');
+ajax.length = 0;
+
+// The no-display box shows only for a preset with that variant.
+const presetSel = select('fork-form-preset', '16dense', [
+  { value: '16dense', dataset: { headless: 'true' } }, { value: '12dense', dataset: { headless: 'false' } },
+  { value: '', dataset: { headless: 'false' } },
+]);
+const headlessBox = el('input', { id: 'fork-form-headless', checked: true });
+const headlessLabel = el('label', { id: 'fork-form-headless-label' }, [headlessBox]);
+presetField.appendChild(presetSel);
+presetField.appendChild(headlessLabel);
+forkPresetChanged();
+assert.strictEqual(headlessLabel.hidden, false);
+assert.strictEqual(headlessBox.checked, true);
+presetSel.options.forEach(o => { o.selected = o.value === '12dense'; });
+forkPresetChanged();
+assert.strictEqual(headlessLabel.hidden, true, 'a preset without the variant hides the box');
+assert.strictEqual(headlessBox.checked, false, 'and clears it');
+
 // --- Radiance tp limit ---
 const tp = n => select('', String(n), [1, 2, 3, 4].map(v => ({ value: String(v) })));
 const tpA = tp(4), tpB = tp(1);
