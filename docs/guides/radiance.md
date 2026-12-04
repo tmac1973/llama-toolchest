@@ -55,7 +55,7 @@ On a host install, Radiance containers run on the host network. Each instance li
 
 An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it.
 
-With the switch on, the Server page has a **Radiance** section. It lists each instance with its GPUs, its models (each with its [context](#context) and what fits), its image and its state, with Start, Stop, Restart, Logs, Edit and Delete. Under a running instance sits a small table of its models, read from Radiance's `/admin/fleet`: whether each one is resident, parked or cold, the GPU memory it holds, and its requests in flight and waiting. A multi-GPU instance also shows what Radiance says about direct memory access between its GPUs; without it, data between them goes through host memory, which is slower.
+With the switch on, the Server page has a **Radiance** section. It lists each instance with its GPUs, its models (each with its [context](#context) and what fits), its image and its state, with Start, Stop, Restart, Logs, Edit and Delete. The copy button next to a model's name copies the name clients send in the `model` field. Under a running instance sits a small table of its models, read from Radiance's `/admin/fleet`: whether each one is resident, parked or cold, the GPU memory it holds, and its requests in flight and waiting. A multi-GPU instance also shows what Radiance says about direct memory access between its GPUs; without it, data between them goes through host memory, which is slower.
 
 If toolchest cannot reach the container engine, the section says why and how to give it access instead.
 
@@ -128,7 +128,7 @@ The JSON API for models:
 
 ### Updates and roll back { #updates }
 
-When Docker Hub has a newer Radiance image than an instance's, its row says **update available**. To change, edit the instance and pick the new tag. The image is pulled before the running container is touched, so a failed pull changes nothing. After a change, **Roll back** goes back to the image the instance had before.
+When Docker Hub has a newer Radiance image than an instance's, its row says **update available** with an **Update** button. Update pulls the new image and checks the instance's config with it, the same as saving the dialog. If Radiance refuses the config, the dialog opens with its message and nothing changes; fix the config there and save. A running instance then restarts on the new image, and its models unload; a stopped one stays stopped. To pick another tag, edit the instance and choose it under **Image**. Either way the image is pulled before the running container is touched, so a failed pull changes nothing. After a change, **Roll back** goes back to the image the instance had before.
 
 ### The JSON API { #api }
 
@@ -141,6 +141,8 @@ Scripts can manage instances through a small JSON API:
 | `PUT /api/radiance/instances/<id>` | Replaces an instance. A running one keeps its old settings until it restarts. |
 | `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
+| `POST /api/radiance/instances/<id>/update` | Moves it to the newest Radiance image on Docker Hub: pulls the image, checks the config, saves, and restarts a running instance. Answers when the check is done (the pull can take minutes), with the instance, or `409` when it already has the newest image. |
+| `POST /api/radiance/instances/<id>/rollback` | Goes back to the image before the last change. |
 
 Each request answers `409` with the reason when Radiance is switched off, when no container engine socket answers (see [above](#engine-access)), or when a GPU is in use. A toolchest container on the host network is refused with a message. On a host install, a body may name a `port`; without one the instance gets the lowest free port of the generation range.
 

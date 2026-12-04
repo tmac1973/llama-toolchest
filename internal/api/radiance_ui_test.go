@@ -166,7 +166,8 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 	waitRadianceState(t, s, "main", process.StateRunning)
 	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
-	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<",
+	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", `hx-post="/api/radiance/instances/main/update"`, ">Update</button>",
+		"Then the instance restarts, and its models unload. Roll back goes back to 2.4.1.", `data-copy="inkling" onclick="copyFromButton(this)"`, "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<",
 		"512K", "only 402K fits"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("table lacks %q:\n%s", want, body)
@@ -317,6 +318,75 @@ func TestRadianceEditRunningInstance(t *testing.T) {
 		t.Errorf("container image after rollback %q", img)
 	}
 	s.radianceMgr.Stop("main")
+}
+
+// Update moves an instance to the newest Hub tag with the same pull,
+// check and save as an edit, then Roll back can go back.
+func TestRadianceUpdateImage(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	if _, err := s.radiance.Add(radiance.Instance{ID: "main", GPUs: []int{0}, Image: "docker.io/stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A check that fails opens the form with the error; nothing changes.
+	eng.CheckExit = 2
+	eng.CheckLogs = []string{"E radiance.check.yaml:9: bogus is not a model key"}
+	rec := waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances/main/update", nil))
+	if !strings.Contains(rec.Body.String(), "bogus is not a model key") || !strings.Contains(rec.Body.String(), `<option value="2.5.0" selected>`) {
+		t.Errorf("failed check: %s", rec.Body)
+	}
+	if inst, _ := s.radiance.Instance("main"); inst.Image != "docker.io/stilldeadcode/radiance:2.4.1" || inst.PrevImage != "" {
+		t.Errorf("changed although the check failed: %+v", inst)
+	}
+
+	// A stopped instance is saved on the new image, keeping its key and
+	// registry, and stays stopped.
+	eng.CheckExit = 0
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances/main/update", nil))
+	if !strings.Contains(rec.Header().Get("HX-Trigger"), "radianceFormDone") {
+		t.Errorf("done: %v %s", rec.Header(), rec.Body)
+	}
+	inst, _ := s.radiance.Instance("main")
+	if inst.Image != "docker.io/stilldeadcode/radiance:2.5.0" || inst.PrevImage != "docker.io/stilldeadcode/radiance:2.4.1" || inst.APIKey != "remote-key" {
+		t.Errorf("after update %+v", inst)
+	}
+	if s.radianceActive("main") {
+		t.Error("a stopped instance started")
+	}
+
+	// On the newest image there is nothing to update.
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/update", nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already runs the newest image") {
+		t.Errorf("newest: %d %s", rec.Code, rec.Body)
+	}
+
+	// A running instance restarts on the new image (JSON API).
+	radianceHTMX(s, "POST", "/api/radiance/instances/main/rollback", nil)
+	radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil)
+	waitRadianceState(t, s, "main", process.StateRunning)
+	req := httptest.NewRequest("POST", "/api/radiance/instances/main/update", nil)
+	jrec := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(jrec, req)
+	if jrec.Code != http.StatusOK || !strings.Contains(jrec.Body.String(), `"image":"docker.io/stilldeadcode/radiance:2.5.0"`) {
+		t.Errorf("JSON update: %d %s", jrec.Code, jrec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	if img := eng.Image(radiance.ContainerName("main")); img != "docker.io/stilldeadcode/radiance:2.5.0" {
+		t.Errorf("container image %q", img)
+	}
+	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceImageWithTag(t *testing.T) {
+	for in, want := range map[string]string{
+		"stilldeadcode/radiance:2.4.1":           "stilldeadcode/radiance:2.5.0",
+		"docker.io/stilldeadcode/radiance:2.4.1": "docker.io/stilldeadcode/radiance:2.5.0",
+		"stilldeadcode/radiance":                 "stilldeadcode/radiance:2.5.0",
+	} {
+		if got := radianceImageWithTag(in, "2.5.0"); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
 }
 
 // A start that fails because the context does not fit still gives the

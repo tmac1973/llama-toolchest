@@ -32,14 +32,20 @@
     </thead>
     <tbody>
     {{- range .Rows}}
-        {{- $id := .ID}}{{$active := .Active}}
+        {{- $id := .ID}}{{$active := .Active}}{{$label := .ImageLabel}}
         <tr>
             <td>{{.ID}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .AllowIOURing}} <small title="SELinux labels are off for this container, so Radiance can use io_uring.">io_uring</small>{{end}}</td>
             <td>{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
-            <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}<code>{{$m.Name}}</code> <small title="The context set for the model.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
+            <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}{{template "copy_button" $m.CopyButton}}<code>{{$m.Name}}</code> <small title="The context set for the model.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
                 {{- if $m.TooLong}} <small style="color:var(--pico-del-color);" title="Radiance cannot give the cache this much context with these settings: the model does not start, or refuses longer prompts. Edit the instance and press Use in the model's row.{{if $m.FitsAbout}} An estimate from one failed start: if the model still does not start, that start gives the exact figure.{{end}}">only {{if $m.FitsAbout}}about {{end}}{{$m.FitsShort}} fits</small>
                 {{- else if $m.Fits}} <small style="color:var(--pico-muted-color);" title="The most context the model's KV cache can hold with these settings, as Radiance last reported it.">fits {{if $m.FitsAtLeast}}at least {{else if $m.FitsAbout}}about {{end}}{{$m.FitsShort}}</small>{{end}}{{end}}</td>
-            <td><kbd>{{.ImageLabel}}</kbd>{{with .UpdateTag}} <small style="display:block;color:var(--pico-ins-color);" title="Docker Hub has a newer Radiance image. Edit the instance to change to it.">update available: {{.}}</small>{{end}}</td>
+            <td><kbd>{{.ImageLabel}}</kbd>{{with .UpdateTag}} <small style="display:block;color:var(--pico-ins-color);" title="Docker Hub has a newer Radiance image.">update available: {{.}}
+                <button type="button" class="outline" style="margin:0 0 0 0.25rem;padding:0 0.45rem;font-size:0.75rem;width:auto;display:inline;"
+                        hx-post="/api/radiance/instances/{{$id}}/update" hx-target="#radiance-form" hx-swap="innerHTML"
+                        hx-confirm="Update {{$id}} to Radiance {{.}}? llama-toolchest gets the image and checks the config with it first.{{if $active}} Then the instance restarts, and its models unload.{{end}} Roll back goes back to {{$label}}."
+                        hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Update Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }"
+                        title="Get Radiance {{.}} and move the instance to it. Roll back goes back to the image it uses now."
+                        data-error-label="Not updated">Update</button></small>{{end}}</td>
             <td{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
                 {{- if eq .Status.State "starting"}}<span aria-busy="true" title="Getting the image and starting Radiance. The first pull of an image can take several minutes.">starting…</span>
                 {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
