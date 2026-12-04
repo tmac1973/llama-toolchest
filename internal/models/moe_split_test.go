@@ -490,3 +490,68 @@ func TestPlanFitLowersDraftCountToFit(t *testing.T) {
 		t.Errorf("a plan without a drafter set draft max %d", r.Config.DraftMax)
 	}
 }
+
+// qwen4On2R9700 is Qwen4-35B-A3B (UD-Q4_K_XL) as the parser records it:
+// ten attention layers, every fourth of the 40 in the trunk, and an MTP
+// layer last.
+func qwen4On2R9700() Model {
+	return Model{Arch: "qwen4exp", SizeBytes: 36239364384, PLEBytes: 11520258048, TokenEmbdBytes: 286064640,
+		OutputBytes: 417177600, NLayers: 41, AttnLayers: 10, NEmbd: 2048, NHead: 16, NKVHead: 2,
+		KVFullPerTok: 10240, ContextLength: 1048576, ExpertCount: 256, ExpertUsedCount: 8,
+		ExpertBytes: 21944598528, ExpertLayers: 41, IndexerKeyLength: 128, RecurrentStateBytes: 65863680,
+		RecurrentReplayTokenBytes: 1728000, NextNLayers: 1, KVLayers: []int{3, 7, 11, 15, 19, 23, 27, 31, 35, 39}}
+}
+
+// On a hybrid the KV cache sits on the attention layers, not on every
+// layer: split 18,23, the second card runs six of Qwen4-35B-A3B's ten.
+func TestCardLoadsPutTheCacheOnTheAttentionLayers(t *testing.T) {
+	defer SetVRAMBackend("")
+	SetVRAMBuild(Target{Backend: "rocm", Version: 12973})
+	m := qwen4On2R9700()
+	cfg := ModelConfig{ContextSize: 524288, UBatchSize: 1024, GPULayers: 999, KVCacheQuant: "q8_0",
+		GPUAssign: "custom", TensorSplit: "18,23"}
+	spread := m
+	spread.KVLayers = nil
+	with, without := CardLoadsMiB(&m, &cfg, []int{32000, 32000}), CardLoadsMiB(&spread, &cfg, []int{32000, 32000})
+	if with[1] <= without[1] || with[0] >= without[0] {
+		t.Errorf("with the attention layers known, cards hold %v; spread over every layer %v", with, without)
+	}
+	if with[0]+with[1] != without[0]+without[1] {
+		t.Errorf("the total moved: %d against %d MiB", with[0]+with[1], without[0]+without[1])
+	}
+}
+
+// Each card against what it held, on asmodean's two R9700s (b12973,
+// 2026-12-04, before any request; the second card has no desktop on it,
+// so its counter is the model's alone). The second card holds the MTP
+// draft context and six of the ten attention layers; it is the one that
+// runs out first, so it is held closest.
+func TestCardLoadsOnTwoR9700s(t *testing.T) {
+	defer func() { SetVRAMBackend(""); SetVRAMCardMiB(0) }()
+	SetVRAMBuild(Target{Backend: "rocm", Version: 12973})
+	SetVRAMCardMiB(32624)
+	m := qwen4On2R9700()
+	for _, p := range []struct {
+		ctx, ub int
+		mtp     bool
+		second  float64 // GiB
+	}{
+		{131072, 512, true, 17.21},
+		{262144, 1024, true, 24.26},
+		{262144, 2048, true, 31.68},
+		{524288, 512, true, 26.92},
+		{524288, 1024, true, 30.00},
+		{262144, 1024, false, 19.04},
+		{524288, 1024, false, 24.70},
+	} {
+		cfg := ModelConfig{ContextSize: p.ctx, UBatchSize: p.ub, BatchSize: 2048, GPULayers: 999,
+			KVCacheQuant: "q8_0", GPUAssign: "custom", TensorSplit: "18,23"}
+		if p.mtp {
+			cfg.SpecType, cfg.DraftMax = "draft-mtp", 6
+		}
+		got := float64(CardLoadsMiB(&m, &cfg, []int{32000, 32000})[1]) / 1024
+		if d := got - p.second; d < -0.4 || d > 1.0 {
+			t.Errorf("ctx %d ub %d mtp %v: second card %.2f GiB, held %.2f (%+.2f)", p.ctx, p.ub, p.mtp, got, p.second, d)
+		}
+	}
+}

@@ -100,6 +100,10 @@ func TestKVScalingLeavesOutTheMTPLayers(t *testing.T) {
 	if meta.AttnLayers != 16 || meta.KVFullPerTok != 16*4*512 {
 		t.Errorf("attention layers %d, KV per token %d; want 16 and %d", meta.AttnLayers, meta.KVFullPerTok, 16*4*512)
 	}
+	// The layers that hold the cache, every fourth, without the MTP block.
+	if len(meta.KVLayers) != 16 || meta.KVLayers[0] != 3 || meta.KVLayers[15] != 63 {
+		t.Errorf("KV layers %v, want 3, 7, ... 63", meta.KVLayers)
+	}
 
 	// Without MTP layers the last block is part of the trunk.
 	plain := &GGUFMeta{NLayers: 65, NEmbd: 5120, NHead: 24}
@@ -320,5 +324,15 @@ func TestRecurrentEstimateScalesWithConversations(t *testing.T) {
 	got := vramBreakdownWith(&cudaCoefficients, old, &ModelConfig{ContextSize: 8192}, 1).Recurrent
 	if want := 48 * 0.0125; math.Abs(got-want) > 1e-9 {
 		t.Errorf("fallback at four conversations: %.3f GiB, want %.3f", got, want)
+	}
+}
+
+// A plain model, every layer attending, records no KV layer list: nil
+// means all of them.
+func TestKVLayersOnlyOnHybrids(t *testing.T) {
+	meta := &GGUFMeta{NLayers: 32, NEmbd: 4096, NHead: 32}
+	computeKVScaling(meta, 8, nil, 128, 128, 0, 0, 0, nil, 0, nil)
+	if meta.KVLayers != nil {
+		t.Errorf("KV layers %v on a plain model, want nil", meta.KVLayers)
 	}
 }
