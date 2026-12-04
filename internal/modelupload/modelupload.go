@@ -441,8 +441,26 @@ func (s *Store) Discard(folder string, paths []string) error {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
+		s.removeEmptyDirs(filepath.Dir(full))
 	}
 	return nil
+}
+
+// removeEmptyDirs removes dir and its parents while they are empty, up
+// to the models directory, which stays. A discarded upload then leaves
+// no empty model folder behind. os.Remove fails on a folder that is not
+// empty, which ends the walk.
+func (s *Store) removeEmptyDirs(dir string) {
+	for {
+		rel, err := filepath.Rel(s.modelsDir, dir)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			return
+		}
+		if os.Remove(dir) != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // Partials lists every unfinished upload file in the models directory,

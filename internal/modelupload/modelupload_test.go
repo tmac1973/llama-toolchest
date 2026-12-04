@@ -244,4 +244,23 @@ func TestDiscardAndAppFolders(t *testing.T) {
 	if len(s.Partials()) != 0 {
 		t.Error("Discard left the file")
 	}
+	if _, err := os.Stat(filepath.Join(dir, "org--m")); err == nil {
+		t.Error("Discard left the empty model folder")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Error("Discard removed the models directory")
+	}
+
+	// A folder that still holds a model stays.
+	write(t, filepath.Join(dir, "org--k", "keep.gguf"), 3)
+	write(t, filepath.Join(dir, "org--k", "Q4", "x.gguf"+Suffix), 3)
+	if err := s.Discard("org--k", []string{"Q4/x.gguf"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "org--k", "Q4")); err == nil {
+		t.Error("the empty subfolder stayed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "org--k", "keep.gguf")); err != nil {
+		t.Error("Discard touched a finished model")
+	}
 }
