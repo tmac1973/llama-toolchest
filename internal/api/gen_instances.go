@@ -593,8 +593,11 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	// text model on the CPU.
 	textGPU := r.FormValue("text_model") == "gpu" && set.TextModelOnCPU()
 	// Running it differently invalidates any VRAM measurement, and the
-	// last measurement's note or error with it.
-	if inst.ModelSetID != set.ID || !slicesEqual(inst.ExtraArgs, args) || inst.BuildID != buildID || inst.GPU != gpu || inst.TextModelGPU != textGPU {
+	// last measurement's note or error with it. A move to a GPU of the
+	// same model keeps it: the peak is what the backend needs, which does
+	// not depend on the slot.
+	gpuChanged := inst.GPU != gpu && !sameGPUModel(s.monitor.Current().GPU, inst.GPU, gpu)
+	if inst.ModelSetID != set.ID || !slicesEqual(inst.ExtraArgs, args) || inst.BuildID != buildID || gpuChanged || inst.TextModelGPU != textGPU {
 		inst.ReservedMiB, inst.MeasuredPeakMiB, inst.MeasuredAt, inst.MeasureEstimated = 0, 0, time.Time{}, false
 		inst.MeasuredSuggestedMiB, inst.MeasuredFrames, inst.MeasuredWidth, inst.MeasuredHeight = 0, 0, 0, 0
 		inst.MeasuredWindow = 0
@@ -607,6 +610,18 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	inst.TextModelGPU = textGPU
 	inst.AutoStart = r.FormValue("auto_start") == "on"
 	return nil
+}
+
+// sameGPUModel reports whether GPUs a and b are the same model with the
+// same memory: same name, total VRAM and gfx target. It is false when
+// either one is not in gpus, as then there is nothing to compare.
+func sameGPUModel(gpus []monitor.GPUInfo, a, b int) bool {
+	if a < 0 || b < 0 || a >= len(gpus) || b >= len(gpus) {
+		return false
+	}
+	ga, gb := gpus[a], gpus[b]
+	return ga.Name != "" && ga.Name == gb.Name && ga.VRAMTotalMiB == gb.VRAMTotalMiB && ga.Arch == gb.Arch &&
+		ga.IsIGPU == gb.IsIGPU && ga.SharesRAM == gb.SharesRAM
 }
 
 func slicesEqual(a, b []string) bool {
