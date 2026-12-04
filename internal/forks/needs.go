@@ -25,6 +25,25 @@ type HostInfo struct {
 	FreeDiskGiB int
 }
 
+// archWarnings is one sentence for each distinct known GPU architecture
+// that is not in tuned. An unknown architecture ("") gives none.
+func archWarnings(fork string, tuned, gpuArchs []string, effect string) []string {
+	var out, seen []string
+	for _, arch := range gpuArchs {
+		if arch == "" || slices.Contains(tuned, arch) || slices.Contains(seen, arch) {
+			continue
+		}
+		seen = append(seen, arch)
+		what := "This GPU is"
+		if len(gpuArchs) > 1 {
+			what = "A chosen GPU is"
+		}
+		out = append(out, fmt.Sprintf("%s %s. %s is tuned for %s and %s.",
+			what, arch, fork, strings.Join(tuned, ", "), effect))
+	}
+	return out
+}
+
 // CheckNeeds returns one sentence for each need of fork f and its set the
 // host does not meet. set may be nil (no set chosen yet, or a model that
 // is not a curated set): then only the fork's needs are checked. An empty
@@ -44,23 +63,14 @@ func CheckNeeds(f Fork, set *SetSpec, host HostInfo) []string {
 		if len(n.ROCmArchs) == 0 {
 			out = append(out, fmt.Sprintf("%s does not support AMD GPUs.", f.Name))
 		} else {
-			var seen []string
-			for _, arch := range host.GPUArchs {
-				if arch == "" || slices.Contains(n.ROCmArchs, arch) || slices.Contains(seen, arch) {
-					continue
-				}
-				seen = append(seen, arch)
-				what := "This GPU is"
-				if len(host.GPUArchs) > 1 {
-					what = "A chosen GPU is"
-				}
-				out = append(out, fmt.Sprintf("%s %s. %s is tuned for %s and may not run on it.",
-					what, arch, f.Name, strings.Join(n.ROCmArchs, ", ")))
-			}
+			out = append(out, archWarnings(f.Name, n.ROCmArchs, host.GPUArchs, "may not run on it")...)
 		}
 	case "cuda":
-		if !n.CUDA {
+		switch {
+		case !n.CUDA:
 			out = append(out, fmt.Sprintf("%s does not support NVIDIA GPUs.", f.Name))
+		case len(n.CUDAArchs) > 0:
+			out = append(out, archWarnings(f.Name, n.CUDAArchs, host.GPUArchs, "may run slower on it")...)
 		}
 	default:
 		if !slices.Contains(f.Backends, host.Backend) {

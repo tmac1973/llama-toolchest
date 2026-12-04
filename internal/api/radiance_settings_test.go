@@ -22,6 +22,8 @@ func TestRadianceSupportedOn(t *testing.T) {
 	}{
 		{"no GPU", nil, false, ""},
 		{"NVIDIA", []monitor.GPUInfo{{Name: "RTX A4000"}}, false, ""},
+		// The monitor reads NVIDIA architectures too; they are not gfx.
+		{"NVIDIA with arch", []monitor.GPUInfo{gpu("sm_86"), gpu("sm_86")}, false, ""},
 		{"RDNA4", []monitor.GPUInfo{gpu("gfx1201"), gpu("gfx1201")}, true, ""},
 		{"RX 9060", []monitor.GPUInfo{gpu("gfx1200")}, true, ""},
 		{"RDNA4 + iGPU", []monitor.GPUInfo{gpu("gfx1201"), igpu("gfx1036")}, true, ""},

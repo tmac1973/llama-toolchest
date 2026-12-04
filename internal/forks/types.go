@@ -126,6 +126,9 @@ type Needs struct {
 	// reports whether NVIDIA GPUs are supported.
 	ROCmArchs []string
 	CUDA      bool
+	// CUDAArchs are the NVIDIA architectures (sm_XY) the fork is tuned
+	// for; empty means any.
+	CUDAArchs []string
 }
 
 // ModelFile is one file of a set. Path may name a subfolder

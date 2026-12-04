@@ -33,7 +33,7 @@ type GPUInfo struct {
 	HasFan     bool   `json:"has_fan,omitempty"`
 	FanPercent int    `json:"fan_percent,omitempty"`
 	FanRPM     int    `json:"fan_rpm,omitempty"`
-	Arch       string `json:"arch,omitempty"` // gfx target (ROCm only)
+	Arch       string `json:"arch,omitempty"` // gfx target (ROCm) or sm_XY (NVIDIA)
 	// UniqueID is an AMD GPU's unique ID from the KFD topology, as 16
 	// lower-case hex digits ("076bfd618766e98c"); "" when the GPU has
 	// none (integrated GPUs) and on other vendors. ROCrDevice uses it.

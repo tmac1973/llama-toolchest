@@ -415,3 +415,26 @@ func TestForkInstanceOnTwoGPUs(t *testing.T) {
 		t.Errorf("/v1/models entry = %v", m)
 	}
 }
+
+// A start on a GPU the fork is not tuned for goes ahead; the start
+// returns the architecture warning, which the Server page shows. (The
+// CUDA wording of the warning is tested in package forks; the test build
+// here is ROCm, which runs on any host.)
+func TestForkInstanceStartsOnUntunedArch(t *testing.T) {
+	s, port := forkInstanceServer(t)
+	s.testForkHostInfo = &forks.HostInfo{RAMGiB: 128, AVX2Known: true, AVX2: true, GPUArchs: []string{"gfx1201"}}
+	inst := forks.Instance{ID: "amp", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port}
+	if err := s.forks.AddInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	warnings, err := s.startForkInstance(inst.ID)
+	if err != nil {
+		t.Fatalf("start refused: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "gfx1201") {
+		t.Errorf("warnings = %v", warnings)
+	}
+	if !s.forkMgr.IsActive(inst.ID) {
+		t.Error("instance not started")
+	}
+}

@@ -356,6 +356,34 @@ func TestCheckNeeds(t *testing.T) {
 	}
 }
 
+// A fork tuned for some NVIDIA architectures warns for others, once per
+// architecture; an unknown one, or a fork with no list, never warns.
+func TestCheckNeedsCUDAArchs(t *testing.T) {
+	f := Fork{Name: "Amp", Backends: []string{"cuda"}, Needs: Needs{CUDA: true, CUDAArchs: []string{"sm_86"}}}
+	for name, c := range map[string]struct {
+		archs []string
+		want  string
+	}{
+		"tuned":         {[]string{"sm_86"}, ""},
+		"unknown":       {[]string{""}, ""},
+		"other":         {[]string{"sm_89"}, "This GPU is sm_89. Amp is tuned for sm_86 and may run slower on it."},
+		"pair, one off": {[]string{"sm_86", "sm_120"}, "A chosen GPU is sm_120."},
+		"pair, same":    {[]string{"sm_89", "sm_89"}, "A chosen GPU is sm_89."},
+	} {
+		got := CheckNeeds(f, nil, HostInfo{Backend: "cuda", GPUArchs: c.archs})
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: %v, want none", name, got)
+		case c.want != "" && (len(got) != 1 || !strings.Contains(got[0], c.want)):
+			t.Errorf("%s: %v, want one sentence with %q", name, got, c.want)
+		}
+	}
+	f.Needs.CUDAArchs = nil
+	if got := CheckNeeds(f, nil, HostInfo{Backend: "cuda", GPUArchs: []string{"sm_75"}}); len(got) != 0 {
+		t.Errorf("no list: %v", got)
+	}
+}
+
 func TestInstanceGPUs(t *testing.T) {
 	s := Load(t.TempDir())
 	for name, gpus := range map[string][]int{
