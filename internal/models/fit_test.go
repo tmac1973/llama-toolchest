@@ -694,3 +694,16 @@ func TestPlanFitKeepOnGPU(t *testing.T) {
 		}
 	})
 }
+
+// Extra long asks for 512K on a 1M model, and the planner keeps it where
+// it fits instead of planning toward the model's own limit.
+func TestPlanFitExtraLong(t *testing.T) {
+	m := *moe30B
+	m.ContextLength = 1048576
+	base := defaultBase()
+	r := PlanFit(&m, base, oneGPU(64*1024), ContextXL)
+	if !r.Fits || r.Config.ContextSize != 524288 || r.Config.CPUMoE != 0 {
+		t.Errorf("want 524288 with everything on the GPU: fits %v, %+v", r.Fits, r.Config)
+	}
+	assertOneNotePerChange(t, base, r)
+}
