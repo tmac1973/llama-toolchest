@@ -174,7 +174,8 @@ var (
 var deniedArgs = []string{"--host", "--port", "-m", "--model", "-md", "--model-draft", "--preset"}
 
 // validateInstance checks what the store can check alone: the ID, the
-// fork, the extra arguments and the environment lines. Ports and GPUs
+// fork, the set or router model (not whether the router model exists),
+// the preset, the extra arguments and the environment lines. Ports and GPUs
 // depend on the host and are checked by the caller.
 func validateInstance(inst Instance) error {
 	if !instanceIDPattern.MatchString(inst.ID) {
@@ -184,12 +185,30 @@ func validateInstance(inst Instance) error {
 	if !ok {
 		return fmt.Errorf("unknown fork %q", inst.ForkID)
 	}
-	set, ok := f.Set(inst.SetID)
-	if !ok {
-		return fmt.Errorf("unknown model set %q for %s", inst.SetID, f.Name)
-	}
-	if err := checkPreset(set, inst); err != nil {
-		return err
+	return validateInstanceOf(f, inst)
+}
+
+// validateInstanceOf is validateInstance's check of an instance against
+// its fork f.
+func validateInstanceOf(f Fork, inst Instance) error {
+	switch {
+	case inst.SetID != "" && inst.ModelID != "", inst.SetID == "" && inst.ModelID == "":
+		return errors.New("choose a model set or a chat model")
+	case inst.ModelID != "":
+		if !f.AnyModel {
+			return fmt.Errorf("%s runs only its own model sets", f.Name)
+		}
+		if inst.Preset != "" || inst.Headless {
+			return errors.New("card presets are for model sets only")
+		}
+	default:
+		set, ok := f.Set(inst.SetID)
+		if !ok {
+			return fmt.Errorf("unknown model set %q for %s", inst.SetID, f.Name)
+		}
+		if err := checkPreset(set, inst); err != nil {
+			return err
+		}
 	}
 	if err := checkGPUs(f, inst.GPUs()); err != nil {
 		return err

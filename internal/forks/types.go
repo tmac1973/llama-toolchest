@@ -30,7 +30,12 @@ type Fork struct {
 	MaxGPUs int
 	// Sets are the model sets the fork is made for, in the order the UI
 	// lists them. Every fork has at least one.
-	Sets    []SetSpec
+	Sets []SetSpec
+	// AnyModel reports whether the fork also runs a chat model downloaded
+	// for the router, and AnyModelArgs are its fixed options for one.
+	// Only the model's files come from the router; none of its settings.
+	AnyModel     bool
+	AnyModelArgs []string
 	License string
 	// Notes is one or two sentences on what the fork is for, shown as a
 	// tooltip.
@@ -178,8 +183,10 @@ type Instance struct {
 	// ID is the instance's name and the model name clients send.
 	ID     string `json:"id"`
 	ForkID string `json:"fork_id"`
-	// SetID is the curated set the instance runs.
-	SetID string `json:"set_id,omitempty"`
+	// SetID is the curated set the instance runs, or ModelID the router
+	// model (its registry ID); exactly one of the two is set.
+	SetID   string `json:"set_id,omitempty"`
+	ModelID string `json:"model_id,omitempty"`
 	// Preset is the set's card preset the instance runs with ("" for
 	// none), and Headless picks its variant for a GPU with no display.
 	Preset   string `json:"preset,omitempty"`

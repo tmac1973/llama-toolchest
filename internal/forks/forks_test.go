@@ -467,3 +467,29 @@ func TestCheckPresetAndArgs(t *testing.T) {
 		t.Errorf("no preset chosen, but --preset given: %q", got)
 	}
 }
+
+// An instance runs a set or a router model, never both or neither; a
+// router model only on a fork that allows one, and with no preset.
+func TestInstanceSetOrModel(t *testing.T) {
+	f, _ := Find("avalon")
+	any := f
+	any.AnyModel = true
+	for name, c := range map[string]struct {
+		f    Fork
+		inst Instance
+		ok   bool
+	}{
+		"set":                {f, Instance{ID: "x", SetID: "iq3ks"}, true},
+		"neither":            {f, Instance{ID: "x"}, false},
+		"both":               {any, Instance{ID: "x", SetID: "iq3ks", ModelID: "m"}, false},
+		"model, not allowed": {f, Instance{ID: "x", ModelID: "m"}, false},
+		"model":              {any, Instance{ID: "x", ModelID: "m"}, true},
+		"model with preset":  {any, Instance{ID: "x", ModelID: "m", Preset: "16dense"}, false},
+		"model, headless":    {any, Instance{ID: "x", ModelID: "m", Headless: true}, false},
+	} {
+		err := validateInstanceOf(c.f, c.inst)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

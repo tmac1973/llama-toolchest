@@ -87,9 +87,10 @@
         {{- end}}
     </div>
     {{- end}}
-    <label title="The model the instance runs. Download a model set on the Models page, under Fork model sets.">Model
+    <label title="The model the instance runs: a model set of the fork (download it on the Models page, under Fork model sets), or for some forks a chat model downloaded for the router.">Model
         <select name="set" id="fork-form-set" onchange="forkSetChanged()">
-            {{- range .Forks}}{{$fork := .ID}}{{range .Sets}}<option value="{{.ID}}" data-fork="{{$fork}}" data-ready="{{.Ready}}"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq .ID $.Inst.SetID)}} selected{{end}}{{with .Notes}} title="{{.}}"{{end}}>{{.Name}}{{if .Ready}} (downloaded){{else}} (not downloaded){{end}}</option>{{end}}{{end}}
+            {{- range .Forks}}{{$fork := .ID}}{{range .Sets}}<option value="{{.ID}}" data-fork="{{$fork}}" data-ready="{{.Ready}}"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq .ID $.Inst.SetID)}} selected{{end}}{{with .Notes}} title="{{.}}"{{end}}>{{.Name}}{{if .Ready}} (downloaded){{else}} (not downloaded){{end}}</option>{{end}}
+            {{- if .AnyModel}}{{range $.ChatModels}}<option value="model:{{.}}" data-fork="{{$fork}}" data-ready="true" data-chat="true"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq . $.Inst.ModelID)}} selected{{end}} title="A chat model downloaded for the router. The fork runs its file with the fork's own options, not the router's settings.">Chat model: {{.}}</option>{{end}}{{end}}{{end}}
         </select>
     </label>
     <div id="fork-preset-field"{{if .Editing}} data-keep="true" data-preset="{{.Inst.Preset}}" data-headless="{{.Inst.Headless}}"{{end}}></div>

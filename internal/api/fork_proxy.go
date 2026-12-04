@@ -96,9 +96,19 @@ func (s *Server) serveFork(w http.ResponseWriter, r *http.Request, inst forks.In
 		s.forkUse.note(inst.ID)
 	}
 	if strings.HasSuffix(r.URL.Path, "/chat/completions") {
-		if _, set, ok := findForkSet(inst.ForkID, inst.SetID); ok {
-			body = addSamplingDefaults(body, set.SamplingDefaults)
+		switch {
+		case inst.ModelID != "":
+			// A router model has its router sampling defaults, as the
+			// router would add them.
+			if cfg, err := s.registry.GetConfig(inst.ModelID); err == nil {
+				body = samplingDefaultsFor(cfg, body)
+			}
 			x.request(target, body)
+		default:
+			if _, set, ok := findForkSet(inst.ForkID, inst.SetID); ok {
+				body = addSamplingDefaults(body, set.SamplingDefaults)
+				x.request(target, body)
+			}
 		}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))

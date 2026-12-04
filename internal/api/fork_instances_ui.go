@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -94,7 +95,11 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 				row.BuildLabel = b.ID
 			}
 		}
-		if set, err := store.ModelSet(inst.ForkID, inst.SetID); err == nil {
+		if inst.ModelID != "" {
+			row.SetName = inst.ModelID + " (chat model)"
+			_, err := s.forkRouterModel(inst.ModelID)
+			row.SetReady = err == nil
+		} else if set, err := store.ModelSet(inst.ForkID, inst.SetID); err == nil {
 			row.SetReady = set.Complete
 		}
 		if inst.ID == defaultID {
@@ -111,6 +116,9 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 // forkFormData feeds the fork_instance_form partial.
 type forkFormData struct {
 	Forks []forkChoice
+	// ChatModels are the router's downloaded chat models, for forks that
+	// run any model, sorted by ID.
+	ChatModels []string
 	GPUs  []genGPUChoice
 	// PortStart and PortEnd are the shared generation port range.
 	PortStart, PortEnd int
@@ -158,6 +166,12 @@ func (s *Server) forkFormChoices(store *forks.Store) forkFormData {
 	for _, g := range s.monitor.Current().GPU {
 		data.GPUs = append(data.GPUs, genGPUChoice{Index: g.Index, Name: g.Name, Link: g.PCIe})
 	}
+	for _, m := range s.registry.ListServing() {
+		if m.Kind() == models.KindChat {
+			data.ChatModels = append(data.ChatModels, m.ID)
+		}
+	}
+	slices.Sort(data.ChatModels)
 	vendor := s.monitor.GPUVendor()
 	for _, f := range curatedForks() {
 		c := forkChoice{Fork: f}

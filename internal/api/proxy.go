@@ -581,6 +581,13 @@ func (s *Server) injectSamplingDefaults(body []byte) []byte {
 	// Clients name a model by its registry ID, public name (what
 	// /v1/models lists) or an alias; all three find its config.
 	_, cfg := s.modelFromBody(body)
+	return samplingDefaultsFor(cfg, body)
+}
+
+// samplingDefaultsFor merges a model config's sampling defaults into a
+// request body for any parameters the client didn't specify. A nil
+// config leaves the body as it is.
+func samplingDefaultsFor(cfg *models.ModelConfig, body []byte) []byte {
 	if cfg == nil {
 		return body
 	}

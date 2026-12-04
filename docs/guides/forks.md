@@ -29,6 +29,16 @@ Some forks have *card presets*: one set of launch options for each card size. A 
 - You can choose another preset, or **None** to use the fork's own defaults. The dialog warns when the GPU is smaller than the preset's card size. You can still use it.
 - *Extra arguments* come after the preset, so an option there changes the preset's value. `--preset` itself cannot be an extra argument.
 
+## Run a downloaded chat model { #any-model }
+
+Some forks also run ordinary GGUF files. For those forks, the *Model* list in the instance dialog also shows the chat models you downloaded for the router, as *Chat model: name*.
+
+- The instance runs the model's file, and its vision projector when the router uses one. The router keeps the model too, under its own name. The fork instance serves it under the instance name.
+- The router's settings for the model do not apply: context size, KV cache, draft model and the other launch options are written for upstream llama.cpp. The fork starts the model with its own base options, and you add more in *Extra arguments*.
+- Requests get the model's sampling defaults, as they do from the router.
+- Card presets are only for the fork's own model sets.
+- While a fork instance uses a model, you can't delete that model on the Models page. Change or delete the instance first.
+
 ## Avalon on two GPUs { #two-gpus }
 
 Avalon can run Qwen3.8-Flash-Next on two GPUs. Choose a *Second GPU* in the instance dialog. The Second GPU field shows only when the machine has two or more GPUs. Avalon then runs the model as a two-stage pipeline:
