@@ -9,6 +9,12 @@
             title="Scan the models directory for GGUF files not yet in the registry">
         Scan for Models
     </button>
+    <button type="button" class="outline secondary"
+            style="margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem;"
+            onclick="modelUpload.open()"
+            title="Send GGUF files from this computer to the models folder">
+        Upload Model
+    </button>
 </div>
 
 <div id="gpu-map"
@@ -137,6 +143,69 @@
         </footer>
     </article>
 </dialog>
+{{/* Upload model (#816). web/static/model-upload.js runs it. */}}
+<style>
+    #model-upload-dialog .mu-drop { border: 1px dashed var(--pico-muted-border-color); border-radius: var(--pico-border-radius);
+        padding: 1rem; text-align: center; margin-bottom: 1rem; color: var(--pico-muted-color); }
+    #model-upload-dialog .mu-drop.mu-over { border-color: var(--pico-primary); }
+    #model-upload-dialog .mu-drop.mu-disabled { opacity: 0.6; }
+    #model-upload-dialog .mu-drop button, #model-upload-dialog .mu-small { margin: 0.25rem; padding: 0.2rem 0.6rem; font-size: 0.8rem; width: auto; }
+    #model-upload-dialog table { font-size: 0.85rem; margin-bottom: 0.5rem; }
+    #model-upload-dialog .mu-bad, #model-upload-dialog .mu-message[data-kind="error"] { color: var(--pico-del-color); }
+    #model-upload-dialog .mu-message[data-kind="ok"] { color: var(--pico-ins-color); }
+    #model-upload-dialog small { display: block; color: var(--pico-muted-color); }
+    #model-upload-dialog .mu-partials ul { font-size: 0.85rem; }
+</style>
+<dialog id="model-upload-dialog" style="max-width: 820px; width: 95vw;">
+    <article>
+        <header>Upload model</header>
+        <div class="mu-drop"
+             ondragover="event.preventDefault(); this.classList.add('mu-over');"
+             ondragleave="this.classList.remove('mu-over');"
+             ondrop="modelUpload.drop(event)">
+            <div>Drop GGUF files or one model folder here, or choose them.</div>
+            <button type="button" class="outline secondary" onclick="this.parentElement.querySelector('.mu-pick-files').click()"
+                    title="Choose one or more .gguf files">Choose files</button>
+            <button type="button" class="outline secondary" onclick="this.parentElement.querySelector('.mu-pick-folder').click()"
+                    title="Choose a folder. Only its .gguf files are sent">Choose folder</button>
+            <input class="mu-pick-files" type="file" accept=".gguf" multiple hidden onchange="modelUpload.pickFiles(this)">
+            <input class="mu-pick-folder" type="file" webkitdirectory hidden onchange="modelUpload.pickFiles(this)">
+        </div>
+        <label>Model folder
+            <input class="mu-folder mono" type="text" placeholder="publisher--Model-Name-GGUF" autocomplete="off"
+                   oninput="modelUpload.folderChanged()">
+        </label>
+        <small>One folder per model, named after its repository with <code>--</code> in place of <code>/</code>. <a href="{{docsURL "guides/custom-models#folder-layout"}}" target="_blank" rel="noopener">How to name it</a></small>
+        <div class="mu-files" hidden>
+            <small class="mu-model-id"></small>
+            <table>
+                <thead><tr><th>File</th><th>Type</th><th style="text-align:right">Size</th><th></th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <small class="mu-ignored" hidden></small>
+            <small class="mu-summary"></small>
+        </div>
+        <div class="mu-progress-box" hidden>
+            <progress class="mu-progress" value="0" max="1"></progress>
+            <small class="mu-progress-text"></small>
+            <small>Keep this page open until the upload is done.</small>
+        </div>
+        <p class="mu-message" role="alert" hidden></p>
+        <div class="mu-partials" hidden>
+            <small>Unfinished uploads. To continue one, choose the same files again.</small>
+            <ul></ul>
+        </div>
+        <footer>
+            <div role="group">
+                <button type="button" class="secondary mu-close" onclick="modelUpload.close()">Close</button>
+                <button type="button" class="secondary mu-stop" hidden onclick="modelUpload.stop()"
+                        title="Stop the upload. The data sent so far is kept">Stop</button>
+                <button type="button" class="mu-start" disabled onclick="modelUpload.start()">Upload</button>
+            </div>
+        </footer>
+    </article>
+</dialog>
+<script src="/static/model-upload.js"></script>
 <script>
 (function() {
     // --- VRAM estimate update from config save ---

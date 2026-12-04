@@ -305,12 +305,19 @@ func (s *Server) downloadPreset(w http.ResponseWriter, r *http.Request, curated 
 	respondJSON(w, map[string]string{"download_id": downloadID})
 }
 
-func (s *Server) handleScanModels(w http.ResponseWriter, r *http.Request) {
+// scanModels adds GGUF files on disk that are not in the registry yet,
+// and sets up what new models need. It returns how many it added.
+func (s *Server) scanModels() int {
 	found := s.registry.ScanModels()
 	if found > 0 {
 		go s.backfillPresets()
 		s.placeEmbeddingModels()
 	}
+	return found
+}
+
+func (s *Server) handleScanModels(w http.ResponseWriter, r *http.Request) {
+	found := s.scanModels()
 
 	if isHTMX(r) {
 		// Re-render the model list with any newly discovered models
