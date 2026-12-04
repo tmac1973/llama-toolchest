@@ -685,6 +685,14 @@ func TestPlanFitKeepOnGPU(t *testing.T) {
 			t.Error("the note does not say how to allow system memory")
 		}
 	})
+	t.Run("other programs' note offers only more context", func(t *testing.T) {
+		hw := keepOnGPU(oneGPU(24 * 1024))
+		hw.GPUs[0].OtherUsedMiB = 2048
+		r := PlanFit(dense8B, defaultBase(), hw, ContextMedium)
+		if notesMention(r, "", "system memory") || !notesMention(r, "", "more context may fit") {
+			t.Errorf("notes: %+v", r.Notes)
+		}
+	})
 	t.Run("a model that fits is unchanged", func(t *testing.T) {
 		hw := oneGPU(24 * 1024)
 		a := PlanFit(dense8B, defaultBase(), hw, ContextMedium)
