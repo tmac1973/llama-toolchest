@@ -33,6 +33,7 @@ nav = [
     { "Autoconfigure and Autotune" = "guides/autoconfigure.md" },
     { "Model config" = "guides/model-config.md" },
     { "Download Models" = "guides/download-models.md" },
+    { "Add your own models" = "guides/custom-models.md" },
     { "Benchmarks" = "guides/benchmarks.md" },
     { "Image, video and music" = "guides/generation.md" },
     { "llama.cpp forks" = "guides/forks.md" },

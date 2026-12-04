@@ -2,6 +2,10 @@
 
 Downloaded GGUFs, grouped by publisher and base model.
 
+## Scan for Models { #scan-for-models }
+
+Adds GGUF files that you copied into the models folder yourself. The scan also runs when toolchest starts. See [Add your own models](custom-models.md) for where to put the files and how to name the folders.
+
 ## Filter, Collapse / Expand All { #filter-collapse-expand-all }
 
 Search by org, name, quant or architecture.
