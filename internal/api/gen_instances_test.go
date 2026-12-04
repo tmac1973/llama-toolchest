@@ -16,6 +16,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
 
 // instanceServer returns a test server with generation on, one complete sd
@@ -175,6 +176,53 @@ func TestGenEditInstanceClearsMeasurement(t *testing.T) {
 	}
 	if o := s.genMeasure.get("m"); o.Err != "" {
 		t.Errorf("after edit the last measurement's error is still shown: %q", o.Err)
+	}
+}
+
+// A move to a GPU of the same model keeps the measurement; any other
+// move, or one between GPUs the monitor does not list, clears it.
+func TestSameGPUModel(t *testing.T) {
+	a4000 := monitor.GPUInfo{Name: "NVIDIA RTX A4000", VRAMTotalMiB: 16376}
+	r9700 := monitor.GPUInfo{Name: "AMD Radeon AI PRO R9700", VRAMTotalMiB: 32624, Arch: "gfx1201"}
+	r9700b := r9700
+	r9700b.Index = 1
+	igpu := monitor.GPUInfo{Name: "AMD Radeon AI PRO R9700", VRAMTotalMiB: 32624, Arch: "gfx1201", IsIGPU: true}
+	smaller := a4000
+	smaller.VRAMTotalMiB = 8192
+	cases := []struct {
+		name string
+		gpus []monitor.GPUInfo
+		a, b int
+		want bool
+	}{
+		{"same model", []monitor.GPUInfo{r9700, r9700b}, 0, 1, true},
+		{"other model", []monitor.GPUInfo{r9700, a4000}, 0, 1, false},
+		{"same name, other VRAM", []monitor.GPUInfo{a4000, smaller}, 0, 1, false},
+		{"integrated and discrete", []monitor.GPUInfo{r9700, igpu}, 0, 1, false},
+		{"GPU not listed", []monitor.GPUInfo{r9700}, 0, 1, false},
+		{"no GPUs listed", nil, 0, 1, false},
+		{"no names", []monitor.GPUInfo{{VRAMTotalMiB: 1}, {VRAMTotalMiB: 1}}, 0, 1, false},
+	}
+	for _, c := range cases {
+		if got := sameGPUModel(c.gpus, c.a, c.b); got != c.want {
+			t.Errorf("%s: sameGPUModel = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Without GPU details to compare, a GPU move clears the measurement.
+func TestGenEditInstanceGPUMoveWithoutDetailsClears(t *testing.T) {
+	s := instanceServer(t) // its monitor is never polled: no GPUs
+	if err := s.gen.AddInstance(generation.Instance{ID: "m", Name: "m", ModelSetID: "ming-image", Port: 8081, Enabled: true, ReservedMiB: 20000, MeasuredPeakMiB: 18000}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.handleGenEditInstance(rec, instanceReq("PUT", "/", "m", "", url.Values{"model_set": {"ming-image"}, "gpu": {"1"}}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", rec.Code, rec.Body.String())
+	}
+	if inst, _ := s.gen.Instance("m"); inst.GPU != 1 || inst.MeasuredPeakMiB != 0 || inst.ReservedMiB != 0 {
+		t.Errorf("after move: %+v, want GPU 1 and the measurement cleared", inst)
 	}
 }
 

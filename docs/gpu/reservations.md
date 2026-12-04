@@ -60,7 +60,7 @@ If you have the VRAM to spare, open an instance's *Edit* dialog and set *Text mo
 
 ## Measure again { #remeasure }
 
-An instance measured before its set settings or files changed shows *Measured with other files or settings*. Measure it again: it can need more or less memory now. Changes made with *Edit*, other than auto-start, clear the reservation.
+An instance measured before its set settings or files changed shows *Measured with other files or settings*. Measure it again: it can need more or less memory now. Changes made with *Edit*, other than auto-start, clear the reservation. Moving an instance to another GPU of the same model is the exception: the cards have the same name, memory and architecture, so the instance needs the same memory there, and it keeps its measurement. A move to a different card clears it.
 
 ## Related { #related }
 
