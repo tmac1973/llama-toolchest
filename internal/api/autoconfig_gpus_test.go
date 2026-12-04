@@ -138,3 +138,18 @@ func TestAutoconfigDialogOffersTheWholeGPUs(t *testing.T) {
 		}
 	}
 }
+
+// The dialog always offers to keep the whole model on the GPU, unchecked:
+// the planner moves experts to system memory before it reduces context
+// unless the user asks otherwise.
+func TestAutoconfigDialogOffersKeepOnGPU(t *testing.T) {
+	s := newHelperServer(t)
+	hw := threeCards()
+	s.testHardware = &hw
+	out := s.doAutoconfig(t, "GET", "/api/models/"+profTestID+"/autoconfig", nil)
+	for _, want := range []string{`name="keep_on_gpu" value="1">`, "Keep the whole model on the GPU"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dialog missing %q", want)
+		}
+	}
+}

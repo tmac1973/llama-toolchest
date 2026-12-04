@@ -631,3 +631,66 @@ func TestPlanFitGrowsIntoTheRoomBetweenSteps(t *testing.T) {
 	}
 	assertOneNotePerChange(t, defaultBase(), r)
 }
+
+// keepOnGPU is hw with Autoconfigure's "Keep the whole model on the GPU".
+func keepOnGPU(hw Hardware) Hardware {
+	hw.KeepOnGPU = true
+	return hw
+}
+
+// With KeepOnGPU the planner reduces the context rather than keep any of
+// the model in system memory: a MoE model that would get cpu_moe at its full context
+// gets a smaller context with every expert on the GPU, and a dense model
+// that only fits partly offloaded does not fit at all.
+func TestPlanFitKeepOnGPU(t *testing.T) {
+	t.Run("MoE reduces context instead of moving experts", func(t *testing.T) {
+		hw := oneGPU(22 * 1024)
+		if r := PlanFit(moe30B, defaultBase(), hw, ContextMax); r.Config.CPUMoE == 0 {
+			t.Fatalf("test setup: without KeepOnGPU the plan should move experts: %+v", r.Config)
+		}
+		base := defaultBase()
+		r := PlanFit(moe30B, base, keepOnGPU(hw), ContextMax)
+		c := r.Config
+		if !r.Fits || c.CPUMoE != 0 || c.GPULayers != 999 || c.ContextSize >= moe30B.ContextLength {
+			t.Errorf("want everything on the GPU at a reduced context: fits %v, %+v", r.Fits, c)
+		}
+		if r.CPURAMGiB > 0.05 {
+			t.Errorf("%.1f GiB in system memory", r.CPURAMGiB)
+		}
+		if c.Threads != base.Threads {
+			t.Errorf("threads changed to %d with nothing on the CPU", c.Threads)
+		}
+		if !notesMention(r, "context_size", "whole model on the GPU") {
+			t.Error("the context note does not say it was reduced for the user's choice")
+		}
+		assertOneNotePerChange(t, base, r)
+	})
+	t.Run("expert offload in the base is removed", func(t *testing.T) {
+		base := defaultBase()
+		base.CPUMoE = 4
+		r := PlanFit(moe30B, base, keepOnGPU(oneGPU(24*1024)), ContextShort)
+		if !r.Fits || r.Config.CPUMoE != 0 {
+			t.Errorf("want cpu_moe 0: %+v", r.Config)
+		}
+	})
+	t.Run("dense model that needs CPU layers does not fit", func(t *testing.T) {
+		r := PlanFit(dense70B, defaultBase(), keepOnGPU(oneGPU(8*1024)), ContextMedium)
+		if r.Fits {
+			t.Errorf("a 40 GiB model fits on 8 GiB with everything on the GPU: %+v", r.Config)
+		}
+		if r.Config.GPULayers > 0 && r.Config.GPULayers < dense70B.NLayers {
+			t.Errorf("partial offload planned: %d layers", r.Config.GPULayers)
+		}
+		if !notesMention(r, "", "Keep the whole model on the GPU") {
+			t.Error("the note does not say how to allow system memory")
+		}
+	})
+	t.Run("a model that fits is unchanged", func(t *testing.T) {
+		hw := oneGPU(24 * 1024)
+		a := PlanFit(dense8B, defaultBase(), hw, ContextMedium)
+		b := PlanFit(dense8B, defaultBase(), keepOnGPU(hw), ContextMedium)
+		if !reflect.DeepEqual(a.Config, b.Config) {
+			t.Errorf("plans differ:\n%+v\n%+v", a.Config, b.Config)
+		}
+	})
+}

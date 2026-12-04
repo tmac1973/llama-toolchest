@@ -31,6 +31,12 @@
             {{end}}
         </fieldset>
         {{end}}
+        <fieldset>
+            <label class="autoconfig-option" title="Without this, Autoconfigure keeps some expert weights or layers in system memory before it reduces the context. With it, the context is reduced instead. Use it for a tensor split, which waits on the CPU part in every layer.">
+                <input type="checkbox" name="keep_on_gpu" value="1">
+                <span>Keep the whole model on the GPU<small>Gives less context when the model does not fit, but no part of it runs on the CPU.</small></span>
+            </label>
+        </fieldset>
         {{if .EvictableGiB}}
         <fieldset>
             <label class="autoconfig-option" title="Without this, Autoconfigure fits the model beside the {{printf "%.1f" .EvictableGiB}} GiB reserved for image, video and music models, and GPUs with those models on them get fewer layers. With it, the model is planned on the whole GPUs with its layers split evenly, and loading it stops those models (auto-evict). Each starts again for its next job. Models set to keep running are never stopped and still count.">
@@ -124,7 +130,7 @@
         Estimated <strong>{{printf "%.1f" .EstimateGiB}} GiB</strong> of {{printf "%.1f" .BudgetGiB}} GiB of GPU memory{{if gt .CPURAMGiB 0.05}}, and {{printf "%.1f" .CPURAMGiB}} GiB in system memory{{end}}.
     </p>
     {{end}}
-    {{if not .Fits}}<p role="alert"><mark>&#9888; This model does not fit on this machine even with the settings below. Choose a smaller quantization of it.</mark></p>{{end}}
+    {{if not .Fits}}{{if .KeepOnGPU}}<p role="alert"><mark>&#9888; This model does not fit on the GPU even at the smallest context. Choose a smaller quantization of it, or run Autoconfigure again without "Keep the whole model on the GPU".</mark></p>{{else}}<p role="alert"><mark>&#9888; This model does not fit on this machine even with the settings below. Choose a smaller quantization of it.</mark></p>{{end}}{{end}}
     {{if .Check}}
     <p title="{{.CheckHelp}}" style="cursor:help;"{{if not .CheckOK}} role="alert"{{end}}>
         {{if .CheckOK}}&#10003; {{.Check}}{{else}}<mark>&#9888; {{.Check}}</mark>{{end}}
