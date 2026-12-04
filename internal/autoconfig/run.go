@@ -60,6 +60,9 @@ type Result struct {
 	Suggestions []DraftSuggestion
 	// Check is what the test load of the proposal found.
 	Check Verification
+	// KeepOnGPU says the plan was made with no part of the model on the
+	// CPU, as the user asked (models.Hardware.KeepOnGPU).
+	KeepOnGPU bool
 }
 
 // unusableDraftFile returns the file name of cfg's draft file when it is
@@ -153,7 +156,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 	progress("Checking what fits on your GPU")
 	fit := models.PlanFit(m, fitBase, d.Hardware, class)
 	fit.Config.SpecType = start.SpecType
-	res := &Result{ModelID: id, Class: class, Base: base, Proposed: fit.Config, Fit: fit}
+	res := &Result{ModelID: id, Class: class, Base: base, Proposed: fit.Config, Fit: fit, KeepOnGPU: d.Hardware.KeepOnGPU}
 	notes := map[string][]models.ProfileNote{} // by field; "" for general notes
 	var order []string
 	addNote := func(n models.ProfileNote) {

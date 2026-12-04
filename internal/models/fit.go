@@ -118,6 +118,13 @@ type Hardware struct {
 	// Build is the llama.cpp build the plan is for. It decides which
 	// options a plan may use; the zero value is current llama.cpp.
 	Build Target
+	// KeepOnGPU says the user wants no part of the model on the CPU
+	// (Autoconfigure's "Keep the whole model on the GPU"). The plan then
+	// reduces the context instead of keeping expert weights in system
+	// memory (--n-cpu-moe) or running layers on the CPU. Experts on the
+	// CPU cost a lot with a tensor split, which waits on them in every
+	// layer.
+	KeepOnGPU bool
 }
 
 // OnlyGPUs is hw with every card but those in keep marked LeftOut, so a
@@ -229,6 +236,9 @@ func ramMarginGiB(totalGiB float64) float64 {
 //     c. MoE only: the fewest expert layers in system memory that fits
 //  2. dense only, when nothing above fits: the most GPU layers that fit,
 //     at the requested context first
+//
+// With hw.KeepOnGPU, steps 1c and 2 are skipped: the context is reduced
+// instead, and a model that does not fit at 4096 does not fit.
 //
 // With auto-evict on (GPUSpec.EvictableMiB), the plan beside the
 // generation reservations is kept when it is as good as one on the whole
@@ -506,7 +516,7 @@ func planFit(m *Model, base ModelConfig, hw Hardware, class ContextClass) FitRes
 		// faster than anything they gain, and in the loop core they
 		// save nothing (loopCPUExpertBytes). PlanFit tries the plain
 		// split when the layout fits at no context.
-		if m.ExpertCount > 0 && m.ExpertLayers > 0 && !LoopLayoutApplies(m, &cfg, len(hw.GPUs)) {
+		if !hw.KeepOnGPU && m.ExpertCount > 0 && m.ExpertLayers > 0 && !LoopLayoutApplies(m, &cfg, len(hw.GPUs)) {
 			// The smallest number that fits: each layer moved costs speed.
 			for n := m.ExpertLayerFirst + 1; n <= m.ExpertLayerFirst+m.ExpertLayers; n++ {
 				if try(c, "q8_0", 999, n) {
@@ -520,8 +530,8 @@ func planFit(m *Model, base ModelConfig, hw Hardware, class ContextClass) FitRes
 	// the CPU, which is slow, so only as a last resort — at the requested
 	// context, since reducing it no longer avoids the slowdown. The
 	// largest number of layers that fits. Zero is left out: the estimate
-	// reads it as "not set" (see CPUWeightBytes).
-	if m.ExpertCount == 0 && m.NLayers > 1 {
+	// reads it as "not set" (see CPUWeightBytes). Not with KeepOnGPU.
+	if !hw.KeepOnGPU && m.ExpertCount == 0 && m.NLayers > 1 {
 		for i, c := range contexts {
 			for n := m.NLayers - 1; n >= 1; n-- {
 				if try(c, "q8_0", n, 0) {
@@ -757,7 +767,10 @@ func finishFit(m *Model, base, cfg ModelConfig, b VRAMBreakdown, budget float64,
 	}
 
 	if cfg.ContextSize != base.ContextSize {
-		if cfg.ContextSize < requested {
+		if cfg.ContextSize < requested && hw.KeepOnGPU {
+			note("context_size", fmt.Sprintf("The requested %s tokens did not fit with the whole model on the GPU, as you chose; reduced to %s tokens, the largest that fits there.",
+				GroupDigits(requested), GroupDigits(cfg.ContextSize)))
+		} else if cfg.ContextSize < requested {
 			note("context_size", fmt.Sprintf("The requested %s tokens did not fit on this machine; reduced to %s tokens, the largest that fits.",
 				GroupDigits(requested), GroupDigits(cfg.ContextSize)))
 		} else {
@@ -858,7 +871,9 @@ func finishFit(m *Model, base, cfg ModelConfig, b VRAMBreakdown, budget float64,
 	if reserved := reservedGiB(hw); reserved > 0 {
 		note("", fmt.Sprintf("%.1f GiB of GPU memory is reserved for image and music backends. These settings leave it to them.", reserved))
 	}
-	if !fits {
+	if !fits && hw.KeepOnGPU {
+		note("", "This model does not fit on the GPU even at the smallest context. Choose a smaller quantization of it, or run Autoconfigure again without \"Keep the whole model on the GPU\" to put part of it in system memory.")
+	} else if !fits {
 		note("", "This model is too large for this machine even with the settings above. Choose a smaller quantization of it.")
 	}
 

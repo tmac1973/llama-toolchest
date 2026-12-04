@@ -349,7 +349,8 @@ func (s *Server) handleAutoconfigDialog(w http.ResponseWriter, r *http.Request) 
 // whole_gpus=1 to plan on the whole GPUs, for auto-evict to stop the
 // image and music backends in the way, and projector_in_ram=1 to keep the
 // vision projector in system memory, with projector_choice=1 when the
-// dialog asked).
+// dialog asked), and keep_on_gpu=1 to plan with no part of the model on
+// the CPU (models.Hardware.KeepOnGPU).
 func (s *Server) handleAutoconfigStart(w http.ResponseWriter, r *http.Request) {
 	id := s.registry.ResolveID(chi.URLParam(r, "id"))
 	if !parseForm(w, r) {
@@ -386,6 +387,7 @@ func (s *Server) handleAutoconfigStart(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("whole_gpus") == "1" {
 		hw, whole = models.WholeCards(hw)
 	}
+	hw.KeepOnGPU = r.FormValue("keep_on_gpu") == "1"
 
 	s.autoconf.mu.Lock()
 	if cur := s.autoconf.run; cur != nil && !cur.done {
@@ -693,10 +695,13 @@ type reviewRow struct {
 
 // autoconfigReviewData is what the autoconfig_review partial renders.
 type autoconfigReviewData struct {
-	ModelID     string
-	ModelName   string
-	Error       string
-	Fits        bool
+	ModelID   string
+	ModelName string
+	Error     string
+	Fits      bool
+	// KeepOnGPU: the run was asked to keep the whole model on the GPU,
+	// so a plan that does not fit says how to allow system memory.
+	KeepOnGPU   bool
 	EstimateGiB float64
 	BudgetGiB   float64
 	CPURAMGiB   float64
@@ -767,6 +772,7 @@ func (s *Server) autoconfigReviewData(id, name string, run autoconfigRun) autoco
 	}
 	res := run.result
 	d.Fits, d.EstimateGiB, d.BudgetGiB, d.CPURAMGiB = res.Fit.Fits, res.Fit.EstimateGiB, res.Fit.BudgetGiB, res.Fit.CPURAMGiB
+	d.KeepOnGPU = res.KeepOnGPU
 	d.Suggestions, d.Sources = res.Suggestions, res.CardSources
 	d.Check, d.CheckOK = checkSummary(res.Check)
 	d.CannotLoad = res.Check.Reserved || res.Check.OutOfMemory

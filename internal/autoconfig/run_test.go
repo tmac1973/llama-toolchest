@@ -643,3 +643,19 @@ func TestRunAppliesTheProjectorChoice(t *testing.T) {
 		}
 	}
 }
+
+// The result records that the plan was made with the whole model on the
+// GPU, so the review can say how to allow system memory when it does not
+// fit.
+func TestRunRecordsKeepOnGPU(t *testing.T) {
+	reg := runRegistry(t)
+	hw := gpu24()
+	hw.KeepOnGPU = true
+	res, err := Run(context.Background(), Deps{Registry: reg, Hardware: hw}, runModelID, models.ContextShort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.KeepOnGPU || res.Proposed.CPUMoE != 0 {
+		t.Errorf("KeepOnGPU = %v, cpu_moe = %d", res.KeepOnGPU, res.Proposed.CPUMoE)
+	}
+}
