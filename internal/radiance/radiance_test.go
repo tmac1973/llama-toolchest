@@ -242,15 +242,19 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
-// Every starter is a valid one-model instance on one GPU, notes its
+// Every starter is a valid one-model instance on as many GPUs as its tp, notes its
 // source, and keeps its file in the <Owner>--<repo> download folder.
 func TestStarters(t *testing.T) {
 	list := Starters()
-	if len(list) != 4 {
-		t.Fatalf("%d starters, want 4", len(list))
+	if len(list) != 5 {
+		t.Fatalf("%d starters, want 5", len(list))
 	}
 	for _, st := range list {
-		inst := Instance{ID: "x", GPUs: []int{0}, Image: "i", APIKey: "k", Models: []ModelEntry{st.Entry}}
+		gpus := make([]int, max(st.Entry.TP, 1))
+		for i := range gpus {
+			gpus[i] = i
+		}
+		inst := Instance{ID: "x", GPUs: gpus, Image: "i", APIKey: "k", Models: []ModelEntry{st.Entry}}
 		if err := validateInstance(inst); err != nil {
 			t.Errorf("%s: %v", st.ID, err)
 		}

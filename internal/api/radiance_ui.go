@@ -711,10 +711,30 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 		out = append(out, fmt.Sprintf("Radiance may not have enough host RAM: about %d GiB needed, %d GiB in this machine.",
 			(needMiB+1023)/1024, total/1024))
 	}
+	out = append(out, radianceImageTooOld(inst)...)
 	if len(inst.GPUs) > 1 && len(inst.Models) > 0 && !slices.ContainsFunc(inst.Models, func(m radiance.ModelEntry) bool { return m.TP > 1 }) {
 		out = append(out, "Each model uses only one of the GPUs. Set tp to use more.")
 	}
 	return append(out, s.radianceContextWarnings(inst)...)
+}
+
+// radianceImageTooOld notes each model whose starter needs a newer
+// Radiance release than the instance's image. Only a Hub image with a
+// version tag is checked: "latest" and local builds are not.
+func radianceImageTooOld(inst radiance.Instance) []string {
+	repo, tag := radianceSplitImage(inst.Image)
+	if repo != radianceRepo {
+		return nil
+	}
+	var out []string
+	for _, m := range inst.Models {
+		for _, st := range radiance.Starters() {
+			if st.MinImage != "" && m.File == st.Entry.File && newerRelease(tag, st.MinImage) {
+				out = append(out, fmt.Sprintf("%s needs Radiance %s or newer. This instance uses %s.", m.Name, st.MinImage, tag))
+			}
+		}
+	}
+	return out
 }
 
 // hostPoolMiB is the host-pool-mib value of a model entry's YAML; 0 when
