@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.71.0](https://github.com/tmac1973/llama-toolchest/compare/v2.70.1...v2.71.0) (2026-12-04)
+
+
+### Features
+
+* **models:** upload model files from the browser, and document adding your own models ([#815](https://github.com/tmac1973/llama-toolchest/issues/815)) ([11cb0af](https://github.com/tmac1973/llama-toolchest/commit/11cb0af81e0d226bd0f60358afaf9eb1ea894a4d))
+
+
+### Bug Fixes
+
+* **generation:** keep a gen instance's measurement when it moves to an identical GPU ([#819](https://github.com/tmac1973/llama-toolchest/issues/819)) ([e5b0e21](https://github.com/tmac1973/llama-toolchest/commit/e5b0e21749952ce16da0e811cc0f6bca79347477))
+* **vram:** measure the ROCm layer split and the fused sparse-attention indexer ([#820](https://github.com/tmac1973/llama-toolchest/issues/820)) ([916eebd](https://github.com/tmac1973/llama-toolchest/commit/916eebd82b7a8cd823b94abaaf9b46a830a5424d))
+* **vram:** put a hybrid's KV cache on its attention layers in the layer split ([#821](https://github.com/tmac1973/llama-toolchest/issues/821)) ([a6a2fb5](https://github.com/tmac1973/llama-toolchest/commit/a6a2fb53be8ce2fc9e51b5981223d07713819414))
+
 ## [2.70.1](https://github.com/tmac1973/llama-toolchest/compare/v2.70.0...v2.70.1) (2026-12-03)
 
 
