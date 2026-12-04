@@ -121,8 +121,12 @@ func compute2Whole() Hardware {
 
 // Asked for the loop core on one GPU, the plan keeps it there and fits
 // the context to the loop card: on compute2 96K ran, and the estimate
-// plans a little below that. The plain split fits 128K.
+// plans below that (64K with a 512 micro-batch, as Autoconfigure did
+// there). The plain split fits more. compute2 runs CUDA, so the test
+// uses CUDA's coefficients.
 func TestPlanFitWithTheLoopCoreOnOneGPU(t *testing.T) {
+	SetVRAMBackend("cuda")
+	defer SetVRAMBackend("")
 	m := inklingMini()
 	base := DefaultConfig()
 	base.LoopCoreOneGPU = true
@@ -130,8 +134,8 @@ func TestPlanFitWithTheLoopCoreOnOneGPU(t *testing.T) {
 	if !r.Fits || !r.Config.LoopCoreOneGPU {
 		t.Fatalf("plan %+v, want the loop core on one GPU", r.Config)
 	}
-	if c := r.Config.ContextSize; c < 81920 || c > 98304 {
-		t.Errorf("context %d, want between 80K and 96K", c)
+	if c := r.Config.ContextSize; c < 61440 || c > 98304 {
+		t.Errorf("context %d, want between 60K and 96K", c)
 	}
 	if r.Config.CPUMoE != 0 {
 		t.Errorf("experts of %d layers in system memory; they end the layout", r.Config.CPUMoE)

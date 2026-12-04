@@ -27,6 +27,12 @@ func denseModel(sizeGiB int64, layers int) *models.Model {
 }
 
 func TestPlanFileFit(t *testing.T) {
+	// The estimate reads the backend and the card size from globals that
+	// other tests (Autoconfigure) set; on a layer split the card size
+	// decides whether llama.cpp keeps its pipeline copies.
+	models.SetVRAMBackend("")
+	models.SetVRAMCardMiB(24 * 1024)
+	t.Cleanup(func() { models.SetVRAMCardMiB(0) })
 	moe := denseModel(18, 48)
 	moe.ExpertCount, moe.ExpertUsedCount, moe.ExpertLayers, moe.ExpertBytes = 128, 8, 48, 16<<30
 
@@ -42,7 +48,7 @@ func TestPlanFileFit(t *testing.T) {
 		{"dense model too large for the card", denseModel(40, 80), fitHardware(24), "partial", "Partly on CPU", "layers on the GPU"},
 		{"MoE model larger than the card", moe, fitHardware(16), "experts", "Experts in RAM · up to 64K", "128K: experts of 32 layers in system memory, 8-bit KV cache, only 64K fits"},
 		{"larger than the whole machine", denseModel(400, 120), fitHardware(24), "none", "Too large", "does not fit"},
-		{"two cards hold what one cannot", denseModel(30, 64), fitHardware(24, 24), "gpu", "Up to 72K", "32K: all on the GPU, full-precision KV cache"},
+		{"two cards hold what one cannot", denseModel(30, 64), fitHardware(24, 24), "gpu", "Up to 80K", "32K: all on the GPU, full-precision KV cache"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fit := planFileFit(tt.m, tt.hw)

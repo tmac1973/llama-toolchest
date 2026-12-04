@@ -251,7 +251,17 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 	// The loop core's CPU experts are in Compute, but all on the first
 	// card; see loopCPUExpertBytes.
 	loopExperts := BytesToGiB(loopCPUExpertBytes(m, cfg))
-	perCard := (b.Compute - loopExperts + b.Overhead + b.IndexerScratch) / float64(len(active))
+	// An MTP draft context runs on the card with the MTP layer, the
+	// last: Qwen4-35B-A3B split 18,23 over two R9700s held its 1.25 GiB
+	// of caches and 3.4 GiB of scratch all on the second card. Another
+	// drafter's caches are on the first.
+	shared := b.Compute - loopExperts + b.Overhead + b.IndexerScratch
+	draftFirst, draftLast := b.SpecKV, 0.0
+	if cfg.SpecType == "draft-mtp" && m.NextNLayers > 0 {
+		draftFirst, draftLast = 0, b.SpecKV+b.Draft
+		shared -= b.Draft
+	}
+	perCard := shared / float64(len(active))
 	for i, g := range active {
 		// gpuMiB is already each card's budget, after the GPU memory margin.
 		budgets = append(budgets, float64(gpuMiB[g])/1024)
@@ -259,10 +269,10 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 		if i == 0 {
 			// The first card also holds what is not per layer: draft
 			// model caches and auxiliary files such as the image reader.
-			f += b.SpecKV + b.Aux + loopExperts
+			f += draftFirst + b.Aux + loopExperts
 		}
 		if i == len(active)-1 {
-			f += outputGiB(m)
+			f += outputGiB(m) + draftLast
 		}
 		fixed = append(fixed, f)
 	}
