@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -44,8 +45,19 @@ func (s *Server) handleForkInstances(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, s.forkInstanceViews(store))
 		return
 	}
+	rows := s.forkRows(store)
+	// ?fork= keeps one fork's instances: each fork has its own tab.
+	if fork := r.URL.Query().Get("fork"); fork != "" {
+		var kept []forkRow
+		for _, row := range rows {
+			if row.ForkID == fork {
+				kept = append(kept, row)
+			}
+		}
+		rows = kept
+	}
 	respondHTML(w)
-	s.renderPartial(w, "fork_instances_table", s.forkRows(store))
+	s.renderPartial(w, "fork_instances_table", rows)
 }
 
 // forkInstanceFromForm reads an instance's fields from the form into
@@ -291,7 +303,14 @@ func (s *Server) handleForkAddInstance(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
-	s.forkInstancesChanged(w, r)
+	// The event names the fork, so the Server page can open its tab (a
+	// fork's first instance gives it one).
+	if isHTMX(r) {
+		if b, err := json.Marshal(map[string]any{"forkInstancesChanged": map[string]string{"fork": inst.ForkID}}); err == nil {
+			w.Header().Set("HX-Trigger", string(b))
+		}
+	}
+	s.handleForkInstances(w, r)
 }
 
 func (s *Server) handleForkEditInstance(w http.ResponseWriter, r *http.Request) {

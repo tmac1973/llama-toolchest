@@ -1,0 +1,26 @@
+{{/* The Server page's Endpoints tab: each endpoint and its model names,
+     read-only (endpointsView, endpoints_ui.go). Settings edits them. */}}
+{{define "endpoints_status"}}
+{{- if not .Rows}}
+<p><small>No endpoints. Add one in <a href="/settings#endpoints">Settings</a>.</small></p>
+{{- else}}
+<table role="grid" class="endpoints-status">
+    <thead>
+        <tr><th>Endpoint</th><th>Base URL</th><th>State</th><th title="The model names toolchest sends to this endpoint, and what the endpoint says about each one.">Model names</th></tr>
+    </thead>
+    <tbody>
+    {{- range .Rows}}
+        <tr>
+            <td><strong>{{.ID}}</strong></td>
+            <td><code>{{.BaseURL}}</code></td>
+            <td>{{if .Disabled}}off{{else if .Reachable}}<span title="The endpoint answered its /v1/models.">answers</span>{{else}}<span style="color:var(--pico-del-color);" title="{{.Problem}}">does not answer</span>{{end}}</td>
+            <td>{{- if .Disabled}}{{range $i, $m := .Models}}{{if $i}}, {{end}}<kbd>{{$m}}</kbd>{{end}}
+                {{- else}}{{range $i, $m := .States}}{{if $i}}<br>{{end}}<kbd>{{$m.Name}}</kbd> <small>{{if not $m.Listed}}not listed by the endpoint{{else if $m.State}}{{$m.State}}{{end}}</small>{{end}}{{end -}}
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- end}}
+<p><small>Toolchest does not start or stop these servers. Change them in <a href="/settings#endpoints">Settings</a>. <a href="{{docsURL "guides/endpoints"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+{{end}}

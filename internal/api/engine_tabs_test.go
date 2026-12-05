@@ -159,7 +159,7 @@ func TestDashboardEngineGroups(t *testing.T) {
 	if strings.Contains(out, `class="available-models-engine"`) {
 		t.Errorf("llama.cpp-only card has an engine heading:\n%s", out)
 	}
-	for _, want := range []string{`<div class="engine-row" data-engine="llama">`, `engine-dot running`, "Running 5m", "1 model",
+	for _, want := range []string{`<a class="engine-row" data-engine="llama" href="#llama"`, `engine-dot running`, "Running 5m", "1 model",
 		`<strong>3</strong> builds · <strong>22</strong> models`, "1 served", "The model name picks the engine."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("card lacks %q:\n%s", want, out)

@@ -122,4 +122,24 @@ docListeners['htmx:sseOpen'].forEach(f => { f({ target: panel }); f({ target: ot
 assert.strictEqual(panel.textContent, '');
 assert.strictEqual(other.textContent, 'keep');
 
+// setActive(false) closes the connection while the page does not show
+// the stream; setActive(true) opens a new one, unless the tab is hidden.
+setHidden(false);
+const t = new LiveStream('/api/service/logs');
+assert.strictEqual(live().length, 1);
+t.setActive(false);
+assert.strictEqual(live().length, 0);
+t.setActive(true);
+assert.strictEqual(live().length, 1);
+setHidden(true);
+t.setActive(true);
+assert.strictEqual(live().length, 0);
+setHidden(false);
+assert.strictEqual(live().length, 1);
+t.setActive(false);
+setHidden(true);
+setHidden(false);
+assert.strictEqual(live().length, 0, 'an inactive stream stays closed when the tab is shown again');
+t.close();
+
 console.log('ALL PASS');

@@ -956,6 +956,7 @@ func (s *Server) buildRouter() chi.Router {
 
 	// Dashboard API (outside /api group, htmx-only)
 	r.Get("/api/dashboard", s.handleDashboard)
+	r.Get("/api/engine-tabs", s.handleEngineTabs)
 
 	// API routes
 	r.Route("/api", func(r chi.Router) {
@@ -1132,6 +1133,7 @@ func (s *Server) buildRouter() chi.Router {
 		})
 		r.Route("/endpoints", func(r chi.Router) {
 			r.Get("/", s.handleEndpointsCard)
+			r.Get("/status", s.handleEndpointsStatus)
 			r.Post("/", s.handleEndpointSave)
 			r.Post("/read-models", s.handleEndpointReadModels)
 			r.Delete("/{id}", s.handleEndpointDelete)
@@ -1507,7 +1509,10 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		Eviction evictionView
 		// StoreNotices say why generation.json or forks.json is not saved.
 		StoreNotices []string
+		// TabBar is the engine tabs; each tab has a panel on the page.
+		TabBar engineTabBar
 	}{
+		TabBar:            s.engineTabBarData(),
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
 		RadianceOn:        s.radianceEnabled(),

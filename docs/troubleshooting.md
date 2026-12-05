@@ -28,7 +28,7 @@ None were found for this model. Try *↻ Refresh presets* later.
 
 A settings file under `<data>/config` (for example `models.json`, `builds.json`, `benchmarks.json`, `generation.json`, `forks.json`, `endpoints.json` or `radiance.json`) could not be read. The page that uses it shows a warning and stops saving to it, so nothing overwrites the file. What the file held is still shown and still runs when the file came from a newer version; when the file is damaged, that part starts empty. Changes are refused with the same warning. Fix the file, restore it from a backup, or upgrade llama-toolchest if a newer version wrote it. Then restart llama-toolchest.
 
-The generation and fork warnings show on the Server and Models pages, the endpoint warning on the External endpoints card in Settings, and the Radiance warning in the Radiance section of the Server page.
+The generation and fork warnings show on the Server and Models pages, the endpoint warning on the External endpoints card in Settings, and the Radiance warning on the Radiance tab of the Server page.
 
 llama.cpp: [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

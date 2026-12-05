@@ -32,6 +32,7 @@
         this._source = null;
         this._listeners = {};
         this._finished = false;
+        this._active = true;
         var self = this;
         this._onVisibility = function () { self._sync(); };
         document.addEventListener('visibilitychange', this._onVisibility);
@@ -45,10 +46,11 @@
     // other name is a named server event and needs its own listener.
     var builtIn = { open: true, message: true, error: true };
 
-    // _sync connects or disconnects to match the tab's visibility.
+    // _sync connects or disconnects to match the tab's visibility and
+    // setActive.
     LiveStream.prototype._sync = function () {
         if (this._finished) return;
-        if (document.hidden) {
+        if (document.hidden || !this._active) {
             this._disconnect();
             this.readyState = CONNECTING;
         } else if (!this._source) {
@@ -129,6 +131,14 @@
             var i = list.indexOf(fn);
             if (i >= 0) list.splice(i, 1);
         }
+    };
+
+    // setActive(false) closes the connection while the page does not show
+    // the stream (an engine tab that is not open); setActive(true) opens it
+    // again, and the server sends the recent lines again.
+    LiveStream.prototype.setActive = function (active) {
+        this._active = !!active;
+        this._sync();
     };
 
     LiveStream.prototype.close = function () {

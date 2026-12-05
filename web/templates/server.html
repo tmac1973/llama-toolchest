@@ -218,6 +218,51 @@
     #build-save-status { font-size: 0.75rem; color: var(--pico-muted-color); min-height: 1rem; }
     #build-save-status p { margin: 0; }
     .server-card .action-icon svg { display: block; }
+    /* Engine tabs: the tab list, then one panel per engine. The llama.cpp
+       panel fills the rest of the page so its log can, as before. */
+    .engine-tabs { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
+    .engine-tab-bar {
+        display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.25rem 0.75rem;
+        border-bottom: 1px solid var(--pico-muted-border-color);
+    }
+    .engine-tablist { display: flex; flex-wrap: wrap; gap: 0.15rem; align-items: flex-end; flex: 1; }
+    .engine-tablist [role="tab"] {
+        display: flex; align-items: center; gap: 0.4rem; width: auto; margin: 0 0 -1px;
+        padding: 0.35rem 0.7rem; font-size: 0.8rem; line-height: 1.3;
+        background: transparent; color: var(--pico-primary);
+        border: 1px solid transparent; border-bottom: none;
+        border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;
+    }
+    .engine-tablist [role="tab"][aria-selected="true"] {
+        background: var(--pico-card-background-color); color: var(--pico-contrast); font-weight: 600;
+        border-color: var(--pico-muted-border-color);
+        border-bottom: 1px solid var(--pico-card-background-color);
+    }
+    .engine-tablist [role="tab"]:focus { box-shadow: none; }
+    .engine-tablist [role="tab"]:focus-visible { outline: 2px solid var(--pico-primary); outline-offset: -2px; }
+    .engine-tab-count {
+        font-size: 0.65rem; font-weight: 400; padding: 0 0.35rem; border-radius: 0.6rem;
+        background: var(--pico-muted-border-color); color: var(--pico-muted-color);
+    }
+    .engine-tab-add { width: auto; margin: 0 0 0.3rem; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+    .engine-panel {
+        padding: 1rem; margin-bottom: 1rem;
+        background: var(--pico-card-background-color);
+        border: 1px solid var(--pico-muted-border-color); border-top: none;
+        border-radius: 0 0 var(--pico-border-radius) var(--pico-border-radius);
+    }
+    .engine-panel > article { margin-bottom: 0; }
+    .engine-panel-llama:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .llama-row {
+        display: grid; gap: 1rem; margin-bottom: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    }
+    .llama-row .server-card { margin: 0; }
+    .llama-notes p { color: var(--pico-muted-color); margin: 0.25rem 0 0; }
+    .engine-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+    .engine-panel-head small, .engine-panel-about small { color: var(--pico-muted-color); }
+    .engine-panel-head button { width: auto; margin: 0; padding: 0.15rem 0.6rem; font-size: 0.8rem; flex-shrink: 0; }
+    .engine-panel-about { margin-bottom: 0.75rem; }
     .live-perf header { margin-bottom: 0.3rem; font-size: 0.9rem; }
     .live-perf { margin-bottom: 0.5rem; padding-top: 0.75rem; padding-bottom: 0.75rem; }
     .live-perf table { margin: 0; }
@@ -229,71 +274,7 @@
     {{end}}
     <div class="server-top">
     {{template "store_notices" .StoreNotices}}
-        <div class="grid">
-            <article class="server-card">
-                <header>Server</header>
-                <div id="server-status-badge"
-                     hx-get="/api/service/status"
-                     hx-trigger="load, every 5s"
-                     hx-swap="innerHTML"></div>
-                <form id="server-settings-form"
-                      hx-put="/api/settings"
-                      hx-target="#build-save-status"
-                      hx-swap="innerHTML"
-                      hx-trigger="change delay:500ms">
-                    <div class="grid">
-                        <label>
-                            Build
-                            {{/* Builds compiled in a different container image are marked
-                                 and unselectable: starting one produces a loader error
-                                 that says nothing about the cause. See serverBuildChoices
-                                 for the three cases deliberately left selectable.
-
-                                 The marker is TEXT, not CSS. An <option> takes almost no
-                                 styling — the dropdown is drawn by the platform, and
-                                 text-decoration is ignored on every browser tried here, so
-                                 a struck-through style silently did nothing. The browser
-                                 does grey out a disabled option, so the text only has to
-                                 supply the reason. */}}
-                            <select name="active_build" {{with .PickerHint}}title="{{.}}"{{end}}>
-                                <option value="" {{if eq .ActiveBuild ""}}selected{{end}}>
-                                    Auto (newest ref){{if .AutoMismatch}} — picks a build that cannot run here{{end}}
-                                </option>
-                                {{range .BuildChoices}}
-                                <option value="{{.ID}}"
-                                        {{if eq .ID $.ActiveBuild}}selected{{end}}
-                                        {{if .Disabled}}disabled{{end}}
-                                        {{with .BuiltAgainstTitle}}title="{{.}}"{{end}}>
-                                    {{if .Mismatch}}&#9888; {{end}}{{.ID}} ({{.Profile}}){{with .PatchLabel}} · {{.}}{{end}}{{if .Mismatch}} — cannot run in this image{{end}}
-                                </option>
-                                {{end}}
-                            </select>
-                        </label>
-                    </div>
-                </form>
-                <p class="server-eviction"><small>Eviction: {{.Eviction.Label}} · Max loaded models: {{if .Eviction.ModelsMax}}{{.Eviction.ModelsMax}}{{else}}no limit{{end}} ·
-                    <a href="/settings#eviction">Change in Settings</a>{{if .Eviction.Restart}} ·
-                    <mark>Restart the server to apply.</mark>{{end}}</small></p>
-                <div id="build-save-status"></div>
-                <div id="server-action-error" class="server-action-error"></div>
-                <div role="group">
-                    <button type="button"
-                            hx-post="/api/service/start" data-error-label="Start failed"
-                            hx-swap="none"
-                            hx-on::after-request="onServerAction(event)">
-                        Start
-                    </button>
-                    <button type="button" class="secondary"
-                            hx-post="/api/service/stop" data-error-label="Stop failed"
-                            hx-swap="none"
-                            hx-on::after-request="onServerAction(event)">
-                        Stop
-                    </button>
-                    <button type="button" class="outline" onclick="restartServer(this)">
-                        Restart
-                    </button>
-                </div>
-            </article>
+        <div class="grid server-shared-row">
             <div id="dashboard-cards" style="display:contents;"
                  hx-get="/api/dashboard"
                  hx-trigger="load, every 5s"
@@ -314,83 +295,162 @@
         </article>
     </div>
 
-    <div class="log-section">
-        <div id="engine-notes" hx-get="/api/service/notes/strip"
-             hx-trigger="load, every 10s, engineNotesChanged from:body" hx-swap="innerHTML">
-            <div class="engine-notes" data-level="quiet" data-sig="loading">
-                <span class="engine-notes-text">Engine notes — loading…</span>
-            </div>
+    {{- /* One tab per engine (engine_tabs.go, web/static/engine-tabs.js).
+         Each panel's lists poll only while its tab is open, and load at
+         once when it opens (engine-tab-shown). */}}
+    <section class="engine-tabs" id="engine-tabs-root">
+        <div id="engine-tab-bar" class="engine-tab-bar"
+             hx-get="/api/engine-tabs" hx-trigger="every 10s" hx-swap="innerHTML"
+             hx-headers='{"X-Engine-Tabs": "{{.TabBar.IDs}}"}'>
+            {{template "engine_tab_bar" .TabBar}}
         </div>
-        <article class="log-panel" data-clear-url="/api/service/logs">
-            <header>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span>Server Logs</span>
-                    <div style="display: flex; gap: 1rem; align-items: center;">
-                        <button type="button" id="traffic-open" class="outline secondary"
-                                style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;"
-                                title="Shows API requests and their responses as they arrive.">
-                            Live traffic
+        {{- range .TabBar.Tabs}}
+        {{- if eq .Kind "llama"}}
+        <div role="tabpanel" id="panel-llama" aria-labelledby="llama" class="engine-panel engine-panel-llama" hidden>
+            <div class="llama-row">
+                <article class="server-card">
+                    <header>Server</header>
+                    <div id="server-status-badge"
+                         hx-get="/api/service/status"
+                         hx-trigger="load, every 5s [engineTabs.isOpen('llama')], engine-tab-shown from:closest [role=tabpanel]"
+                         hx-swap="innerHTML"></div>
+                    <form id="server-settings-form"
+                          hx-put="/api/settings"
+                          hx-target="#build-save-status"
+                          hx-swap="innerHTML"
+                          hx-trigger="change delay:500ms">
+                        <div class="grid">
+                            <label>
+                                Build
+                                {{/* Builds compiled in a different container image are marked
+                                     and unselectable: starting one produces a loader error
+                                     that says nothing about the cause. See serverBuildChoices
+                                     for the three cases deliberately left selectable.
+
+                                     The marker is TEXT, not CSS. An <option> takes almost no
+                                     styling — the dropdown is drawn by the platform, and
+                                     text-decoration is ignored on every browser tried here, so
+                                     a struck-through style silently did nothing. The browser
+                                     does grey out a disabled option, so the text only has to
+                                     supply the reason. */}}
+                                <select name="active_build" {{with $.PickerHint}}title="{{.}}"{{end}}>
+                                    <option value="" {{if eq $.ActiveBuild ""}}selected{{end}}>
+                                        Auto (newest ref){{if $.AutoMismatch}} — picks a build that cannot run here{{end}}
+                                    </option>
+                                    {{range $.BuildChoices}}
+                                    <option value="{{.ID}}"
+                                            {{if eq .ID $.ActiveBuild}}selected{{end}}
+                                            {{if .Disabled}}disabled{{end}}
+                                            {{with .BuiltAgainstTitle}}title="{{.}}"{{end}}>
+                                        {{if .Mismatch}}&#9888; {{end}}{{.ID}} ({{.Profile}}){{with .PatchLabel}} · {{.}}{{end}}{{if .Mismatch}} — cannot run in this image{{end}}
+                                    </option>
+                                    {{end}}
+                                </select>
+                            </label>
+                        </div>
+                    </form>
+                    <p class="server-eviction"><small>Eviction: {{$.Eviction.Label}} · Max loaded models: {{if $.Eviction.ModelsMax}}{{$.Eviction.ModelsMax}}{{else}}no limit{{end}} ·
+                        <a href="/settings#eviction">Change in Settings</a>{{if $.Eviction.Restart}} ·
+                        <mark>Restart the server to apply.</mark>{{end}}</small></p>
+                    <div id="build-save-status"></div>
+                    <div id="server-action-error" class="server-action-error"></div>
+                    <div role="group">
+                        <button type="button"
+                                hx-post="/api/service/start" data-error-label="Start failed"
+                                hx-swap="none"
+                                hx-on::after-request="onServerAction(event)">
+                            Start
                         </button>
-                        <label style="margin: 0; font-size: 0.85rem; display: flex; align-items: center; gap: 0.5rem;">
-                            Live tail
-                            <input type="checkbox" class="log-tail-toggle" role="switch" checked
-                                   style="margin: 0;">
-                        </label>
-                        <button type="button" class="log-copy-btn outline secondary"
-                                style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;">
-                            Copy
+                        <button type="button" class="secondary"
+                                hx-post="/api/service/stop" data-error-label="Stop failed"
+                                hx-swap="none"
+                                hx-on::after-request="onServerAction(event)">
+                            Stop
                         </button>
-                        <button type="button" class="log-clear-btn outline secondary"
-                                style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;">
-                            Clear
+                        <button type="button" class="outline" onclick="restartServer(this)">
+                            Restart
                         </button>
                     </div>
+                </article>
+                <div class="llama-notes">
+                    <div id="engine-notes" hx-get="/api/service/notes/strip"
+                         hx-trigger="load, every 10s [engineTabs.isOpen('llama')], engineNotesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">
+                        <div class="engine-notes" data-level="quiet" data-sig="loading">
+                            <span class="engine-notes-text">Engine notes — loading…</span>
+                        </div>
+                    </div>
+                    <p><small>Autotune, Autoconfigure, flag sets and eviction cover llama.cpp only.</small></p>
                 </div>
-            </header>
-            <pre id="service-logs"></pre>
-            <div class="log-grip" role="separator" aria-orientation="horizontal"
-                 title="Drag to change the log height. Double-click for the default size."></div>
-        </article>
-    </div>
-
-    {{if .GenerationEnabled}}
-    <article>
-        <header title="Image (stable-diffusion.cpp) and music (acestep.cpp) servers next to llama-server. Each instance runs one model set on one GPU and one port.">Generation backends</header>
-        <div id="gen-instances" hx-get="/api/gen/instances"
-             hx-trigger="load, every 5s [!genInstancesBusy()], genInstancesChanged from:body" hx-swap="innerHTML">Loading…</div>
-        <p><small>To add an instance, use the New instance button next to a model set on the <a href="/models">Models</a> page, under Generation models.</small></p>
-    </article>
-    {{end}}
-
-    {{if .ForksEnabled}}
-    <article>
-        <header style="display:flex;justify-content:space-between;align-items:center;">
-            <span title="Curated llama.cpp forks, each run as its own llama-server for the model it is made for. A fork instance uses one whole GPU.">llama.cpp forks</span>
-            <button type="button" class="outline" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;"
-                    hx-get="/api/forks/instances/form" hx-target="#fork-form" hx-swap="innerHTML"
-                    hx-on::after-request="if (event.detail.successful) { document.getElementById('fork-form-title').textContent = 'Add fork instance'; document.getElementById('fork-form-dialog').showModal(); }"
-                    data-error-label="Form not loaded">Add instance</button>
-        </header>
-        <div id="fork-instances" hx-get="/api/forks/instances"
-             hx-trigger="load, every 5s, forkInstancesChanged from:body" hx-swap="innerHTML">Loading…</div>
-        <p><small>Clients reach a fork instance through the normal API address, with the instance name as the model. Autotune, Autoconfigure and benchmarks do not cover fork instances.</small></p>
-    </article>
-    {{end}}
-
-    {{if .RadianceOn}}
-    <article id="radiance">
-        <header style="display:flex;justify-content:space-between;align-items:center;">
-            <span title="Radiance inference servers, each in its own container on one or more whole AMD GPUs. One instance can serve several models.">Radiance (experimental)</span>
-            <button type="button" class="outline" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;"
-                    hx-get="/api/radiance/instances/form" hx-target="#radiance-form" hx-swap="innerHTML"
-                    hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Add Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }"
-                    data-error-label="Form not loaded">Add instance</button>
-        </header>
-        <div id="radiance-instances" hx-get="/api/radiance/instances"
-             hx-trigger="load, every 5s, radianceInstancesChanged from:body" hx-swap="innerHTML">Loading…</div>
-        <p><small>Clients reach a Radiance instance's models through the normal API address, with the model name as the model. <a href="{{docsURL "guides/radiance#instances"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
-    </article>
-    {{end}}
+            </div>
+            <div class="log-section">
+                <article class="log-panel" data-clear-url="/api/service/logs">
+                    <header>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span>Server Logs</span>
+                            <div style="display: flex; gap: 1rem; align-items: center;">
+                                <button type="button" id="traffic-open" class="outline secondary"
+                                        style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;"
+                                        title="Shows API requests and their responses as they arrive.">
+                                    Live traffic
+                                </button>
+                                <label style="margin: 0; font-size: 0.85rem; display: flex; align-items: center; gap: 0.5rem;">
+                                    Live tail
+                                    <input type="checkbox" class="log-tail-toggle" role="switch" checked
+                                           style="margin: 0;">
+                                </label>
+                                <button type="button" class="log-copy-btn outline secondary"
+                                        style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;">
+                                    Copy
+                                </button>
+                                <button type="button" class="log-clear-btn outline secondary"
+                                        style="margin: 0; padding: 0.25rem 0.75rem; font-size: 0.8rem;">
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+                    <pre id="service-logs"></pre>
+                    <div class="log-grip" role="separator" aria-orientation="horizontal"
+                         title="Drag to change the log height. Double-click for the default size."></div>
+                </article>
+            </div>
+        </div>
+        {{- else if eq .Kind "generation"}}
+        <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
+            <p class="engine-panel-about"><small>Image, video and music servers (stable-diffusion.cpp, acestep.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small></p>
+            <div id="gen-instances" hx-get="/api/gen/instances"
+                 hx-trigger="load, every 5s [engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()], genInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+            <p class="engine-panel-about"><small>To add an instance, use the New instance button next to a model set on the <a href="/models">Models</a> page, under Generation models.</small></p>
+        </div>
+        {{- else if eq .Kind "radiance"}}
+        <div role="tabpanel" id="panel-radiance" aria-labelledby="radiance" class="engine-panel" hidden>
+            <div class="engine-panel-head">
+                <small title="Radiance inference servers, each in its own container on one or more whole AMD GPUs. One instance can serve several models.">Radiance (experimental). Clients reach a Radiance instance's models through the normal API address, with the model name as the model. <a href="{{docsURL "guides/radiance#instances"}}" target="_blank" rel="noopener">More in the docs</a></small>
+                <button type="button" class="outline"
+                        hx-get="/api/radiance/instances/form" hx-target="#radiance-form" hx-swap="innerHTML"
+                        hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Add Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }"
+                        data-error-label="Form not loaded">Add instance</button>
+            </div>
+            <div id="radiance-instances" hx-get="/api/radiance/instances"
+                 hx-trigger="load, every 5s [engineTabs.isOpen('radiance')], radianceInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+        </div>
+        {{- else if eq .Kind "fork"}}
+        <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
+            <div class="engine-panel-head">
+                <small title="Curated llama.cpp forks, each run as its own llama-server for the model it is made for. A fork instance uses one whole GPU.">{{.Label}}, a curated llama.cpp fork. Clients reach a fork instance through the normal API address, with the instance name as the model. Autotune, Autoconfigure and benchmarks do not cover fork instances.</small>
+                <button type="button" class="outline" onclick="openForkForm('{{.ForkID}}')">Add instance</button>
+            </div>
+            <div class="fork-instances" data-fork="{{.ForkID}}" hx-get="/api/forks/instances?fork={{.ForkID}}"
+                 hx-trigger="load, every 5s [engineTabs.isOpen('{{.ID}}')], forkInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+        </div>
+        {{- else if eq .Kind "endpoints"}}
+        <div role="tabpanel" id="panel-endpoints" aria-labelledby="endpoints" class="engine-panel" hidden>
+            <div id="endpoints-status" hx-get="/api/endpoints/status"
+                 hx-trigger="every 30s [engineTabs.isOpen('endpoints')], engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+        </div>
+        {{- end}}
+        {{- end}}
+    </section>
 </div>
 
 {{if .ForksEnabled}}
@@ -1235,19 +1295,66 @@ async function restartServer(btn) {
     }
 }
 
+// --- Engine tabs ---
+// engine-tabs.js picks the tab from the URL hash. The tab bar is polled,
+// so it is set up again after each swap, keeping the open tab.
+engineTabs.init(document.getElementById('engine-tabs-root'));
+document.body.addEventListener('htmx:afterSwap', function(e) {
+    if (e.detail && e.detail.target && e.detail.target.id === 'engine-tab-bar') {
+        engineTabs.init(document.getElementById('engine-tabs-root'));
+    }
+});
+
+// openForkForm opens the Add fork instance form, with fork chosen when it
+// is not empty (the Add instance button of that fork's tab).
+function openForkForm(fork) {
+    var url = '/api/forks/instances/form' + (fork ? '?fork=' + encodeURIComponent(fork) : '');
+    htmx.ajax('GET', url, {target: '#fork-form', swap: 'innerHTML'}).then(function() {
+        document.getElementById('fork-form-title').textContent = 'Add fork instance';
+        document.getElementById('fork-form-dialog').showModal();
+    });
+}
+
+// A new fork instance names its fork. A fork without a tab gets one when
+// the page loads again, so the page opens on that tab.
+document.body.addEventListener('forkInstancesChanged', function(e) {
+    var fork = e.detail && e.detail.fork;
+    if (!fork) return;
+    var id = 'fork-' + fork;
+    if (document.getElementById(id)) {
+        engineTabs.select(id, {hash: true});
+        return;
+    }
+    history.replaceState(null, '', '#' + id);
+    location.reload();
+});
+
 (function() {
     // --- Server log stream ---
     // LiveStream (live-stream.js) holds the connection only while this tab
-    // is shown. Each new connection sends the recent lines again, so the
-    // panel is emptied first.
-    var logSSE = new LiveStream('/api/service/logs');
-    logSSE.onopen = function() {
-        document.getElementById('service-logs').textContent = '';
-    };
-    logSSE.onmessage = function(e) {
-        // The log panel (log-panel.js) scrolls when live tail is on.
-        document.getElementById('service-logs').textContent += e.data;
-    };
+    // is shown and the llama.cpp engine tab is open. Each new connection
+    // sends the recent lines again, so the panel is emptied first.
+    // The stream starts the first time the llama.cpp tab opens, so a page
+    // opened on another tab does not connect at all.
+    var logSSE = null;
+    function syncLogStream() {
+        var open = engineTabs.isOpen('llama');
+        if (logSSE) {
+            logSSE.setActive(open);
+            return;
+        }
+        if (!open) return;
+        logSSE = new LiveStream('/api/service/logs');
+        logSSE.onopen = function() {
+            document.getElementById('service-logs').textContent = '';
+        };
+        logSSE.onmessage = function(e) {
+            // The log panel (log-panel.js) scrolls when live tail is on.
+            document.getElementById('service-logs').textContent += e.data;
+        };
+    }
+    syncLogStream();
+    document.getElementById('engine-tabs-root').addEventListener('engine-tab-shown', syncLogStream);
 })();
 </script>
 <dialog id="traffic-dialog" style="max-width:1600px;width:95vw;">

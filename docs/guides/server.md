@@ -1,8 +1,22 @@
 # Server tab
 
+The top of the page is shared by every engine: [Available Models](#available-models), [Engines](#engines), the [API Endpoint](#api-endpoint-and-agent-configs) and [Live Performance](#live-performance). Below it, each engine has its own tab.
+
+## Engine tabs { #engine-tabs }
+
+There is one tab for each engine that is on:
+
+- **llama.cpp** is always there. It holds the [Server card](#server-card), the [Engine notes](#engine-notes) and the [Server Logs](#server-logs).
+- **Generation** lists the [generation instances](generation.md) (image, video, music and upscale).
+- **Radiance** lists the [Radiance instances](radiance.md#instances).
+- Each [fork](forks.md) in use has its own tab, named after the fork, with its instances. A fork is in use when it has an instance or a downloaded model set. To add the first instance of another fork, press **+ Fork** at the end of the tab bar; the fork then gets its tab.
+- **Endpoints** lists the [external endpoints](endpoints.md) and their model names, when at least one is set up. Change them in Settings.
+
+Each tab shows a status dot (green when everything runs, amber when some instances do, grey when none do) and a count. The open tab is in the page address, for example `/server#radiance`, so a link or a reload opens that tab. A click on a row in the Engines card opens its tab too. Only the open tab's lists refresh, and the server log is connected only while the llama.cpp tab is open. With only llama.cpp on, the page has that one tab.
+
 ## Server card { #server-card }
 
-State, the build to run (*Auto* picks the newest), the eviction mode in effect with a link to change it, and Start / Stop / Restart.
+On the llama.cpp tab. State, the build to run (*Auto* picks the newest), the eviction mode in effect with a link to change it, and Start / Stop / Restart.
 
 ## Available Models { #available-models }
 
@@ -44,7 +58,7 @@ Average generation and prompt speed per model, taken from real chat requests to 
 
 ## Server Logs { #server-logs }
 
-Live output from llama-server. To change the height, drag the bottom edge. Double-click the edge for the default height.
+On the llama.cpp tab. Live output from llama-server. To change the height, drag the bottom edge. Double-click the edge for the default height.
 
 ## Live traffic { #live-traffic }
 
@@ -60,7 +74,7 @@ Live output from llama-server. To change the height, drag the bottom edge. Doubl
 
 ## Engine notes { #engine-notes }
 
-The line above the Server Logs counts what llama-server and the generation backends did in the last 24 hours. It turns amber when a model or a generation instance crashed or failed to load, unless a job expected that failure (see below). *Review* shows more: router starts and stops, loads, failed loads, crashes and unloads, a table for each model with its time loaded, average load time, requests and tokens, and a separate table for the generation instances. Choose the period at the top: 24 hours, 7 days, 30 days or all.
+The line beside the Server card, on the llama.cpp tab, counts what llama-server and the generation backends did in the last 24 hours. It turns amber when a model or a generation instance crashed or failed to load, unless a job expected that failure (see below). *Review* shows more: router starts and stops, loads, failed loads, crashes and unloads, a table for each model with its time loaded, average load time, requests and tokens, and a separate table for the generation instances. Choose the period at the top: 24 hours, 7 days, 30 days or all.
 
 - A **crash** is a model that stopped with an error and nobody asked it to stop. An unload, an eviction, or a stop that had to be forced is not a crash. A **failed load** is a model that stopped before it finished loading.
 - Each crash shows the time, the program that failed (llama-server, sd-server or ace-server), the model or instance, the cause, the exit status, the build, the GPUs, and the error lines from the log. *What llama-server wrote* (or sd-server, or ace-server) shows the last lines of that program's output.
