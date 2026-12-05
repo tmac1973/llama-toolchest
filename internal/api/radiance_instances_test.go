@@ -229,6 +229,13 @@ func TestRadianceModelLists(t *testing.T) {
 		meta["context_size"] != float64(65536) || meta["endpoint"] != nil {
 		t.Errorf("inkling = %v", ink)
 	}
+	// No max-num-seqs in the entry: Radiance's default, one shared pool.
+	// The stub lists inkling with image input.
+	if meta["parallel"] != float64(radianceDefaultSeqs) || meta["context_shared"] != true ||
+		!strings.Contains(fmt.Sprint(meta["capabilities"]), "vision") ||
+		!strings.Contains(fmt.Sprint(meta["architecture"]), "image") {
+		t.Errorf("inkling parallel/vision meta = %v", meta)
+	}
 	rec = httptest.NewRecorder()
 	s.handleV1Model(rec, withChiParam(httptest.NewRequest("GET", "/v1/models/inkling", nil), "model", "inkling"))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"radiance":"main"`) {
@@ -248,7 +255,30 @@ func TestRadianceModelLists(t *testing.T) {
 	if len(loaded.Models) != 2 || loaded.Models[0].ID != "inkling" || loaded.Models[0].Capabilities["vision"] != true || loaded.Models[1].Status != "loaded" {
 		t.Errorf("loaded models = %s", rec.Body)
 	}
+	if c := loaded.Models[0].Capabilities; c["parallel"] != float64(radianceDefaultSeqs) || c["context_shared"] != true {
+		t.Errorf("inkling capabilities = %v", c)
+	}
 	s.radianceMgr.Stop("main")
+}
+
+func TestRadianceModelParallel(t *testing.T) {
+	inst := radiance.Instance{ID: "q", Models: []radiance.ModelEntry{
+		{Name: "qwen4", ExtraYAML: "kv-cache-dtype: i8\nmax-num-seqs: 16\n"},
+		{Name: "plain"},
+	}}
+	for _, tc := range []struct {
+		m        endpointModel
+		parallel int
+		shared   bool
+	}{
+		{endpointModel{Name: "qwen4", Kind: "radiance", Radiance: inst}, 16, true},
+		{endpointModel{Name: "plain", Kind: "radiance", Radiance: inst}, radianceDefaultSeqs, true},
+		{endpointModel{Name: "ext", Kind: "endpoint"}, 1, false},
+	} {
+		if p, sh := tc.m.parallel(); p != tc.parallel || sh != tc.shared {
+			t.Errorf("%s: parallel = %d, %v; want %d, %v", tc.m.Name, p, sh, tc.parallel, tc.shared)
+		}
+	}
 }
 
 func TestRadianceNameClashes(t *testing.T) {

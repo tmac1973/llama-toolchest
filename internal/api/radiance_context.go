@@ -183,6 +183,15 @@ func promLabel(labels, label string) (string, bool) {
 // not set it.
 const radianceDefaultSeqs = 256
 
+// radianceSeqs is the most sequences Radiance runs at once for a model:
+// its entry's max-num-seqs, else Radiance's default.
+func radianceSeqs(m radiance.ModelEntry) int {
+	if seqs := yamlInt(m.ExtraYAML, "max-num-seqs"); seqs > 0 {
+		return seqs
+	}
+	return radianceDefaultSeqs
+}
+
 // radianceFitCapped reports whether fit may be less than what the card
 // could give: Radiance never makes the cache larger than max-num-seqs
 // sequences at the context, so a cache that reached that size says only
@@ -191,10 +200,7 @@ func radianceFitCapped(m radiance.ModelEntry, fit int64) bool {
 	if fit == 0 || m.MaxModelLen == 0 {
 		return false
 	}
-	seqs := yamlInt(m.ExtraYAML, "max-num-seqs")
-	if seqs <= 0 {
-		seqs = radianceDefaultSeqs
-	}
+	seqs := radianceSeqs(m)
 	// Blocks round the cache down a little.
 	return fit*100 >= int64(seqs)*int64(m.MaxModelLen)*99
 }

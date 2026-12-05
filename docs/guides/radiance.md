@@ -164,6 +164,8 @@ While an instance starts, its models answer `503` with "is loading" and a `Retry
 
 The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
 
+Each model also shows how many requests Radiance serves at once: `meta.parallel` in `/v1/models`, and `parallel` in the capabilities in `/api/service/loaded-models`, which Haruspex reads. It is the model's `max-num-seqs`, or Radiance's default of 256 when the model's YAML does not set it. `context_shared` is `true`: all requests share one cache, and each can use the whole context. Clients such as Haruspex use this to send requests at the same time instead of one after another. `meta.capabilities` lists `vision` when Radiance says the model takes images.
+
 ### When toolchest restarts { #restarts }
 
 Stopping or restarting toolchest leaves Radiance containers running, so their models stay loaded. When toolchest starts again it takes back each running container whose instance, config, image and GPUs are unchanged, and removes the others. It then starts the instances set to start automatically. Switching Radiance off stops and removes every instance's container; while the switch is off, toolchest removes any it finds at startup.
