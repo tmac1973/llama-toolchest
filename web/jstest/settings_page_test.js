@@ -114,4 +114,73 @@ onEvictionRestart({ detail: { successful: true } });
 assert.strictEqual(status.children.length, 0, 'a restart that worked clears the card\'s message');
 assert.deepStrictEqual(triggered, ['settingsSaved']);
 
+// --- Tabs and search ---
+// engineTabs is stubbed: select records the tab and shows its panel.
+const tabsRoot = el('section', { id: 'settings-tabs-root' });
+const panels = {};
+const selectedTabs = [];
+global.engineTabs = {
+  current: 'general',
+  select(id) { this.current = id; selectedTabs.push(id); Object.entries(panels).forEach(([k, p]) => { p.hidden = k !== id; }); },
+  selected() { return this.current; },
+};
+const card = (id, text, kids) => el('article', { id, textContent: text }, kids || []);
+const cards = {
+  startup: card('', 'Startup Start the inference server'),
+  url: card('', 'Server URL Base URL for links'),
+  eviction: card('eviction', 'Eviction Which models unload', [el('label', { attrs: { title: 'Restart the server now' } })]),
+  margin: card('vram-margin', 'GPU memory margin VRAM reserved'),
+  sources: card('', 'Model Sources Default search source', [el('input', { attrs: { placeholder: 'hf_...' } }),
+    el('label', { attrs: { title: 'Removes the saved HuggingFace token' } })]),
+};
+const nested = el('article', { textContent: 'nested card that is not a setting' });
+cards.sources.appendChild(nested);
+for (const [tab, list] of [['general', ['startup', 'url']], ['gpu-memory', ['eviction', 'margin']], ['model-sources', ['sources']]]) {
+  panels[tab] = el('div', { attrs: { role: 'tabpanel', 'aria-labelledby': tab } }, list.map(k => cards[k]));
+  tabsRoot.appendChild(panels[tab]);
+}
+const none = el('p', { id: 'settings-find-none', hidden: true });
+tabsRoot.appendChild(none);
+doc.body.appendChild(tabsRoot);
+
+assert.strictEqual(settingsTabOf('eviction'), 'gpu-memory', 'a card id gives its tab');
+assert.strictEqual(settingsTabOf('nothing'), '');
+assert.strictEqual(settingsTabOf(''), '');
+
+global.location = { hash: '#vram-margin' };
+assert.strictEqual(settingsOpenHash(), true);
+assert.strictEqual(engineTabs.current, 'gpu-memory', 'a card hash opens the card\'s tab');
+assert.ok(cards.margin.scrolled !== null, 'and scrolls to the card');
+location.hash = '#gpu-memory';
+assert.strictEqual(settingsOpenHash(), false, 'a tab hash is left to engineTabs');
+location.hash = '#unknown';
+assert.strictEqual(settingsOpenHash(), false);
+
+assert.strictEqual(settingsTextMatches('GPU memory margin', 'margin gpu'), true, 'all words, any order');
+assert.strictEqual(settingsTextMatches('GPU memory margin', 'MEMORY'), true, 'any case');
+assert.strictEqual(settingsTextMatches('GPU memory margin', 'margin token'), false, 'every word must match');
+assert.ok(settingsCardText(cards.sources).includes('hf_...'), 'placeholders are searched');
+assert.ok(settingsCardText(cards.eviction).includes('Restart the server now'), 'tooltips are searched');
+
+const shown = () => Object.entries(cards).filter(([, c]) => !c.hidden && !c.parent.hidden).map(([k]) => k);
+settingsFind('token');
+assert.deepStrictEqual(shown(), ['sources'], 'a match in a tooltip finds the card');
+assert.strictEqual(panels.general.hidden, true, 'a panel with no match hides');
+assert.ok(tabsRoot.classList.contains('finding'));
+assert.strictEqual(nested.hidden, false, 'only the panel\'s own cards are filtered');
+assert.strictEqual(none.hidden, true);
+settingsFind('margin');
+assert.deepStrictEqual(shown(), ['margin']);
+settingsFind('url  server');
+assert.deepStrictEqual(shown(), ['url']);
+settingsFind('no such words');
+assert.deepStrictEqual(shown(), []);
+assert.strictEqual(none.hidden, false, 'no match says so');
+engineTabs.current = 'general';
+settingsFind('  ');
+assert.ok(!tabsRoot.classList.contains('finding'), 'an empty search ends the search');
+assert.strictEqual(none.hidden, true);
+assert.deepStrictEqual(shown(), ['startup', 'url'], 'and shows the open tab again, with all its cards');
+assert.strictEqual(selectedTabs[selectedTabs.length - 1], 'general');
+
 console.log('ALL PASS');

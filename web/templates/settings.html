@@ -1,237 +1,33 @@
 {{define "content"}}
-<h1>Settings</h1>
-
-<article>
-    <header>Runtime environment</header>
-    <p>Environment variables applied to the llama-server process and inherited by
-       every model instance it spawns — process-wide, not per model. Changes take
-       effect on the next server restart.</p>
-    <label style="max-width:16rem;" title="Selects the backend whose variables the table shows. All variables are saved and apply to builds of their backend.">
-        Backend
-        <select id="env-backend-select" onchange="filterEnvRows(this)" style="margin-bottom:0.5rem;">
-            {{range .EnvBackends}}
-            <option value="{{.}}" {{if eq . $.ActiveBackend}}selected{{end}}>{{.}}{{if eq . $.ActiveBackend}} (active build){{end}}</option>
-            {{end}}
-        </select>
-    </label>
-    <form hx-put="/api/settings"
-          hx-target="#runtime-env-status"
-          hx-swap="innerHTML"
-          hx-trigger="change">
-        <input type="hidden" name="runtime_env_touched" value="1">
-        <table id="runtime-env-table" style="margin-bottom:0;">
-            <tbody>
-            {{range .RuntimeEnvOpts}}
-            <tr data-backends="{{.BackendsAttr}}" {{if ne (index $.RuntimeEnv .Name) ""}}data-set="1"{{end}}>
-                <td style="vertical-align:middle; font-size:0.9em;" title="{{.Help}}">
-                    {{.Label}} <code style="font-size:0.8em;">{{.Name}}</code> <small style="color:var(--pico-muted-color);">[{{.BackendsLabel}}]</small>
-                </td>
-                <td style="width:12rem; vertical-align:middle;">
-                    {{if .Values}}
-                    <select name="env_{{.Name}}" style="margin:0;">
-                        {{$current := index $.RuntimeEnv .Name}}
-                        {{range .Values}}
-                        <option value="{{.}}" {{if eq . $current}}selected{{end}}>{{if eq . ""}}unset{{else}}{{.}}{{end}}</option>
-                        {{end}}
-                    </select>
-                    {{else}}
-                    <input type="text" name="env_{{.Name}}" value="{{index $.RuntimeEnv .Name}}" placeholder="unset" style="margin:0;">
-                    {{end}}
-                </td>
-            </tr>
-            {{end}}
-            </tbody>
-        </table>
-        <label style="margin-top:1rem;" title="More environment variables, one KEY=VALUE per line. Lines that start with # are ignored. These override the table. Test each one: many have no effect on llama.cpp.">
-            Extra environment
-            <textarea name="runtime_env_extra" rows="3"
-                      placeholder="KEY=VALUE &mdash; one per line, # comments allowed"
-                      style="font-family:var(--pico-font-family-monospace); font-size:0.85em;">{{.RuntimeEnvExtra}}</textarea>
-        </label>
-    </form>
-    <div id="runtime-env-status">
-        {{range .EnvWarnings}}
-        <p><mark>&#9888; {{.}}</mark></p>
-        {{end}}
-    </div>
-    <label title="The llama-server environment, as KEY=VALUE lines. A value exported outside toolchest (systemd, container) wins. Overridden entries are marked.">
-        Effective Environment
-        <pre id="effective-env" style="font-size:0.8em; white-space:pre-wrap; opacity:0.7;">{{template "effective_env" .EffectiveEnv}}</pre>
-    </label>
-    <script>
-    function filterEnvRows(sel) {
-        var rows = document.querySelectorAll('#runtime-env-table tr[data-backends]');
-        for (var i = 0; i < rows.length; i++) {
-            var r = rows[i];
-            var backends = r.getAttribute('data-backends') || '';
-            var show = backends === '' ||
-                backends.split(' ').indexOf(sel.value) >= 0 ||
-                r.getAttribute('data-set') === '1';
-            r.style.display = show ? '' : 'none';
-        }
+<style>
+    /* Settings tabs: the engine tab bar and panels (layout.html), with the
+       cards as flat sections inside a panel. */
+    .settings-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
+    .settings-head h1 { margin: 0; }
+    .settings-head input[type="search"] { width: 14rem; margin: 0; padding-top: 0.3rem; padding-bottom: 0.3rem; height: auto; font-size: 0.85rem; }
+    .settings-panel > article {
+        margin: 0; padding: 1rem 0 0.25rem; background: transparent; box-shadow: none; border-radius: 0;
+        border-top: 1px solid var(--pico-muted-border-color);
     }
-    (function () {
-        var sel = document.getElementById('env-backend-select');
-        if (sel) filterEnvRows(sel);
-    })();
-    </script>
-</article>
-
-<article>
-    <header>Backup &amp; Restore</header>
-    <p>Backs up configuration &mdash; settings, runtime environment, saved
-       build flag sets, and per-model launch configs &mdash; not models,
-       builds, or benchmark history. Model configs are keyed by HuggingFace
-       identity, so a backup restores onto another server; configs for models
-       not installed there wait as pending and attach automatically when the
-       model is downloaded.</p>
-
-    <div class="grid" style="align-items:end;">
-        <label style="margin-bottom:0;" title="Adds the HuggingFace token and API key to the backup in plain text. Use it only when you control the file.">
-            <input type="checkbox" id="backup-secrets" style="margin-right:0.4rem;">
-            Include secrets (HF token, API key)
-        </label>
-        <a id="backup-export" href="/api/backup" role="button" class="outline" style="margin-bottom:0;"
-           title="Downloads the backup as JSON. Scripts can use GET /api/backup.">Export Backup</a>
-    </div>
-    <script>
-    document.getElementById('backup-secrets').addEventListener('change', function () {
-        document.getElementById('backup-export').href = this.checked ? '/api/backup?secrets=1' : '/api/backup';
-    });
-    </script>
-
-    <hr>
-
-    <form hx-post="/api/restore"
-          hx-target="#restore-report"
-          hx-swap="innerHTML"
-          hx-encoding="multipart/form-data">
-        <label title="A llama-toolchest backup JSON file. The preview below shows its contents before upload.">
-            Restore from backup
-            <input type="file" id="restore-file" name="file" accept=".json,application/json">
-        </label>
-        <div class="grid" id="restore-sections" style="grid-template-columns:repeat(4, auto);justify-content:start;gap:0.5rem 1.5rem;">
-            <label style="margin:0;"><input type="checkbox" name="sec_settings" checked style="margin-right:0.3rem;"><span id="sec-label-settings">Settings</span></label>
-            <label style="margin:0;"><input type="checkbox" name="sec_env" checked style="margin-right:0.3rem;"><span id="sec-label-env">Runtime env</span></label>
-            <label style="margin:0;"><input type="checkbox" name="sec_flags" checked style="margin-right:0.3rem;"><span id="sec-label-flags">Flag presets</span></label>
-            <label style="margin:0;"><input type="checkbox" name="sec_models" checked style="margin-right:0.3rem;"><span id="sec-label-models">Model configs</span></label>
-        </div>
-        <p id="restore-preview-msg"><small style="color:var(--pico-muted-color);">Choose a file to preview its contents.</small></p>
-        <button type="submit" id="restore-submit" disabled
-                title="Merges the selected sections into this configuration. A restore deletes nothing.">Restore</button>
-    </form>
-    <div id="restore-report"></div>
-    <script>
-    (function () {
-        var fileInput = document.getElementById('restore-file');
-        var submit = document.getElementById('restore-submit');
-        var msg = document.getElementById('restore-preview-msg');
-        var parsedOK = false;
-
-        function boxes() {
-            return document.querySelectorAll('#restore-sections input[type=checkbox]');
-        }
-        function refreshSubmit() {
-            var any = false;
-            boxes().forEach(function (b) { if (b.checked && !b.disabled) any = true; });
-            submit.disabled = !(parsedOK && any);
-        }
-        boxes().forEach(function (b) { b.addEventListener('change', refreshSubmit); });
-
-        // Each new file starts from its own sections, all ticked: a
-        // section the last file lacked, or that was unticked for it, would
-        // otherwise stay unticked.
-        function setSection(id, box, present, label) {
-            document.getElementById(id).textContent = label;
-            box.disabled = !present;
-            box.checked = present;
-        }
-
-        fileInput.addEventListener('change', function () {
-            parsedOK = false;
-            var f = fileInput.files[0];
-            if (!f) { refreshSubmit(); return; }
-            var reader = new FileReader();
-            reader.onload = function () {
-                var b = boxes();
-                try {
-                    var d = JSON.parse(reader.result);
-                    if (d.version !== 1) throw new Error('version');
-                    var s = d.settings || {};
-                    var env = d.runtime_env || null;
-                    var envCount = 0;
-                    if (env) {
-                        envCount = Object.keys(env.curated || {}).length;
-                        (env.extra || '').split('\n').forEach(function (l) {
-                            l = l.trim();
-                            if (l && l[0] !== '#') envCount++;
-                        });
-                    }
-                    var hasSecrets = !!(s.hf_token || s.ms_token || s.api_key);
-                    setSection('sec-label-settings', b[0], !!d.settings,
-                        'Settings' + (hasSecrets ? ' ⚠ contains secrets' : ''));
-                    setSection('sec-label-env', b[1], !!env, 'Runtime env (' + envCount + ')');
-                    setSection('sec-label-flags', b[2], (d.flag_presets || []).length > 0,
-                        'Flag presets (' + (d.flag_presets || []).length + ')');
-                    var nConfigs = (d.model_configs || []).length, nProfiles = (d.profiles || []).length;
-                    setSection('sec-label-models', b[3], nConfigs + nProfiles > 0,
-                        'Model configs (' + nConfigs + ')' + (nProfiles ? ' and saved profiles (' + nProfiles + ')' : ''));
-                    parsedOK = true;
-                    msg.innerHTML = hasSecrets
-                        ? '<small><mark>&#9888; this file contains secrets (HF token / API key)</mark></small>'
-                        : '<small style="color:var(--pico-muted-color);">File looks valid. Untick anything you don\'t want restored.</small>';
-                } catch (e) {
-                    msg.innerHTML = '<small><mark>&#9888; not a backup file</mark></small>';
-                }
-                refreshSubmit();
-            };
-            reader.readAsText(f);
-        });
-        refreshSubmit();
-    })();
-    </script>
-</article>
-
-<article>
-    <header>Startup</header>
-    <p>When this is on, the inference server starts each time
-       llama-toolchest starts. It uses the selected build and the model
-       configs.</p>
-    <form hx-put="/api/settings"
-          hx-target="#auto-start-status"
-          hx-swap="innerHTML"
-          hx-trigger="change">
-        <input type="hidden" name="auto_start_touched" value="1">
-        <label>
-            <input type="checkbox" role="switch" name="auto_start"
-                   {{if .AutoStart}}checked{{end}}>
-            Start the inference server when llama-toolchest starts
-        </label>
-    </form>
-    <div id="auto-start-status"></div>
-</article>
-
-<article id="llama-chat">
-    <header>Built-in chat (Llama Chat)</header>
-    <p>llama-server has its own chat page, the <em>Open Chat UI</em> link on
-       the Server page. By default it is a plain chat. With agent mode on,
-       it can use tools and MCP servers that run in your browser, and it
-       shows each step of the answer. The server itself runs no tools.</p>
-    <form hx-put="/api/settings"
-          hx-target="#llama-chat-status"
-          hx-swap="innerHTML"
-          hx-trigger="change">
-        <input type="hidden" name="ui_agent_touched" value="1">
-        <label title="Starts llama-server with --ui-agent. Applies the next time the inference server starts.">
-            <input type="checkbox" role="switch" name="ui_agent"
-                   {{if .UIAgent}}checked{{end}}>
-            Agent mode in the built-in chat
-        </label>
-    </form>
-    <small>Applies the next time the inference server starts.{{if not .UIAgentOption}} The active build is older than llama.cpp b12724, which does not have agent mode, so the setting is not used.{{end}}</small>
-    <div id="llama-chat-status"></div>
-</article>
-
+    .settings-panel > .engine-panel-about + article { border-top: none; padding-top: 0.25rem; }
+    .settings-panel > article > header {
+        margin: 0 0 0.5rem; padding: 0; background: transparent; border: none;
+        font-weight: 600; color: var(--pico-contrast);
+    }
+    /* While a search is open: every panel with a match, each under its
+       tab name, and no tab marked as open. */
+    .settings-tabs.finding .settings-panel::before {
+        content: attr(data-tab-label); display: block; margin-bottom: 0.25rem;
+        font-size: 0.75rem; color: var(--pico-muted-color);
+    }
+    .settings-tabs.finding .settings-panel > .engine-panel-about { display: none; }
+    .settings-tabs.finding .settings-panel > article:first-of-type,
+    .settings-tabs.finding .settings-panel > article:not([hidden]) ~ article { border-top: none; }
+    .settings-tabs.finding .engine-tablist [role="tab"][aria-selected="true"] {
+        background: transparent; color: var(--pico-primary); font-weight: 400; border-color: transparent;
+    }
+    .settings-find-none { padding: 1rem; color: var(--pico-muted-color); }
+</style>
 <style>
     #eviction fieldset label { margin-bottom: 0.6rem; }
     #eviction .eviction-turns { margin: 0 0 0.75rem 1.6rem; }
@@ -240,24 +36,556 @@
     #eviction .eviction-restart { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
     #eviction .eviction-restart button { width: auto; margin: 0; }
 </style>
-{{template "eviction_card" .Eviction}}
 <style>
     #vram-margin .vram-margin-all input { max-width: 8rem; display: block; }
     #vram-margin .vram-margin-gpus input { max-width: 8rem; margin: 0; }
 </style>
-<article id="vram-margin" hx-get="/api/settings/vram-margin" hx-trigger="load" hx-swap="outerHTML">
-    <header>GPU memory margin</header>
-    <p aria-busy="true">Loading…</p>
-</article>
 <style>
     #default-model .default-model-name input,
     #default-model .default-model-pin select { max-width: 28rem; display: block; }
     #default-model .default-model-now { margin-bottom: 0.25rem; }
 </style>
-<article id="default-model" hx-get="/api/settings/default-model" hx-trigger="load" hx-swap="outerHTML">
-    <header>Default model</header>
-    <p aria-busy="true">Loading…</p>
-</article>
+<style>
+    #endpoints details.endpoint { margin-bottom: 0.75rem; }
+    #endpoints .endpoint-models { margin-bottom: 0.75rem; }
+    #endpoints .endpoint-models td, #endpoints .endpoint-models th { padding: 0.2rem 0.5rem; }
+    #endpoints form [role="group"] { width: auto; }
+</style>
+
+<div class="settings-head">
+    <h1>Settings</h1>
+    <input type="search" id="settings-find" placeholder="Find a setting" aria-label="Find a setting"
+           title="Shows the settings on all tabs that have all these words. Esc clears it.">
+</div>
+
+{{- /* One tab per group of settings. web/static/engine-tabs.js picks the
+     tab from the URL hash; a hash that names a card (#eviction) opens the
+     card's tab (settingsOpenHash below), so old links keep working. */}}
+<section class="engine-tabs settings-tabs" id="settings-tabs-root">
+    <div class="engine-tab-bar">
+        <div role="tablist" aria-label="Settings" class="engine-tablist">
+            <button type="button" role="tab" id="general" aria-controls="panel-general" aria-selected="false" tabindex="-1">General</button>
+            <button type="button" role="tab" id="engines" aria-controls="panel-engines" aria-selected="false" tabindex="-1">Engines</button>
+            <button type="button" role="tab" id="llama-server" aria-controls="panel-llama-server" aria-selected="false" tabindex="-1">llama-server</button>
+            <button type="button" role="tab" id="gpu-memory" aria-controls="panel-gpu-memory" aria-selected="false" tabindex="-1">GPU memory</button>
+            <button type="button" role="tab" id="api-access" aria-controls="panel-api-access" aria-selected="false" tabindex="-1">API &amp; access</button>
+            <button type="button" role="tab" id="model-sources" aria-controls="panel-model-sources" aria-selected="false" tabindex="-1">Models</button>
+            <button type="button" role="tab" id="backup" aria-controls="panel-backup" aria-selected="false" tabindex="-1">Backup</button>
+        </div>
+    </div>
+
+    <div role="tabpanel" id="panel-general" aria-labelledby="general" class="engine-panel settings-panel" data-tab-label="General" hidden>
+        <p class="engine-panel-about"><small>Startup, the server address, the theme and storage.</small></p>
+        <article>
+            <header>Startup</header>
+            <p>When this is on, the inference server starts each time
+               llama-toolchest starts. It uses the selected build and the model
+               configs.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#auto-start-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change">
+                <input type="hidden" name="auto_start_touched" value="1">
+                <label>
+                    <input type="checkbox" role="switch" name="auto_start"
+                           {{if .AutoStart}}checked{{end}}>
+                    Start the inference server when llama-toolchest starts
+                </label>
+            </form>
+            <div id="auto-start-status"></div>
+        </article>
+        <article>
+            <header>Server URL</header>
+            <p>Base URL used for dashboard links (Chat UI, API endpoint). Defaults to
+               <code>http://localhost:3000</code>. If you access this server from other
+               machines, change this to an externally resolvable IP or hostname
+               (e.g. <code>http://192.168.1.50:3000</code>).</p>
+            {{if .ExternalURLEnv}}
+            <p><mark>In use: <code>{{.ExternalURLInUse}}</code>, set by the
+               <code>{{.ExternalURLEnv}}</code> environment variable.</mark>
+               The variable wins over this setting. A URL saved here is kept in the
+               config file and is used once the variable is removed.</p>
+            {{end}}
+            <form hx-put="/api/settings"
+                  hx-target="#ext-url-status"
+                  hx-swap="innerHTML">
+                <label>
+                    Server URL
+                    <input type="url" name="external_url"
+                           value="{{.ExternalURL}}"
+                           placeholder="http://localhost:3000">
+                </label>
+                <button type="submit">Save</button>
+            </form>
+            <div id="ext-url-status"></div>
+        </article>
+        <article>
+            <header>Theme</header>
+            <p>Change the look of the UI. Theme preference is saved in your browser.</p>
+            <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));">
+                <button onclick="setTheme('graphite')" class="outline">Graphite</button>
+                <button onclick="setTheme('dark')" class="outline">Dark</button>
+                <button onclick="setTheme('light')" class="outline">Light</button>
+                <button onclick="setTheme('terminal-green')" class="outline" style="font-family:monospace;">Terminal Green</button>
+                <button onclick="setTheme('terminal-amber')" class="outline" style="font-family:monospace;">Terminal Amber</button>
+                <button onclick="setTheme('cyberpunk')" class="outline">Cyberpunk</button>
+            </div>
+        </article>
+        <article>
+            <header>Storage</header>
+
+            <p>
+                <strong>Data directory:</strong> <code>{{.DataDir}}</code><br>
+                <small>Holds llama.cpp builds, registry state, and (by default) models. Set at install time and not editable here — to relocate it, stop the service, edit the config YAML, move the directory, and restart.</small>
+            </p>
+
+            <form hx-post="/api/settings" hx-target="#models-dir-result" hx-swap="innerHTML">
+                <label>
+                    <strong>Models directory</strong>
+                    <input type="text" name="models_dir" value="{{.ModelsDir}}"
+                           placeholder="(default: {{.DefaultModelsDir}})"
+                           pattern="(/.*)?"
+                           autocomplete="off">
+                    <small>Override where GGUF files live and where new HuggingFace downloads land. Leave blank to use the default <code>{{.DefaultModelsDir}}</code>. Must be an absolute path to an existing directory. <strong>Restart the service after changing this</strong> so in-memory state picks up the new path.</small>
+                </label>
+                <button type="submit" class="outline">Save Models Directory</button>
+                <span id="models-dir-result"></span>
+            </form>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-engines" aria-labelledby="engines" class="engine-panel settings-panel" data-tab-label="Engines" hidden>
+        <p class="engine-panel-about"><small>Turn on the engines that run next to llama-server. Each engine that is on gets a tab on the Server and Models pages.</small></p>
+        <article id="generation">
+            <header>Generation backends</header>
+            <p>Lets llama-toolchest also run image generation
+               (stable-diffusion.cpp) and music generation (acestep.cpp) next to
+               llama-server. While this is off, nothing about them is shown or run.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#generation-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change"
+                  hx-on::before-request="history.replaceState(null, '', '#generation')">
+                <input type="hidden" name="generation_touched" value="1">
+                <label title="With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+                    <input type="checkbox" role="switch" name="generation_enabled"
+                           {{if .GenerationEnabled}}checked{{end}}>
+                    Enable image and music generation backends
+                </label>
+            </form>
+            <div id="generation-status"></div>
+            {{if .GenerationEnabled}}
+            <p><small>How LLMs and backends share a GPU is set in
+               <a href="#eviction">Eviction</a>.</small></p>
+            {{end}}
+            {{if and .GenerationEnabled (not .GenPortsPublished)}}
+            <p><small>Web UI ports are not published, so the backends' own web pages
+               cannot be opened. The image and music APIs still work. To open the
+               web pages, run <code>setup.sh install</code> again and answer yes to
+               "Publish ports for generation backend web UIs?".</small></p>
+            {{end}}
+            <details>
+                <summary>Backend ports ({{.GenPortStart}}–{{.GenPortEnd}})</summary>
+                <p>Each backend instance keeps its own port from this range for as
+                   long as it exists, and its built-in web UI is reached on that
+                   port. Stopped instances keep their ports too, so the number of
+                   ports is the most instances you can create.</p>
+                {{if .InContainer}}
+                <p><small>Inside a container the range is fixed at
+                   {{.GenPortStart}}–{{.GenPortEnd}}, the ports the container
+                   publishes. To change the number of ports, or the ports used on
+                   the host, run <code>setup.sh install</code> again.</small></p>
+                {{end}}
+                <form hx-put="/api/settings"
+                      hx-target="#gen-ports-status"
+                      hx-swap="innerHTML"
+                      data-error-label="Port range not saved">
+                    <div class="grid">
+                        <label title="First port of the range. It must not overlap the llama-server port ({{.LlamaPort}}) or the port of this page.">
+                            First port
+                            <input type="number" name="gen_port_start" min="1024" max="65535"
+                                   value="{{.GenPortStart}}" {{if .InContainer}}readonly{{end}}>
+                        </label>
+                        <label title="Number of ports, 1 to 64. Each backend instance keeps one port, so this is the maximum number of instances.">
+                            Number of ports
+                            <input type="number" name="gen_port_count" min="1" max="64"
+                                   value="{{.GenPortCount}}" {{if .InContainer}}readonly{{end}}>
+                        </label>
+                    </div>
+                    {{if not .InContainer}}<button type="submit">Save</button>{{end}}
+                </form>
+                <div id="gen-ports-status"></div>
+            </details>
+        </article>
+        <article id="forks">
+            <header>llama.cpp forks</header>
+            <p>Lets llama-toolchest build and run curated forks of llama.cpp. Each
+               fork runs as its own llama-server, serves the model it is made for,
+               and uses one whole GPU. While this is off, nothing about them is
+               shown or run.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#forks-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change"
+                  hx-on::before-request="history.replaceState(null, '', '#forks')">
+                <input type="hidden" name="forks_touched" value="1">
+                <label title="Run curated llama.cpp forks as separate servers. Each fork server uses one whole GPU. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+                    <input type="checkbox" role="switch" name="forks_enabled"
+                           {{if .ForksEnabled}}checked{{end}}>
+                    llama.cpp forks (experimental)
+                </label>
+            </form>
+            <div id="forks-status"></div>
+        </article>
+        {{if .RadianceSupported}}
+        <article id="radiance">
+            <header>Radiance</header>
+            <p>Runs Radiance, an inference server for AMD GPUs, in its own
+               container on whole GPUs. Each instance serves several models in
+               Radiance's own format. While this is off, nothing about it is shown
+               or run. <a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
+            {{with .RadianceNote}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
+            <form hx-put="/api/settings"
+                  hx-target="#radiance-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change"
+                  hx-on::before-request="history.replaceState(null, '', '#radiance')">
+                <input type="hidden" name="radiance_touched" value="1">
+                <label title="Run Radiance instances in containers. Each instance uses whole GPUs. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+                    <input type="checkbox" role="switch" name="radiance_enabled"
+                           {{if .RadianceEnabled}}checked{{end}}>
+                    Radiance (experimental)
+                </label>
+            </form>
+            <div id="radiance-status"></div>
+        </article>
+        {{end}}
+        <article id="endpoints" hx-get="/api/endpoints" hx-trigger="load" hx-swap="outerHTML">
+            <header>External endpoints</header>
+            <p aria-busy="true">Loading…</p>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-llama-server" aria-labelledby="llama-server" class="engine-panel settings-panel" data-tab-label="llama-server" hidden>
+        <p class="engine-panel-about"><small>How llama-server starts: its environment and its built-in chat.</small></p>
+        <article>
+            <header>Runtime environment</header>
+            <p>Environment variables applied to the llama-server process and inherited by
+               every model instance it spawns — process-wide, not per model. Changes take
+               effect on the next server restart.</p>
+            <label style="max-width:16rem;" title="Selects the backend whose variables the table shows. All variables are saved and apply to builds of their backend.">
+                Backend
+                <select id="env-backend-select" onchange="filterEnvRows(this)" style="margin-bottom:0.5rem;">
+                    {{range .EnvBackends}}
+                    <option value="{{.}}" {{if eq . $.ActiveBackend}}selected{{end}}>{{.}}{{if eq . $.ActiveBackend}} (active build){{end}}</option>
+                    {{end}}
+                </select>
+            </label>
+            <form hx-put="/api/settings"
+                  hx-target="#runtime-env-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change">
+                <input type="hidden" name="runtime_env_touched" value="1">
+                <table id="runtime-env-table" style="margin-bottom:0;">
+                    <tbody>
+                    {{range .RuntimeEnvOpts}}
+                    <tr data-backends="{{.BackendsAttr}}" {{if ne (index $.RuntimeEnv .Name) ""}}data-set="1"{{end}}>
+                        <td style="vertical-align:middle; font-size:0.9em;" title="{{.Help}}">
+                            {{.Label}} <code style="font-size:0.8em;">{{.Name}}</code> <small style="color:var(--pico-muted-color);">[{{.BackendsLabel}}]</small>
+                        </td>
+                        <td style="width:12rem; vertical-align:middle;">
+                            {{if .Values}}
+                            <select name="env_{{.Name}}" style="margin:0;">
+                                {{$current := index $.RuntimeEnv .Name}}
+                                {{range .Values}}
+                                <option value="{{.}}" {{if eq . $current}}selected{{end}}>{{if eq . ""}}unset{{else}}{{.}}{{end}}</option>
+                                {{end}}
+                            </select>
+                            {{else}}
+                            <input type="text" name="env_{{.Name}}" value="{{index $.RuntimeEnv .Name}}" placeholder="unset" style="margin:0;">
+                            {{end}}
+                        </td>
+                    </tr>
+                    {{end}}
+                    </tbody>
+                </table>
+                <label style="margin-top:1rem;" title="More environment variables, one KEY=VALUE per line. Lines that start with # are ignored. These override the table. Test each one: many have no effect on llama.cpp.">
+                    Extra environment
+                    <textarea name="runtime_env_extra" rows="3"
+                              placeholder="KEY=VALUE &mdash; one per line, # comments allowed"
+                              style="font-family:var(--pico-font-family-monospace); font-size:0.85em;">{{.RuntimeEnvExtra}}</textarea>
+                </label>
+            </form>
+            <div id="runtime-env-status">
+                {{range .EnvWarnings}}
+                <p><mark>&#9888; {{.}}</mark></p>
+                {{end}}
+            </div>
+            <label title="The llama-server environment, as KEY=VALUE lines. A value exported outside toolchest (systemd, container) wins. Overridden entries are marked.">
+                Effective Environment
+                <pre id="effective-env" style="font-size:0.8em; white-space:pre-wrap; opacity:0.7;">{{template "effective_env" .EffectiveEnv}}</pre>
+            </label>
+            <script>
+            function filterEnvRows(sel) {
+                var rows = document.querySelectorAll('#runtime-env-table tr[data-backends]');
+                for (var i = 0; i < rows.length; i++) {
+                    var r = rows[i];
+                    var backends = r.getAttribute('data-backends') || '';
+                    var show = backends === '' ||
+                        backends.split(' ').indexOf(sel.value) >= 0 ||
+                        r.getAttribute('data-set') === '1';
+                    r.style.display = show ? '' : 'none';
+                }
+            }
+            (function () {
+                var sel = document.getElementById('env-backend-select');
+                if (sel) filterEnvRows(sel);
+            })();
+            </script>
+        </article>
+        <article id="llama-chat">
+            <header>Built-in chat (Llama Chat)</header>
+            <p>llama-server has its own chat page, the <em>Open Chat UI</em> link on
+               the Server page. By default it is a plain chat. With agent mode on,
+               it can use tools and MCP servers that run in your browser, and it
+               shows each step of the answer. The server itself runs no tools.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#llama-chat-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change">
+                <input type="hidden" name="ui_agent_touched" value="1">
+                <label title="Starts llama-server with --ui-agent. Applies the next time the inference server starts.">
+                    <input type="checkbox" role="switch" name="ui_agent"
+                           {{if .UIAgent}}checked{{end}}>
+                    Agent mode in the built-in chat
+                </label>
+            </form>
+            <small>Applies the next time the inference server starts.{{if not .UIAgentOption}} The active build is older than llama.cpp b12724, which does not have agent mode, so the setting is not used.{{end}}</small>
+            <div id="llama-chat-status"></div>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-gpu-memory" aria-labelledby="gpu-memory" class="engine-panel settings-panel" data-tab-label="GPU memory" hidden>
+        <p class="engine-panel-about"><small>How models share the GPUs, and how much VRAM stays free.</small></p>
+        {{template "eviction_card" .Eviction}}
+        <article id="vram-margin" hx-get="/api/settings/vram-margin" hx-trigger="load" hx-swap="outerHTML">
+            <header>GPU memory margin</header>
+            <p aria-busy="true">Loading…</p>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-api-access" aria-labelledby="api-access" class="engine-panel settings-panel" data-tab-label="API &amp; access" hidden>
+        <p class="engine-panel-about"><small>What other programs see when they use the <code>/v1</code> API.</small></p>
+        <article>
+            <header>OpenAI-Compatible Proxy</header>
+            <p>Point your tools at this endpoint:</p>
+            <pre id="proxy-endpoint">{{.ProxyEndpoint}}</pre>
+
+            <form hx-post="/api/settings/test-connection"
+                  hx-target="#connection-result"
+                  hx-swap="innerHTML">
+                <button type="submit" class="outline">Test Connection</button>
+            </form>
+            <div id="connection-result"></div>
+        </article>
+        <article>
+            <header>API Key Authentication</header>
+            <p>Optional Bearer token required for /v1/* requests.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#api-key-status"
+                  hx-swap="innerHTML">
+                <label>
+                    API Key
+                    <input type="password" name="api_key"
+                           placeholder="{{if .HasAPIKey}}(key is set — leave blank to keep){{else}}No key set (proxy is open){{end}}">
+                </label>
+                {{if .HasAPIKey}}
+                <label title="Removes the saved key at Save, so /v1 requests need no key. A blank field above keeps the key.">
+                    <input type="checkbox" name="clear_api_key" value="1">
+                    Remove the saved key
+                </label>
+                {{end}}
+                <button type="submit">Save</button>
+            </form>
+            <div id="api-key-status"></div>
+        </article>
+        <article id="default-model" hx-get="/api/settings/default-model" hx-trigger="load" hx-swap="outerHTML">
+            <header>Default model</header>
+            <p aria-busy="true">Loading…</p>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-model-sources" aria-labelledby="model-sources" class="engine-panel settings-panel" data-tab-label="Models" hidden>
+        <p class="engine-panel-about"><small>Where models come from, and the model that Autoconfigure uses.</small></p>
+        <article>
+            <header>Model Sources</header>
+            <p>Which repository the <a href="/models/browse">Download Models</a> page searches by default — you can still switch per search. Tokens are needed only for gated or private repositories; public models download without one from either source.</p>
+            <form hx-put="/api/settings"
+                  hx-target="#hf-token-status"
+                  hx-swap="innerHTML">
+                <label>
+                    Default search source
+                    <select name="default_model_source">
+                        <option value="hf" {{if ne .DefaultSource "modelscope"}}selected{{end}}>HuggingFace</option>
+                        <option value="modelscope" {{if eq .DefaultSource "modelscope"}}selected{{end}}>ModelScope</option>
+                    </select>
+                </label>
+                <label>
+                    HuggingFace Token
+                    <input type="password" name="hf_token"
+                           placeholder="{{if .HasHFToken}}(token is set){{else}}hf_...{{end}}">
+                </label>
+                {{if .HasHFToken}}
+                <label title="Removes the saved HuggingFace token at Save. A blank field above keeps the token.">
+                    <input type="checkbox" name="clear_hf_token" value="1">
+                    Remove the saved HuggingFace token
+                </label>
+                {{end}}
+                <label>
+                    ModelScope Token
+                    <input type="password" name="ms_token"
+                           placeholder="{{if .HasMSToken}}(token is set){{else}}ms_...{{end}}">
+                </label>
+                {{if .HasMSToken}}
+                <label title="Removes the saved ModelScope token at Save. A blank field above keeps the token.">
+                    <input type="checkbox" name="clear_ms_token" value="1">
+                    Remove the saved ModelScope token
+                </label>
+                {{end}}
+                <button type="submit">Save</button>
+            </form>
+            <div id="hf-token-status"></div>
+        </article>
+        <article>
+            <header>Autoconfigure helper model</header>
+            <p>Autoconfigure uses a small model of its own to read a model's documentation (its model card) and suggest settings for it. It is loaded only while Autoconfigure runs, unloaded afterwards, and is not offered for chat or benchmarks. Its settings are managed for you.</p>
+            <div id="helper-model-panel" hx-get="/api/helper-model/panel" hx-trigger="load" hx-swap="innerHTML">
+                <small>Loading…</small>
+            </div>
+        </article>
+    </div>
+
+    <div role="tabpanel" id="panel-backup" aria-labelledby="backup" class="engine-panel settings-panel" data-tab-label="Backup" hidden>
+        <p class="engine-panel-about"><small>Save the configuration to a file, or restore it from one.</small></p>
+        <article>
+            <header>Backup &amp; Restore</header>
+            <p>Backs up configuration &mdash; settings, runtime environment, saved
+               build flag sets, and per-model launch configs &mdash; not models,
+               builds, or benchmark history. Model configs are keyed by HuggingFace
+               identity, so a backup restores onto another server; configs for models
+               not installed there wait as pending and attach automatically when the
+               model is downloaded.</p>
+
+            <div class="grid" style="align-items:end;">
+                <label style="margin-bottom:0;" title="Adds the HuggingFace token and API key to the backup in plain text. Use it only when you control the file.">
+                    <input type="checkbox" id="backup-secrets" style="margin-right:0.4rem;">
+                    Include secrets (HF token, API key)
+                </label>
+                <a id="backup-export" href="/api/backup" role="button" class="outline" style="margin-bottom:0;"
+                   title="Downloads the backup as JSON. Scripts can use GET /api/backup.">Export Backup</a>
+            </div>
+            <script>
+            document.getElementById('backup-secrets').addEventListener('change', function () {
+                document.getElementById('backup-export').href = this.checked ? '/api/backup?secrets=1' : '/api/backup';
+            });
+            </script>
+
+            <hr>
+
+            <form hx-post="/api/restore"
+                  hx-target="#restore-report"
+                  hx-swap="innerHTML"
+                  hx-encoding="multipart/form-data">
+                <label title="A llama-toolchest backup JSON file. The preview below shows its contents before upload.">
+                    Restore from backup
+                    <input type="file" id="restore-file" name="file" accept=".json,application/json">
+                </label>
+                <div class="grid" id="restore-sections" style="grid-template-columns:repeat(4, auto);justify-content:start;gap:0.5rem 1.5rem;">
+                    <label style="margin:0;"><input type="checkbox" name="sec_settings" checked style="margin-right:0.3rem;"><span id="sec-label-settings">Settings</span></label>
+                    <label style="margin:0;"><input type="checkbox" name="sec_env" checked style="margin-right:0.3rem;"><span id="sec-label-env">Runtime env</span></label>
+                    <label style="margin:0;"><input type="checkbox" name="sec_flags" checked style="margin-right:0.3rem;"><span id="sec-label-flags">Flag presets</span></label>
+                    <label style="margin:0;"><input type="checkbox" name="sec_models" checked style="margin-right:0.3rem;"><span id="sec-label-models">Model configs</span></label>
+                </div>
+                <p id="restore-preview-msg"><small style="color:var(--pico-muted-color);">Choose a file to preview its contents.</small></p>
+                <button type="submit" id="restore-submit" disabled
+                        title="Merges the selected sections into this configuration. A restore deletes nothing.">Restore</button>
+            </form>
+            <div id="restore-report"></div>
+            <script>
+            (function () {
+                var fileInput = document.getElementById('restore-file');
+                var submit = document.getElementById('restore-submit');
+                var msg = document.getElementById('restore-preview-msg');
+                var parsedOK = false;
+
+                function boxes() {
+                    return document.querySelectorAll('#restore-sections input[type=checkbox]');
+                }
+                function refreshSubmit() {
+                    var any = false;
+                    boxes().forEach(function (b) { if (b.checked && !b.disabled) any = true; });
+                    submit.disabled = !(parsedOK && any);
+                }
+                boxes().forEach(function (b) { b.addEventListener('change', refreshSubmit); });
+
+                // Each new file starts from its own sections, all ticked: a
+                // section the last file lacked, or that was unticked for it, would
+                // otherwise stay unticked.
+                function setSection(id, box, present, label) {
+                    document.getElementById(id).textContent = label;
+                    box.disabled = !present;
+                    box.checked = present;
+                }
+
+                fileInput.addEventListener('change', function () {
+                    parsedOK = false;
+                    var f = fileInput.files[0];
+                    if (!f) { refreshSubmit(); return; }
+                    var reader = new FileReader();
+                    reader.onload = function () {
+                        var b = boxes();
+                        try {
+                            var d = JSON.parse(reader.result);
+                            if (d.version !== 1) throw new Error('version');
+                            var s = d.settings || {};
+                            var env = d.runtime_env || null;
+                            var envCount = 0;
+                            if (env) {
+                                envCount = Object.keys(env.curated || {}).length;
+                                (env.extra || '').split('\n').forEach(function (l) {
+                                    l = l.trim();
+                                    if (l && l[0] !== '#') envCount++;
+                                });
+                            }
+                            var hasSecrets = !!(s.hf_token || s.ms_token || s.api_key);
+                            setSection('sec-label-settings', b[0], !!d.settings,
+                                'Settings' + (hasSecrets ? ' ⚠ contains secrets' : ''));
+                            setSection('sec-label-env', b[1], !!env, 'Runtime env (' + envCount + ')');
+                            setSection('sec-label-flags', b[2], (d.flag_presets || []).length > 0,
+                                'Flag presets (' + (d.flag_presets || []).length + ')');
+                            var nConfigs = (d.model_configs || []).length, nProfiles = (d.profiles || []).length;
+                            setSection('sec-label-models', b[3], nConfigs + nProfiles > 0,
+                                'Model configs (' + nConfigs + ')' + (nProfiles ? ' and saved profiles (' + nProfiles + ')' : ''));
+                            parsedOK = true;
+                            msg.innerHTML = hasSecrets
+                                ? '<small><mark>&#9888; this file contains secrets (HF token / API key)</mark></small>'
+                                : '<small style="color:var(--pico-muted-color);">File looks valid. Untick anything you don\'t want restored.</small>';
+                        } catch (e) {
+                            msg.innerHTML = '<small><mark>&#9888; not a backup file</mark></small>';
+                        }
+                        refreshSubmit();
+                    };
+                    reader.readAsText(f);
+                });
+                refreshSubmit();
+            })();
+            </script>
+        </article>
+    </div>
+
+    <p id="settings-find-none" class="settings-find-none" hidden>No setting has these words.</p>
+</section>
+
 <script>
 // The Eviction card's Restart button: shows a refused restart in the
 // card, and fetches the card again so the restart notice goes away.
@@ -277,311 +605,107 @@ function onEvictionRestart(e) {
     }
     htmx.trigger(document.body, 'settingsSaved');
 }
-// The Server page links here; go to the card once the page is drawn,
-// as the generation card does.
-if (location.hash === '#eviction') {
-    window.addEventListener('load', function() {
-        document.getElementById('eviction').scrollIntoView();
-    });
+
+// --- Tabs and search ---
+
+// settingsTabOf returns the id of the tab whose panel holds the element
+// with this id, or '' when no panel holds it.
+function settingsTabOf(id) {
+    var el = id ? document.getElementById(id) : null;
+    var panel = el ? el.closest('[role="tabpanel"]') : null;
+    return panel ? panel.getAttribute('aria-labelledby') : '';
 }
-// Help links to the GPU memory margin and Default model cards, which
-// load after the page.
-if (location.hash === '#vram-margin' || location.hash === '#default-model' || location.hash === '#endpoints') {
-    htmx.onLoad(function(elt) {
-        if ('#' + elt.id === location.hash) {
-            elt.scrollIntoView();
+
+// settingsOpenHash opens the tab of the card that the URL hash names
+// (#eviction) and scrolls to the card. Help, the docs and the Server
+// page link to cards this way. It returns false for any other hash.
+function settingsOpenHash() {
+    var id = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+    var tab = settingsTabOf(id);
+    if (!tab || tab === id) return false;
+    engineTabs.select(tab);
+    document.getElementById(id).scrollIntoView();
+    return true;
+}
+
+// settingsTextMatches is true when text has every word of query, in any
+// case and order.
+function settingsTextMatches(text, query) {
+    var words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    text = text.toLowerCase();
+    return words.every(function (w) { return text.indexOf(w) >= 0; });
+}
+
+// settingsCardText is the text a search looks at in a card: what it
+// shows, and its tooltips and placeholders.
+function settingsCardText(card) {
+    var parts = [card.textContent];
+    card.querySelectorAll('[title]').forEach(function (e) { parts.push(e.getAttribute('title')); });
+    card.querySelectorAll('[placeholder]').forEach(function (e) { parts.push(e.getAttribute('placeholder')); });
+    return parts.join(' ');
+}
+
+// settingsFind shows the cards on all tabs that match query, each panel
+// under its tab name. An empty query shows the open tab again.
+function settingsFind(query) {
+    var root = document.getElementById('settings-tabs-root');
+    var finding = query.trim() !== '';
+    var any = false;
+    root.classList.toggle('finding', finding);
+    root.querySelectorAll('[role="tabpanel"]').forEach(function (panel) {
+        var hits = 0;
+        panel.querySelectorAll('article').forEach(function (card) {
+            if (card.parentElement !== panel) return;
+            var show = !finding || settingsTextMatches(settingsCardText(card), query);
+            card.hidden = !show;
+            if (show) hits++;
+        });
+        if (finding) panel.hidden = hits === 0;
+        if (hits) any = true;
+    });
+    document.getElementById('settings-find-none').hidden = !finding || any;
+    if (!finding) engineTabs.select(engineTabs.selected());
+}
+
+(function () {
+    var root = document.getElementById('settings-tabs-root');
+    var find = document.getElementById('settings-find');
+    // engineTabs.init drops a hash that names no tab, so read a card's
+    // hash first and put it back.
+    var hash = location.hash;
+    engineTabs.init(root);
+    if (hash && hash !== location.hash) {
+        history.replaceState(null, '', hash);
+        if (settingsOpenHash()) {
+            // A reload goes back to the old scroll position, not to the
+            // card (the engine switches reload the page at their card).
+            window.addEventListener('load', settingsOpenHash);
         }
+    }
+    window.addEventListener('hashchange', function () {
+        if (find.value) { find.value = ''; settingsFind(''); }
+        settingsOpenHash();
     });
-}
+    // The GPU memory margin, Default model and External endpoints cards
+    // load after the page; go to the one the hash names when it arrives.
+    htmx.onLoad(function (elt) {
+        if (elt.id && '#' + elt.id === location.hash) elt.scrollIntoView();
+    });
+    // Choosing a tab ends a search. engineTabs has opened the tab already.
+    var tabKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    function endFind(e) {
+        if (e.type === 'keydown' && tabKeys.indexOf(e.key) < 0) return;
+        if (find.value && e.target.closest('[role="tab"]')) {
+            find.value = '';
+            settingsFind('');
+        }
+    }
+    root.addEventListener('click', endFind);
+    root.addEventListener('keydown', endFind);
+    find.addEventListener('input', function () { settingsFind(find.value); });
+    find.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && find.value) { find.value = ''; settingsFind(''); }
+    });
+})();
 </script>
-
-<article id="generation">
-    <header>Generation backends</header>
-    <p>Lets llama-toolchest also run image generation
-       (stable-diffusion.cpp) and music generation (acestep.cpp) next to
-       llama-server. While this is off, nothing about them is shown or run.</p>
-    <form hx-put="/api/settings"
-          hx-target="#generation-status"
-          hx-swap="innerHTML"
-          hx-trigger="change"
-          hx-on::before-request="history.replaceState(null, '', '#generation')">
-        <input type="hidden" name="generation_touched" value="1">
-        <label title="With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
-            <input type="checkbox" role="switch" name="generation_enabled"
-                   {{if .GenerationEnabled}}checked{{end}}>
-            Enable image and music generation backends
-        </label>
-    </form>
-    <div id="generation-status"></div>
-    <script>
-    // The switch above reloads the page at #generation. A reload restores
-    // the old scroll position rather than going to the anchor, so go back
-    // to this card here.
-    if (location.hash === '#generation') {
-        window.addEventListener('load', function() {
-            document.getElementById('generation').scrollIntoView();
-        });
-    }
-    </script>
-    {{if .GenerationEnabled}}
-    <p><small>How LLMs and backends share a GPU is set in
-       <a href="#eviction">Eviction</a>.</small></p>
-    {{end}}
-    {{if and .GenerationEnabled (not .GenPortsPublished)}}
-    <p><small>Web UI ports are not published, so the backends' own web pages
-       cannot be opened. The image and music APIs still work. To open the
-       web pages, run <code>setup.sh install</code> again and answer yes to
-       "Publish ports for generation backend web UIs?".</small></p>
-    {{end}}
-    <details>
-        <summary>Backend ports ({{.GenPortStart}}–{{.GenPortEnd}})</summary>
-        <p>Each backend instance keeps its own port from this range for as
-           long as it exists, and its built-in web UI is reached on that
-           port. Stopped instances keep their ports too, so the number of
-           ports is the most instances you can create.</p>
-        {{if .InContainer}}
-        <p><small>Inside a container the range is fixed at
-           {{.GenPortStart}}–{{.GenPortEnd}}, the ports the container
-           publishes. To change the number of ports, or the ports used on
-           the host, run <code>setup.sh install</code> again.</small></p>
-        {{end}}
-        <form hx-put="/api/settings"
-              hx-target="#gen-ports-status"
-              hx-swap="innerHTML"
-              data-error-label="Port range not saved">
-            <div class="grid">
-                <label title="First port of the range. It must not overlap the llama-server port ({{.LlamaPort}}) or the port of this page.">
-                    First port
-                    <input type="number" name="gen_port_start" min="1024" max="65535"
-                           value="{{.GenPortStart}}" {{if .InContainer}}readonly{{end}}>
-                </label>
-                <label title="Number of ports, 1 to 64. Each backend instance keeps one port, so this is the maximum number of instances.">
-                    Number of ports
-                    <input type="number" name="gen_port_count" min="1" max="64"
-                           value="{{.GenPortCount}}" {{if .InContainer}}readonly{{end}}>
-                </label>
-            </div>
-            {{if not .InContainer}}<button type="submit">Save</button>{{end}}
-        </form>
-        <div id="gen-ports-status"></div>
-    </details>
-</article>
-
-<article id="forks">
-    <header>llama.cpp forks</header>
-    <p>Lets llama-toolchest build and run curated forks of llama.cpp. Each
-       fork runs as its own llama-server, serves the model it is made for,
-       and uses one whole GPU. While this is off, nothing about them is
-       shown or run.</p>
-    <form hx-put="/api/settings"
-          hx-target="#forks-status"
-          hx-swap="innerHTML"
-          hx-trigger="change"
-          hx-on::before-request="history.replaceState(null, '', '#forks')">
-        <input type="hidden" name="forks_touched" value="1">
-        <label title="Run curated llama.cpp forks as separate servers. Each fork server uses one whole GPU. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
-            <input type="checkbox" role="switch" name="forks_enabled"
-                   {{if .ForksEnabled}}checked{{end}}>
-            llama.cpp forks (experimental)
-        </label>
-    </form>
-    <div id="forks-status"></div>
-    <script>
-    // The switch above reloads the page at #forks; go back to this card,
-    // as the generation card does.
-    if (location.hash === '#forks') {
-        window.addEventListener('load', function() {
-            document.getElementById('forks').scrollIntoView();
-        });
-    }
-    </script>
-</article>
-
-{{if .RadianceSupported}}
-<article id="radiance">
-    <header>Radiance</header>
-    <p>Runs Radiance, an inference server for AMD GPUs, in its own
-       container on whole GPUs. Each instance serves several models in
-       Radiance's own format. While this is off, nothing about it is shown
-       or run. <a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
-    {{with .RadianceNote}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
-    <form hx-put="/api/settings"
-          hx-target="#radiance-status"
-          hx-swap="innerHTML"
-          hx-trigger="change"
-          hx-on::before-request="history.replaceState(null, '', '#radiance')">
-        <input type="hidden" name="radiance_touched" value="1">
-        <label title="Run Radiance instances in containers. Each instance uses whole GPUs. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
-            <input type="checkbox" role="switch" name="radiance_enabled"
-                   {{if .RadianceEnabled}}checked{{end}}>
-            Radiance (experimental)
-        </label>
-    </form>
-    <div id="radiance-status"></div>
-    <script>
-    // The switch above reloads the page at #radiance; go back to this
-    // card, as the forks card does.
-    if (location.hash === '#radiance') {
-        window.addEventListener('load', function() {
-            document.getElementById('radiance').scrollIntoView();
-        });
-    }
-    </script>
-</article>
-{{end}}
-
-<style>
-    #endpoints details.endpoint { margin-bottom: 0.75rem; }
-    #endpoints .endpoint-models { margin-bottom: 0.75rem; }
-    #endpoints .endpoint-models td, #endpoints .endpoint-models th { padding: 0.2rem 0.5rem; }
-    #endpoints form [role="group"] { width: auto; }
-</style>
-<article id="endpoints" hx-get="/api/endpoints" hx-trigger="load" hx-swap="outerHTML">
-    <header>External endpoints</header>
-    <p aria-busy="true">Loading…</p>
-</article>
-
-<article>
-    <header>Server URL</header>
-    <p>Base URL used for dashboard links (Chat UI, API endpoint). Defaults to
-       <code>http://localhost:3000</code>. If you access this server from other
-       machines, change this to an externally resolvable IP or hostname
-       (e.g. <code>http://192.168.1.50:3000</code>).</p>
-    {{if .ExternalURLEnv}}
-    <p><mark>In use: <code>{{.ExternalURLInUse}}</code>, set by the
-       <code>{{.ExternalURLEnv}}</code> environment variable.</mark>
-       The variable wins over this setting. A URL saved here is kept in the
-       config file and is used once the variable is removed.</p>
-    {{end}}
-    <form hx-put="/api/settings"
-          hx-target="#ext-url-status"
-          hx-swap="innerHTML">
-        <label>
-            Server URL
-            <input type="url" name="external_url"
-                   value="{{.ExternalURL}}"
-                   placeholder="http://localhost:3000">
-        </label>
-        <button type="submit">Save</button>
-    </form>
-    <div id="ext-url-status"></div>
-</article>
-
-<article>
-    <header>OpenAI-Compatible Proxy</header>
-    <p>Point your tools at this endpoint:</p>
-    <pre id="proxy-endpoint">{{.ProxyEndpoint}}</pre>
-
-    <form hx-post="/api/settings/test-connection"
-          hx-target="#connection-result"
-          hx-swap="innerHTML">
-        <button type="submit" class="outline">Test Connection</button>
-    </form>
-    <div id="connection-result"></div>
-</article>
-
-<article>
-    <header>API Key Authentication</header>
-    <p>Optional Bearer token required for /v1/* requests.</p>
-    <form hx-put="/api/settings"
-          hx-target="#api-key-status"
-          hx-swap="innerHTML">
-        <label>
-            API Key
-            <input type="password" name="api_key"
-                   placeholder="{{if .HasAPIKey}}(key is set — leave blank to keep){{else}}No key set (proxy is open){{end}}">
-        </label>
-        {{if .HasAPIKey}}
-        <label title="Removes the saved key at Save, so /v1 requests need no key. A blank field above keeps the key.">
-            <input type="checkbox" name="clear_api_key" value="1">
-            Remove the saved key
-        </label>
-        {{end}}
-        <button type="submit">Save</button>
-    </form>
-    <div id="api-key-status"></div>
-</article>
-
-<article>
-    <header>Model Sources</header>
-    <p>Which repository the <a href="/models/browse">Download Models</a> page searches by default — you can still switch per search. Tokens are needed only for gated or private repositories; public models download without one from either source.</p>
-    <form hx-put="/api/settings"
-          hx-target="#hf-token-status"
-          hx-swap="innerHTML">
-        <label>
-            Default search source
-            <select name="default_model_source">
-                <option value="hf" {{if ne .DefaultSource "modelscope"}}selected{{end}}>HuggingFace</option>
-                <option value="modelscope" {{if eq .DefaultSource "modelscope"}}selected{{end}}>ModelScope</option>
-            </select>
-        </label>
-        <label>
-            HuggingFace Token
-            <input type="password" name="hf_token"
-                   placeholder="{{if .HasHFToken}}(token is set){{else}}hf_...{{end}}">
-        </label>
-        {{if .HasHFToken}}
-        <label title="Removes the saved HuggingFace token at Save. A blank field above keeps the token.">
-            <input type="checkbox" name="clear_hf_token" value="1">
-            Remove the saved HuggingFace token
-        </label>
-        {{end}}
-        <label>
-            ModelScope Token
-            <input type="password" name="ms_token"
-                   placeholder="{{if .HasMSToken}}(token is set){{else}}ms_...{{end}}">
-        </label>
-        {{if .HasMSToken}}
-        <label title="Removes the saved ModelScope token at Save. A blank field above keeps the token.">
-            <input type="checkbox" name="clear_ms_token" value="1">
-            Remove the saved ModelScope token
-        </label>
-        {{end}}
-        <button type="submit">Save</button>
-    </form>
-    <div id="hf-token-status"></div>
-</article>
-
-<article>
-    <header>Autoconfigure helper model</header>
-    <p>Autoconfigure uses a small model of its own to read a model's documentation (its model card) and suggest settings for it. It is loaded only while Autoconfigure runs, unloaded afterwards, and is not offered for chat or benchmarks. Its settings are managed for you.</p>
-    <div id="helper-model-panel" hx-get="/api/helper-model/panel" hx-trigger="load" hx-swap="innerHTML">
-        <small>Loading…</small>
-    </div>
-</article>
-
-<article>
-    <header>Theme</header>
-    <p>Change the look of the UI. Theme preference is saved in your browser.</p>
-    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));">
-        <button onclick="setTheme('graphite')" class="outline">Graphite</button>
-        <button onclick="setTheme('dark')" class="outline">Dark</button>
-        <button onclick="setTheme('light')" class="outline">Light</button>
-        <button onclick="setTheme('terminal-green')" class="outline" style="font-family:monospace;">Terminal Green</button>
-        <button onclick="setTheme('terminal-amber')" class="outline" style="font-family:monospace;">Terminal Amber</button>
-        <button onclick="setTheme('cyberpunk')" class="outline">Cyberpunk</button>
-    </div>
-</article>
-
-<article>
-    <header>Storage</header>
-
-    <p>
-        <strong>Data directory:</strong> <code>{{.DataDir}}</code><br>
-        <small>Holds llama.cpp builds, registry state, and (by default) models. Set at install time and not editable here — to relocate it, stop the service, edit the config YAML, move the directory, and restart.</small>
-    </p>
-
-    <form hx-post="/api/settings" hx-target="#models-dir-result" hx-swap="innerHTML">
-        <label>
-            <strong>Models directory</strong>
-            <input type="text" name="models_dir" value="{{.ModelsDir}}"
-                   placeholder="(default: {{.DefaultModelsDir}})"
-                   pattern="(/.*)?"
-                   autocomplete="off">
-            <small>Override where GGUF files live and where new HuggingFace downloads land. Leave blank to use the default <code>{{.DefaultModelsDir}}</code>. Must be an absolute path to an existing directory. <strong>Restart the service after changing this</strong> so in-memory state picks up the new path.</small>
-        </label>
-        <button type="submit" class="outline">Save Models Directory</button>
-        <span id="models-dir-result"></span>
-    </form>
-</article>
 {{end}}

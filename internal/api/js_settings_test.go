@@ -7,12 +7,15 @@ import (
 )
 
 // TestSettingsPageJS runs the Settings page's environment filter, backup
-// link, restore preview and eviction restart scripts against the DOM
-// stub.
+// link, restore preview, eviction restart, and tab and search scripts
+// against the DOM stub.
 //
 // Skipped when node isn't installed. `make js-test` runs it.
 func TestSettingsPageJS(t *testing.T) {
-	extracted, missing := extractFunctions(templateScripts(t, "settings.html"), []string{"filterEnvRows", "onEvictionRestart"})
+	extracted, missing := extractFunctions(templateScripts(t, "settings.html"), []string{
+		"filterEnvRows", "onEvictionRestart",
+		"settingsTabOf", "settingsOpenHash", "settingsTextMatches", "settingsCardText", "settingsFind",
+	})
 	if len(missing) > 0 {
 		t.Fatalf("functions not found in settings.html (renamed or removed?): %v", missing)
 	}
