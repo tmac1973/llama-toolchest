@@ -25,9 +25,15 @@ global.window = global;
 window.addEventListener = (t, f) => { (winListeners[t] = winListeners[t] || []).push(f); };
 global.CustomEvent = class { constructor(type, o) { this.type = type; this.bubbles = o && o.bubbles; } };
 global.document = { getElementById: id => byId[id] || null };
-global.location = { hash: '' };
+global.location = { hash: '', pathname: '/server', search: '' };
 const replaced = [];
-global.history = { replaceState(_, __, url) { replaced.push(url); location.hash = url; } };
+global.history = {
+  replaceState(_, __, url) {
+    replaced.push(url);
+    const i = url.indexOf('#');
+    location.hash = i >= 0 ? url.slice(i) : '';
+  },
+};
 
 // A root with three tabs and their panels.
 const root = new Node('engine-tabs-root');
@@ -81,6 +87,15 @@ assert.deepStrictEqual(shown(), ['generation']);
 location.hash = '#something-else';
 winListeners.hashchange.forEach(f => f());
 assert.deepStrictEqual(shown(), ['generation']);
+
+// A hash that names no tab (a tab that went away) keeps the open tab and
+// is dropped from the address.
+location.hash = '#fork-gone';
+engineTabs.init(root);
+assert.deepStrictEqual(shown(), ['generation']);
+assert.strictEqual(replaced[replaced.length - 1], '/server');
+assert.strictEqual(location.hash, '');
+location.hash = '#generation';
 
 // After the tab list is swapped, init keeps the open tab and does not
 // tell the panel again.

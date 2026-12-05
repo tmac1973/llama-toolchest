@@ -433,18 +433,25 @@ func (s *Server) handleTimings(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, samples)
 }
 
-// timingRow is one Live Performance row: the summary and its engine's
-// name for people.
+// timingRow is one Live Performance row: the summary, its engine's name
+// for people, and the model's name as Available Models shows it.
 type timingRow struct {
 	benchmark.TimingModelSummary
 	EngineLabel string
+	// ModelName is the model's public name for a router row (llama-server
+	// answers with its own name for the model), else ModelID.
+	ModelName string
 }
 
 // timingsView feeds the timings_summary partial.
 func (s *Server) timingsView() struct{ Summary []timingRow } {
 	var rows []timingRow
 	for _, m := range s.bench.TimingSummary() {
-		rows = append(rows, timingRow{TimingModelSummary: m, EngineLabel: s.engineLabel(m.Engine)})
+		name := m.ModelID
+		if m.Engine == benchmark.EngineRouter {
+			_, name = s.resolveRouterName(m.ModelID)
+		}
+		rows = append(rows, timingRow{TimingModelSummary: m, EngineLabel: s.engineLabel(m.Engine), ModelName: name})
 	}
 	return struct{ Summary []timingRow }{Summary: rows}
 }

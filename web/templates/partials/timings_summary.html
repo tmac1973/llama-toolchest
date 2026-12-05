@@ -25,7 +25,7 @@
     {{range .Summary}}
     <tr>
         <td style="white-space:nowrap;"><mark class="engine-pill">{{.EngineLabel}}</mark></td>
-        <td><strong>{{.ModelID}}</strong></td>
+        <td><strong{{if ne .ModelName .ModelID}} title="{{.ModelID}}"{{end}}>{{.ModelName}}</strong></td>
         {{- if .OutputUnit}}
         <td><small>—</small></td>
         <td style="white-space:nowrap;" title="Average time per {{.OutputUnit}}: total job time ÷ {{.OutputUnit}}s made. Successful jobs only; time in the queue and backend start are left out."><strong>{{printf "%.1f" .SecondsPerOutput}} s</strong> <small>/ {{.OutputUnit}}</small></td>
