@@ -87,11 +87,12 @@ update-sd-recipes:
 # form's parameter controls, and the visualization's metric filter —
 # against a DOM stub. Part of `go test ./...`, but skipped when node is
 # missing; this target fails loudly instead, so CI can't quietly lose the
-# coverage.
+# coverage. Every JS test is named Test…JS, so a new one runs here with
+# no list to update.
 .PHONY: js-test
 js-test:
 	@command -v node >/dev/null || { echo "node is required for js-test"; exit 1; }
-	go test ./internal/api/ -run 'TestParameterControlsJS|TestVisualizeMetricFilterJS|TestModelsPageListenersJS|TestErrorNoticeJS|TestLiveStreamJS|TestMeasureNeedsJS|TestVUpscaleMeasureJS|TestLogResizeJS|TestKeepInViewJS|TestLogPanelJS|TestTrafficJS|TestGenSetBrowseJS|TestRadianceFormJS|TestServerPageJS|TestBenchCompareJS|TestSettingsPageJS|TestBuildsPageJS|TestModelUploadJS|TestBrowseTabsJS' -v
+	go test ./internal/api/ -run 'JS$$' -v
 
 # Plain-bash tests for the installer libraries in scripts/lib/ (scope and
 # path helpers, version and port parsing, package name choice, migration

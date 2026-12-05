@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
-	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 )
 
@@ -98,8 +97,7 @@ func TestEngineTabsForksAndRadiance(t *testing.T) {
 // every curated fork is a "+ Fork" choice.
 func TestEngineTabsForkNotInUse(t *testing.T) {
 	s := newTestServer(t)
-	s.cfg.ForksEnabled = true
-	s.forks = forks.Load(s.cfg.DataDir)
+	enableForks(t, s)
 	if ids := tabIDs(s.engineTabs()); !slices.Equal(ids, []string{"llama"}) {
 		t.Errorf("tabs = %v, want only llama", ids)
 	}

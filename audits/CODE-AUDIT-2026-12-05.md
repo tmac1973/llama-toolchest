@@ -42,11 +42,11 @@
 - 21. A fork instance's `ExtraEnv` is shown unmasked in the JSON list and the edit form, while the runtime env is masked with `config.MaskEnvText`. — `internal/api/fork_instances.go:45` (and `internal/api/fork_instances_ui.go:224`) *(2026-12-05: not an access problem under the open-`/api` design, but the runtime env masks the same values. Fixed: masked in the form and JSON list, a masked line keeps the stored value.)*
 
 ### Testing
-- 22. `TestEngineTabsJS` and `TestInstanceLogsJS` are missing from the Makefile `js-test` `-run` list. Without node, CI silently loses this coverage. — `Makefile:94` (and `internal/api/js_engine_tabs_test.go:13`, `internal/api/js_instance_logs_test.go:14`)
+- 22. `TestEngineTabsJS` and `TestInstanceLogsJS` are missing from the Makefile `js-test` `-run` list. Without node, CI silently loses this coverage. — `Makefile:94` (and `internal/api/js_engine_tabs_test.go:13`, `internal/api/js_instance_logs_test.go:14`) *(#857 stage 1: `js-test` now runs `-run 'JS$'`, so every `Test…JS` runs with no list to keep.)*
 - 23. The fork side of instance benchmarks has no success-path test (`forkBenchInfo`, `forkInstanceModel`, `forkRunningBuild`); only Radiance is measured end to end. — `internal/api/bench_instances.go:37,68,86`
 - 24. `instanceCellLabels` has no test (deleted instance, `s.forks == nil`). — `internal/api/bench_instances.go:362`
-- 25. New tests use hand-written deadline/sleep loops instead of `testutil.Eventually`. — `internal/api/endpoints_test.go:129`, `internal/api/model_update_test.go:137,155`, `internal/api/projector_test.go:211`, `internal/api/gen_video_jobs_test.go:297`, `internal/radiance/manager_test.go:326`
-- 26. `fakeEndpoint` and `fakeFork` are two copies of one fake OpenAI upstream (recorded requests, stream/non-stream chat with `timings`, `/v1/models`). — `internal/api/endpoints_test.go:23` (and `internal/api/fork_proxy_test.go:24`)
+- 25. New tests use hand-written deadline/sleep loops instead of `testutil.Eventually`. — `internal/api/endpoints_test.go:129`, `internal/api/model_update_test.go:137,155`, `internal/api/projector_test.go:211`, `internal/api/gen_video_jobs_test.go:297`, `internal/radiance/manager_test.go:326` *(#857 stage 1: fixed, except the loop in `gen_video_jobs_test.go:297`: it runs in a goroutine, where `Eventually` cannot call `t.Fatal`.)*
+- 26. `fakeEndpoint` and `fakeFork` are two copies of one fake OpenAI upstream (recorded requests, stream/non-stream chat with `timings`, `/v1/models`). — `internal/api/endpoints_test.go:23` (and `internal/api/fork_proxy_test.go:24`) *(#857 stage 1: both fakes keep their own routes and share `upstreamLog` and `writeChatAnswer` in `fake_upstream_test.go`.)*
 - 27. The inline phone-shell JS (summary copy on `htmx:afterSettle`, `status-away` observer, tap to top) has no jstest; `home_page_test.go` only checks markup. — `web/templates/layout.html:1207`
 
 ## Low Priority
@@ -81,10 +81,10 @@
 - 46. The `ROCrDevices`/`BuildSpec` error for an unknown GPU index is untested. — `internal/radiance/spec.go:232`
 - 47. `benchUseUnavailable` refusing fork/Radiance runs (`run.Engine != nil`) is untested. — `internal/api/bench_use.go:62`
 - 48. `radianceReadFits` error paths (request fails, non-200) are untested. — `internal/api/radiance_context.go:113`
-- 49. `TestServerPageForkCard` and `TestServerPageEngineTabs` assert the same fork-tab markup. — `internal/api/fork_instances_ui_test.go:34` (and `internal/api/engine_tabs_ui_test.go:44`)
-- 50. `TestServerPageEngineTabs` asserts whole escaped JS trigger expressions, which breaks on harmless reordering. — `internal/api/engine_tabs_ui_test.go:46`
-- 51. Fork test setup (`ForksEnabled = true; forks.Load; AddInstance`) is repeated instead of one helper. — `internal/api/bench_instances_test.go:146`, `internal/api/fork_models_test.go:65,305`, `internal/api/engine_tabs_test.go:101`
-- 52. `TestMonitorSummaryLine` no-GPU check only rejects "VRAM 0"; it does not check the "CPU" prefix. — `internal/api/sidebar_map_test.go:155`
+- 49. `TestServerPageForkCard` and `TestServerPageEngineTabs` assert the same fork-tab markup. — `internal/api/fork_instances_ui_test.go:34` (and `internal/api/engine_tabs_ui_test.go:44`) *(#857 stage 1: fixed.)*
+- 50. `TestServerPageEngineTabs` asserts whole escaped JS trigger expressions, which breaks on harmless reordering. — `internal/api/engine_tabs_ui_test.go:46` *(#857 stage 1: only the `engineTabs.isOpen(…)` part is checked.)*
+- 51. Fork test setup (`ForksEnabled = true; forks.Load; AddInstance`) is repeated instead of one helper. — `internal/api/bench_instances_test.go:146`, `internal/api/fork_models_test.go:65,305`, `internal/api/engine_tabs_test.go:101` *(#857 stage 1: `enableForks(t, s)`; the other `ForksEnabled = true` lines only flip the switch and stay.)*
+- 52. `TestMonitorSummaryLine` no-GPU check only rejects "VRAM 0"; it does not check the "CPU" prefix. — `internal/api/sidebar_map_test.go:155` *(#857 stage 1: fixed.)*
 
 ### Dependencies
 - 53. Deprecated indirect module (module graph only, via go-mp3, not built) — `github.com/hajimehoshi/oto/v2@v2.3.1 (v2.3.1 -> v2.4.3, deprecated)`

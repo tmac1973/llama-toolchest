@@ -31,13 +31,20 @@ import (
 // build whose binary is a script that sleeps (it ignores llama-server's
 // arguments). Health checks go to a fake that answers 200, at the port
 // returned; give an instance that port to have it come up.
+// enableForks switches forks on for a test server and loads its fork
+// store from the server's data folder.
+func enableForks(t *testing.T, s *Server) *forks.Store {
+	t.Helper()
+	s.cfg.ForksEnabled = true
+	s.forks = forks.Load(s.cfg.DataDir)
+	return s.forks
+}
+
 func forkInstanceServer(t *testing.T) (*Server, int) {
 	t.Helper()
 	s := newTestServer(t)
-	s.cfg.ForksEnabled = true
+	store := enableForks(t, s)
 	dir := s.cfg.DataDir
-	store := forks.Load(dir)
-	s.forks = store
 	s.testHardware = &models.Hardware{GPUs: []models.GPUSpec{
 		{Index: 0, Name: "RX 7900 XTX", VRAMTotalMiB: 24560},
 		{Index: 1, Name: "RX 7900 XTX", VRAMTotalMiB: 24560},

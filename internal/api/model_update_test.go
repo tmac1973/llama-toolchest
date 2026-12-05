@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -134,33 +133,21 @@ func TestModelUpdateReplacesOnlyChangedFiles(t *testing.T) {
 		t.Fatalf("apply did not start:\n%s", body)
 	}
 	main := filepath.Join(f.modelDir, "m.gguf")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		got, _ := os.ReadFile(main)
-		if string(got) == "new model, fixed template" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("m.gguf = %q, want the new version", got)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	var got []byte
+	testutil.EventuallyMsg(t, func() bool {
+		got, _ = os.ReadFile(main)
+		return string(got) == "new model, fixed template"
+	}, func() string { return fmt.Sprintf("m.gguf = %q, want the new version", got) })
 	if got, _ := os.ReadFile(mmproj); string(got) != "projector" {
 		t.Errorf("mmproj changed: %q", got)
 	}
 	// The completion callback runs after the rename; wait for it.
-	deadline = time.Now().Add(5 * time.Second)
-	for {
-		if m, err := f.s.registry.Get(f.id); err == nil && m.SizeBytes == int64(len("new model, fixed template")) {
-			if !m.HelperRole {
-				t.Error("the update dropped the model's helper role")
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the model was not registered again after the update")
-		}
-		time.Sleep(10 * time.Millisecond)
+	testutil.Eventually(t, func() bool {
+		m, err := f.s.registry.Get(f.id)
+		return err == nil && m.SizeBytes == int64(len("new model, fixed template"))
+	}, "the model was not registered again after the update")
+	if m, _ := f.s.registry.Get(f.id); !m.HelperRole {
+		t.Error("the update dropped the model's helper role")
 	}
 
 	if body := f.check(t); !strings.Contains(body, "up to date") {

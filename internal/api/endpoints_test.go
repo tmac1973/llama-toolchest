@@ -3,32 +3,24 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // fakeEndpoint stands in for an external server such as Radiance: its
 // /v1/models lists "inkling" (cold) and "minicpm" (resident) and needs the
 // key "remote-key"; chat answers carry llama.cpp's timings.
 type fakeEndpoint struct {
+	upstreamLog
 	srv *httptest.Server
-	mu  sync.Mutex
-	got []fakeEndpointRequest
-}
-
-type fakeEndpointRequest struct {
-	Path, Auth, XAPIKey string
-	Body                map[string]any
 }
 
 func newFakeEndpoint(t *testing.T) *fakeEndpoint {
@@ -46,31 +38,11 @@ func newFakeEndpoint(t *testing.T) *fakeEndpoint {
 				{"id":"minicpm","state":"resident"}]}`)
 			return
 		}
-		var body map[string]any
-		raw, _ := io.ReadAll(r.Body)
-		json.Unmarshal(raw, &body)
-		f.mu.Lock()
-		f.got = append(f.got, fakeEndpointRequest{Path: r.URL.Path, Auth: r.Header.Get("Authorization"), XAPIKey: r.Header.Get("X-Api-Key"), Body: body})
-		f.mu.Unlock()
-		const timings = `"timings":{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`
-		if body["stream"] == true {
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],"+timings+"}\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"choices":[{"message":{"content":"hi"}}],`+timings+`}`)
+		body := f.record(r)
+		writeChatAnswer(w, body, `{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
-}
-
-func (f *fakeEndpoint) requests() []fakeEndpointRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]fakeEndpointRequest(nil), f.got...)
 }
 
 // endpointServer is a test server with one endpoint, "rad", that routes
@@ -126,19 +98,19 @@ func TestEndpointChatGoesToTheEndpointWithItsOwnKey(t *testing.T) {
 
 func waitForTiming(t *testing.T, s *Server, model string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	var engine string
+	testutil.Eventually(t, func() bool {
 		for _, sample := range s.bench.Timings(model) {
 			if sample.GenTokPerSec == 200 {
-				if !strings.HasPrefix(sample.Engine, "endpoint:") && !strings.HasPrefix(sample.Engine, "radiance:") {
-					t.Errorf("%s: engine = %q, want the upstream's target", model, sample.Engine)
-				}
-				return
+				engine = sample.Engine
+				return true
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
+		return false
+	}, "no timing recorded for %s", model)
+	if !strings.HasPrefix(engine, "endpoint:") && !strings.HasPrefix(engine, "radiance:") {
+		t.Errorf("%s: engine = %q, want the upstream's target", model, engine)
 	}
-	t.Errorf("no timing recorded for %s", model)
 }
 
 func TestEndpointOtherNamesStillGoToTheRouter(t *testing.T) {

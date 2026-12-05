@@ -107,7 +107,7 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("chat: %d %s", rec.Code, rec.Body)
 	}
-	var chat []fakeEndpointRequest
+	var chat []upstreamRequest
 	for _, r := range fake.requests() {
 		if r.Path == "/v1/chat/completions" {
 			chat = append(chat, r)

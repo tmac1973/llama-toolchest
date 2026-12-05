@@ -152,7 +152,7 @@ func TestMonitorSummaryLine(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	s.renderPartial(rec, "monitor_bar", monitorBarData(monitor.Metrics{}))
-	if strings.Contains(rec.Body.String(), "VRAM 0") {
-		t.Error("summary shows VRAM on a machine with no GPU")
+	if !strings.Contains(rec.Body.String(), `<p class="monitor-summary" hidden>CPU 0% · RAM `) {
+		t.Errorf("summary on a machine with no GPU does not start with CPU:\n%s", rec.Body.String())
 	}
 }

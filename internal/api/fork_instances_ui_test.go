@@ -34,8 +34,10 @@ func TestServerPageForkCard(t *testing.T) {
 	}
 	s.cfg.ForksEnabled = true
 	page := renderServerPage(t, s)
-	for _, want := range []string{`role="tab" id="fork-avalon"`, `id="panel-fork-avalon"`, `class="fork-instances" data-fork="avalon"`,
-		`hx-get="/api/forks/instances?fork=avalon"`, `<dialog id="fork-form-dialog"`, `class="log-panel instance-log" data-engine="fork"`, `onclick="openForkForm('avalon')"`} {
+	// The tab, its panel and its log panel are checked in
+	// TestServerPageEngineTabs; this checks what is inside the panel.
+	for _, want := range []string{`class="fork-instances" data-fork="avalon"`,
+		`hx-get="/api/forks/instances?fork=avalon"`, `<dialog id="fork-form-dialog"`, `onclick="openForkForm('avalon')"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("server page lacks %s", want)
 		}
