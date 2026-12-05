@@ -18,7 +18,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
-// The "Get speech models" card lists every curated speech model, and
+// The "Speech models" card lists every curated speech model, and
 // says so when the active llama.cpp build is older than one needs.
 func TestSpeechPresetsCard(t *testing.T) {
 	p := models.CuratedSpeechModels()[0]

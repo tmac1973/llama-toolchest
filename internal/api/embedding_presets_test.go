@@ -9,7 +9,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
-// The "Get embedding models" card lists every curated model with its
+// The "Embedding models" card lists every curated model with its
 // context, licence and size, and marks the ones already downloaded.
 func TestEmbeddingPresetsCard(t *testing.T) {
 	s := newTestServer(t)

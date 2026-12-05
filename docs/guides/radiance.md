@@ -106,7 +106,7 @@ Saving a running instance applies the change:
 
 Radiance loads its own `.rad` files, and for some models a checkpoint folder: a Hugging Face repo with a `config.json` and `safetensors` files, such as Qwen3-ASR or a reranker. toolchest downloads both into `<models>/rad/<Owner>--<repo>/`. The LLM list never shows them, and they do not run on llama-server.
 
-On the **Download Models** page, **Get Radiance models** opens a card with:
+On the **Download Models** page, the **Starter models** tab (Radiance badge) opens a card with:
 
 - the starters, each with its size, the VRAM it needs on each GPU, and a **Download** button;
 - **Community models**: a search of the Hugging Face repos tagged `radiance`, newest first when the card opens. Type part of a name, pick a kind (chat, image, video, audio or embedding) or another order, and press **Search**. Each result shows its kind, downloads, likes and when it last changed. **Files** lists its `.rad` files with **Download**, as the box below does. A starter's repo is marked **starter**. A repo last changed before Radiance 2.0 (2026-11-14) gets a note: Radiance 2.x refuses some files made for 1.x, and Hugging Face does not say which format a repo holds. Search results come with files only, not settings, so you set `tp`, the context and any Extra YAML yourself when you add one to an instance; the model card on Hugging Face usually gives them. Results are kept for five minutes;

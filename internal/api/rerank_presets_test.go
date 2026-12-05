@@ -15,7 +15,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
-// The "Get reranking models" card lists every curated reranker with its
+// The "Reranking models" card lists every curated reranker with its
 // context, licence and size, and marks the ones already downloaded.
 func TestRerankPresetsCard(t *testing.T) {
 	s := newTestServer(t)

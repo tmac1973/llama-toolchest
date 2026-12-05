@@ -34,7 +34,8 @@
      hx-on::before-swap="if(event.detail.xhr.responseText===this.innerHTML){event.detail.shouldSwap=false;}">
 </div>
 
-{{/* The GGUF search, then one tab per kind of model. A tab loads its
+{{/* The GGUF search, then one tab per kind of model. A badge on each
+     tab names the engine that runs its models (styles in layout.html). A tab loads its
      card the first time it opens and keeps it, so switching back is
      quick; Hide in a card goes back to the search. The open tab is in the address (?open=), so a reload keeps it, and
      the Models page links here with ?open=embedding, rerank, speech,
@@ -43,41 +44,41 @@
 <div class="engine-tab-bar">
 <div role="tablist" aria-label="Kinds of model" class="engine-tablist">
     <button type="button" role="tab" id="dl-btn-search" aria-controls="gguf-search" aria-selected="false" tabindex="-1"
-            title="Search HuggingFace or ModelScope for GGUF files for llama.cpp, then download one quant.">
-        Search llama.cpp GGUFs
+            title="Search HuggingFace or ModelScope for GGUF files for llama.cpp and its forks. Download one quant.">
+        Search GGUFs <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     <button type="button" role="tab" id="dl-btn-recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="-1"
             data-error-label="Recommendations not loaded"
             title="LLMs from Hugging Face that should run on this machine, with the quant and context of each. The first search can take a minute.">
-        Find recommended LLMs
+        Recommended LLMs <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     <button type="button" role="tab" id="dl-btn-embedding" aria-controls="embedding-presets" aria-selected="false" tabindex="-1"
             data-error-label="Embedding models not loaded"
             title="Embedding models that work well with llama-server, for search and retrieval.">
-        Get embedding models
+        Embedding models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     <button type="button" role="tab" id="dl-btn-rerank" aria-controls="rerank-presets" aria-selected="false" tabindex="-1"
             data-error-label="Reranking models not loaded"
             title="Reranking models checked with llama-server, for the reranking step of a RAG pipeline.">
-        Get reranking models
+        Reranking models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     <button type="button" role="tab" id="dl-btn-speech" aria-controls="speech-presets" aria-selected="false" tabindex="-1"
             data-error-label="Speech models not loaded"
             title="Text-to-speech models checked with llama-server, for /tts.">
-        Get speech models
+        Speech models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     {{- if .GenerationEnabled}}
     <button type="button" role="tab" id="dl-btn-generation" aria-controls="gen-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Generation models not loaded"
-            title="Known-good model sets for the image, video and music backends.">
-        Get generation models
+            title="Known-good model sets for the image, video and music backends (sd.cpp and acestep.cpp).">
+        Model sets <span class="engine-badge engine-badge-generation">Generation</span>
     </button>
     {{- end}}
     {{- if .RadianceOn}}
     <button type="button" role="tab" id="dl-btn-radiance" aria-controls="radiance-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Radiance models not loaded"
             title="Models for Radiance instances: the starters, or the .rad files of any Hugging Face repo.">
-        Get Radiance models
+        Starter models <span class="engine-badge engine-badge-radiance">Radiance</span>
     </button>
     {{- end}}
 </div>
@@ -87,7 +88,7 @@
 <article class="dl-card">
 <header class="rec-head">
     <div>
-        <strong>Search llama.cpp GGUFs</strong><br>
+        <strong>Search GGUFs</strong><br>
         <small class="rec-muted">Find GGUF repos on HuggingFace or ModelScope for llama-server and its forks, and download one quant. The other tabs list models that are checked to work.</small>
     </div>
 </header>

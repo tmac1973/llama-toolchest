@@ -1,6 +1,6 @@
 # Download Models
 
-The page has one tab for each way to get a model. *Search llama.cpp GGUFs* opens first: it searches **HuggingFace** or **ModelScope** for GGUF repos, for llama-server and its forks, and downloads single quants. The other tabs list models that are checked to work: *Find recommended LLMs*, *Get embedding models*, *Get reranking models*, *Get speech models* and, with generation on, *Get generation models*. One tab shows at a time; each loads its list the first time it opens and keeps it, so switching back is quick. *Hide* in a list goes back to the search. The open tab is in the page address (`?open=embedding`), so a reload keeps it. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). With [Radiance](radiance.md) on, *Get Radiance models* downloads `.rad` files and checkpoint repos for Radiance instances; see [Radiance models](radiance.md#models).
+The page has one tab for each way to get a model. *Search GGUFs* opens first: it searches **HuggingFace** or **ModelScope** for GGUF repos, for llama-server and its forks, and downloads single quants. The other tabs list models that are checked to work: *Recommended LLMs*, *Embedding models*, *Reranking models*, *Speech models* and, with generation on, *Model sets*. A badge on each tab names the engine that runs its models: **llama.cpp**, **Generation** (sd.cpp and acestep.cpp) or **Radiance**. The same names are on the engine tabs of the Server and Models pages. One tab shows at a time; each loads its list the first time it opens and keeps it, so switching back is quick. *Hide* in a list goes back to the search. The open tab is in the page address (`?open=embedding`), so a reload keeps it. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). With [Radiance](radiance.md) on, *Starter models* (Radiance badge) downloads `.rad` files and checkpoint repos for Radiance instances; see [Radiance models](radiance.md#models).
 
 ## Recommended models { #recommended }
 
@@ -21,7 +21,7 @@ Audio models use a projector file too. Toolchest reads from it what the model ca
 
 ## Speech models { #speech-models }
 
-*Get speech models* lists text-to-speech models that were checked with llama-server. *Download* gets two files into the same folder: the model and its projector. The projector holds the voice encoder, the audio code predictor and the decoder, so the model cannot speak without it. When both files are there, the model's Configure page shows the projector and the model has the *speech* badge. Its Configure page also has a default voice and language, used when a request doesn't name them; see [Speech](model-config.md#speech-defaults).
+*Speech models* lists text-to-speech models that were checked with llama-server. *Download* gets two files into the same folder: the model and its projector. The projector holds the voice encoder, the audio code predictor and the decoder, so the model cannot speak without it. When both files are there, the model's Configure page shows the projector and the model has the *speech* badge. Its Configure page also has a default voice and language, used when a request doesn't name them; see [Speech](model-config.md#speech-defaults).
 
 | Model | Files | Size | VRAM | Needs |
 | --- | --- | --- | --- | --- |
