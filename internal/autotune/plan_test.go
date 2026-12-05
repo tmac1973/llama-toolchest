@@ -265,6 +265,51 @@ func TestPlanSpecSkipsAnUnrelatedDraftModel(t *testing.T) {
 	}
 }
 
+// MTP heads draft one or two tokens well, so Autotune measures those
+// lengths even from a saved length of 6, which halving and doubling never
+// reach. They come before the assist grid, so the cell cap cannot cut
+// them off (#864).
+func TestPlanSpecParamsShortMTPDrafts(t *testing.T) {
+	in := baseInput()
+	in.Finalists = map[string][]Candidate{StageSpec: {
+		{Values: map[string]string{"spec_type": "draft-mtp+ngram-simple:assist_size_n=12,draft_max=6"}},
+	}}
+	cells, _, _ := PlanStage(StageSpecParams, in)
+	if len(cells) == 0 || len(cells) > specParamsPerFinalist {
+		t.Fatalf("cells = %d, want between 1 and %d", len(cells), specParamsPerFinalist)
+	}
+	got := values(cells, "spec_type")
+	for _, d := range []string{"1", "2", "3", "9", "12"} {
+		want := "draft-mtp+ngram-simple:assist_size_n=12,draft_max=" + d
+		if !got[want] {
+			t.Errorf("draft length %s not measured at the finalist's own assist: %v", d, got)
+		}
+	}
+
+	// A separate draft model keeps halving and doubling: its good
+	// lengths are long.
+	in.Finalists = map[string][]Candidate{StageSpec: {
+		{Values: map[string]string{"spec_type": "draft:draft_max=16"}},
+	}}
+	for v := range values(planStageCells(StageSpecParams, in), "spec_type") {
+		if _, _, params := splitSpec(v); params["draft_max"] == "1" || params["draft_max"] == "2" {
+			t.Errorf("short draft planned for a draft model: %s", v)
+		}
+	}
+}
+
+func TestWithShortDrafts(t *testing.T) {
+	for _, tc := range []struct{ in, want []string }{
+		{[]string{"6", "3", "9", "12"}, []string{"6", "1", "2", "3", "9", "12"}},
+		{[]string{"2", "1", "3", "4"}, []string{"2", "1", "3", "4"}},
+		{[]string{"1", "2"}, []string{"1", "2", "3"}},
+	} {
+		if got := withShortDrafts(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("withShortDrafts(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
 // The settings stage tunes what the previous stage chose, and leaves a
 // finalist with no speculative decoding alone.
 func TestPlanSpecParamsStage(t *testing.T) {

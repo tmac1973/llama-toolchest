@@ -31,7 +31,7 @@ func TestApplyDefaultsTouchOnlyTheirOwnSlot(t *testing.T) {
 	if cfg.AssistNMax != 64 || cfg.AssistNMin != 48 || cfg.AssistNMatch != 24 {
 		t.Errorf("draft defaults clobbered the assist slot: %+v", cfg)
 	}
-	if cfg.DraftMax != 6 || cfg.DraftMin != 0 || cfg.DraftPMin != "" {
+	if cfg.DraftMax != 2 || cfg.DraftMin != 0 || cfg.DraftPMin != "" {
 		t.Errorf("draft defaults not applied: %+v", cfg)
 	}
 }

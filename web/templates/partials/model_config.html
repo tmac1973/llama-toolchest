@@ -404,7 +404,7 @@
             <p>Each slot has its own settings, because the two do not share a draft length: MTP might draft 3 tokens while N-gram Mod drafts 64, and both are in effect at once.</p>
             <dl>
                 <dt><strong>Draft tokens max / min</strong> (draft method)</dt>
-                <dd>How many tokens the draft method proposes per step, and how many it always proposes before verifying. Higher maximums mean more aggressive speculation; 32-64 suits MoE models, less for dense ones if acceptance is low. Leave blank to use llama.cpp's own defaults of 3 and 0.</dd>
+                <dd>How many tokens the draft method proposes per step, and how many it always proposes before verifying. Higher maximums mean more aggressive speculation; 32-64 suits MoE models, less for dense ones if acceptance is low. Leave blank to use llama.cpp's own defaults of 3 and 0. For MTP, use 1 or 2. Selecting MTP sets 2.</dd>
 
                 <dt><strong>Draft probability min</strong> (draft method)</dt>
                 <dd>Stops drafting once a token's probability falls below this. Lower drafts more tokens at a lower acceptance rate; higher drafts fewer, more accurate ones. Mainly useful for Draft Model — MTP and the trained heads have their own acceptance logic.</dd>
