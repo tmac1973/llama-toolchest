@@ -142,4 +142,11 @@ setHidden(false);
 assert.strictEqual(live().length, 0, 'an inactive stream stays closed when the tab is shown again');
 t.close();
 
+// A stream made with active: false opens only on setActive(true).
+const lazy = new LiveStream('/api/gen/instances/x/logs', { active: false });
+assert.strictEqual(live().length, 0, 'an inactive stream does not connect when it is made');
+lazy.setActive(true);
+assert.strictEqual(live().length, 1);
+lazy.close();
+
 console.log('ALL PASS');

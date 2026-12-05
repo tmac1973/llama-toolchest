@@ -32,7 +32,8 @@
         this._source = null;
         this._listeners = {};
         this._finished = false;
-        this._active = true;
+        // options.active false: made closed, for setActive(true) to open.
+        this._active = !(options && options.active === false);
         var self = this;
         this._onVisibility = function () { self._sync(); };
         document.addEventListener('visibilitychange', this._onVisibility);

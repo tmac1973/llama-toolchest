@@ -18,7 +18,7 @@
     </thead>
     <tbody>
     {{- range .}}
-        <tr>
+        <tr data-engine="fork" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}">
             <td>{{.ID}}{{with .DefaultBadge}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.}}">default</mark>{{end}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}</td>
             <td>{{.ForkName}} <small style="display:block;">{{.SetName}}{{with .PresetLabel}} <span title="The card preset the fork runs with.">({{.}})</span>{{end}}</small>{{if not .SetReady}} <small style="display:block;color:var(--pico-del-color);" title="Download it on the Models page, under Fork model sets.">model not downloaded</small>{{end}}</td>
             <td>{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build it on the Builds page.">no build</small>{{end}}</td>
@@ -36,20 +36,20 @@
                 {{- with .WebUINote}}
                 <small style="display:block;color:var(--pico-muted-color);max-width:22rem;">{{.}}</small>
                 {{- end}}
-                <span style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <span class="instance-actions">
                 {{- $id := .ID}}
                 {{- if .Active}}
                     <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/stop?fork={{.ForkID}}" hx-target="closest .fork-instances" data-error-label="Not stopped">Stop</button>
                 {{- else}}
                     <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/start?fork={{.ForkID}}" hx-target="closest .fork-instances" title="Start the fork server. It uses each of its GPUs whole, so they must be empty." data-error-label="Not started">Start</button>
                 {{- end}}
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" data-id="{{$id}}" onclick="openForkLog(this.dataset.id)">Logs</button>
+                {{- template "instance_menu_open" .ID}}
+                        <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="openForkLog(this.dataset.id)">Logs</button></li>
                 {{- if not .Active}}
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-get="/api/forks/instances/form?id={{$id}}" hx-target="#fork-form" hx-swap="innerHTML"
-                            hx-on::after-request="if (event.detail.successful) { document.getElementById('fork-form-title').textContent = 'Edit fork instance'; document.getElementById('fork-form-dialog').showModal(); }"
-                            data-error-label="Form not loaded">Edit</button>
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-delete="/api/forks/instances/{{$id}}?fork={{.ForkID}}" hx-confirm="Delete fork instance {{$id}}? Its model files are kept." hx-target="closest .fork-instances" data-error-label="Not deleted">Delete</button>
+                        <li><button type="button" class="menu-item" hx-get="/api/forks/instances/form?id={{$id}}" hx-target="#fork-form" hx-swap="innerHTML" hx-on::after-request="if (event.detail.successful) { document.getElementById('fork-form-title').textContent = 'Edit fork instance'; document.getElementById('fork-form-dialog').showModal(); }" data-error-label="Form not loaded">Edit</button></li>
+                        <li><button type="button" class="menu-item danger" hx-delete="/api/forks/instances/{{$id}}?fork={{.ForkID}}" hx-confirm="Delete fork instance {{$id}}? Its model files are kept." hx-target="closest .fork-instances" data-error-label="Not deleted">Delete</button></li>
                 {{- end}}
+                {{- template "instance_menu_close"}}
                 </span>
             </td>
         </tr>

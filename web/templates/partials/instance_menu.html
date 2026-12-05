@@ -1,0 +1,31 @@
+{{/* The ⋯ menu of an instance row on the Server page (generation, fork
+     and Radiance instances). instance_menu_open takes the instance's
+     name; the row's actions follow as <li><button class="menu-item">…,
+     then instance_menu_close. web/static/instance-logs.js closes the menu
+     after a choice, on a click outside it and on Escape. */}}
+{{define "instance_menu_open"}}<details class="dropdown instance-menu">
+                    <summary role="button" class="outline secondary" aria-label="More actions for {{.}}" title="More actions">⋯</summary>
+                    <ul dir="rtl">{{end}}
+{{define "instance_menu_close"}}</ul>
+                </details>{{end}}
+
+{{/* instance_log_panel is the log of one instance of an engine tab, with
+     the instance to show. Data: the tab's engineTab (engine_tabs.go); its
+     Kind is the rows' data-engine. */}}
+{{define "instance_log_panel"}}
+<article class="log-panel instance-log" data-engine="{{.Kind}}">
+    <header>
+        <div class="instance-log-head">
+            <label class="instance-log-pick">Log of
+                <select aria-label="Instance to show the log of"></select>
+            </label>
+            <div class="instance-log-tools">
+                <label>Live tail <input type="checkbox" class="log-tail-toggle" role="switch" checked></label>
+                <button type="button" class="log-copy-btn outline secondary">Copy</button>
+                <button type="button" class="log-clear-btn outline secondary" title="Empties this view. The instance keeps its log.">Clear</button>
+            </div>
+        </div>
+    </header>
+    <pre></pre>
+</article>
+{{end}}

@@ -45,8 +45,10 @@ func TestServerPageEngineTabs(t *testing.T) {
 	for _, want := range []string{
 		`role="tab" id="llama"`, `role="tab" id="generation"`, `role="tab" id="radiance"`, `role="tab" id="fork-avalon"`,
 		`id="panel-generation"`, `[engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()]`,
-		`id="panel-radiance"`, `[engineTabs.isOpen('radiance')]`,
-		`id="panel-fork-avalon"`, `[engineTabs.isOpen('fork-avalon')]`,
+		`id="panel-radiance"`, `[engineTabs.isOpen('radiance') &amp;&amp; !this.querySelector('.instance-menu[open]')]`,
+		`id="panel-fork-avalon"`, `[engineTabs.isOpen('fork-avalon') &amp;&amp; !this.querySelector('.instance-menu[open]')]`,
+		`class="log-panel instance-log" data-engine="generation"`, `class="log-panel instance-log" data-engine="radiance"`,
+		`class="log-panel instance-log" data-engine="fork"`,
 		`engine-tab-shown from:closest [role=tabpanel]`, "+ Fork",
 	} {
 		if !strings.Contains(page, want) {
