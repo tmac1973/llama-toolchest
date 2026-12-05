@@ -188,3 +188,21 @@ func TestProberKeepsDetailsOfColdModels(t *testing.T) {
 		t.Errorf("a model never listed in full got details: %+v", n)
 	}
 }
+
+func TestSameOrigin(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"http://10.0.0.5:8000", "http://10.0.0.5:8000/api", true},
+		{"https://API.example.com", "https://api.example.com/v1", true},
+		{"http://10.0.0.5:8000", "http://10.0.0.5:8001", false},
+		{"https://api.example.com", "http://api.example.com", false},
+		{"http://10.0.0.5:8000", "http://10.0.0.6:8000", false},
+		{"http://10.0.0.5:8000", "::bad", false},
+	} {
+		if got := SameOrigin(c.a, c.b); got != c.want {
+			t.Errorf("SameOrigin(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

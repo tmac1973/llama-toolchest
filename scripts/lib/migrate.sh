@@ -53,7 +53,8 @@ migrate_check_no_container() {
 # failures are warned (the file may not exist yet on a fresh install) but
 # don't abort. Returns 1 only if nothing was copied.
 migrate_snapshot_from_container() {
-    local staging="$1"; mkdir -p "$staging"
+    # The snapshot holds the config with its tokens and API key.
+    local staging="$1"; mkdir -p -m 700 "$staging"
     local copied=0
     for f in models.json builds.json preset.ini benchmarks.json llama-toolchest.yaml; do
         if $CONTAINER_CMD cp "llama-toolchest:/data/config/$f" "$staging/$f" 2>/dev/null; then
@@ -70,7 +71,8 @@ migrate_snapshot_from_container() {
 }
 
 migrate_snapshot_from_host() {
-    local staging="$1"; mkdir -p "$staging"
+    # The snapshot holds the config with its tokens and API key.
+    local staging="$1"; mkdir -p -m 700 "$staging"
     local cfg_dir; cfg_dir="$(host_data_dir)/config"
     local copied=0
     for f in models.json builds.json preset.ini benchmarks.json; do
@@ -175,6 +177,9 @@ migrate_write_translated_config() {
             ;;
     esac
 
+    # It holds hf_token and api_key: only the owner may read it, as the
+    # app's Settings writes it. Set the mode before the secrets go in.
+    : > "$dst" && chmod 600 "$dst" || return 1
     {
         echo "# llama-toolchest configuration (migrated $direction on $(date -u +%FT%TZ))"
         echo ""
@@ -296,7 +301,7 @@ migrate_to_host() {
     ok "Migration complete."
     echo ""
     echo "  Web UI:        http://localhost:${port:-3000}"
-    echo "  Snapshot kept: $staging"
+    echo "  Snapshot kept: $staging (holds your tokens and API key; delete it when all works)"
     echo "  Volume kept:   llama-toolchest-data"
     echo "                 (remove with: $CONTAINER_CMD volume rm llama-toolchest-data"
     echo "                  once you've confirmed the host install works)"
@@ -395,7 +400,7 @@ migrate_to_container() {
     ok "Migration complete."
     echo ""
     echo "  Web UI:        http://localhost:${LLAMA_TOOLCHEST_PORT:-3000}"
-    echo "  Snapshot kept: $staging"
+    echo "  Snapshot kept: $staging (holds your tokens and API key; delete it when all works)"
     echo ""
     echo "  NEXT STEPS:"
     echo "    1. Open the Builds page and run a fresh build (host binaries"

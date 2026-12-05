@@ -10,7 +10,7 @@ The first use is [Radiance](https://codeberg.org/StillDeadcode/radiance), an inf
 2. In Settings (`/settings`), open **External endpoints → Add an endpoint**.
 3. Give it a **Name**, such as `radiance`. The name shows in the traffic viewer and in the model list (`owned_by: "endpoint:radiance"`).
 4. Set the **Base URL** to the server's address without `/v1`, for example `http://127.0.0.1:18000`. If you type `/v1` at the end, toolchest removes it.
-5. Set the **API key** if the server needs one.
+5. Set the **API key** if the server needs one. When you edit an endpoint later, leave the field blank to keep the stored key. The stored key goes only to the host it was saved for. If you change the base URL to another host, or from `https://` to `http://`, type the key again.
 6. Click **Read models**. Toolchest asks the server for its `/v1/models` list and puts the names in **Model names**. Remove the names you do not want to route. You can also type the names yourself, one per line.
 7. Click **Save**.
 

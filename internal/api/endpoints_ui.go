@@ -104,7 +104,7 @@ func (s *Server) handleEndpointsCard(w http.ResponseWriter, r *http.Request) {
 
 // handleEndpointSave adds an endpoint, or replaces one when the form says
 // it edits one. A blank API key field keeps the stored key unless
-// clear_key is set.
+// clear_key is set, or the base URL moved to another host.
 func (s *Server) handleEndpointSave(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
@@ -142,7 +142,11 @@ func (s *Server) handleEndpointSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if editing && ep.APIKey == "" && r.FormValue("clear_key") != "on" {
-		if old, err := s.endpoints.Get(ep.ID); err == nil {
+		if old, err := s.endpoints.Get(ep.ID); err == nil && old.APIKey != "" {
+			if !endpoints.SameOrigin(old.BaseURL, ep.BaseURL) {
+				fail(storedKeyOtherHost(old.BaseURL))
+				return
+			}
 			ep.APIKey = old.APIKey
 		}
 	}
@@ -165,6 +169,12 @@ func (s *Server) handleEndpointSave(w http.ResponseWriter, r *http.Request) {
 	v := s.endpointsView(r.Context())
 	v.Message = fmt.Sprintf("Endpoint %s saved.", saved.ID)
 	s.renderEndpointsCard(w, r, v)
+}
+
+// storedKeyOtherHost is the refusal when the form's base URL is on
+// another host than the one the stored API key was saved for.
+func storedKeyOtherHost(oldBase string) string {
+	return fmt.Sprintf("The stored API key is for %s. It is not sent to another host. Type the API key for the new address, or tick \"Remove the stored API key\".", oldBase)
 }
 
 // handleEndpointDelete removes an endpoint. Requests for its model names
@@ -196,7 +206,7 @@ type endpointReadModelsView struct {
 
 // handleEndpointReadModels asks the URL in the form for its /v1/models
 // and fills the model names field with what it lists. A blank key uses
-// the stored endpoint's key.
+// the stored endpoint's key, but only for the host it was saved for.
 func (s *Server) handleEndpointReadModels(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
@@ -210,7 +220,12 @@ func (s *Server) handleEndpointReadModels(w http.ResponseWriter, r *http.Request
 	}
 	ep := endpoints.Endpoint{ID: r.FormValue("id"), BaseURL: base, APIKey: strings.TrimSpace(r.FormValue("api_key"))}
 	if ep.APIKey == "" && s.endpoints != nil && r.FormValue("clear_key") != "on" {
-		if old, err := s.endpoints.Get(ep.ID); err == nil {
+		if old, err := s.endpoints.Get(ep.ID); err == nil && old.APIKey != "" {
+			if !endpoints.SameOrigin(old.BaseURL, base) {
+				v.Error = storedKeyOtherHost(old.BaseURL)
+				s.renderEndpointModelsField(w, v)
+				return
+			}
 			ep.APIKey = old.APIKey
 		}
 	}

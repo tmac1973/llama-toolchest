@@ -207,6 +207,22 @@ func NormalizeBaseURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// SameOrigin reports whether two base URLs have the same scheme and
+// host (with port). A stored API key is sent only to the origin it was
+// saved for: a new host, or http in place of https, needs the key typed
+// again.
+func SameOrigin(a, b string) bool {
+	ua, err := url.Parse(strings.TrimSpace(a))
+	if err != nil {
+		return false
+	}
+	ub, err := url.Parse(strings.TrimSpace(b))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
+}
+
 // SplitModels reads model names from a form field: one per line, or
 // separated by commas or spaces.
 func SplitModels(s string) []string {

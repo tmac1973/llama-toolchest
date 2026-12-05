@@ -1505,10 +1505,15 @@ host_pkg_ext() {
 # Fetch the latest release tag from GitHub. Echoes the version (without the
 # leading "v"). Honors GITHUB_TOKEN for higher rate limits.
 host_latest_release_version() {
-    local auth_args=()
-    [[ -n "${GITHUB_TOKEN:-}" ]] && auth_args=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    # The token goes to curl on stdin (-H @-), not on the command line,
+    # where other users could read it in ps.
     local json
-    json="$(curl -fsSL "${auth_args[@]}" "$HOST_RELEASE_API")" || return 1
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        json="$(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" \
+            | curl -fsSL -H @- "$HOST_RELEASE_API")" || return 1
+    else
+        json="$(curl -fsSL "$HOST_RELEASE_API")" || return 1
+    fi
     # Cheap JSON parse: tag_name is on its own line with the value quoted.
     echo "$json" | grep -m1 '"tag_name":' | sed 's/.*"v\?\([^"]*\)".*/\1/'
 }

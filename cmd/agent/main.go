@@ -8,7 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -231,10 +233,36 @@ Examples:
   agent -host 192.168.1.50                  # remote server, default port
   agent -host gpu-box -port 8080            # remote server, custom port
   agent -url https://my-server/v1/chat/completions  # full URL
+                                            # (port 443 uses https://)
   agent -model qwen3-32b -no-tools          # plain chat with specific model
   LLAMA_API_KEY=sk-xxx agent -host api.example.com -port 443
 `)
 	os.Exit(0)
+}
+
+// endpointURL builds the chat completions URL from -host and -port.
+// Port 443 is HTTPS; every other port is plain HTTP.
+func endpointURL(host string, port int) string {
+	if port == 443 {
+		return fmt.Sprintf("https://%s/v1/chat/completions", host)
+	}
+	return fmt.Sprintf("http://%s:%d/v1/chat/completions", host, port)
+}
+
+// keyInClear reports whether a request to rawURL would send the API key
+// unencrypted to another machine: plain HTTP to a host that is not this
+// one.
+func keyInClear(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	h := u.Hostname()
+	if h == "localhost" {
+		return false
+	}
+	ip := net.ParseIP(h)
+	return ip == nil || !ip.IsLoopback()
 }
 
 func main() {
@@ -258,7 +286,7 @@ func main() {
 	// Build the endpoint URL
 	apiURL := *urlFlag
 	if apiURL == "" {
-		apiURL = fmt.Sprintf("http://%s:%d/v1/chat/completions", *host, *port)
+		apiURL = endpointURL(*host, *port)
 	}
 
 	// Resolve API key: flag > env. The flag is kept for old scripts;
@@ -266,6 +294,10 @@ func main() {
 	authKey := *apiKey
 	if authKey == "" {
 		authKey = os.Getenv("LLAMA_API_KEY")
+	}
+
+	if authKey != "" && keyInClear(apiURL) {
+		fmt.Fprintf(os.Stderr, "Warning: the API key goes to %s over plain HTTP. Anyone on the network path can read it. Use an https:// -url.\n", apiURL)
 	}
 
 	workDir := *workDirFlag

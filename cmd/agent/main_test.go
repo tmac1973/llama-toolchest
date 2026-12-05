@@ -216,3 +216,27 @@ func TestExecuteToolFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestEndpointURL(t *testing.T) {
+	if got := endpointURL("api.example.com", 443); got != "https://api.example.com/v1/chat/completions" {
+		t.Errorf("port 443: %s", got)
+	}
+	if got := endpointURL("gpu-box", 8080); got != "http://gpu-box:8080/v1/chat/completions" {
+		t.Errorf("port 8080: %s", got)
+	}
+}
+
+func TestKeyInClear(t *testing.T) {
+	for u, want := range map[string]bool{
+		"http://localhost:3000/v1/chat/completions":    false,
+		"http://127.0.0.1:3000/v1/chat/completions":    false,
+		"http://[::1]:3000/v1/chat/completions":        false,
+		"https://gpu-box/v1/chat/completions":          false,
+		"http://gpu-box:3000/v1/chat/completions":      true,
+		"http://192.168.1.50:3000/v1/chat/completions": true,
+	} {
+		if got := keyInClear(u); got != want {
+			t.Errorf("keyInClear(%q) = %v, want %v", u, got, want)
+		}
+	}
+}

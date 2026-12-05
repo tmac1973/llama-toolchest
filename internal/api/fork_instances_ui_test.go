@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
@@ -129,6 +131,29 @@ func TestForkInstanceForm(t *testing.T) {
 	s.handleForkEditInstance(rec, withID(forkForm("PUT", "/", form), "q"))
 	if got, _ := s.forks.Instance("q"); rec.Code != http.StatusOK || len(got.ExtraArgs) != 4 || got.ExtraArgs[3] != "two words" {
 		t.Errorf("edit round trip: %d %+v", rec.Code, got.ExtraArgs)
+	}
+
+	// A secret-looking value is masked in the form and the JSON list, and
+	// a masked line keeps the stored value on save.
+	s.forks.UpdateInstance(func() forks.Instance {
+		i, _ := s.forks.Instance("q")
+		i.ExtraEnv = []string{"HF_TOKEN=hf_secret", "A=1"}
+		return i
+	}())
+	edit = get("/api/forks/instances/form?id=q").Body.String()
+	if strings.Contains(edit, "hf_secret") || !strings.Contains(edit, "HF_TOKEN="+config.EnvSecretMask) {
+		t.Errorf("edit form shows the secret:\n%s", edit)
+	}
+	list := httptest.NewRecorder()
+	s.handleForkInstances(list, httptest.NewRequest("GET", "/api/forks/instances", nil))
+	if strings.Contains(list.Body.String(), "hf_secret") || !strings.Contains(list.Body.String(), "HF_TOKEN="+config.EnvSecretMask) {
+		t.Errorf("JSON list shows the secret: %s", list.Body)
+	}
+	form.Set("extra_env", "HF_TOKEN="+config.EnvSecretMask+"\nA=2")
+	rec = httptest.NewRecorder()
+	s.handleForkEditInstance(rec, withID(forkForm("PUT", "/", form), "q"))
+	if got, _ := s.forks.Instance("q"); rec.Code != http.StatusOK || !slices.Equal(got.ExtraEnv, []string{"HF_TOKEN=hf_secret", "A=2"}) {
+		t.Errorf("masked save: %d %q", rec.Code, got.ExtraEnv)
 	}
 
 	if rec := get("/api/forks/instances/form?id=nope"); rec.Code != http.StatusNotFound {

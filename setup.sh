@@ -3255,7 +3255,7 @@ Examples:
   ./setup.sh install --container --from-source  # container running this working tree
   ./setup.sh install --secure           # container install behind Caddy (asks TLS/login)
   ./setup.sh install --secure --tls self-signed \
-      --auth-user admin --auth-hash "$(caddy hash-password --plaintext s3cret)" --yes
+      --auth-user admin --auth-pass-file ~/pw --yes
                                         # fully scripted self-signed secure install
   AUTH_PASS="$(cat ~/pw)" ./setup.sh install --secure --tls letsencrypt \
       --domain llm.example.com --acme-email me@example.com --yes
