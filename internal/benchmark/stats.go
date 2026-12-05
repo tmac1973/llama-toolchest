@@ -235,8 +235,9 @@ func compareColumns() []struct {
 		Name  string
 		Value func(BenchmarkRun) string
 	}
-	return []col{
+	cols := []col{
 		{"quant", func(r BenchmarkRun) string { return r.Quant }},
+		{"engine", func(r BenchmarkRun) string { return r.EngineLabel() }},
 		{"sweep", func(r BenchmarkRun) string { return sweepCellText(r) }},
 		{"prompt sizes", func(r BenchmarkRun) string { return r.PromptSizesText() }},
 		{"size", func(r BenchmarkRun) string { return fmt.Sprintf("%.1f GiB", r.SizeGiB) }},
@@ -263,6 +264,22 @@ func compareColumns() []struct {
 		{"profile", func(r BenchmarkRun) string { return ProfileCellText(r.Config) }},
 		{"build", func(r BenchmarkRun) string { return compareBuildCellText(r) }},
 	}
+	// A fork or Radiance run records no file size and no settings of the
+	// job's: those columns read as a dash for it, not as zeros or
+	// llama.cpp defaults it never ran with.
+	for i, c := range cols {
+		switch c.Name {
+		case "size", "GPUs", "context", "batch", "KV cache", "flash attention", "profile":
+			value := c.Value
+			cols[i].Value = func(r BenchmarkRun) string {
+				if r.Engine != nil {
+					return "—"
+				}
+				return value(r)
+			}
+		}
+	}
+	return cols
 }
 
 // CompareCellText is the text of the descriptive column name for run r,
@@ -314,7 +331,9 @@ func compareColumnVariance(runs []BenchmarkRun) (map[string]bool, []CommonColumn
 		// A column that is blank in every row is hidden with no note.
 		// "build —" or "sweep —" in the summary states an absence as
 		// though it were a shared setting; there is nothing to say.
-		if !differs && first != "" && first != "—" {
+		// Nor is "engine llama.cpp", which every run before fork and
+		// Radiance runs existed would otherwise start to carry.
+		if !differs && first != "" && first != "—" && !(c.Name == "engine" && first == "llama.cpp") {
 			common = append(common, CommonColumn{Name: c.Name, Value: first})
 		}
 	}
@@ -344,6 +363,9 @@ func batchCellText(r BenchmarkRun) string {
 }
 
 func compareBuildCellText(r BenchmarkRun) string {
+	if r.Engine != nil && r.Engine.Kind == string(TargetRadiance) {
+		return r.VersionLabel()
+	}
 	b := r.EffectiveBuild()
 	switch {
 	case b.Profile != "" && b.GitRef != "":

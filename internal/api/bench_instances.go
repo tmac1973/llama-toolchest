@@ -375,3 +375,27 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 	}
 	return nil
 }
+
+// instanceCellLabels names a fork or Radiance cell before it has a run:
+// its model (as the run will) and its engine. Unknown instances keep
+// their target ID, so a cell whose instance was deleted still reads.
+func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
+	switch t.Kind {
+	case benchmark.TargetFork:
+		engine = "fork · " + t.Instance
+		model = t.Instance
+		if s.forks == nil {
+			return model, engine
+		}
+		if inst, err := s.forks.Instance(t.Instance); err == nil {
+			if f, ok := findFork(inst.ForkID); ok {
+				name, _ := s.forkInstanceModel(f, inst)
+				return name + " · " + inst.ID, f.Name + " · " + inst.ID
+			}
+		}
+		return model, engine
+	case benchmark.TargetRadiance:
+		return t.Model + " · " + t.Instance, "Radiance · " + t.Instance
+	}
+	return t.ID(), "llama.cpp"
+}

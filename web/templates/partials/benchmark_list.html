@@ -49,6 +49,7 @@
                 <td>{{.Run.ModelName}}
                     {{- if .Run.LlamaBench}} <mark style="padding:0 0.3rem;font-size:0.75rem;">bench</mark>{{end}}
                     {{- if .Run.LlamaBenchy}} <mark style="padding:0 0.3rem;font-size:0.75rem;background:var(--pico-primary-background);color:var(--pico-primary-inverse);">benchy</mark>{{end -}}
+                    {{- if .Run.Engine}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="Measured through the /v1 API on this instance.">{{.Run.EngineLabel}}</mark>{{end -}}
                 </td>
                 <td><kbd>{{.Run.Quant}}</kbd></td>
                 <td>{{with .PP}}{{.}}{{else}}—{{end}}</td>
@@ -58,7 +59,8 @@
                 <td>{{if .Score}}{{.Score}}{{with .ScoreNote}} <span title="{{.}}" style="cursor:help;">&#9888;</span>{{end}}{{else}}—{{end}}</td>
                 {{- end}}
                 <td>
-                    {{- if .Run.BuildID}}<small><kbd>{{.Run.BuildID}}</kbd></small>
+                    {{- if and .Run.Engine (not .Run.BuildID)}}<small><kbd>{{.Run.VersionLabel}}</kbd></small>
+                    {{- else if .Run.BuildID}}<small><kbd>{{.Run.BuildID}}</kbd></small>
                     {{- else if .Run.BuildRef}}<small>{{.Run.BuildRef}}</small>
                     {{- else}}—{{end -}}
                 </td>

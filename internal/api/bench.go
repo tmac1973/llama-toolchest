@@ -157,7 +157,7 @@ func (s *Server) renderBenchmarkList(w http.ResponseWriter, runs []benchmark.Ben
 func benchListRowFor(run *benchmark.BenchmarkRun, hasEval bool) benchListRow {
 	row := benchListRow{
 		Run:    run,
-		Search: strings.ToLower(strings.Join([]string{run.ModelName, run.Quant, run.BuildID, run.BuildRef, run.Preset}, " ")),
+		Search: strings.ToLower(strings.Join([]string{run.ModelName, run.Quant, run.BuildID, run.BuildRef, run.Preset, run.EngineLabel()}, " ")),
 	}
 	if run.Summary != nil {
 		row.PP = fmt.Sprintf("%.0f", run.Summary.AvgPromptTokPerSec)

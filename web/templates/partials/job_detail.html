@@ -47,9 +47,10 @@
                 <th style="width:2rem;"><input type="checkbox" id="cell-check-all-{{$j.ID}}" style="margin:0;"
                     onchange="this.closest('table').querySelectorAll('.cell-check').forEach(function(c){c.checked=this.checked}.bind(this));"></th>
                 <th>Model</th>
+                {{if .HasEngine}}<th title="What served the model: llama.cpp, or a fork or Radiance instance.">Engine</th>{{end}}
                 {{if .HasProfiles}}<th title="The start point of the cell: the current settings of the model, or a copy of a saved profile.">Profile</th>{{end}}
                 <th>Quant</th>
-                <th>Build</th>
+                <th{{if .HasEngine}} title="The build that ran. For Radiance: the image version."{{end}}>Build</th>
                 <th>Preset</th>
                 <th class="sweep-cell">Sweep</th>
                 <th class="status-cell">Status</th>
@@ -65,9 +66,10 @@
         <tr id="cell-row-{{$j.ID}}-{{.Idx}}">
             <td>{{if .Cell.BenchmarkRunID}}<input type="checkbox" id="cell-check-{{.Cell.BenchmarkRunID}}" class="cell-check" value="{{.Cell.BenchmarkRunID}}" style="margin:0;">{{end}}</td>
             <td>{{.ModelName}}</td>
+            {{if $.HasEngine}}<td><small>{{.EngineLbl}}</small></td>{{end}}
             {{if $.HasProfiles}}<td{{if .ProfileTip}} title="{{.ProfileTip}}"{{end}}><small>{{.ProfileLbl}}</small></td>{{end}}
             <td>{{if .Quant}}<kbd>{{.Quant}}</kbd>{{else}}—{{end}}</td>
-            <td><kbd>{{.BuildLbl}}</kbd></td>
+            <td>{{if eq .BuildLbl "—"}}—{{else}}<kbd>{{.BuildLbl}}</kbd>{{end}}</td>
             <td><small>{{.Cell.Preset}}</small></td>
             <td class="sweep-cell"><small>{{if .Cell.SweepValues}}{{range sweepChips .Cell.SweepValues}}<kbd>{{.}}</kbd> {{end}}{{else}}—{{end}}</small></td>
             <td class="status-cell"><span class="cell-status status-{{.Cell.Status}}">{{.Cell.Status}}</span>
@@ -98,7 +100,7 @@
           hx-preserve: htmx parks preserved elements below the page
           during the swap, and the browser's scroll followed them there.
         */}}
-        <tr id="cell-detail-{{$j.ID}}-{{.Idx}}"><td colspan="{{add (add 11 (tern $.HasEval 1 0)) (tern $.HasProfiles 1 0)}}" class="bench-detail"></td></tr>
+        <tr id="cell-detail-{{$j.ID}}-{{.Idx}}"><td colspan="{{add (add (add 11 (tern $.HasEval 1 0)) (tern $.HasProfiles 1 0)) (tern $.HasEngine 1 0)}}" class="bench-detail"></td></tr>
         {{end}}
         </tbody>
     </table>

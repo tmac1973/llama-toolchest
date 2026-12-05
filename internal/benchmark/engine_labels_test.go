@@ -1,0 +1,104 @@
+package benchmark
+
+import (
+	"strings"
+	"testing"
+)
+
+func forkRun(id string) BenchmarkRun {
+	return BenchmarkRun{
+		ID: id, ModelName: "Qwen · avalon-1", Preset: "internal-quick", Status: StatusCompleted,
+		Build:   BuildSnapshot{ID: "avalon-abc-rocm", Profile: "rocm", GitRef: "main"},
+		BuildID: "avalon-abc-rocm",
+		Engine:  &EngineSnapshot{Kind: "fork", Instance: "avalon-1", Name: "Avalon", ForkID: "avalon"},
+		Summary: &BenchmarkSummary{AvgGenTokPerSec: 40, AvgPromptTokPerSec: 900},
+	}
+}
+
+func radianceRun(id string) BenchmarkRun {
+	return BenchmarkRun{
+		ID: id, ModelName: "Qwen · main", Preset: "internal-quick", Status: StatusCompleted,
+		Engine:  &EngineSnapshot{Kind: "radiance", Instance: "main", Name: "Radiance", Image: "stilldeadcode/radiance:2.5.0"},
+		Summary: &BenchmarkSummary{AvgGenTokPerSec: 120, AvgPromptTokPerSec: 3000},
+	}
+}
+
+func routerRun(id string) BenchmarkRun {
+	return BenchmarkRun{
+		ID: id, ModelName: "Qwen", Quant: "Q4_K_M", Preset: "internal-quick", Status: StatusCompleted,
+		Build:   BuildSnapshot{ID: "b1", Profile: "rocm", GitRef: "b12600"},
+		Config:  ConfigSnapshot{GPULayers: 999, ContextSize: 8192},
+		Summary: &BenchmarkSummary{AvgGenTokPerSec: 30, AvgPromptTokPerSec: 800},
+	}
+}
+
+func TestEngineAndVersionLabels(t *testing.T) {
+	cases := []struct {
+		run             BenchmarkRun
+		engine, version string
+	}{
+		{routerRun("a"), "llama.cpp", "rocm · b12600"},
+		{forkRun("b"), "Avalon · avalon-1", "rocm · main"},
+		{radianceRun("c"), "Radiance · main", "2.5.0"},
+	}
+	for _, c := range cases {
+		if got := c.run.EngineLabel(); got != c.engine {
+			t.Errorf("%s engine = %q, want %q", c.run.ID, got, c.engine)
+		}
+		if got := c.run.VersionLabel(); got != c.version {
+			t.Errorf("%s version = %q, want %q", c.run.ID, got, c.version)
+		}
+	}
+	for in, want := range map[string]string{
+		"stilldeadcode/radiance:2.5.0": "2.5.0",
+		"radiance":                     "radiance",
+		"localhost:5000/radiance":      "localhost:5000/radiance",
+		"localhost:5000/radiance:2.4":  "2.4",
+	} {
+		if got := ImageTag(in); got != want {
+			t.Errorf("ImageTag(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Runs that differ only by engine are told apart by it; their missing
+// config is not shown as llama.cpp defaults.
+func TestCompareLabelsByEngine(t *testing.T) {
+	runs := []BenchmarkRun{routerRun("r"), forkRun("f"), radianceRun("x")}
+	labels := BuildRunLabels(runs)
+	seen := map[string]bool{}
+	for _, r := range runs {
+		l := labels[r.ID].Short
+		if seen[l] {
+			t.Errorf("label %q used twice", l)
+		}
+		seen[l] = true
+	}
+	if !strings.Contains(labels["f"].Short, "Avalon · avalon-1") || !strings.Contains(labels["x"].Short, "Radiance · main") {
+		t.Errorf("labels = %+v", labels)
+	}
+	if strings.Contains(labels["x"].Full, "KV cache") || strings.Contains(labels["x"].Full, "flash attention") {
+		t.Errorf("a Radiance run's tooltip states llama.cpp settings:\n%s", labels["x"].Full)
+	}
+	if CompareCellText("context", runs[2]) != "—" || CompareCellText("size", runs[1]) != "—" {
+		t.Error("instance runs must show a dash for settings they did not record")
+	}
+	if CompareCellText("build", runs[2]) != "2.5.0" {
+		t.Errorf("Radiance build cell = %q", CompareCellText("build", runs[2]))
+	}
+
+	// Router runs alone are labelled as before: no engine in the label,
+	// and no "engine llama.cpp" in the shared-columns line.
+	a, b := routerRun("a"), routerRun("b")
+	b.Preset = "internal-standard"
+	only := BuildRunLabels([]BenchmarkRun{a, b})
+	if strings.Contains(only["a"].Short, "llama.cpp") {
+		t.Errorf("router-only label names the engine: %q", only["a"].Short)
+	}
+	_, common := compareColumnVariance([]BenchmarkRun{a, b})
+	for _, c := range common {
+		if c.Name == "engine" {
+			t.Errorf("router-only comparison lists the engine as shared: %+v", c)
+		}
+	}
+}

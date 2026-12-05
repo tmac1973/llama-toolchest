@@ -841,6 +841,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		ModelName  string
 		Quant      string
 		BuildLbl   string
+		EngineLbl  string // "llama.cpp", or the fork or Radiance instance
 		TGTPS      string // formatted, "—" when no summary
 		PPTPS      string
 		Score      string // formatted capability score, "—" for performance cells
@@ -865,6 +866,9 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 	// a job with no sweep has nothing to put there, and would be paying
 	// that width for a column of em-dashes.
 	hasSweep := false
+	// Whether any cell measures a fork or Radiance model: only then is
+	// the Engine column worth its width.
+	hasEngine := false
 	for i, c := range job.Cells {
 		if len(c.SweepValues) > 0 {
 			hasSweep = true
@@ -875,11 +879,16 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		case benchmark.CellStatusFailed:
 			failed++
 		}
-		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, TGTPS: "—", PPTPS: "—", Score: "—"}
+		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, EngineLbl: "llama.cpp", TGTPS: "—", PPTPS: "—", Score: "—"}
 		row.ProfileLbl, row.ProfileTip = cellProfileLabel(job, c)
-		// Pull Quant from the registry first so pending cells (no run
-		// yet) still show it; the run's value wins once it exists.
-		if m, err := s.registry.Get(c.ModelID); err == nil {
+		if t := benchmark.ParseTarget(c.ModelID); t.IsInstance() {
+			// Named from the instance until the run names it.
+			hasEngine = true
+			row.ModelName, row.EngineLbl = s.instanceCellLabels(t)
+			row.BuildLbl = "—"
+		} else if m, err := s.registry.Get(c.ModelID); err == nil {
+			// Pull Quant from the registry first so pending cells (no run
+			// yet) still show it; the run's value wins once it exists.
 			row.Quant = m.Quant
 		}
 		if c.BenchmarkRunID != "" {
@@ -890,7 +899,12 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 				if run.Quant != "" {
 					row.Quant = run.Quant
 				}
-				if run.BuildID != "" {
+				if run.Engine != nil {
+					row.EngineLbl = run.EngineLabel()
+					if v := run.VersionLabel(); v != "" {
+						row.BuildLbl = v
+					}
+				} else if run.BuildID != "" {
 					row.BuildLbl = run.BuildID
 				}
 				if run.Status == benchmark.StatusCompleted {
@@ -935,8 +949,11 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		// HasProfiles adds the Profile column: only a job comparing
 		// saved profiles has one worth showing.
 		HasProfiles bool
+		// HasEngine adds the Engine column: only a job with a fork or
+		// Radiance model has more than one engine.
+		HasEngine bool
 	}{Job: job, Rows: rows, Done: done, Failed: failed, Total: len(job.Cells), HasEval: hasEval, HasSweep: hasSweep,
-		HasProfiles: len(job.Profiles) > 0})
+		HasProfiles: len(job.Profiles) > 0, HasEngine: hasEngine})
 }
 
 // cellProfileLabel names the starting point a cell measures, for the

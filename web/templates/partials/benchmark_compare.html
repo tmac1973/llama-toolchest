@@ -189,6 +189,7 @@
             <tr>
                 <th>Model</th>
                 <th class="{{constCol .Varies "quant"}}">Quant</th>
+                <th class="{{constCol .Varies "engine"}}" title="What served the model: llama.cpp, or a fork or Radiance instance.">Engine</th>
                 <th class="sweep-cell {{constCol .Varies "sweep"}}" title="Which point of a parameter sweep this run measured">Sweep</th>
                 <th class="{{constCol .Varies "prompt sizes"}}" title="The prompt lengths that this run measured. Prompt speed changes much with length, so compare runs only when this matches. Hover for the breakdown.">Prompt sizes</th>
                 <th title="Prompt processing tokens/s, averaged over this run. The same value as the bar chart.">PP t/s</th>
@@ -226,6 +227,7 @@
             data-sort-score="{{printf "%.4f" (evalScoreValue $run.Eval)}}">
             <td title="{{(index $.Labels $run.ID).Full}}" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;">{{$run.ModelName}}</td>
             <td class="{{constCol $.Varies "quant"}}"><kbd>{{$run.Quant}}</kbd></td>
+            <td class="{{constCol $.Varies "engine"}}">{{compareCell "engine" $run}}</td>
             <td class="{{constCol $.Varies "sweep"}}">—</td>
             <td class="{{constCol $.Varies "prompt sizes"}}"><span title="A capability evaluation scores the predictions of the model over a fixed text. It measures no speed and no prompt lengths." style="color:var(--pico-muted-color);cursor:help;">not a speed run</span></td>
             <td>—</td>
@@ -267,6 +269,7 @@
             data-sort-score="{{printf "%.4f" (evalScoreValue $run.Eval)}}">
             <td title="{{(index $.Labels $run.ID).Full}}" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;">{{if $run.ConfigUnverified}}<span title="The config columns of this run can be wrong: its job had overrides before they were applied. The throughput is valid." style="color:var(--pico-del-color,#b3261e);cursor:help;">&#9888;</span> {{end}}{{$run.ModelName}}</td>
             <td class="{{constCol $.Varies "quant"}}"><kbd>{{$run.Quant}}</kbd></td>
+            <td class="{{constCol $.Varies "engine"}}">{{compareCell "engine" $run}}</td>
             <td class="sweep-cell {{constCol $.Varies "sweep"}}">{{if $run.SweepValues}}{{range sweepChips $run.SweepValues}}<kbd>{{.}}</kbd> {{end}}{{else}}—{{end}}</td>
             <td class="{{constCol $.Varies "prompt sizes"}}" title="{{$run.PromptSizesDetail}}" style="cursor:help;">{{with $run.PromptSizesText}}{{.}}{{else}}—{{end}}</td>
             <td>{{printf "%.0f" $s.AvgPromptTokPerSec}}</td>
