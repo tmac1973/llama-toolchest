@@ -40,7 +40,7 @@ The profile is marked *(benchmark)*, with a note naming the job and what the res
 
 ## Fork and Radiance models { #fork-and-radiance-models }
 
-A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the chat models of [Radiance instances](radiance.md), next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Tick a llama.cpp model and the same model on a fork or on Radiance in one job, and the results sit side by side in the job's table and in *Compare*.
+A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the chat models of [Radiance instances](radiance.md), next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Radiance doesn't say which of its models make images, so those are listed too; a cell for one fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on a fork or on Radiance in one job, and the results sit side by side in the job's table and in *Compare*.
 
 These cells don't go through the llama.cpp router. The job sends its requests to the toolchest's own `/v1` API, the same way a client does, and that API passes them on to the instance:
 
@@ -63,6 +63,7 @@ Fork and Radiance models run with the settings of their instance, so a job can o
 - sweeps, including sampling sweeps
 - saved profiles
 - capability tests
+- `internal-echo`, which turns the model's thinking off through its chat template, and only a llama.cpp model's template is known
 
 Results show the engine (for example *Avalon · avalon-1* or *Radiance · main*) in the job's Engine column, in the run detail and in Compare. A fork run's build is the fork build that answered. A Radiance run shows its image version instead. Two things are missing compared with llama.cpp runs. There is no memory breakdown, only the free memory of the instance's GPUs at the end. *Use* is off too, because those settings live on the instance.
 

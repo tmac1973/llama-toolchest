@@ -64,14 +64,18 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 		return err
 	}
 
+	// Every cell makes sure its instance runs: a no-op while it does, and
+	// a new start after a failed start or a crash between cells, rather
+	// than a warmup against an instance that is not there.
 	if !active.set {
-		started, err := q.env.StartInstance(ctx, t)
-		// Recorded even on an error: an instance this job started and
-		// that then failed must still be stopped.
-		*active = activeInstance{set: true, key: instanceKey(t), target: t, started: started}
-		if err != nil {
-			return fmt.Errorf("start %s: %w", info.Engine.Instance, err)
-		}
+		*active = activeInstance{set: true, key: instanceKey(t), target: t}
+	}
+	started, err := q.env.StartInstance(ctx, t)
+	// Kept even on an error: an instance this job started and that then
+	// failed must still be stopped.
+	active.started = active.started || started
+	if err != nil {
+		return fmt.Errorf("start %s: %w", info.Engine.Instance, err)
 	}
 
 	release, err := q.env.ClaimInstanceGPUs(ctx, info.Engine.GPUs, job.Name, JobGPUOwner(job), job.MakeRoom)

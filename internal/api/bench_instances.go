@@ -8,7 +8,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
@@ -109,9 +108,6 @@ func (s *Server) radianceBenchInfo(id, model string) (benchmark.InstanceInfo, er
 	if !ok {
 		return benchmark.InstanceInfo{}, fmt.Errorf("Radiance instance %s does not serve %s", id, model)
 	}
-	if s.radianceImageModel(inst, model) {
-		return benchmark.InstanceInfo{}, fmt.Errorf("%s is an image model; benchmarks measure chat models", model)
-	}
 	return benchmark.InstanceInfo{
 		Engine: benchmark.EngineSnapshot{
 			Kind: string(benchmark.TargetRadiance), Instance: inst.ID, Name: "Radiance",
@@ -149,23 +145,6 @@ func radianceEntryRepo(e radiance.ModelEntry) string {
 		return ""
 	}
 	return owner + "/" + repo
-}
-
-// radianceImageModel reports whether a running instance says model makes
-// images. A stopped instance cannot say, so this is false for it; the
-// cell then fails on its first request instead.
-func (s *Server) radianceImageModel(inst radiance.Instance, model string) bool {
-	if s.radianceStatus(inst.ID).State != process.StateRunning {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	for _, m := range s.radianceModels(ctx) {
-		if m.Radiance.ID == inst.ID && m.Name == model {
-			return m.Remote.Capabilities.Image
-		}
-	}
-	return false
 }
 
 // StartInstance starts a stopped instance and waits until it answers.
@@ -350,10 +329,6 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 			if _, ok := radianceEntry(inst, t.Model); !ok {
 				return fmt.Errorf("Radiance instance %q does not serve %q", t.Instance, t.Model)
 			}
-			// A stopped instance cannot say; its cell fails instead.
-			if s.radianceImageModel(inst, t.Model) {
-				return fmt.Errorf("%s is an image model; benchmarks measure chat models", t.Model)
-			}
 		}
 	}
 	const remove = "Remove the fork and Radiance models, or "
@@ -361,8 +336,14 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 		return errors.New("Sweeps need llama.cpp router models only. " + remove + "the sweep.")
 	}
 	for _, p := range req.Presets {
-		if benchmark.GetPreset(p).EffectiveSource() == benchmark.PresetSourceCapability {
+		preset := benchmark.GetPreset(p)
+		if preset.EffectiveSource() == benchmark.PresetSourceCapability {
 			return errors.New("Capability benchmarks need llama.cpp router models only. " + remove + "the capability preset.")
+		}
+		// The recall and edit workloads turn the model's thinking off the
+		// way its chat template says, which only a registry model has.
+		if preset.PromptStyle != benchmark.PromptStyleAnalyze {
+			return fmt.Errorf("%s needs llama.cpp router models only: it turns thinking off through the model's chat template. %sthe preset.", preset.Name, remove)
 		}
 	}
 	if names := req.Overrides.ServerSettingLabels(); len(names) > 0 {
@@ -410,10 +391,11 @@ type jobFormTarget struct {
 	Running bool
 }
 
-// jobFormInstanceTargets lists the fork instances and Radiance chat
-// models the job form offers, in instance order. Radiance image models
-// are left out when the running instance says which they are.
-func (s *Server) jobFormInstanceTargets(ctx context.Context) (forkTargets, radianceTargets []jobFormTarget) {
+// jobFormInstanceTargets lists the fork instances and Radiance models the
+// job form offers, in instance order. Radiance does not say which of its
+// models make images rather than text, so all are listed; an image
+// model's cell fails on its first chat request, with Radiance's reason.
+func (s *Server) jobFormInstanceTargets() (forkTargets, radianceTargets []jobFormTarget) {
 	if s.forksEnabled() {
 		for _, inst := range s.forks.Instances() {
 			model, _ := s.instanceCellLabels(benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID})
@@ -424,20 +406,9 @@ func (s *Server) jobFormInstanceTargets(ctx context.Context) (forkTargets, radia
 		}
 	}
 	if s.radianceEnabled() {
-		image := map[string]bool{}
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		for _, m := range s.radianceModels(ctx) {
-			if m.Remote.Capabilities.Image {
-				image[m.Radiance.ID+"/"+m.Name] = true
-			}
-		}
 		for _, inst := range s.radiance.Instances() {
 			running := s.radianceStatus(inst.ID).State == process.StateRunning
 			for _, e := range inst.Models {
-				if image[inst.ID+"/"+e.Name] {
-					continue
-				}
 				radianceTargets = append(radianceTargets, jobFormTarget{
 					ID: benchmark.RadianceTargetID(inst.ID, e.Name), Label: e.Name + " · " + inst.ID,
 					Engine: string(benchmark.TargetRadiance), Running: running,

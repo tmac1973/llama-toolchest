@@ -21,6 +21,8 @@ type fakeInstances struct {
 	// reports it as started anyway.
 	startErr       map[string]error
 	startedThenErr bool
+	// failOnce makes each startErr fail only the first start.
+	failOnce bool
 	// events records Start/Stop/Claim calls in order, e.g. "start fork:f1".
 	events []string
 	// gpus are each instance's GPUs.
@@ -53,11 +55,18 @@ func (f *fakeEnv) StartInstance(_ context.Context, t Target) (bool, error) {
 	key := instanceKey(t)
 	f.inst.events = append(f.inst.events, "start "+key)
 	if err := f.inst.startErr[key]; err != nil {
+		if f.inst.failOnce {
+			delete(f.inst.startErr, key)
+		}
 		return f.inst.startedThenErr, err
+	}
+	if f.inst.running == nil {
+		f.inst.running = map[string]bool{}
 	}
 	if f.inst.running[key] {
 		return false, nil
 	}
+	f.inst.running[key] = true
 	return true, nil
 }
 
@@ -65,6 +74,7 @@ func (f *fakeEnv) StopInstance(_ context.Context, t Target) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inst.events = append(f.inst.events, "stop "+instanceKey(t))
+	delete(f.inst.running, instanceKey(t))
 	return nil
 }
 
@@ -127,8 +137,9 @@ func TestMixedJobRunsInstanceCells(t *testing.T) {
 	}
 	want := []string{
 		"start fork:f1", "claim", "stop fork:f1",
-		// Two models of one Radiance instance: started once, stopped once.
-		"start radiance:r1", "claim", "claim", "stop radiance:r1",
+		// Two models of one Radiance instance: started once (the second
+		// start finds it running), stopped once.
+		"start radiance:r1", "claim", "start radiance:r1", "claim", "stop radiance:r1",
 	}
 	if got := env.instanceEvents(); !slices.Equal(got, want) {
 		t.Errorf("events = %v, want %v", got, want)
@@ -170,7 +181,7 @@ func TestJobLeavesARunningInstanceRunning(t *testing.T) {
 	if job.Status != JobStatusCompleted {
 		t.Fatalf("job = %s", job.Status)
 	}
-	if got := env.instanceEvents(); !slices.Equal(got, []string{"start fork:f1", "claim", "claim"}) {
+	if got := env.instanceEvents(); !slices.Equal(got, []string{"start fork:f1", "claim", "start fork:f1", "claim"}) {
 		t.Errorf("events = %v", got)
 	}
 }
@@ -203,5 +214,38 @@ func TestMissingInstanceFailsItsCell(t *testing.T) {
 	}
 	if job.Cells[1].Status != CellStatusCompleted {
 		t.Errorf("cell 1 = %s %q", job.Cells[1].Status, job.Cells[1].Error)
+	}
+}
+
+// A start that failed is tried again by the next cell of that instance,
+// so that cell measures rather than warming up against nothing.
+func TestFailedStartIsTriedAgain(t *testing.T) {
+	proxy := newProxyServer(t)
+	env := &fakeEnv{inst: fakeInstances{
+		proxyURL: proxy.URL,
+		startErr: map[string]error{"fork:f1": errors.New("GPU 1 holds m (router)")},
+		failOnce: true,
+	}}
+	job, _ := runJob(t, mixedJob([]string{"fork:f1"}, []string{"internal-quick", "internal-standard"}), env)
+	if job.Cells[0].Status != CellStatusFailed || !strings.Contains(job.Cells[0].Error, "GPU 1 holds") {
+		t.Errorf("cell 0 = %s %q", job.Cells[0].Status, job.Cells[0].Error)
+	}
+	if job.Cells[1].Status != CellStatusCompleted {
+		t.Errorf("cell 1 = %s %q", job.Cells[1].Status, job.Cells[1].Error)
+	}
+	if got := env.instanceEvents(); !slices.Equal(got, []string{"start fork:f1", "start fork:f1", "claim", "stop fork:f1"}) {
+		t.Errorf("events = %v", got)
+	}
+}
+
+// The models of one Radiance instance are grouped even when listed apart.
+func TestExpandCellsGroupsAnInstancesModels(t *testing.T) {
+	cells := ExpandCells([]string{"radiance:r1/a", "fork:x", "radiance:r1/b"}, nil, []string{"internal-quick"})
+	var got []string
+	for _, c := range cells {
+		got = append(got, c.ModelID)
+	}
+	if want := []string{"radiance:r1/a", "radiance:r1/b", "fork:x"}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }

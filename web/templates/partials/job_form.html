@@ -132,7 +132,7 @@
         {{range .Presets}}
         <label>
             <input type="checkbox" name="preset" value="{{.Name}}"
-                   data-source="{{.Source}}"{{if and (eq .Source "capability") (eq .EvalMode "kl-divergence")}} data-kl="1"{{end}}
+                   data-source="{{.Source}}"{{if and (eq .Source "capability") (eq .EvalMode "kl-divergence")}} data-kl="1"{{end}}{{if .PromptStyle}} data-style="{{.PromptStyle}}"{{end}}
                    onchange="updateMatrixCount();updateKLReferenceRow()">
             <span>{{.Label}}</span>
         </label>

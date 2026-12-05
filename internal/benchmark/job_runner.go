@@ -422,7 +422,6 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 	// at the end (the deferred stop below), so the machine ends as it
 	// began.
 	var active activeInstance
-	defer func() { q.stopInstance(context.WithoutCancel(ctx), job.ID, &active) }()
 
 	// The GPUs the cells claim stay kept until the job ends, and are given
 	// back after the router is restored below. An autotune stage leaves
@@ -444,6 +443,10 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 				"job", job.ID, "error", err)
 		}
 	}()
+	// Registered last so it runs first: an instance this job started
+	// gives its GPUs back before the router is restored and before image
+	// and music jobs get the GPUs again.
+	defer func() { q.stopInstance(context.WithoutCancel(ctx), job.ID, &active) }()
 
 	writeOffs := newWriteOffTracker()
 
@@ -1311,6 +1314,18 @@ func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildI
 			routerIDs = append(routerIDs, m)
 		}
 	}
+	// The models of one Radiance instance go together, in the order the
+	// instance first appears, so it is not stopped and started again
+	// between them.
+	first := map[string]int{}
+	for i, m := range instanceIDs {
+		if _, ok := first[instanceKey(ParseTarget(m))]; !ok {
+			first[instanceKey(ParseTarget(m))] = i
+		}
+	}
+	sort.SliceStable(instanceIDs, func(i, j int) bool {
+		return first[instanceKey(ParseTarget(instanceIDs[i]))] < first[instanceKey(ParseTarget(instanceIDs[j]))]
+	})
 	cells := make([]JobCell, 0, len(buildIDs)*len(routerIDs)*len(combos)*len(presets)+len(instanceIDs)*len(presets))
 	for _, b := range buildIDs {
 		for _, m := range routerIDs {

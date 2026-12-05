@@ -1033,7 +1033,7 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		formModels = append(formModels, fm)
 	}
 
-	forkTargets, radianceTargets := s.jobFormInstanceTargets(r.Context())
+	forkTargets, radianceTargets := s.jobFormInstanceTargets()
 	s.renderPartial(w, "job_form", struct {
 		Models      []jobFormModel
 		Forks       []jobFormTarget

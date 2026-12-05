@@ -64,9 +64,10 @@ func TestResolveRadianceInstanceErrors(t *testing.T) {
 	if _, err := env.ResolveInstance(benchmark.ParseTarget("radiance:main/other")); err == nil || !strings.Contains(err.Error(), "does not serve") {
 		t.Errorf("missing model: %v", err)
 	}
-	// The fake says inkling makes images.
-	if _, err := env.ResolveInstance(benchmark.ParseTarget("radiance:main/inkling")); err == nil || !strings.Contains(err.Error(), "image model") {
-		t.Errorf("image model: %v", err)
+	// The fake says inkling takes images. That is vision input, not image
+	// output: the model is still a chat model.
+	if _, err := env.ResolveInstance(benchmark.ParseTarget("radiance:main/inkling")); err != nil {
+		t.Errorf("vision model refused: %v", err)
 	}
 	info, err := env.ResolveInstance(benchmark.ParseTarget("radiance:main/minicpm"))
 	if err != nil {
@@ -183,7 +184,7 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["internal-quick"],"starts":{"m1":["fast"]}}`: "Saved profiles need",
 		`{"name":"j","model_ids":["fork:nope"],"presets":["internal-quick"]}`:                                                `fork instance "nope" does not exist`,
 		`{"name":"j","model_ids":["radiance:main/other"],"presets":["internal-quick"]}`:                                      `does not serve "other"`,
-		`{"name":"j","model_ids":["radiance:main/inkling"],"presets":["internal-quick"]}`:                                    "image model",
+		`{"name":"j","model_ids":["radiance:main/minicpm"],"presets":["internal-echo"]}`:                                     "internal-echo needs llama.cpp router models only",
 		`{"name":"j","model_ids":["radiance:gone/minicpm"],"presets":["internal-quick"]}`:                                    `Radiance instance "gone" does not exist`,
 	}
 	for body, want := range refused {
@@ -199,15 +200,14 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 	}
 }
 
-// The job form offers each fork instance and each Radiance chat model;
-// an image model the running instance names is left out.
+// The job form offers each fork instance and each Radiance model.
 func TestJobFormInstanceTargets(t *testing.T) {
 	s := instanceJobServer(t)
-	forkT, radT := s.jobFormInstanceTargets(context.Background())
+	forkT, radT := s.jobFormInstanceTargets()
 	if len(forkT) != 1 || forkT[0].ID != "fork:f1" || forkT[0].Running {
 		t.Errorf("fork targets = %+v", forkT)
 	}
-	if len(radT) != 1 || radT[0].ID != "radiance:main/minicpm" || !radT[0].Running || radT[0].Label != "minicpm · main" {
+	if len(radT) != 2 || radT[0].ID != "radiance:main/inkling" || radT[1].ID != "radiance:main/minicpm" || !radT[1].Running || radT[1].Label != "minicpm · main" {
 		t.Errorf("Radiance targets = %+v", radT)
 	}
 }

@@ -207,6 +207,9 @@ const { El } = require('./dom.js');
 const cap = form.appendChild(new El('input'));
 cap.type='checkbox'; cap.setAttribute('name','preset'); cap.setAttribute('data-source','capability');
 cap.value='perplexity-quick'; cap.checked=false;
+const echo = form.appendChild(new El('input'));
+echo.type='checkbox'; echo.setAttribute('name','preset'); echo.setAttribute('data-style','echo');
+echo.value='internal-echo'; echo.checked=true;
 const fork = new El('input');
 fork.type='checkbox'; fork.setAttribute('name','model'); fork.setAttribute('data-engine','fork');
 fork.value='fork:f1'; form.appendChild(fork);
@@ -218,6 +221,8 @@ fork.checked=true;
 updateMatrixCount();
 assert.strictEqual(cap.checked, false, 'a capability preset is unchecked while a fork model is checked');
 assert.strictEqual(cap.disabled, true, 'and turned off');
+assert.strictEqual(echo.checked, false, 'the echo preset is unchecked too');
+assert.strictEqual(echo.disabled, true, 'and turned off');
 assert.strictEqual(row('ubatch_size').hidden, true, 'a server parameter is hidden');
 assert.strictEqual(row('temperature').hidden, false, 'a sampling parameter stays');
 assert.strictEqual(document.getElementById('job-instance-note').hidden, false, 'the note shows');
@@ -250,6 +255,7 @@ form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c.value==='m
 form.querySelectorAll('input[name=build]').forEach(c=>{ c.checked=true; });
 updateMatrixCount();
 assert.strictEqual(cap.disabled, false, 'capability presets come back');
+assert.strictEqual(echo.disabled, false, 'the echo preset comes back');
 assert.strictEqual(row('ubatch_size').hidden, false, 'server parameters come back');
 assert.strictEqual(document.getElementById('job-instance-note').hidden, true, 'the note hides');
 

@@ -630,12 +630,13 @@ function updateStartLists() {
         var sameWarn = current && current.parentElement.querySelector('.start-same-warn');
         if (sameWarn) sameWarn.hidden = !(current.checked && same && checkedNames[same]);
     });
+    // First: it unchecks saved profiles, which unlocks the parameters.
+    updateInstanceLimits(form);
     var locked = profilesChosen(form);
     var fields = document.getElementById('job-params-fields');
     if (fields) fields.disabled = locked;
     var note = document.getElementById('job-params-off');
     if (note) note.hidden = !locked;
-    updateInstanceLimits(form);
 }
 
 // instanceModelsChosen is true when a checked model is a fork instance or
@@ -648,15 +649,17 @@ function instanceModelsChosen(form) {
 }
 
 // updateInstanceLimits turns off what fork and Radiance models cannot
-// take while one is checked: capability presets, saved profiles and every
-// parameter that is not a sampling setting. Unchecking the last one turns
+// take while one is checked: capability presets, the presets that turn
+// thinking off through a chat template (data-style), saved profiles and
+// every parameter that is not a sampling setting. Unchecking the last one turns
 // them on again. Turned-off choices are unchecked, so they are not sent;
 // the server refuses such a job anyway.
 function updateInstanceLimits(form) {
     var on = instanceModelsChosen(form);
     var note = document.getElementById('job-instance-note');
     if (note) note.hidden = !on;
-    form.querySelectorAll('input[name=preset][data-source="capability"]').forEach(function(c){
+    form.querySelectorAll('input[name=preset]').forEach(function(c){
+        if (c.getAttribute('data-source') !== 'capability' && !c.getAttribute('data-style')) return;
         if (on) c.checked = false;
         c.disabled = on;
     });
@@ -1059,6 +1062,9 @@ function submitNewJob() {
         payload.params = {};
         payload.overrides = null;
     }
+    // Overrides with no control in the form are server settings, which
+    // fork and Radiance models do not take.
+    if (instanceModelsChosen(form)) payload.overrides = null;
     var klSel = form.elements.kl_reference;
     if (klSel && klSel.value) payload.kl_reference = klSel.value;
     var isEdit = !!editingJobID;
