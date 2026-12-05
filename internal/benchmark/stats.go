@@ -121,6 +121,10 @@ type ComparisonData struct {
 	// mode-appropriate renderer per row), and the mode is part of the
 	// row identity so no cross-metric math happens.
 	HasEval bool
+	// HasPeak is true when a compared run measured several numbers of
+	// requests at once (benchy-concurrency); the view then shows the
+	// Peak gen t/s column.
+	HasPeak bool
 
 	// Labels names each run by what makes it DIFFERENT from the others,
 	// keyed by run ID. Without it a swept comparison renders every bar
@@ -198,6 +202,9 @@ func BuildComparison(runs []BenchmarkRun) ComparisonData {
 		}
 		if r.LlamaBench != nil {
 			c.HasLlamaBench = true
+		}
+		if r.Summary.PeakConcurrency > 0 {
+			c.HasPeak = true
 		}
 		sizeSets[promptSizeKey(r)] = true
 	}

@@ -195,6 +195,7 @@
                 <th title="Prompt processing tokens/s, averaged over this run. The same value as the bar chart.">PP t/s</th>
                 <th title="Token generation tokens/s, averaged over this run. The same value as the bar chart.">TG t/s</th>
                 <th title="Time To First Token in milliseconds, averaged over everything this run measured.">TTFT (ms)</th>
+                {{if .HasPeak}}<th title="Total generated tokens per second at the best number of requests at once. c8 = 8 requests.">Peak gen t/s</th>{{end}}
                 {{if .HasEval}}<th title="Capability score; only capability runs have one. PPL: perplexity on wikitext-2, lower is better. HellaSwag, Winogrande: accuracy with confidence interval and task count. KLD: difference from the reference, 0 is identical.">Score</th>{{end}}
                 <th class="{{constCol .Varies "size"}}">Size</th>
                 <th title="VRAM that the load used, in GiB, from the llama.cpp report. Hover for weights, KV cache and buffers. A dash: no report; set Model loading detail to 4 in Settings.">VRAM</th>
@@ -233,6 +234,7 @@
             <td>—</td>
             <td>—</td>
             <td>—</td>
+            {{if $.HasPeak}}<td>—</td>{{end}}
             {{if $.HasEval}}<td><strong>{{evalScoreText $run.Eval}}</strong></td>{{end}}
             <td class="{{constCol $.Varies "size"}}">{{printf "%.1f" $run.SizeGiB}} GiB</td>
             {{/* A capability run is measured with the router stopped, so
@@ -275,6 +277,7 @@
             <td>{{printf "%.0f" $s.AvgPromptTokPerSec}}</td>
             <td><strong>{{printf "%.1f" $s.AvgGenTokPerSec}}</strong></td>
             <td>{{printf "%.0f" $s.AvgTTFTMs}}</td>
+            {{if $.HasPeak}}<td>{{with $s.PeakText}}{{.}}{{else}}—{{end}}</td>{{end}}
             {{if $.HasEval}}
             {{/* Each row renders its own metric — the mode is part of the
                  row identity, so a perplexity row and a HellaSwag row in

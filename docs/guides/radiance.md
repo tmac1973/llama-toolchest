@@ -170,7 +170,7 @@ Stopping or restarting toolchest leaves Radiance containers running, so their mo
 
 ## Benchmarks { #benchmarks }
 
-A benchmark job can measure Radiance chat models next to llama.cpp models, with the speed presets. If the instance is stopped, the job starts it and stops it again afterwards. See [Fork and Radiance models](benchmarks.md#fork-and-radiance-models).
+A benchmark job can measure Radiance chat models next to llama.cpp models, with the speed presets. If the instance is stopped, the job starts it and stops it again afterwards. The `benchy-concurrency` preset sends several requests at once, which is where Radiance does best. See [Fork and Radiance models](benchmarks.md#fork-and-radiance-models).
 
 ## Security { #security }
 

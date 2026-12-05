@@ -844,6 +844,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		EngineLbl  string // "llama.cpp", or the fork or Radiance instance
 		TGTPS      string // formatted, "—" when no summary
 		PPTPS      string
+		Peak       string // "344 · c8" for a run at several concurrencies, "—" otherwise
 		Score      string // formatted capability score, "—" for performance cells
 		ScoreWarn  string // why the score is not comparable; "" when it is
 		ErrorShort string
@@ -869,6 +870,9 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 	// Whether any cell measures a fork or Radiance model: only then is
 	// the Engine column worth its width.
 	hasEngine := false
+	// Whether any run measured several numbers of requests at once: only
+	// then is the Peak column shown.
+	hasPeak := false
 	for i, c := range job.Cells {
 		if len(c.SweepValues) > 0 {
 			hasSweep = true
@@ -879,7 +883,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		case benchmark.CellStatusFailed:
 			failed++
 		}
-		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, EngineLbl: "llama.cpp", TGTPS: "—", PPTPS: "—", Score: "—"}
+		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, EngineLbl: "llama.cpp", TGTPS: "—", PPTPS: "—", Peak: "—", Score: "—"}
 		row.ProfileLbl, row.ProfileTip = cellProfileLabel(job, c)
 		if t := benchmark.ParseTarget(c.ModelID); t.IsInstance() {
 			// Named from the instance until the run names it.
@@ -925,6 +929,10 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 				} else if run.Summary != nil {
 					row.TGTPS = fmt.Sprintf("%.1f", run.Summary.AvgGenTokPerSec)
 					row.PPTPS = fmt.Sprintf("%.0f", run.Summary.AvgPromptTokPerSec)
+					if p := run.Summary.PeakText(); p != "" {
+						row.Peak = p
+						hasPeak = true
+					}
 				}
 			}
 		}
@@ -952,8 +960,10 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		// HasEngine adds the Engine column: only a job with a fork or
 		// Radiance model has more than one engine.
 		HasEngine bool
+		// HasPeak adds the Peak gen t/s column.
+		HasPeak bool
 	}{Job: job, Rows: rows, Done: done, Failed: failed, Total: len(job.Cells), HasEval: hasEval, HasSweep: hasSweep,
-		HasProfiles: len(job.Profiles) > 0, HasEngine: hasEngine})
+		HasProfiles: len(job.Profiles) > 0, HasEngine: hasEngine, HasPeak: hasPeak})
 }
 
 // cellProfileLabel names the starting point a cell measures, for the

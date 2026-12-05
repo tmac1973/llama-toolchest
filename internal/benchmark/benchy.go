@@ -200,6 +200,21 @@ func summarizeBenchy(results []LlamaBenchyResult) *BenchmarkSummary {
 	} else if pick.TTFR != nil {
 		s.AvgTTFTMs = pick.TTFR.Mean
 	}
+	// With several numbers of requests at once, the best total speed and
+	// the number it was reached at: what an engine built for many users
+	// is measured by.
+	levels := map[int]bool{}
+	for _, r := range results {
+		levels[r.Concurrency] = true
+	}
+	if len(levels) > 1 {
+		for _, r := range results {
+			if r.TGThroughput != nil && r.TGThroughput.Mean > s.PeakGenTokPerSec {
+				s.PeakGenTokPerSec = r.TGThroughput.Mean
+				s.PeakConcurrency = r.Concurrency
+			}
+		}
+	}
 	return s
 }
 

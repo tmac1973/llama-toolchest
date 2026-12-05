@@ -429,6 +429,22 @@ type BenchmarkSummary struct {
 	// deviation across repetitions — the shape llama-bench uses and the
 	// only form comparable to externally published numbers.
 	PerSize []SizeSummary `json:"per_size,omitempty"`
+
+	// PeakGenTokPerSec is the highest total generation speed of a
+	// llama-benchy run that measured several numbers of requests at once
+	// (benchy-concurrency), summed over the requests, and PeakConcurrency
+	// the number of requests it was reached at. Both 0 for a run with one
+	// level: the Avg fields already say everything about it.
+	PeakGenTokPerSec float64 `json:"peak_gen_tok_per_sec,omitempty"`
+	PeakConcurrency  int     `json:"peak_concurrency,omitempty"`
+}
+
+// PeakText is the peak as the tables print it, "344 · c8"; "" without one.
+func (s *BenchmarkSummary) PeakText() string {
+	if s == nil || s.PeakConcurrency == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.0f · c%d", s.PeakGenTokPerSec, s.PeakConcurrency)
 }
 
 // SizeSummary is one prompt length's results, equivalent to a single
@@ -639,7 +655,7 @@ func Presets() []Preset {
 		{
 			Name:         "benchy-quick",
 			Label:        "benchy-quick — 1 rep, 512 prompt / 32 gen via llama-benchy (~10s)",
-			Description:  "Single-shot llama-benchy run against the router. Smoke test for the API path; works with sharded GGUFs.",
+			Description:  "Single-shot llama-benchy run against the model's server. Smoke test for the API path; works with sharded GGUFs.",
 			Source:       PresetSourceBenchy,
 			PromptTokens: []int{512}, GenTokens: 32, Repetitions: 1, Concurrency: []int{1},
 		},
@@ -649,6 +665,13 @@ func Presets() []Preset {
 			Description:  "Three-run llama-benchy benchmark at 2048-token prompts. Replaces the legacy llama-bench raw inference test for sharded models.",
 			Source:       PresetSourceBenchy,
 			PromptTokens: []int{2048}, GenTokens: 128, Repetitions: 3, Concurrency: []int{1},
+		},
+		{
+			Name:         "benchy-concurrency",
+			Label:        "benchy-concurrency — 2048 prompt / 128 gen at 1, 4 and 8 requests at once via llama-benchy (~3 min)",
+			Description:  "Total generation speed when several requests run at the same time. Engines built for many users (Radiance) gain the most; a llama.cpp model with one slot answers them one after another.",
+			Source:       PresetSourceBenchy,
+			PromptTokens: []int{2048}, GenTokens: 128, Repetitions: 3, Concurrency: []int{1, 4, 8},
 		},
 		// Capability presets run llama-perplexity directly against the
 		// model (no router), all at the fixed evaluation context of

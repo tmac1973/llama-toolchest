@@ -108,3 +108,27 @@ func TestCSVEngineColumns(t *testing.T) {
 		}
 	}
 }
+
+// A job with a concurrency run shows the Peak column; one without does not.
+func TestJobDetailPeakColumn(t *testing.T) {
+	s := benchListServer(t)
+	s.bench = benchmark.NewStore(t.TempDir(), nil)
+	run := engineRuns()[2]
+	run.Summary = &benchmark.BenchmarkSummary{AvgGenTokPerSec: 120, PeakGenTokPerSec: 344, PeakConcurrency: 8}
+	s.bench.Save(run)
+	job := &benchmark.BenchmarkJob{ID: "job-p", Cells: []benchmark.JobCell{
+		{ModelID: "radiance:main/qwen4", Preset: "benchy-concurrency", Status: benchmark.CellStatusCompleted, BenchmarkRunID: run.ID},
+	}}
+	rec := httptest.NewRecorder()
+	s.renderJobDetail(rec, job)
+	if out := rec.Body.String(); !strings.Contains(out, ">Peak gen t/s</th>") || !strings.Contains(out, "<td>344 · c8</td>") {
+		t.Errorf("peak column missing\n%s", out)
+	}
+	run.Summary.PeakConcurrency = 0
+	s.bench.Save(run)
+	rec = httptest.NewRecorder()
+	s.renderJobDetail(rec, job)
+	if strings.Contains(rec.Body.String(), "Peak gen t/s") {
+		t.Error("peak column shown without a concurrency run")
+	}
+}
