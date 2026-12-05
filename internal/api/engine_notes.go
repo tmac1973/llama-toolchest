@@ -246,9 +246,29 @@ var notesPeriods = map[string]time.Duration{
 	"all": 0,
 }
 
-// notesSummary reports a period named as in notesPeriods; ok is false for
-// any other name.
-func (s *Server) notesSummary(period string) (enginenotes.Summary, bool) {
+// notesEngines are the engines the notes can be kept to, as the Server
+// page's tabs name them, with the sources of their events.
+var notesEngines = map[string][]string{
+	"llama":      {enginenotes.SourceLlamaServer},
+	"generation": {enginenotes.SourceSDServer, enginenotes.SourceAceServer},
+}
+
+// notesEngineLabel names an engine of notesEngines; "" (all engines) is
+// the notes as a whole.
+func notesEngineLabel(engine string) string {
+	switch engine {
+	case "llama":
+		return "llama.cpp"
+	case "generation":
+		return "Generation"
+	}
+	return "Engine notes"
+}
+
+// notesSummary reports a period named as in notesPeriods, for one engine
+// of notesEngines or all ("" ). ok is false for any other period or
+// engine.
+func (s *Server) notesSummary(period, engine string) (enginenotes.Summary, bool) {
 	if period == "" {
 		period = "24h"
 	}
@@ -256,22 +276,30 @@ func (s *Server) notesSummary(period string) (enginenotes.Summary, bool) {
 	if !ok {
 		return enginenotes.Summary{}, false
 	}
-	return s.notes.Summary(window, s.openInstances(), s.resolveRouterName), true
+	var sources []string
+	if engine != "" {
+		if sources, ok = notesEngines[engine]; !ok {
+			return enginenotes.Summary{}, false
+		}
+	}
+	return s.notes.Summary(window, s.openInstances(), s.resolveRouterName, sources...), true
 }
 
-// handleEngineNotes answers GET /api/service/notes?period=24h|7d|30d|all.
+// handleEngineNotes answers GET /api/service/notes?period=24h|7d|30d|all,
+// with engine=llama|generation to keep to one engine.
 func (s *Server) handleEngineNotes(w http.ResponseWriter, r *http.Request) {
 	if s.notes == nil {
 		http.Error(w, "engine notes are not available", http.StatusServiceUnavailable)
 		return
 	}
+	q := r.URL.Query()
 	if isHTMX(r) {
-		s.renderNotesBody(w, r.URL.Query().Get("period"), "")
+		s.renderNotesBody(w, q.Get("period"), q.Get("engine"), "")
 		return
 	}
-	sum, ok := s.notesSummary(r.URL.Query().Get("period"))
+	sum, ok := s.notesSummary(q.Get("period"), q.Get("engine"))
 	if !ok {
-		http.Error(w, "period must be 24h, 7d, 30d or all", http.StatusBadRequest)
+		http.Error(w, notesQueryError, http.StatusBadRequest)
 		return
 	}
 	respondJSON(w, sum)
@@ -330,7 +358,7 @@ func (s *Server) handleEngineNotesDelete(w http.ResponseWriter, r *http.Request)
 	slog.Info("engine notes deleted", "older_than", r.FormValue("older_than"), "events", events, "usage_hours", hours)
 	if isHTMX(r) {
 		w.Header().Set("HX-Trigger", "engineNotesChanged")
-		s.renderNotesBody(w, r.FormValue("period"), fmt.Sprintf("Deleted %s and %s of usage.",
+		s.renderNotesBody(w, r.FormValue("period"), r.FormValue("engine"), fmt.Sprintf("Deleted %s and %s of usage.",
 			count(events, "event", "events"), count(hours, "hour", "hours")))
 		return
 	}

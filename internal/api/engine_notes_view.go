@@ -38,6 +38,9 @@ type notesStripView struct {
 	// Sig changes when the set of failures in the strip does, so the page
 	// can draw attention to a new one and not to an unchanged poll.
 	Sig string
+	// Engine is the engine the strip keeps to ("" for all), which its
+	// Review button opens the dialog with.
+	Engine string
 }
 
 // count is "1 crash" or "3 crashes".
@@ -49,7 +52,9 @@ func count(n int, one, many string) string {
 // to find — a setting that did not fit or that llama.cpp refused while
 // Autotune or a benchmark tried it — is counted but does not warn: an
 // Autotune run can leave dozens, and none of them is a problem.
-func newNotesStripView(sum enginenotes.Summary) notesStripView {
+// newNotesStripView writes the strip; label starts its line ("llama.cpp",
+// "Generation", or "Engine notes" for all engines).
+func newNotesStripView(sum enginenotes.Summary, label string) notesStripView {
 	t := sum.Totals
 	var notable []enginenotes.Event
 	for _, f := range sum.Failures {
@@ -61,12 +66,12 @@ func newNotesStripView(sum enginenotes.Summary) notesStripView {
 	if len(notable) == 0 {
 		switch {
 		case t == (enginenotes.Totals{}) && len(sum.Models) == 0:
-			v.Text = "Engine notes — nothing recorded yet"
+			v.Text = label + " — nothing recorded yet"
 		case t.ExpectedFailures > 0:
-			v.Text = "Engine notes — " + count(t.Loads, "load", "loads") + " in the last 24 h, no crashes outside the " +
+			v.Text = label + " — " + count(t.Loads, "load", "loads") + " in the last 24 h, no crashes outside the " +
 				count(t.ExpectedFailures, "setting", "settings") + " that jobs found would not run"
 		default:
-			v.Text = "Engine notes — " + count(t.Loads, "load", "loads") + " in the last 24 h, no crashes"
+			v.Text = label + " — " + count(t.Loads, "load", "loads") + " in the last 24 h, no crashes"
 		}
 		return v
 	}
@@ -92,7 +97,7 @@ func newNotesStripView(sum enginenotes.Summary) notesStripView {
 	if failedLoads > 0 {
 		parts = append(parts, count(failedLoads, "failed load", "failed loads"))
 	}
-	text := strings.Join(parts, " and ") + " in the last 24 h"
+	text := label + " — " + strings.Join(parts, " and ") + " in the last 24 h"
 	var notes []string
 	if faults > 0 {
 		notes = append(notes, count(faults, "GPU fault", "GPU faults"))
@@ -154,6 +159,33 @@ type notesBodyView struct {
 	Empty        bool
 	// Result is the line after a delete.
 	Result string
+	// Engine is the engine the dialog keeps to ("" for all), and Engines
+	// the choices of its select: empty when only llama.cpp records notes.
+	Engine  string
+	Engines []notesEngineChoice
+}
+
+// notesEngineChoice is one option of the Review dialog's engine select.
+type notesEngineChoice struct {
+	Key, Label string
+	Selected   bool
+}
+
+// notesEngineChoices lists All engines, llama.cpp and, while generation is
+// on, Generation; nil when only llama.cpp records notes.
+func (s *Server) notesEngineChoices(engine string) []notesEngineChoice {
+	if !s.generationOn() {
+		return nil
+	}
+	var out []notesEngineChoice
+	for _, key := range []string{"", "llama", "generation"} {
+		label := notesEngineLabel(key)
+		if key == "" {
+			label = "All engines"
+		}
+		out = append(out, notesEngineChoice{Key: key, Label: label, Selected: key == engine})
+	}
+	return out
 }
 
 type notesPeriodButton struct {
@@ -308,28 +340,43 @@ func formatSeconds(sec float64) string {
 	return fmt.Sprintf("%d d %d h", s/86400, s%86400/3600)
 }
 
-// handleEngineNotesStrip answers GET /api/service/notes/strip with the
-// line above the Server log, for the last 24 hours.
+// notesQueryError answers a period or engine the notes do not know.
+const notesQueryError = "period must be 24h, 7d, 30d or all, and engine llama, generation or empty"
+
+// handleEngineNotesStrip answers GET /api/service/notes/strip with an
+// engine tab's notes line, for the last 24 hours: engine=llama or
+// generation keeps to that engine, none counts all.
 func (s *Server) handleEngineNotesStrip(w http.ResponseWriter, r *http.Request) {
+	engine := r.URL.Query().Get("engine")
+	label := notesEngineLabel(engine)
 	if s.notes == nil {
-		s.renderPartial(w, "engine_notes_strip", notesStripView{Text: "Engine notes — not available"})
+		s.renderPartial(w, "engine_notes_strip", notesStripView{Text: label + " — not available", Engine: engine})
 		return
 	}
-	sum, _ := s.notesSummary("24h")
-	s.renderPartial(w, "engine_notes_strip", newNotesStripView(sum))
+	sum, ok := s.notesSummary("24h", engine)
+	if !ok {
+		http.Error(w, notesQueryError, http.StatusBadRequest)
+		return
+	}
+	v := newNotesStripView(sum, label)
+	v.Engine = engine
+	s.renderPartial(w, "engine_notes_strip", v)
 }
 
-// renderNotesBody renders the Review dialog's content for period.
-func (s *Server) renderNotesBody(w http.ResponseWriter, period, result string) {
+// renderNotesBody renders the Review dialog's content for period and
+// engine ("" for all).
+func (s *Server) renderNotesBody(w http.ResponseWriter, period, engine, result string) {
 	if period == "" {
 		period = "24h"
 	}
-	sum, ok := s.notesSummary(period)
+	sum, ok := s.notesSummary(period, engine)
 	if !ok {
-		http.Error(w, "period must be 24h, 7d, 30d or all", http.StatusBadRequest)
+		http.Error(w, notesQueryError, http.StatusBadRequest)
 		return
 	}
 	v := newNotesBodyView(period, sum)
+	v.Engine = engine
+	v.Engines = s.notesEngineChoices(engine)
 	v.Result = result
 	s.renderPartial(w, "engine_notes_body", v)
 }

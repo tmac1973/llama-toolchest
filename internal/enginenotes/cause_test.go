@@ -131,3 +131,39 @@ func TestSummaryCountsCauses(t *testing.T) {
 		}
 	}
 }
+
+// A summary for some sources counts only their events, open instances
+// and usage; router starts and usage belong to llama-server.
+func TestSummaryBySource(t *testing.T) {
+	s, clk, _, _ := testStore(t)
+	s.Record(Event{Kind: KindRouterStart, StartReason: "user"})
+	s.Record(Event{Kind: KindLoad, ModelID: "qwen", LoadSeconds: 2})
+	s.Record(Event{Kind: KindLoad, ModelID: "qwen", LoadSeconds: 4})
+	s.Record(Event{Kind: KindCrash, Source: SourceSDServer, ModelID: "flux", ErrorLines: []string{"boom"}})
+	s.Record(Event{Kind: KindLoad, Source: SourceAceServer, ModelID: "ace"})
+	s.AddUsage("qwen", 10, 5, false)
+	open := []OpenInstance{{RouterName: "qwen", ReadySince: clk.now().Add(-time.Minute)}, {RouterName: "flux", Source: SourceSDServer, Name: "flux", ReadySince: clk.now().Add(-time.Minute)}}
+
+	llama := s.Summary(24*time.Hour, open, nil, SourceLlamaServer)
+	if llama.Totals.Loads != 2 || llama.Totals.Crashes != 0 || llama.Totals.RouterStartsUser != 1 || len(llama.Failures) != 0 {
+		t.Errorf("llama-server totals = %+v", llama.Totals)
+	}
+	if len(llama.Models) != 1 || llama.Models[0].ModelID != "qwen" || llama.Models[0].Requests != 1 {
+		t.Errorf("llama-server rows = %+v", llama.Models)
+	}
+
+	gen := s.Summary(24*time.Hour, open, nil, SourceSDServer, SourceAceServer)
+	if gen.Totals.Loads != 1 || gen.Totals.Crashes != 1 || gen.Totals.RouterStartsUser != 0 || len(gen.Failures) != 1 {
+		t.Errorf("generation totals = %+v", gen.Totals)
+	}
+	for _, m := range gen.Models {
+		if m.Source == SourceLlamaServer || m.Requests != 0 {
+			t.Errorf("generation summary has a llama-server row or usage: %+v", m)
+		}
+	}
+
+	all := s.Summary(24*time.Hour, open, nil)
+	if all.Totals.Loads != 3 || all.Totals.Crashes != 1 || len(all.Models) != 3 {
+		t.Errorf("all engines = %+v, %d rows", all.Totals, len(all.Models))
+	}
+}

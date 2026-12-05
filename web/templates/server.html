@@ -55,7 +55,9 @@
 
     /* Engine notes: the strip above the log and the Review dialog
        (partials/engine_notes.html). */
-    #engine-notes { flex-shrink: 0; }
+    .engine-notes-strip { flex-shrink: 0; }
+    .engine-notes-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: flex-start; }
+    .engine-notes-engine { width: auto; margin: 0 0 0.6rem; padding: 0.25rem 2rem 0.25rem 0.5rem; font-size: 0.8rem; height: auto; }
     .engine-notes {
         --notes-rule: var(--pico-muted-border-color);
         --notes-tint: transparent;
@@ -373,7 +375,7 @@
                     </div>
                 </article>
                 <div class="llama-notes">
-                    <div id="engine-notes" hx-get="/api/service/notes/strip"
+                    <div id="engine-notes-llama" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=llama"
                          hx-trigger="load, every 10s [engineTabs.isOpen('llama')], engineNotesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">
                         <div class="engine-notes" data-level="quiet" data-sig="loading">
                             <span class="engine-notes-text">Engine notes — loading…</span>
@@ -418,6 +420,12 @@
         {{- else if eq .Kind "generation"}}
         <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
             <p class="engine-panel-about"><small>Image, video and music servers (stable-diffusion.cpp, acestep.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small></p>
+            <div id="engine-notes-generation" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=generation"
+                 hx-trigger="load, every 10s [engineTabs.isOpen('generation')], engineNotesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">
+                <div class="engine-notes" data-level="quiet" data-sig="loading">
+                    <span class="engine-notes-text">Generation — loading…</span>
+                </div>
+            </div>
             <div id="gen-instances" hx-get="/api/gen/instances"
                  hx-trigger="load, every 5s [engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()], genInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
             <p class="engine-panel-about"><small>To add an instance, use the New instance button next to a model set on the <a href="/models">Models</a> page, under Generation models.</small></p>
@@ -1134,25 +1142,27 @@ document.getElementById('gen-log-dialog').addEventListener('close', function() {
 <script>
 // Engine notes (partials/engine_notes.html). The dialog stays outside the
 // polled strip, so a poll never closes it.
-function openEngineNotes() {
+// engine ('llama', 'generation' or '' for all) is the strip's engine: the
+// dialog opens kept to it, and its select can show the others.
+function openEngineNotes(engine) {
     var body = document.getElementById('engine-notes-body');
     body.innerHTML = '<p aria-busy="true">Loading…</p>';
-    htmx.ajax('GET', '/api/service/notes?period=24h', {target: body, swap: 'innerHTML'})
+    htmx.ajax('GET', '/api/service/notes?period=24h&engine=' + encodeURIComponent(engine || ''), {target: body, swap: 'innerHTML'})
         .catch(function() { body.textContent = 'Could not load the engine notes.'; });
     document.getElementById('engine-notes-dialog').showModal();
 }
 
-// Pulse the strip when its failures change, and only then. The strip is
+// Pulse a strip when its failures change, and only then. A strip is
 // drawn again on every poll, so a plain animation would play each time;
-// comparing fingerprints makes it play on the change.
-var lastEngineNotesSig = null;
-function markNewEngineNotes() {
-    var el = document.querySelector('#engine-notes .engine-notes');
+// comparing fingerprints makes it play on the change. Each strip keeps
+// its own last fingerprint, so one engine's change does not pulse another.
+function markNewEngineNotes(strip) {
+    var el = strip && strip.querySelector('.engine-notes');
     if (!el || el.dataset.sig === 'loading') return;
-    if (el.dataset.level !== 'quiet' && lastEngineNotesSig !== el.dataset.sig) {
+    if (el.dataset.level !== 'quiet' && strip.dataset.lastSig !== el.dataset.sig) {
         el.classList.add('is-new');
     }
-    lastEngineNotesSig = el.dataset.sig;
+    strip.dataset.lastSig = el.dataset.sig;
 }
 
 // The server writes times in UTC; show them in the browser's time zone.
@@ -1172,8 +1182,8 @@ function localEngineNotesTimes(root) {
 document.body.addEventListener('htmx:afterSwap', function(e) {
     var t = e.detail && e.detail.target;
     if (!t) return;
-    if (t.id === 'engine-notes') {
-        markNewEngineNotes();
+    if (t.classList && t.classList.contains('engine-notes-strip')) {
+        markNewEngineNotes(t);
         localEngineNotesTimes(t);
     }
     if (t.id === 'engine-notes-body') localEngineNotesTimes(t);

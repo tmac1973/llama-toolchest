@@ -139,25 +139,39 @@ gpus[2].checked = true;
 radianceLimitTP();
 assert.deepStrictEqual(tpA.options.map(o => o.hidden), [false, false, false, true]);
 
-// --- Engine notes strip ---
+// --- Engine notes strips ---
+// Each engine tab has its strip; each keeps its own last fingerprint.
 const strip = el('div', { className: 'engine-notes', dataset: { sig: 'loading', level: 'warn' } });
-doc.body.appendChild(el('div', { id: 'engine-notes' }, [strip]));
-markNewEngineNotes();
+const llamaStrip = el('div', { id: 'engine-notes-llama', className: 'engine-notes-strip' }, [strip]);
+doc.body.appendChild(llamaStrip);
+markNewEngineNotes(llamaStrip);
 assert.strictEqual(strip.classList.contains('is-new'), false, 'the loading strip does not pulse');
 strip.dataset.sig = 'a';
-markNewEngineNotes();
+markNewEngineNotes(llamaStrip);
 assert.strictEqual(strip.classList.contains('is-new'), true, 'new failures pulse');
 strip.classList.remove('is-new');
-markNewEngineNotes();
+markNewEngineNotes(llamaStrip);
 assert.strictEqual(strip.classList.contains('is-new'), false, 'the same failures do not pulse again');
 strip.dataset.sig = 'b';
 strip.dataset.level = 'quiet';
-markNewEngineNotes();
+markNewEngineNotes(llamaStrip);
 assert.strictEqual(strip.classList.contains('is-new'), false, 'a quiet strip does not pulse');
 strip.dataset.sig = 'c';
 strip.dataset.level = 'warn';
-markNewEngineNotes();
+markNewEngineNotes(llamaStrip);
 assert.strictEqual(strip.classList.contains('is-new'), true, 'a change after a quiet strip pulses');
+
+// A second strip with the same failures as the first still pulses once:
+// it has its own last fingerprint.
+const genInner = el('div', { className: 'engine-notes', dataset: { sig: 'c', level: 'warn' } });
+const genStrip = el('div', { id: 'engine-notes-generation', className: 'engine-notes-strip' }, [genInner]);
+doc.body.appendChild(genStrip);
+markNewEngineNotes(genStrip);
+assert.strictEqual(genInner.classList.contains('is-new'), true, 'the generation strip pulses on its first failures');
+strip.classList.remove('is-new');
+markNewEngineNotes(llamaStrip);
+assert.strictEqual(strip.classList.contains('is-new'), false, 'the llama.cpp strip does not pulse for the other strip');
+markNewEngineNotes(null); // no strip: nothing happens
 
 // Times move to the browser's zone; the UTC text stays as the title.
 const now = new Date();

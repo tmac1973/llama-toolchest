@@ -19,7 +19,7 @@ func TestServerPageJS(t *testing.T) {
 	}
 	runNodeTest(t, map[string]string{
 		"dom.js":    jsTestFile(t, "dom.js"),
-		"server.js": "var lastEngineNotesSig = null;\n" + extracted,
+		"server.js": extracted,
 		"run.js":    jsTestFile(t, "server_page_test.js"),
 	})
 }

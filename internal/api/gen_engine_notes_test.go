@@ -201,7 +201,7 @@ func TestNotesViewShowsGenerationSources(t *testing.T) {
 		t.Error("the generation instance is in the Models table")
 	}
 
-	strip := newNotesStripView(sum)
+	strip := newNotesStripView(sum, "Engine notes")
 	if !strings.Contains(strip.Text, "last: Wan video (sd-server, GPU fault)") {
 		t.Errorf("strip = %q", strip.Text)
 	}

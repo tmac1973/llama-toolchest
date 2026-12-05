@@ -1,8 +1,9 @@
 {{/* Engine notes: what llama-server and the generation backends did, from
      engine-notes.json.
 
-     The strip (a notesStripView) is polled into #engine-notes above the
-     Server log. The dialog body (a notesBodyView) is loaded into
+     The strip (a notesStripView) is polled into each engine tab that has
+     notes: #engine-notes-llama and #engine-notes-generation on the Server
+     page, each kept to its engine. The dialog body (a notesBodyView) is loaded into
      #engine-notes-body, inside a <dialog> that server.html keeps outside the
      polled element, so a poll never closes the dialog. */}}
 {{define "engine_notes_strip"}}
@@ -13,17 +14,25 @@
   </span>
   {{- end}}
   <span class="engine-notes-text">{{.Text}}{{with .LastAt}} at <time datetime="{{.ISO}}">{{.Label}}</time>{{end}}</span>
-  <button type="button" {{if not .Warn}}class="outline secondary"{{end}} onclick="openEngineNotes()">Review</button>
+  <button type="button" {{if not .Warn}}class="outline secondary"{{end}} onclick="openEngineNotes('{{.Engine}}')">Review</button>
 </div>
 {{end}}
 
 {{define "engine_notes_body"}}
 <div class="engine-notes-body">
+  <div class="engine-notes-bar">
   <div role="group" class="engine-notes-periods">
     {{- range .Periods}}
     <button type="button" {{if .Active}}aria-current="true"{{else}}class="outline secondary"{{end}}
-            hx-get="/api/service/notes?period={{.Key}}" hx-target="#engine-notes-body" hx-swap="innerHTML">{{.Label}}</button>
+            hx-get="/api/service/notes?period={{.Key}}&amp;engine={{$.Engine}}" hx-target="#engine-notes-body" hx-swap="innerHTML">{{.Label}}</button>
     {{- end}}
+  </div>
+  {{- with .Engines}}
+  <select name="engine" class="engine-notes-engine" aria-label="Engine"
+          hx-get="/api/service/notes?period={{$.Period}}" hx-target="#engine-notes-body" hx-swap="innerHTML">
+    {{- range .}}<option value="{{.Key}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  {{- end}}
   </div>
   <p class="engine-notes-range">From <time datetime="{{.From.ISO}}">{{.From.Label}}</time> to now. Counting since <time datetime="{{.Since.ISO}}">{{.Since.Label}}</time>.</p>
   {{- if .Result}}<p class="engine-notes-result"><mark>{{.Result}}</mark></p>{{end}}
@@ -163,6 +172,7 @@
   <form class="engine-notes-delete" hx-post="/api/service/notes/delete" hx-target="#engine-notes-body" hx-swap="innerHTML"
         hx-confirm="Delete engine notes older than 30 days? This cannot be undone.">
     <input type="hidden" name="period" value="{{.Period}}">
+    <input type="hidden" name="engine" value="{{.Engine}}">
     <label>Delete old data
       <select name="older_than" onchange="this.form.setAttribute('hx-confirm', this.selectedOptions[0].dataset.confirm)">
         <option value="7d" data-confirm="Delete engine notes older than 7 days? This cannot be undone.">older than 7 days</option>
