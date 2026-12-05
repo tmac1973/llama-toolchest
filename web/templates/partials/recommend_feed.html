@@ -8,6 +8,7 @@
             <strong>Recommended for this machine</strong><br>
             <small class="rec-muted" title="{{.ProfileTip}}">{{.Profile}}</small>
             {{if .Age}}<small class="rec-muted"> · {{.Age}}</small>{{end}}
+            {{with .EnginesNote}}<br><small class="rec-muted">{{.}}</small>{{end}}
         </div>
         <div class="rec-actions">
             <button type="button" class="outline secondary"

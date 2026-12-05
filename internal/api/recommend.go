@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
@@ -60,9 +63,18 @@ func (s *Server) newRecommendEngine(dir string) *recommend.Engine {
 	}
 }
 
-// recommendProfile is the machine the recommendations are worked out for.
+// recommendProfile is the machine the recommendations are worked out for:
+// its GPUs less what programs outside toolchest hold on them. What
+// toolchest's own engines hold or reserve (loaded router models,
+// generation reservations, Radiance and fork instances) is left out: they
+// can be stopped or evicted, and they should not keep a model from being
+// downloaded for later. recommendEnginesNote says what they hold now.
 func (s *Server) recommendProfile() recommend.Profile {
-	p := recommend.Profile{Hardware: s.hardware()}
+	hw := s.idleHardware()
+	for i := range hw.GPUs {
+		hw.GPUs[i].ReservedMiB, hw.GPUs[i].EvictableMiB = 0, 0
+	}
+	p := recommend.Profile{Hardware: hw}
 	if b := s.resolveActiveBuild(); b != nil {
 		p.BuildID = b.ID
 	}
@@ -161,4 +173,74 @@ func (s *Server) serveRecommend(w http.ResponseWriter, r *http.Request, refresh 
 		return
 	}
 	respondJSON(w, s.recommendAnswer(pool, intent, ctxName, class))
+}
+
+// recommendEnginesNote says what toolchest's own engines hold or reserve
+// on the GPUs now, which the recommendations leave out
+// (recommendProfile), so a list that fits the cards is not read as fitting
+// beside them. Empty when they hold nothing.
+func (s *Server) recommendEnginesNote() string {
+	var parts []string
+	if s.process != nil && s.process.IsRunning() {
+		loaded := 0
+		if list, err := s.process.ListModels(); err == nil {
+			for _, m := range list {
+				if m.Status.Value == "loaded" || m.Status.Value == "loading" {
+					loaded++
+				}
+			}
+		}
+		if loaded > 0 {
+			parts = append(parts, count(loaded, "llama.cpp model loaded", "llama.cpp models loaded"))
+		}
+	}
+	if s.radianceEnabled() {
+		for _, inst := range s.radiance.Instances() {
+			if s.radianceActive(inst.ID) {
+				parts = append(parts, "Radiance "+inst.ID+" on "+gpuListText(inst.GPUs))
+			}
+		}
+	}
+	if s.forksOn() && s.forks != nil {
+		for _, inst := range s.forks.Instances() {
+			if s.forkMgr.IsActive(inst.ID) {
+				name := inst.ForkID
+				if f, ok := findFork(inst.ForkID); ok {
+					name = f.Name
+				}
+				parts = append(parts, name+" "+inst.ID+" on "+gpuListText(inst.GPUs()))
+			}
+		}
+	}
+	if s.generationOn() && s.gen != nil {
+		reserved := 0
+		for _, inst := range s.gen.Instances() {
+			if inst.Enabled && inst.ReservedMiB > 0 {
+				reserved++
+			}
+		}
+		if reserved > 0 {
+			parts = append(parts, count(reserved, "generation instance reserves memory", "generation instances reserve memory"))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Toolchest's own engines use or reserve GPU memory now (" + strings.Join(parts, "; ") +
+		"). The list plans on the GPUs without them, so a model can be downloaded for later. To load one, stop or unload what is in its way."
+}
+
+// gpuListText names GPUs for people: "GPU 1", "GPUs 0 and 1".
+func gpuListText(gpus []int) string {
+	if len(gpus) == 1 {
+		return fmt.Sprintf("GPU %d", gpus[0])
+	}
+	names := make([]string, len(gpus))
+	for i, g := range gpus {
+		names[i] = strconv.Itoa(g)
+	}
+	if len(names) == 2 {
+		return "GPUs " + names[0] + " and " + names[1]
+	}
+	return "GPUs " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
