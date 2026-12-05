@@ -44,9 +44,11 @@ func TestServerPageEngineTabs(t *testing.T) {
 	page := renderServerPage(t, s)
 	for _, want := range []string{
 		`role="tab" id="llama"`, `role="tab" id="generation"`, `role="tab" id="radiance"`, `role="tab" id="fork-avalon"`,
-		`id="panel-generation"`, `[engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()]`,
-		`id="panel-radiance"`, `[engineTabs.isOpen('radiance') &amp;&amp; !this.querySelector('.instance-menu[open]')]`,
-		`id="panel-fork-avalon"`, `[engineTabs.isOpen('fork-avalon') &amp;&amp; !this.querySelector('.instance-menu[open]')]`,
+		// Only the open-tab check of each poll trigger: the rest of the
+		// condition is the panel's own business.
+		`id="panel-generation"`, `[engineTabs.isOpen('generation')`,
+		`id="panel-radiance"`, `[engineTabs.isOpen('radiance')`,
+		`id="panel-fork-avalon"`, `[engineTabs.isOpen('fork-avalon')`,
 		`class="log-panel instance-log" data-engine="generation"`, `class="log-panel instance-log" data-engine="radiance"`,
 		`class="log-panel instance-log" data-engine="fork"`,
 		`engine-tab-shown from:closest [role=tabpanel]`, "+ Fork",

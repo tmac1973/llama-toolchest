@@ -62,9 +62,7 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 	t.Cleanup(func() { curatedForks = old })
 
 	s := newTestServer(t)
-	s.cfg.ForksEnabled = true
-	store := forks.Load(s.cfg.DataDir)
-	s.forks = store
+	enableForks(t, s)
 	fake := &forkFake{gets: map[string]int{}, revisions: map[string]bool{}}
 	sizes := map[string]int64{}
 	for _, set := range f.Sets {
@@ -302,8 +300,7 @@ func TestModelsPageForkSection(t *testing.T) {
 		t.Error("fork section shown with forks off")
 	}
 	// Forks on, none in use: every curated fork is under More forks.
-	s.cfg.ForksEnabled = true
-	s.forks = forks.Load(s.cfg.DataDir)
+	enableForks(t, s)
 	page := render()
 	if !strings.Contains(page, `role="tab" id="more-forks"`) || !strings.Contains(page, `hx-get="/api/forks/models?fork=`+s.engineTabBarData().MoreForkIDs()+`"`) {
 		t.Errorf("More forks tab missing with forks on:\n%s", page)

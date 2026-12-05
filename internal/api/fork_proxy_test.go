@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -20,17 +18,12 @@ import (
 )
 
 // fakeFork stands in for a fork's llama-server: /health answers 200,
-// /props gives one 256K slot, and every other request is recorded and answered with a short stream.
+// /props gives one 256K slot, and every other request is recorded and
+// answered: chat as llama-server does, anything else with a short stream.
 type fakeFork struct {
+	upstreamLog
 	srv  *httptest.Server
 	port int
-	mu   sync.Mutex
-	got  []fakeForkRequest
-}
-
-type fakeForkRequest struct {
-	Path string
-	Body map[string]any
 }
 
 func newFakeFork(t *testing.T) *fakeFork {
@@ -61,38 +54,19 @@ func newFakeFork(t *testing.T) *fakeFork {
 			json.NewEncoder(w).Encode(map[string]string{"prompt": p.String()})
 			return
 		}
-		var body map[string]any
-		raw, _ := io.ReadAll(r.Body)
-		json.Unmarshal(raw, &body)
-		f.mu.Lock()
-		f.got = append(f.got, fakeForkRequest{Path: r.URL.Path, Body: body})
-		f.mu.Unlock()
-		// A chat answer carries llama-server's timings, as a stream or,
-		// when the request did not ask for one, a whole JSON answer.
-		const timings = `"timings":{"prompt_n":10,"cache_n":30,"prompt_per_second":200,"predicted_n":5,"predicted_per_second":25}`
-		if r.URL.Path == "/v1/chat/completions" && body["stream"] != true {
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"choices":[{"message":{"content":"hi"}}],`+timings+`}`)
+		body := f.record(r)
+		// A chat answer carries llama-server's timings; other routes get
+		// a short stream without them.
+		if r.URL.Path == "/v1/chat/completions" {
+			writeChatAnswer(w, body, `{"prompt_n":10,"cache_n":30,"prompt_per_second":200,"predicted_n":5,"predicted_per_second":25}`)
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
-		w.(http.Flusher).Flush()
-		if r.URL.Path == "/v1/chat/completions" {
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],"+timings+"}\n\n")
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		writeStream(w, "")
 	}))
 	t.Cleanup(f.srv.Close)
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(f.srv.URL, "http://"))
 	fmt.Sscan(port, &f.port)
 	return f
-}
-
-func (f *fakeFork) requests() []fakeForkRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]fakeForkRequest(nil), f.got...)
 }
 
 // runningFork is forkInstanceServer with one fork instance, "qwen-next",

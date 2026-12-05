@@ -143,8 +143,7 @@ func instanceJobServer(t *testing.T) *Server {
 	t.Helper()
 	s, _, _ := radianceServer(t)
 	addAndStartRadiance(t, s)
-	s.cfg.ForksEnabled = true
-	s.forks = forks.Load(s.cfg.DataDir)
+	enableForks(t, s)
 	if err := s.forks.AddInstance(forks.Instance{ID: "f1", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: 18080}); err != nil {
 		t.Fatal(err)
 	}

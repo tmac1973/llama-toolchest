@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,13 +13,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // The Projector field is offered to every chat model without built-in
@@ -208,16 +209,12 @@ func TestProjectorOfferDownloadsAndPairs(t *testing.T) {
 		t.Fatalf("reply = %s", reply)
 	}
 	want := filepath.Join(filepath.Dir(f.m.FilePath), "ThinkingCap-Qwen3.8-27B.mmproj-Q8_0.gguf")
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if cfg, _ := f.s.registry.GetConfig(f.m.ID); cfg.MmprojPath == want {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if cfg, _ := f.s.registry.GetConfig(f.m.ID); cfg.MmprojPath != want {
-		t.Fatalf("projector = %q, want %q", cfg.MmprojPath, want)
-	}
+	var got string
+	testutil.EventuallyMsg(t, func() bool {
+		cfg, _ := f.s.registry.GetConfig(f.m.ID)
+		got = cfg.MmprojPath
+		return got == want
+	}, func() string { return fmt.Sprintf("projector = %q, want %q", got, want) })
 	if b, _ := os.ReadFile(want); string(b) != "projector" {
 		t.Errorf("projector file = %q", b)
 	}

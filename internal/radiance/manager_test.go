@@ -323,13 +323,9 @@ func TestStartTimeout(t *testing.T) {
 	if !strings.Contains(st.Error, "did not answer") {
 		t.Errorf("error %q", st.Error)
 	}
-	deadline := time.Now().Add(time.Second)
-	for r.eng.Called("remove llama-toolchest-radiance-main") == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if r.eng.Called("remove llama-toolchest-radiance-main") == 0 {
-		t.Errorf("container not removed: %v", r.eng.Calls)
-	}
+	testutil.EventuallyMsg(t, func() bool {
+		return r.eng.Called("remove llama-toolchest-radiance-main") > 0
+	}, func() string { return fmt.Sprintf("container not removed: %v", r.eng.Calls) })
 }
 
 func TestCheck(t *testing.T) {
