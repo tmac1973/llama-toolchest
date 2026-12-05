@@ -1465,8 +1465,8 @@ func (s *Server) handleModelsBrowsePage(w http.ResponseWriter, r *http.Request) 
 	s.render(w, "models_browse.html", struct {
 		pageData
 		DefaultSource string
-		// GenerationEnabled shows "Get generation models", and
-		// RadianceOn "Get Radiance models".
+		// GenerationEnabled shows the "Model sets" tab, and
+		// RadianceOn the Radiance "Starter models" tab.
 		GenerationEnabled bool
 		RadianceOn        bool
 	}{

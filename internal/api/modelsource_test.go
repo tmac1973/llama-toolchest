@@ -283,21 +283,21 @@ func TestBrowsePageDownloadButtons(t *testing.T) {
 	}
 
 	on := render(true)
-	for _, want := range []string{"Find recommended LLMs", "Get embedding models", "Get generation models", `id="gen-catalog"`, `id="downloads-panel"`} {
+	for _, want := range []string{"Recommended LLMs", "Embedding models", "Model sets", `engine-badge-llama">llama.cpp</span>`, `engine-badge-generation">Generation</span>`, `id="gen-catalog"`, `id="downloads-panel"`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("with generation on, the page has no %q", want)
 		}
 	}
 	off := render(false)
-	if strings.Contains(off, "Get generation models") || strings.Contains(off, `id="gen-catalog"`) {
+	if strings.Contains(off, "Model sets") || strings.Contains(off, `id="gen-catalog"`) {
 		t.Error("the generation catalog is offered while generation is off")
 	}
-	if !strings.Contains(off, "Get embedding models") {
+	if !strings.Contains(off, "Embedding models") {
 		t.Error("the embedding models button is missing while generation is off")
 	}
 	// The buttons are tabs over panels that start hidden.
 	for _, want := range []string{`role="tablist"`, `role="tab" id="dl-btn-embedding" aria-controls="embedding-presets"`,
-		`role="tab" id="dl-btn-search" aria-controls="gguf-search"`, "Search llama.cpp GGUFs", `hx-get="/api/hf/search"`,
+		`role="tab" id="dl-btn-search" aria-controls="gguf-search"`, "Search GGUFs", `hx-get="/api/hf/search"`,
 		`<div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("the page has no %q", want)

@@ -527,6 +527,21 @@
             font-size: 0.65rem; font-weight: 400; padding: 0 0.35rem; border-radius: 0.6rem;
             background: var(--pico-muted-border-color); color: var(--pico-muted-color);
         }
+        /* Engine badges: a small label for the engine that runs a tab's
+           models (Download Models). Each engine has one color; the text is
+           mixed with --pico-contrast (not --pico-color, which buttons
+           change), so it reads in every theme. */
+        .engine-badge {
+            --engine-color: #5b8def;
+            display: inline-block; font-size: 0.62rem; font-weight: 600; line-height: 1.4;
+            padding: 0 0.4rem; border-radius: 0.6rem; white-space: nowrap;
+            color: color-mix(in srgb, var(--engine-color) 60%, var(--pico-contrast));
+            background: color-mix(in srgb, var(--engine-color) 16%, transparent);
+            border: 1px solid color-mix(in srgb, var(--engine-color) 45%, transparent);
+        }
+        .engine-badge-llama { --engine-color: #5b8def; }
+        .engine-badge-generation { --engine-color: #b06fd8; }
+        .engine-badge-radiance { --engine-color: #e8743b; }
         .engine-tab-add { width: auto; margin: 0 0 0.3rem; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
         .engine-panel {
             padding: 1rem; margin-bottom: 1rem;
