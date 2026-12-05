@@ -6,7 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     {{if eq .Nav "home"}}
     <script>
-    if (window.matchMedia("(min-width: 961px)").matches) location.replace("/server");
+    // Same query as the phone shell's @media rule below: any other
+    // window opens Server and keeps the sidebar.
+    if (!window.matchMedia("(max-width: 768px), (max-width: 960px) and (pointer: coarse)").matches) location.replace("/server");
     </script>
     {{end}}
     <title>Llama Toolchest{{if .Title}} — {{.Title}}{{end}}</title>
@@ -137,9 +139,7 @@
             border-top: 1px solid var(--pico-muted-border-color);
             padding-top: 0.75rem;
         }
-        /* Beats Pico's nav a { display } rule, which would otherwise
-           show this link in the desktop sidebar. */
-        nav.sidebar a.phone-back { display: none; }
+        .phone-bar, .phone-summary { display: none; }
         .nav-hint { display: none; }
         .phone-status-label { display: none; }
         /* "New version available": filled in by /api/release-check, empty
@@ -933,20 +933,19 @@
             --pico-switch-color: var(--pico-muted-color);
         }
 
-        /* Phone shell. At 960px and under the sidebar is a launcher:
-           GPU and memory status on top, then one large button per
-           section. A section opens full screen under that status, with
-           Sections to come back. Wider windows keep the sidebar, and
-           the home screen sends them to Server. 960 covers a phone
-           in landscape; a tablet on its side still gets the sidebar. */
-        @media (max-width: 960px) {
+        /* Phone shell. On a touch screen 960px wide or less (a phone,
+           also on its side), and on any window 768px wide or less, the
+           sidebar is a launcher: GPU and memory status on top, then one
+           large button per section. A section page scrolls as one: the
+           status sits on top and scrolls away, and a pinned Sections bar
+           takes its place with a one-line summary. Wider windows keep the
+           sidebar, so half of a 1920 or 1600px screen still has it, and
+           the home screen sends them to Server. Keep this query the same
+           as the one in the head script. */
+        @media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
             body {
                 flex-direction: column;
                 min-height: 100dvh;
-            }
-            body:not([data-nav="home"]) {
-                height: 100dvh;
-                overflow: hidden;
             }
             nav.sidebar {
                 width: auto;
@@ -958,13 +957,7 @@
                 justify-content: flex-start;
             }
             body[data-nav="home"] nav.sidebar { flex: 1 0 auto; }
-            body:not([data-nav="home"]) nav.sidebar {
-                flex: 0 0 auto;
-                position: sticky;
-                top: 0;
-                z-index: 30;
-                background: var(--pico-background-color);
-            }
+            body:not([data-nav="home"]) nav.sidebar { flex: 0 0 auto; }
             .status-block {
                 order: -1;
                 margin: max(10px, env(safe-area-inset-top)) 12px 0;
@@ -1014,14 +1007,30 @@
             body[data-nav="home"] main.container { display: none; }
             body:not([data-nav="home"]) .brand,
             body:not([data-nav="home"]) ul.section-nav { display: none; }
-            body:not([data-nav="home"]) nav.sidebar a.phone-back {
+            /* The pinned Sections bar would cover a pinned notice, so
+               the notice stays in the page flow here. */
+            body:not([data-nav="home"]) #error-notice { position: static; }
+            body:not([data-nav="home"]) .phone-bar {
+                display: block;
+                position: sticky;
+                top: 0;
+                z-index: 30;
+                padding: 8px 12px;
+                background: var(--pico-background-color);
+                border-bottom: 1px solid var(--pico-muted-border-color);
+            }
+            .phone-bar-row {
                 display: flex;
                 align-items: center;
                 gap: 12px;
-                margin: 8px 12px 10px;
-                padding: 12px 14px;
-                min-height: 56px;
-                border-radius: 14px;
+            }
+            .phone-back {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                min-height: 44px;
+                padding: 0 14px 0 10px;
+                border-radius: 12px;
                 text-decoration: none;
                 font-weight: 600;
                 background: var(--pico-card-background-color);
@@ -1033,10 +1042,34 @@
             .phone-title {
                 margin-left: auto;
                 font-size: 1.05rem;
+                font-weight: 600;
                 color: var(--pico-h3-color);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            /* The summary shows once the status card has scrolled away
+               (layout.html script). A tap goes back to the full status. */
+            .phone-bar.status-away .phone-summary:not(:empty) {
+                display: block;
+            }
+            .phone-summary {
+                width: 100%;
+                margin: 6px 0 0;
+                padding: 2px 0;
+                border: none;
+                background: none;
+                box-shadow: none;
+                text-align: left;
+                font-size: 0.85rem;
+                color: var(--pico-muted-color);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                cursor: pointer;
             }
 
-            ul.section-nav {
+            nav.sidebar ul.section-nav {
                 gap: 10px;
                 padding: 4px 12px calc(20px + env(safe-area-inset-bottom));
             }
@@ -1064,10 +1097,11 @@
                 color: var(--pico-muted-color);
             }
 
+            /* The page scrolls, not main, so the status can scroll away. */
             body:not([data-nav="home"]) main.container {
                 max-height: none;
-                flex: 1;
-                min-height: 0;
+                overflow: visible;
+                flex: 1 0 auto;
                 padding: 12px 14px calc(24px + env(safe-area-inset-bottom));
             }
             body:not([data-nav="home"]) .server-page {
@@ -1106,11 +1140,6 @@
 <body data-nav="{{.Nav}}">
     <nav class="sidebar">
         <div class="sidebar-top">
-            <a class="phone-back" href="/">
-                <span class="phone-back-mark" aria-hidden="true">←</span>
-                <span class="phone-back-label">Sections</span>
-                <span class="phone-title">{{.Title}}</span>
-            </a>
             <div class="brand">
                 <hgroup>
                     <h3>Llama Toolchest</h3>
@@ -1141,6 +1170,18 @@
             </div>
         </div>
     </nav>
+    {{if ne .Nav "home"}}
+    <header class="phone-bar">
+        <div class="phone-bar-row">
+            <a class="phone-back" href="/">
+                <span class="phone-back-mark" aria-hidden="true">←</span>
+                <span class="phone-back-label">Sections</span>
+            </a>
+            <span class="phone-title">{{.Title}}</span>
+        </div>
+        <button type="button" class="phone-summary" title="Show the full status"></button>
+    </header>
+    {{end}}
     <main class="container">
         {{template "content" .}}
     </main>
@@ -1160,6 +1201,30 @@ function setTheme(theme) {
     }
     localStorage.setItem('llama-toolchest-theme', theme);
 }
+// Phone shell: when the status card scrolls off the screen, the pinned
+// Sections bar shows a one-line summary. The summary text comes with
+// each monitor poll, so it stays current.
+(function() {
+    var bar = document.querySelector('.phone-bar');
+    var status = document.querySelector('.status-block');
+    if (!bar || !status) return;
+    var summary = bar.querySelector('.phone-summary');
+    function copySummary() {
+        var src = document.querySelector('#monitor-bar .monitor-summary');
+        summary.textContent = src ? src.textContent.trim() : '';
+    }
+    document.body.addEventListener('htmx:afterSettle', function(e) {
+        if (e.target && e.target.id === 'monitor-bar') copySummary();
+    });
+    summary.addEventListener('click', function() {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function(entries) {
+            bar.classList.toggle('status-away', !entries[0].isIntersecting);
+        }).observe(status);
+    }
+})();
 </script>
 </body>
 </html>

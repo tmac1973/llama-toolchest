@@ -39,4 +39,6 @@
         <progress value="{{.RAMPercent}}" max="100" style="width:100%;height:6px;margin:0;"></progress>
     </div>
 </div>
+{{/* One line for the phone's pinned bar, copied there by layout.html. */}}
+<p class="monitor-summary" hidden>{{with .VRAMSum}}VRAM {{.}} · {{end}}CPU {{printf "%.0f" .CPUPercent}}% · RAM {{.RAMGB}}</p>
 {{end}}

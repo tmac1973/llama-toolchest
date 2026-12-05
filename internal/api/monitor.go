@@ -69,12 +69,18 @@ type monitorBar struct {
 	CPUPercent float64
 	RAMPercent int
 	RAMGB      string
+	// VRAMSum is used/total VRAM of all GPUs together, for the phone's
+	// one-line summary. Empty when there is no GPU.
+	VRAMSum string
 }
 
 // monitorBarData prepares monitor metrics for the monitor_bar template.
 func monitorBarData(m monitor.Metrics) monitorBar {
 	gpus := make([]monitorBarGPU, len(m.GPU))
+	var vramUsed, vramTotal int
 	for i, gpu := range m.GPU {
+		vramUsed += gpu.VRAMUsedMiB
+		vramTotal += gpu.VRAMTotalMiB
 		vramPct := 0
 		if gpu.VRAMTotalMiB > 0 {
 			vramPct = gpu.VRAMUsedMiB * 100 / gpu.VRAMTotalMiB
@@ -111,7 +117,12 @@ func monitorBarData(m monitor.Metrics) monitorBar {
 	if m.Memory.TotalMiB > 0 {
 		ramPct = m.Memory.UsedMiB * 100 / m.Memory.TotalMiB
 	}
+	vramSum := ""
+	if vramTotal > 0 {
+		vramSum = fmt.Sprintf("%.1f/%.1fGiB", float64(vramUsed)/1024, float64(vramTotal)/1024)
+	}
 	return monitorBar{
+		VRAMSum:    vramSum,
 		GPUs:       gpus,
 		CPUPercent: m.CPU.UsagePercent,
 		RAMPercent: ramPct,
