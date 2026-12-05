@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelupload"
@@ -20,24 +19,12 @@ import (
 // uploadJSONLimit caps the plan, finish and discard request bodies.
 const uploadJSONLimit = 1 << 20
 
-var (
-	uploadStoreMu sync.Mutex
-	uploadStores  = map[string]*modelupload.Store{}
-)
-
 // uploads returns the upload store for this server's models directory.
 // The models directory only changes with a restart, so one store per
-// directory is enough; the map keeps test servers apart.
+// directory is enough.
 func (s *Server) uploads() *modelupload.Store {
 	dir := s.cfg.ModelsPath()
-	uploadStoreMu.Lock()
-	defer uploadStoreMu.Unlock()
-	st := uploadStores[dir]
-	if st == nil {
-		st = modelupload.New(dir)
-		uploadStores[dir] = st
-	}
-	return st
+	return s.uploadStores.GetOrSet(dir, func() *modelupload.Store { return modelupload.New(dir) })
 }
 
 type uploadRequest struct {

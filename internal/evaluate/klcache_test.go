@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // ---------- key → filename → key ----------
@@ -43,8 +44,8 @@ func TestKLBaseFilenameRoundTrip(t *testing.T) {
 			t.Errorf("round trip mismatch for %q: got %+v, want quant=%s dataset=%s chunks=%d ctx=%d",
 				fn, back, k.Quant, k.Dataset, k.Chunks, k.Ctx)
 		}
-		if back.ModelID != huggingface.SafeModelID(k.ModelID) {
-			t.Errorf("round trip ModelID = %q, want %q (SafeModelID form)", back.ModelID, huggingface.SafeModelID(k.ModelID))
+		if back.ModelID != models.SafeModelID(k.ModelID) {
+			t.Errorf("round trip ModelID = %q, want %q (SafeModelID form)", back.ModelID, models.SafeModelID(k.ModelID))
 		}
 		if back.Filename() != fn {
 			t.Errorf("re-render %q != %q", back.Filename(), fn)

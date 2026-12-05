@@ -28,6 +28,7 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 const (
@@ -64,7 +65,7 @@ type KLBaseKey struct {
 // Filename renders the deterministic cache filename for the key.
 func (k KLBaseKey) Filename() string {
 	return strings.Join([]string{
-		huggingface.SafeModelID(k.ModelID),
+		models.SafeModelID(k.ModelID),
 		k.Quant,
 		k.Dataset,
 		"c" + strconv.Itoa(k.Chunks),

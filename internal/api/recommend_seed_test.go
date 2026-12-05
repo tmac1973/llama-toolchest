@@ -40,7 +40,7 @@ func seedGGUF(t *testing.T, s *Server, repo, file string, keys map[string]uint32
 		binary.Write(&b, binary.LittleEndian, uint32(4))
 		binary.Write(&b, binary.LittleEndian, v)
 	}
-	dir := filepath.Join(s.cfg.ModelsPath(), huggingface.SafeModelID(repo))
+	dir := filepath.Join(s.cfg.ModelsPath(), models.SafeModelID(repo))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func download(t *testing.T, s *Server, repo, file string, size int64, class mode
 		s.rememberSeed(id, class)
 	}
 	s.onDownloadComplete(modelsource.SourceHuggingFace, id, repo, file, size)
-	modelID := huggingface.SafeModelID(repo) + "--" + huggingface.SafeFileID(file)
+	modelID := models.SafeModelID(repo) + "--" + huggingface.SafeFileID(file)
 	// Wait for the background preset fetch, so it is not still writing
 	// the registry when the test reads the model or removes its folder.
 	// Asked under the registry's lock: the model itself is shared.

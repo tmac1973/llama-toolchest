@@ -28,11 +28,11 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	add(s.genModelGroup())
 
 	upstream := s.upstreamModels(ctx)
-	rad := availableModelGroup{TabID: "radiance", Label: "Radiance"}
-	ep := availableModelGroup{TabID: "endpoints", Label: "Endpoints"}
+	rad := availableModelGroup{TabID: tabRadiance, Label: engineTabLabels[tabRadiance]}
+	ep := availableModelGroup{TabID: tabEndpoints, Label: engineTabLabels[tabEndpoints]}
 	for _, m := range upstream {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
-		if m.Kind == "radiance" {
+		if m.Kind == upstreamRadiance {
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
 			rad.Rows = append(rad.Rows, row)
 		} else {
@@ -60,7 +60,7 @@ func upstreamRowState(m endpointModel) string {
 // genModelGroup lists the generation instances clients can call: enabled
 // and measured. One that is stopped starts on its first request.
 func (s *Server) genModelGroup() availableModelGroup {
-	g := availableModelGroup{TabID: "generation", Label: "Generation"}
+	g := availableModelGroup{TabID: tabGeneration, Label: engineTabLabels[tabGeneration]}
 	if !s.generationOn() || s.gen == nil {
 		return g
 	}
@@ -90,7 +90,7 @@ func (s *Server) forkModelGroups() []availableModelGroup {
 	}
 	var groups []availableModelGroup
 	for _, f := range s.forksInUse() {
-		g := availableModelGroup{TabID: "fork-" + f.ID, Label: f.Name}
+		g := availableModelGroup{TabID: forkTabID(f.ID), Label: f.Name}
 		for _, inst := range s.forks.Instances() {
 			if inst.ForkID != f.ID || s.forkMgr.Status(inst.ID).State != process.StateRunning {
 				continue

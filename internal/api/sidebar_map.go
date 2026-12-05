@@ -75,7 +75,7 @@ func (s *Server) sidebarMapData(m monitor.Metrics) sidebarMap {
 	running := map[string]bool{} // by allocation ID, as genReservationAllocations names them
 	if s.gen != nil && s.genMgr != nil {
 		for _, inst := range s.gen.Instances() {
-			running["gen:"+inst.ID] = s.genMgr.IsActive(inst.ID)
+			running[genTarget(inst.ID)] = s.genMgr.IsActive(inst.ID)
 		}
 	}
 	// A benchmark or Autoconfigure test load runs the model under its

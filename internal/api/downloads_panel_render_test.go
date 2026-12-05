@@ -120,9 +120,9 @@ func TestPartialIDMatchesItsDownload(t *testing.T) {
 	if len(parts) != 1 {
 		t.Fatalf("parts = %+v", parts)
 	}
-	got := huggingface.SafeModelID(parts[0].ModelID) + "--" + huggingface.SafeFileID(parts[0].Filename)
+	got := models.SafeModelID(parts[0].ModelID) + "--" + huggingface.SafeFileID(parts[0].Filename)
 	// The ID Downloader.Start gives "UD-Q4_K_XL/Big-UD-Q4_K_XL-00001-of-00004.gguf".
-	want := huggingface.SafeModelID("unsloth/Big-GGUF") + "--" + huggingface.SafeFileID("UD-Q4_K_XL/Big-UD-Q4_K_XL-00001-of-00004.gguf")
+	want := models.SafeModelID("unsloth/Big-GGUF") + "--" + huggingface.SafeFileID("UD-Q4_K_XL/Big-UD-Q4_K_XL-00001-of-00004.gguf")
 	if got != want {
 		t.Errorf("partial ID %q, download ID %q", got, want)
 	}

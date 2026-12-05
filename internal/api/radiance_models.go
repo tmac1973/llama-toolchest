@@ -53,7 +53,7 @@ func (t radianceTarget) Whole() bool { return t.File == "" }
 // Key is the target's path under the rad folder: the file, or the
 // repo's folder. Entries name their model by this path.
 func (t radianceTarget) Key() string {
-	dir := huggingface.SafeModelID(t.Repo)
+	dir := models.SafeModelID(t.Repo)
 	if t.Whole() {
 		return dir
 	}
@@ -328,7 +328,7 @@ func radianceTargetFromRequest(w http.ResponseWriter, r *http.Request) (radiance
 // radianceModelsReady refuses the model routes while Radiance is off.
 func (s *Server) radianceModelsReady(w http.ResponseWriter) bool {
 	if !s.radianceOn() {
-		http.Error(w, "Radiance is switched off; switch it on in Settings.", http.StatusNotFound)
+		http.Error(w, radianceOff+".", http.StatusNotFound)
 		return false
 	}
 	return true

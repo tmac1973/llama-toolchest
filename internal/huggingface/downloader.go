@@ -62,7 +62,7 @@ type download struct {
 	destRoot string
 	onDone   []FileDoneFunc
 	// destDir, when set, is the exact folder the file is saved in, in
-	// place of <root>/<SafeModelID(modelID)> (see StartInto).
+	// place of <root>/<models.SafeModelID(modelID)> (see StartInto).
 	destDir string
 	// revision is the repository revision to download from (StartToAt);
 	// empty for the default branch.
@@ -275,7 +275,7 @@ func (d *Downloader) Start(ctx context.Context, source, modelID, filename string
 	return d.start(source, modelID, "", filename, expectedBytes, "", "", nil)
 }
 
-// StartTo downloads one file into <destRoot>/<SafeModelID(modelID)>/<filename>
+// StartTo downloads one file into <destRoot>/<models.SafeModelID(modelID)>/<filename>
 // instead of the models dir, and calls onDone instead of the downloader's
 // completion callback, so the file is never registered as a language
 // model. Used for the generation backends' model files. The download ID
@@ -311,7 +311,7 @@ func (d *Downloader) StartInto(source, modelID, filename, destDir string, expect
 // A renamed GGUF ("*.gguf_file") is saved as "*.gguf"; see
 // models.LocalGGUFName.
 func FilePath(destRoot, modelID, filename string) string {
-	return filepath.Join(destRoot, SafeModelID(modelID), models.LocalGGUFName(filename))
+	return filepath.Join(destRoot, models.SafeModelID(modelID), models.LocalGGUFName(filename))
 }
 
 // Status returns the latest status of a download still held by the
@@ -357,7 +357,7 @@ func (d *Downloader) start(source, modelID, revision, filename string, expectedB
 
 func (d *Downloader) startDl(source, modelID, revision, filename string, expectedBytes int64, idPrefix, destRoot, destDir string, onDone FileDoneFunc) (string, error) {
 	// Create a stable download ID — replace all slashes to keep it URL-safe
-	safeName := SafeModelID(modelID)
+	safeName := models.SafeModelID(modelID)
 	// The local name, so the ID matches the model ID the file is
 	// registered under once it is saved.
 	safeFilename := SafeFileID(models.LocalGGUFName(filename))
@@ -570,7 +570,7 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 
 	// Setup directory under the configured models dir (which may live
 	// outside dataDir if ModelsDir is set), or the download's own root.
-	safeName := SafeModelID(modelID)
+	safeName := models.SafeModelID(modelID)
 	root := d.modelsDir
 	if dl.destRoot != "" {
 		root = dl.destRoot

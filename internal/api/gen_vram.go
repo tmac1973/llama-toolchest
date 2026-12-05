@@ -391,7 +391,7 @@ func (s *Server) genReservationAllocations(firstColor int) []models.GPUAllocatio
 		}
 		gb := float64(mib) / 1024
 		out = append(out, models.GPUAllocation{
-			ModelID: "gen:" + inst.ID, ModelName: inst.Name + " (reserved)",
+			ModelID: genTarget(inst.ID), ModelName: inst.Name + " (reserved)",
 			GPUs: []int{inst.GPU}, PerGPUGB: gb, TotalGB: gb,
 			Color: models.AllocationColor(firstColor + len(out)), Reserved: true,
 		})

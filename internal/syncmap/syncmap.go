@@ -36,6 +36,23 @@ func (m *Map[K, V]) Swap(k K, v V) (V, bool) {
 	return prev, ok
 }
 
+// GetOrSet returns the value under k. When there is none, it stores
+// mk() under k first. mk runs with the map locked, so it must not call
+// the map.
+func (m *Map[K, V]) GetOrSet(k K, mk func() V) V {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if v, ok := m.m[k]; ok {
+		return v
+	}
+	if m.m == nil {
+		m.m = map[K]V{}
+	}
+	v := mk()
+	m.m[k] = v
+	return v
+}
+
 // Delete removes k.
 func (m *Map[K, V]) Delete(k K) {
 	m.mu.Lock()

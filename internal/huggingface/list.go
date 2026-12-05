@@ -137,8 +137,22 @@ const maxRetryAfter = 10 * time.Second
 
 // getJSON fetches and decodes one API response. A 429 is retried once,
 // after the wait the host asks for (Retry-After, in seconds), capped at
-// maxRetryAfter.
+// maxRetryAfter. Any other status but 200 is a plain "HTTP <code>" error.
 func (c *Client) getJSON(ctx context.Context, u string, v any) error {
+	return c.getJSONStatus(ctx, u, v, nil)
+}
+
+// getModelJSON is getJSON for a request about one repository: a refused
+// or missing repository gets statusError's message, which says what to do.
+func (c *Client) getModelJSON(ctx context.Context, u, modelID string, v any) error {
+	return c.getJSONStatus(ctx, u, v, func(resp *http.Response) error {
+		return statusError(resp, modelID, c.Token() != "")
+	})
+}
+
+// getJSONStatus is getJSON with statusErr, when set, making the error
+// for a status other than 200 and 429.
+func (c *Client) getJSONStatus(ctx context.Context, u string, v any, statusErr func(*http.Response) error) error {
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
@@ -163,6 +177,9 @@ func (c *Client) getJSON(ctx context.Context, u string, v any) error {
 		if resp.StatusCode != http.StatusOK {
 			if resp.StatusCode == http.StatusTooManyRequests {
 				return errors.New("Hugging Face is limiting requests from this address (HTTP 429); try again in a few minutes")
+			}
+			if statusErr != nil {
+				return statusErr(resp)
 			}
 			return fmt.Errorf("Hugging Face API returned HTTP %d", resp.StatusCode)
 		}

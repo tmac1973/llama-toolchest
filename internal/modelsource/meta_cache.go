@@ -50,7 +50,7 @@ func MetaKey(source, repo string, f File) string {
 }
 
 // SafeRepoDir is a repository ID as a single directory name for an on-disk
-// cache: slashes become "--" (as in huggingface.SafeModelID) and anything
+// cache: slashes become "--" (as in models.SafeModelID) and anything
 // other than letters, digits, "-", "_" and "." becomes "_".
 func SafeRepoDir(repo string) string {
 	return strings.Map(func(r rune) rune {

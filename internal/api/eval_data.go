@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // The Evaluation Data card: the pinned datasets (state + license, from
@@ -94,12 +94,12 @@ func (s *Server) handleEvalData(w http.ResponseWriter, r *http.Request) {
 			Quant:    k.Quant,
 			Size:     info.Size,
 			SizeText: evaluate.FormatBytes(info.Size),
-			AgeText:  fmtDurationSince(time.Since(info.ModTime)),
+			AgeText:  agoText(time.Since(info.ModTime)),
 			// The filename's ModelID is the SafeModelID form (repo with
 			// "/" → "--"); the label restores the slash so the row reads
 			// as the repo path it is, with the exact filename in the
 			// tooltip.
-			ModelLabel: strings.ReplaceAll(k.ModelID, "--", "/"),
+			ModelLabel: models.ModelIDFromSafe(k.ModelID),
 			ChunksText: "full",
 		}
 		if k.Chunks > 0 {

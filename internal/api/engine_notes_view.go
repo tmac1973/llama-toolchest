@@ -178,7 +178,7 @@ func (s *Server) notesEngineChoices(engine string) []notesEngineChoice {
 		return nil
 	}
 	var out []notesEngineChoice
-	for _, key := range []string{"", "llama", "generation"} {
+	for _, key := range []string{"", tabLlama, tabGeneration} {
 		label := notesEngineLabel(key)
 		if key == "" {
 			label = "All engines"

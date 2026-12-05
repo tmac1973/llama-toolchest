@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
@@ -93,27 +92,12 @@ func (r radianceSearchRow) Updated() string {
 	return r.LastModified.Format("2006-01-02")
 }
 
-// radianceSearchCache keeps recent search results by query.
-type radianceSearchCache struct {
-	mu      sync.Mutex
-	entries map[string]radianceSearchEntry
-}
-
-type radianceSearchEntry struct {
-	list []huggingface.TaggedModel
-	at   time.Time
-}
-
 // radianceHubSearch runs a tag search, from the cache when it is recent.
 func (s *Server) radianceHubSearch(ctx context.Context, query, sort string) ([]huggingface.TaggedModel, error) {
 	key := sort + "\x00" + query
-	c := &s.radianceSearches
-	c.mu.Lock()
-	if e, ok := c.entries[key]; ok && time.Since(e.at) < radianceSearchTTL {
-		c.mu.Unlock()
-		return e.list, nil
+	if list, ok := s.radianceSearches.Get(key, radianceSearchTTL); ok {
+		return list, nil
 	}
-	c.mu.Unlock()
 	search := s.hfClient.SearchTag
 	if s.radianceSearchFake != nil {
 		search = s.radianceSearchFake
@@ -122,12 +106,7 @@ func (s *Server) radianceHubSearch(ctx context.Context, query, sort string) ([]h
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	if c.entries == nil {
-		c.entries = map[string]radianceSearchEntry{}
-	}
-	c.entries[key] = radianceSearchEntry{list: list, at: time.Now()}
-	c.mu.Unlock()
+	s.radianceSearches.Set(key, list)
 	return list, nil
 }
 

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -34,39 +33,19 @@ const (
 	projectorTimeout   = 20 * time.Second
 )
 
+// projectorEntry is one finished lookup, kept in Server.projectors by
+// repository.
 type projectorEntry struct {
 	repo   *huggingface.ProjectorRepo // nil: none found, or the lookup failed
 	failed bool
-	at     time.Time
 }
 
-// projectorCache holds the projector lookups, keyed by repository.
-type projectorCache struct {
-	mu      sync.Mutex
-	entries map[string]projectorEntry
-}
-
-func (c *projectorCache) get(repo string) (projectorEntry, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[repo]
-	if !ok {
-		return e, false
-	}
-	ttl := projectorLookupTTL
+// ttl is how long the lookup is kept: a failed one is asked again sooner.
+func (e projectorEntry) ttl() time.Duration {
 	if e.failed {
-		ttl = projectorRetryTTL
+		return projectorRetryTTL
 	}
-	return e, time.Since(e.at) < ttl
-}
-
-func (c *projectorCache) put(repo string, e projectorEntry) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = map[string]projectorEntry{}
-	}
-	c.entries[repo] = e
+	return projectorLookupTTL
 }
 
 // wantsProjectorLookup reports whether a model is one Configure looks up
@@ -86,7 +65,7 @@ func wantsProjectorLookup(m *models.Model, cfg *models.ModelConfig) bool {
 // the cache or by asking HuggingFace. A failed lookup is logged and
 // treated as none found.
 func (s *Server) projectorFor(ctx context.Context, m *models.Model) *huggingface.ProjectorRepo {
-	if e, ok := s.projectors.get(m.ModelID); ok {
+	if e, age, ok := s.projectors.Lookup(m.ModelID); ok && age < e.ttl() {
 		return e.repo
 	}
 	find := s.findProjector
@@ -99,7 +78,7 @@ func (s *Server) projectorFor(ctx context.Context, m *models.Model) *huggingface
 	if err != nil {
 		slog.Debug("projector lookup failed", "repo", m.ModelID, "error", err)
 	}
-	s.projectors.put(m.ModelID, projectorEntry{repo: repo, failed: err != nil, at: time.Now()})
+	s.projectors.Set(m.ModelID, projectorEntry{repo: repo, failed: err != nil})
 	return repo
 }
 

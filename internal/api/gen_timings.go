@@ -15,9 +15,6 @@ const (
 	genUnitUpscale = "upscale"
 )
 
-// genTarget is a generation instance's engine target: "gen:<id>".
-func genTarget(id string) string { return "gen:" + id }
-
 // recordGenTiming adds a successful generation job to Live Performance:
 // outputs of unit made by inst, from started (when the backend began the
 // work, so queue wait and backend start are left out) until now. Nothing
