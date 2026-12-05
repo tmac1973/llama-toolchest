@@ -26,11 +26,13 @@
     {{- with .ROCmWarning}}
     <p role="alert" style="color:var(--pico-del-color);font-size:0.85rem;margin-top:-0.5rem;">{{.}}</p>
     {{- end}}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.25rem 1.5rem;margin-top:0.5rem;align-items:center;">
+    {{/* As many columns of at least 16rem as fit, so a narrow card gets
+         one column; a long label wraps instead of running out of the card. */}}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr));gap:0.25rem 1.5rem;margin-top:0.5rem;align-items:center;">
         {{- range .Options}}
-        <label title="{{.Description}}" style="display:flex;align-items:center;gap:0.5rem;margin:0;white-space:nowrap;">
-            <input type="checkbox" name="opt_{{.Flag}}" role="switch"{{if .Checked}} checked{{end}} style="margin:0;">
-            {{.Label}}
+        <label title="{{.Description}}" style="display:flex;align-items:center;gap:0.5rem;margin:0;min-width:0;">
+            <input type="checkbox" name="opt_{{.Flag}}" role="switch"{{if .Checked}} checked{{end}} style="margin:0;flex-shrink:0;">
+            <span style="min-width:0;overflow-wrap:break-word;">{{.Label}}</span>
         </label>
         {{- end}}
     </div>
