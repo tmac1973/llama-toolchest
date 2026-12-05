@@ -32,7 +32,7 @@ Every model name clients can call now, from every engine. llama.cpp comes first:
 - **A fork** (for example Avalon): each running fork instance. A stopped fork instance does not answer, so it is not listed.
 - **Endpoints**: the model names routed to each endpoint that answers.
 
-Only llama.cpp models have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher in Settings (`/settings`). The use that a card reports is a few hundred MiB higher, for driver overhead.
+Only llama.cpp models have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher on the llama-server tab of Settings (`/settings#llama-server`). The use that a card reports is a few hundred MiB higher, for driver overhead.
 
 ## Engines { #engines }
 

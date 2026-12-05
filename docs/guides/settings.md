@@ -1,5 +1,23 @@
 # Settings
 
+The Settings page has one tab for each group of settings:
+
+| Tab | Settings |
+|---|---|
+| General | [Auto-start](#auto-start), [Server URL](#server-url), [Theme](#theme), [Models directory](#models-directory) |
+| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [External endpoints](#external-endpoints) |
+| llama-server | [Runtime environment](#runtime-environment), [Built-in chat](#llama-chat) |
+| GPU memory | [Eviction](#eviction), [GPU memory margin](#gpu-memory-margin) |
+| API & access | The proxy address, [API Key](#api-key), [Default model](#default-model) |
+| Models | [Model sources and tokens](#hf-token), the Autoconfigure helper model |
+| Backup | [Backup & Restore](#backup-restore) |
+
+## Find a setting { #find }
+
+Type in *Find a setting*, above the tabs, to see every setting that has all the words you typed, from all tabs at once, each under its tab name. The search also reads the tooltips. Press Esc, clear the box, or choose a tab to go back to the tabs.
+
+A link to a setting, such as `/settings#eviction`, opens the tab that holds it and scrolls to it. A link to a tab, such as `/settings#gpu-memory`, opens that tab.
+
 ## Auto-start { #auto-start }
 
 Start llama-server when llama-toolchest starts.
