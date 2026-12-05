@@ -11,17 +11,15 @@ name: ci
 # which the tests use. Go and Node come from the setup actions, and
 # setup-go caches the Go module and build caches between runs.
 
-# A change that touches only documentation runs nothing: paths-ignore
-# skips the workflow when every changed file matches. A change that also
-# touches code runs all of it.
+# A change that touches only documentation runs no Go work. On a push,
+# paths-ignore skips the workflow. On a pull request the workflow always
+# runs, because "test" is a required check and a workflow that never
+# starts leaves it waiting forever: the changes job reads the changed
+# files, and test and govulncheck are skipped when all of them are docs.
+# A skipped job counts as passed for a required check.
 on:
   pull_request:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "audits/**"
-      - "plan/**"
   push:
     branches: [main]
     paths-ignore:
@@ -38,7 +36,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # code is "true" unless every file the pull request changes is
+  # documentation (the same list as paths-ignore above). On a push the
+  # trigger already filtered, so it is always "true". If the file list
+  # cannot be read, everything runs.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ] && files=$(gh pr diff "$PR" --name-only -R "$REPO") && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -qvE '\.md$|^docs/|^audits/|^plan/'; then
+              code=false
+            fi
+          fi
+          echo "changed files: ${files:-(not read)}"
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -82,6 +110,8 @@ jobs:
   # with (1.26.0), and the standard library at that exact version has known
   # vulnerabilities that later 1.26.x and 1.27 releases fix.
   govulncheck:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
