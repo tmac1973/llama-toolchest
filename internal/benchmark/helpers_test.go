@@ -146,7 +146,7 @@ func TestIdentifyWithProfiles(t *testing.T) {
 // RecordTiming keeps at most maxTimingSamples samples per model, dropping
 // the oldest first, and one model's samples never push out another's.
 func TestRecordTimingCapsEachModel(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{}}
+	s := &Store{timings: map[timingKey][]TimingSample{}}
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	extra := 5
 	for i := range maxTimingSamples + extra {
@@ -171,7 +171,7 @@ func TestRecordTimingCapsEachModel(t *testing.T) {
 // Timings for all models merges every model newest first. An unknown
 // model has no samples.
 func TestTimingsOrderAndCopy(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{}}
+	s := &Store{timings: map[timingKey][]TimingSample{}}
 	at := func(min int) time.Time { return time.Date(2026, 10, 1, 12, min, 0, 0, time.UTC) }
 	for _, ts := range []struct {
 		model string

@@ -70,10 +70,12 @@ type trafficEvent struct {
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path,omitempty"`
 
-	// request: where the request goes ("router" or "fork:<instance>"),
+	// request: where the request goes ("router", "fork:<instance>",
+	// "radiance:<instance>" or "endpoint:<id>") and its name for people,
 	// the model it names and its body as sent on. Note says what the body
 	// leaves out.
 	Target string `json:"target,omitempty"`
+	Label  string `json:"label,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Body   string `json:"body,omitempty"`
 	Note   string `json:"note,omitempty"`
@@ -102,6 +104,8 @@ type trafficExchange struct {
 	tap   *trafficTap
 	id    uint64
 	start time.Time
+	// label names a target for people (Server.engineLabel).
+	label func(string) string
 
 	mu     sync.Mutex
 	status int
@@ -119,7 +123,7 @@ func (s *Server) beginTraffic(w http.ResponseWriter, r *http.Request) (http.Resp
 	if r.Method != http.MethodPost || !s.traffic.active() {
 		return w, nil
 	}
-	x := &trafficExchange{tap: &s.traffic, id: s.traffic.nextID.Add(1), start: time.Now()}
+	x := &trafficExchange{tap: &s.traffic, id: s.traffic.nextID.Add(1), start: time.Now(), label: s.engineLabel}
 	x.tap.send(trafficEvent{
 		Type: "start", ID: x.id,
 		Time:   x.start.Format(time.RFC3339Nano),
@@ -138,7 +142,7 @@ func (x *trafficExchange) request(target string, body []byte) {
 	shown, note := trafficBody(body)
 	x.tap.send(trafficEvent{
 		Type: "request", ID: x.id,
-		Target: target, Model: bodyModel(body),
+		Target: target, Label: x.targetLabel(target), Model: bodyModel(body),
 		Body: shown, Note: note,
 	})
 }
@@ -149,7 +153,16 @@ func (x *trafficExchange) requestNote(target, model, note string) {
 	if x == nil {
 		return
 	}
-	x.tap.send(trafficEvent{Type: "request", ID: x.id, Target: target, Model: model, Note: note})
+	x.tap.send(trafficEvent{Type: "request", ID: x.id, Target: target, Label: x.targetLabel(target), Model: model, Note: note})
+}
+
+// targetLabel names target for people, or leaves it out (the viewer then
+// shows the target) when the exchange has no label function.
+func (x *trafficExchange) targetLabel(target string) string {
+	if x.label == nil {
+		return ""
+	}
+	return x.label(target)
 }
 
 func (x *trafficExchange) response(status int, contentType string) {
@@ -366,7 +379,7 @@ func (s *Server) handleTrafficRender(w http.ResponseWriter, r *http.Request) {
 
 	var base string
 	switch {
-	case in.Target == "router":
+	case in.Target == routerTarget:
 		id := s.requestModelID(body)
 		if id == "" || !s.modelLoaded(id) {
 			renderError(w, http.StatusConflict, "The model is not loaded. Load it first: the prompt comes from the loaded model.")

@@ -32,6 +32,9 @@ func TestForkChatsReachLivePerformance(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("streamed chat: %d samples, want 1", len(got))
 	}
+	if got[0].Engine != forkKey("qwen-next") {
+		t.Errorf("engine = %q, want %q", got[0].Engine, forkKey("qwen-next"))
+	}
 	if got[0].PromptTokens != 10 || got[0].GenTokens != 5 || got[0].CacheTokens == nil || *got[0].CacheTokens != 30 {
 		t.Errorf("sample = %+v (cache %v)", got[0], got[0].CacheTokens)
 	}
@@ -56,9 +59,9 @@ func TestForkChatsReachLivePerformance(t *testing.T) {
 func TestCaptureTimingsReadsCacheN(t *testing.T) {
 	s := newTestServer(t)
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
-	s.captureTimings("m", map[string]any{"prompt_n": 12.0, "cache_n": 400.0, "predicted_n": 3.0,
+	s.captureTimings(routerTarget, "m", map[string]any{"prompt_n": 12.0, "cache_n": 400.0, "predicted_n": 3.0,
 		"prompt_per_second": 100.0, "predicted_per_second": 10.0})
-	s.captureTimings("m", map[string]any{"prompt_n": 12.0, "predicted_n": 3.0,
+	s.captureTimings(routerTarget, "m", map[string]any{"prompt_n": 12.0, "predicted_n": 3.0,
 		"prompt_per_second": 100.0, "predicted_per_second": 10.0})
 	got := s.bench.Timings("m")
 	if len(got) != 2 || got[0].CacheTokens == nil || *got[0].CacheTokens != 400 || got[1].CacheTokens != nil {
@@ -70,7 +73,7 @@ func TestTimingsResetClearsOneRow(t *testing.T) {
 	s := newTestServer(t)
 	s.bench = benchmark.NewStore(t.TempDir(), nil)
 	for _, m := range []string{"qwen", "gemma"} {
-		s.captureTimings(m, map[string]any{"prompt_n": 12.0, "cache_n": 36.0, "predicted_n": 3.0,
+		s.captureTimings(routerTarget, m, map[string]any{"prompt_n": 12.0, "cache_n": 36.0, "predicted_n": 3.0,
 			"prompt_per_second": 100.0, "predicted_per_second": 10.0})
 	}
 
@@ -102,5 +105,37 @@ func TestTimingsResetClearsOneRow(t *testing.T) {
 	s.handleTimingsReset(rec, httptest.NewRequest("POST", "/api/timings/reset", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("reset without a model = %d, want 400", rec.Code)
+	}
+}
+
+// The same model name on two engines is two rows, each with its engine's
+// label, and Reset clears only the row it sits on.
+func TestTimingsRowsPerEngine(t *testing.T) {
+	s := newTestServer(t)
+	s.bench = benchmark.NewStore(t.TempDir(), nil)
+	for _, engine := range []string{routerTarget, "radiance:rad-main"} {
+		s.captureTimings(engine, "qwen", map[string]any{"prompt_n": 12.0, "predicted_n": 3.0,
+			"prompt_per_second": 100.0, "predicted_per_second": 10.0})
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/timings", nil)
+	req.Header.Set("HX-Request", "true")
+	s.handleTimings(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{"llama.cpp", "Radiance · rad-main", `name="engine" value="router"`, `name="engine" value="radiance:rad-main"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("table lacks %q:\n%s", want, body)
+		}
+	}
+
+	form := url.Values{"engine": {"radiance:rad-main"}, "model": {"qwen"}}
+	req = httptest.NewRequest("POST", "/api/timings/reset", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	s.handleTimingsReset(rec, req)
+	got := s.bench.Timings("qwen")
+	if rec.Code != http.StatusOK || len(got) != 1 || got[0].Engine != routerTarget {
+		t.Errorf("reset of the Radiance row: %d, left %+v", rec.Code, got)
 	}
 }

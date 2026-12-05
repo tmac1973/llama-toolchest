@@ -44,7 +44,7 @@ When the endpoint gives a context size (Radiance and vLLM send `max_model_len`),
 
 ## Live Performance { #live-performance }
 
-When the endpoint's chat answers carry llama.cpp's `timings` object, the speeds show on the Server page under Live Performance, under the model name. Radiance sends this object. Servers that do not send it are not shown there.
+When the endpoint's chat answers carry llama.cpp's `timings` object, the speeds show on the Server page under Live Performance, under the model name, with the engine `Endpoint · <id>`. Radiance sends this object. Servers that do not send it are not shown there.
 
 ## Names that clash { #names }
 

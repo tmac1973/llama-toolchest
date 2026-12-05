@@ -425,10 +425,7 @@ func (s *Server) handleTimings(w http.ResponseWriter, r *http.Request) {
 
 	if isHTMX(r) {
 		respondHTML(w)
-		summary := s.bench.TimingSummary()
-		s.renderPartial(w, "timings_summary", struct {
-			Summary []benchmark.TimingModelSummary
-		}{Summary: summary})
+		s.renderPartial(w, "timings_summary", s.timingsView())
 		return
 	}
 
@@ -436,20 +433,36 @@ func (s *Server) handleTimings(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, samples)
 }
 
-// handleTimingsReset clears one model's Live Performance samples (the
-// Reset button on its row) and answers with the table again.
+// timingRow is one Live Performance row: the summary and its engine's
+// name for people.
+type timingRow struct {
+	benchmark.TimingModelSummary
+	EngineLabel string
+}
+
+// timingsView feeds the timings_summary partial.
+func (s *Server) timingsView() struct{ Summary []timingRow } {
+	var rows []timingRow
+	for _, m := range s.bench.TimingSummary() {
+		rows = append(rows, timingRow{TimingModelSummary: m, EngineLabel: s.engineLabel(m.Engine)})
+	}
+	return struct{ Summary []timingRow }{Summary: rows}
+}
+
+// handleTimingsReset clears one row's Live Performance samples (the Reset
+// button on its row: a model on an engine; no engine is the router) and
+// answers with the table again.
 func (s *Server) handleTimingsReset(w http.ResponseWriter, r *http.Request) {
 	model := r.FormValue("model")
 	if model == "" {
 		http.Error(w, "model is required", http.StatusBadRequest)
 		return
 	}
-	s.bench.ClearTimings(model)
-	slog.Info("live performance reset", "model", model)
+	engine := r.FormValue("engine")
+	s.bench.ClearTimings(engine, model)
+	slog.Info("live performance reset", "engine", engine, "model", model)
 	respondHTML(w)
-	s.renderPartial(w, "timings_summary", struct {
-		Summary []benchmark.TimingModelSummary
-	}{Summary: s.bench.TimingSummary()})
+	s.renderPartial(w, "timings_summary", s.timingsView())
 }
 
 // handleBenchmarkForm returns the benchmark form options (model list, presets).
@@ -494,7 +507,9 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // captureTimings is called by the proxy to record passive timing data.
-func (s *Server) captureTimings(modelID string, timings map[string]any) {
+// engine is the target that served the request, as the live traffic
+// viewer names it ("router", "fork:<id>", "radiance:<id>", "endpoint:<id>").
+func (s *Server) captureTimings(engine, modelID string, timings map[string]any) {
 	promptN, _ := timings["prompt_n"].(float64)
 	predictedN, _ := timings["predicted_n"].(float64)
 	promptPerSec, _ := timings["prompt_per_second"].(float64)
@@ -506,6 +521,7 @@ func (s *Server) captureTimings(modelID string, timings map[string]any) {
 
 	sample := benchmark.TimingSample{
 		Timestamp:       time.Now(),
+		Engine:          engine,
 		ModelID:         modelID,
 		PromptTokens:    int(promptN),
 		GenTokens:       int(predictedN),
@@ -518,7 +534,7 @@ func (s *Server) captureTimings(modelID string, timings map[string]any) {
 	}
 	s.bench.RecordTiming(sample)
 
-	slog.Debug("captured timing", "model", modelID,
+	slog.Debug("captured timing", "engine", engine, "model", modelID,
 		"prompt_tps", fmt.Sprintf("%.1f", promptPerSec),
 		"gen_tps", fmt.Sprintf("%.1f", predictedPerSec))
 }

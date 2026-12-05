@@ -76,7 +76,7 @@ func (s *Server) newProxyHandler() http.Handler {
 			// timings event without blocking delivery to the client.
 			resp.Body = newSSETimingCapture(resp.Body, func(model string, timings map[string]any) {
 				if chat && model != "" {
-					s.captureTimings(model, timings)
+					s.captureTimings(routerTarget, model, timings)
 				}
 				prompt, gen := timingTokens(timings)
 				usage(prompt, gen, false)
@@ -105,7 +105,7 @@ func (s *Server) newProxyHandler() http.Handler {
 		}
 		parsed := json.Unmarshal(body, &result) == nil
 		if chat && parsed && result.Timings != nil && result.Model != "" {
-			go s.captureTimings(result.Model, result.Timings)
+			go s.captureTimings(routerTarget, result.Model, result.Timings)
 		}
 		switch {
 		case !parsed:
@@ -168,7 +168,7 @@ func (s *Server) newProxyHandler() http.Handler {
 				return
 			}
 			if err == nil {
-				x.request("router", body)
+				x.request(routerTarget, body)
 				end, ok := s.loadForProxy(w, r, body)
 				if !ok {
 					return
@@ -181,7 +181,7 @@ func (s *Server) newProxyHandler() http.Handler {
 					body = s.injectSamplingDefaults(body)
 				}
 				body = s.injectSystemPrompt(r.URL.Path, body)
-				x.request("router", body)
+				x.request(routerTarget, body)
 				r.Body = io.NopCloser(bytes.NewReader(body))
 				r.ContentLength = int64(len(body))
 			}
@@ -194,7 +194,7 @@ func (s *Server) newProxyHandler() http.Handler {
 				s.serveUpstreamStream(w, r, u, model, "multipart form: not shown", x, nil)
 				return
 			}
-			x.requestNote("router", model, "multipart form: not shown")
+			x.requestNote(routerTarget, model, "multipart form: not shown")
 			if s.refuseDefaultModelOffChat(w, r.URL.Path, model) {
 				return
 			}

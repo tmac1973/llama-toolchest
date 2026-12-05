@@ -130,6 +130,9 @@ func waitForTiming(t *testing.T, s *Server, model string) {
 	for time.Now().Before(deadline) {
 		for _, sample := range s.bench.Timings(model) {
 			if sample.GenTokPerSec == 200 {
+				if !strings.HasPrefix(sample.Engine, "endpoint:") && !strings.HasPrefix(sample.Engine, "radiance:") {
+					t.Errorf("%s: engine = %q, want the upstream's target", model, sample.Engine)
+				}
 				return
 			}
 		}
