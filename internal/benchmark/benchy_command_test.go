@@ -68,10 +68,10 @@ func TestBuildBenchyArgs(t *testing.T) {
 		"--api-key", "EMPTY",
 		"--model", "qwen3-8b",
 		"--tokenizer", "Qwen/Qwen3-8B",
-		"--pp", "512", "--pp", "2048",
+		"--pp", "512", "2048",
 		"--tg", "128",
 		"--runs", "3",
-		"--concurrency", "1", "--concurrency", "4",
+		"--concurrency", "1", "4",
 		"--format", "json", "--save-result", "/tmp/r.json",
 	}
 	if got := BuildBenchyArgs(full); !slices.Equal(got, want) {

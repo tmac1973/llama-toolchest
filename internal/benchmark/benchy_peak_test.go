@@ -45,7 +45,15 @@ func TestConcurrencyPresetArgs(t *testing.T) {
 		t.Fatalf("preset = %+v", p)
 	}
 	args := strings.Join(BuildBenchyArgs(BenchyConfig{Concurrency: p.Concurrency, PromptSizes: p.PromptTokens, GenSizes: []int{p.GenTokens}}), " ")
-	for _, want := range []string{"--concurrency 1", "--concurrency 4", "--concurrency 8", "--pp 2048", "--tg 128"} {
+	if multi := strings.Join(BuildBenchyArgs(BenchyConfig{PromptSizes: []int{512, 2048}}), " "); !strings.Contains(multi, "--pp 512 2048") {
+		t.Errorf("prompt sizes not one list: %s", multi)
+	}
+	// One flag with every level: llama-benchy keeps only the last of a
+	// repeated flag, which is how the first field test measured only c8.
+	if strings.Count(args, "--concurrency") != 1 {
+		t.Errorf("--concurrency repeated: %s", args)
+	}
+	for _, want := range []string{"--concurrency 1 4 8", "--pp 2048", "--tg 128"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("args lack %q: %s", want, args)
 		}
