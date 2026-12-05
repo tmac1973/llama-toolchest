@@ -29,7 +29,9 @@ The [README](https://github.com/tmac1973/llama-toolchest#installation) lists the
 
 ## First steps { #first-steps }
 
-Open `http://localhost:3000`, then:
+Open `http://localhost:3000`. On a phone, or any window narrower than 960 pixels, that address is a home screen. GPU, VRAM, CPU and RAM sit at the top, and each section is a large button that opens full screen. **Sections** returns to the home screen. A wider window opens Server and keeps the sidebar.
+
+Then:
 
 1. **Build llama.cpp.** On Builds (`/builds`), pick the profile for your hardware (CUDA, ROCm, Vulkan, CPU) and start a build.
 2. **Download a model.** On Download Models (`/models/browse`), *Recommended LLMs* lists models that fit this machine, or *Search GGUFs* finds a GGUF repo where you pick a quant (`Q4_K_M` is a good default).
