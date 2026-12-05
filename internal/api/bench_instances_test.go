@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
@@ -133,4 +134,67 @@ func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
 	}
 	// The job started it, so the job stopped it.
 	waitRadianceState(t, s, "main", process.StateStopped)
+}
+
+// instanceJobServer has Radiance (instance "main" running, chat model
+// "minicpm", image model "inkling") and forks on with instance "f1".
+func instanceJobServer(t *testing.T) *Server {
+	t.Helper()
+	s, _, _ := radianceServer(t)
+	addAndStartRadiance(t, s)
+	s.cfg.ForksEnabled = true
+	s.forks = forks.Load(s.cfg.DataDir)
+	if err := s.forks.AddInstance(forks.Instance{ID: "f1", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: 18080}); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func decodeJob(s *Server, body string) (jobCreateRequest, error) {
+	req, _, err := s.decodeJobRequest(httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(body)))
+	return req, err
+}
+
+func TestJobRequestWithInstanceModels(t *testing.T) {
+	s := instanceJobServer(t)
+
+	// Instance models alone need no build.
+	if _, err := decodeJob(s, `{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"]}`); err != nil {
+		t.Errorf("fork only: %v", err)
+	}
+	// Mixed, with a sampling setting.
+	req, err := decodeJob(s, `{"name":"j","model_ids":["m1","fork:f1","radiance:main/minicpm"],"build_ids":["b1"],"presets":["internal-quick","internal-standard"],"params":{"temperature":["0.7"]}}`)
+	if err != nil {
+		t.Fatalf("mixed: %v", err)
+	}
+	cells := benchmark.ExpandCellsWithStarts(req.ModelIDs, req.Starts, req.BuildIDs, req.Presets, req.Sweeps)
+	if len(cells) != 6 || cells[0].ModelID != "m1" || cells[5].ModelID != "radiance:main/minicpm" {
+		t.Errorf("cells = %+v", cells)
+	}
+	// Router models still need a build.
+	if _, err := decodeJob(s, `{"name":"j","model_ids":["m1","fork:f1"],"presets":["internal-quick"]}`); err == nil || !strings.Contains(err.Error(), "build_ids") {
+		t.Errorf("router model without a build: %v", err)
+	}
+
+	refused := map[string]string{
+		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`:           "Sweeps need llama.cpp router models only",
+		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["perplexity-quick"]}`:                        "Capability benchmarks need",
+		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:               "Remove Context Size",
+		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["internal-quick"],"starts":{"m1":["fast"]}}`: "Saved profiles need",
+		`{"name":"j","model_ids":["fork:nope"],"presets":["internal-quick"]}`:                                                `fork instance "nope" does not exist`,
+		`{"name":"j","model_ids":["radiance:main/other"],"presets":["internal-quick"]}`:                                      `does not serve "other"`,
+		`{"name":"j","model_ids":["radiance:main/inkling"],"presets":["internal-quick"]}`:                                    "image model",
+		`{"name":"j","model_ids":["radiance:gone/minicpm"],"presets":["internal-quick"]}`:                                    `Radiance instance "gone" does not exist`,
+	}
+	for body, want := range refused {
+		if _, err := decodeJob(s, body); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s:\n got %v\nwant %q", body, err, want)
+		}
+	}
+
+	// Forks switched off: the fork model is refused.
+	s.cfg.ForksEnabled = false
+	if _, err := decodeJob(s, `{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"]}`); err == nil || !strings.Contains(err.Error(), "forks are off") {
+		t.Errorf("forks off: %v", err)
+	}
 }

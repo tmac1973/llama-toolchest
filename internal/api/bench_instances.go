@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -305,4 +306,72 @@ func selfURLFor(listen string) string {
 		host = "127.0.0.1"
 	}
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+// splitJobModels separates a job's registry models from its fork and
+// Radiance models.
+func splitJobModels(ids []string) (router, instance []string) {
+	for _, id := range ids {
+		if benchmark.IsInstanceID(id) {
+			instance = append(instance, id)
+		} else {
+			router = append(router, id)
+		}
+	}
+	return router, instance
+}
+
+// validateInstanceTargets checks a job's fork and Radiance models: each
+// exists, and the job asks nothing of them that only the router can do.
+// It runs after resolveSweeps, so the overrides and sweeps are final.
+func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
+	_, instanceIDs := splitJobModels(req.ModelIDs)
+	if len(instanceIDs) == 0 {
+		return nil
+	}
+	for _, id := range instanceIDs {
+		t := benchmark.ParseTarget(id)
+		switch t.Kind {
+		case benchmark.TargetFork:
+			if !s.forksEnabled() {
+				return fmt.Errorf("fork instance %q does not exist: llama.cpp forks are off", t.Instance)
+			}
+			if _, err := s.forks.Instance(t.Instance); err != nil {
+				return fmt.Errorf("fork instance %q does not exist", t.Instance)
+			}
+		case benchmark.TargetRadiance:
+			if !s.radianceEnabled() {
+				return fmt.Errorf("Radiance instance %q does not exist: Radiance is switched off", t.Instance)
+			}
+			inst, err := s.radiance.Instance(t.Instance)
+			if err != nil {
+				return fmt.Errorf("Radiance instance %q does not exist", t.Instance)
+			}
+			if _, ok := radianceEntry(inst, t.Model); !ok {
+				return fmt.Errorf("Radiance instance %q does not serve %q", t.Instance, t.Model)
+			}
+			// A stopped instance cannot say; its cell fails instead.
+			if s.radianceImageModel(inst, t.Model) {
+				return fmt.Errorf("%s is an image model; benchmarks measure chat models", t.Model)
+			}
+		}
+	}
+	const remove = "Remove the fork and Radiance models, or "
+	if len(req.Sweeps) > 0 {
+		return errors.New("Sweeps need llama.cpp router models only. " + remove + "the sweep.")
+	}
+	for _, p := range req.Presets {
+		if benchmark.GetPreset(p).EffectiveSource() == benchmark.PresetSourceCapability {
+			return errors.New("Capability benchmarks need llama.cpp router models only. " + remove + "the capability preset.")
+		}
+	}
+	if names := req.Overrides.ServerSettingLabels(); len(names) > 0 {
+		return fmt.Errorf("Fork and Radiance models take sampling settings only. Remove %s, or the fork and Radiance models.", strings.Join(names, ", "))
+	}
+	for _, names := range req.Starts {
+		if slices.ContainsFunc(names, func(n string) bool { return n != "" }) {
+			return errors.New("Saved profiles need llama.cpp router models only. " + remove + "the saved profiles.")
+		}
+	}
+	return nil
 }

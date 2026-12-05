@@ -295,8 +295,14 @@ func validateJobRequest(req jobCreateRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
 		return errors.New("name is required")
 	}
-	if len(req.ModelIDs) == 0 || len(req.BuildIDs) == 0 || len(req.Presets) == 0 {
-		return errors.New("model_ids, build_ids, and presets are all required")
+	routerIDs, instanceIDs := splitJobModels(req.ModelIDs)
+	if len(req.ModelIDs) == 0 || len(req.Presets) == 0 {
+		return errors.New("model_ids and presets are both required")
+	}
+	// Fork and Radiance models run on their instance's own build, so a
+	// job of only those needs none.
+	if len(routerIDs) > 0 && len(req.BuildIDs) == 0 {
+		return errors.New("build_ids is required for llama.cpp router models")
 	}
 	if err := benchmark.ValidateSweeps(req.Sweeps); err != nil {
 		return err
@@ -324,7 +330,9 @@ func validateJobRequest(req jobCreateRequest) error {
 			}
 			mult *= len(sw.Values)
 		}
-		cells += startCount(req) * len(req.BuildIDs) * mult
+		routerReq := req
+		routerReq.ModelIDs = routerIDs
+		cells += startCount(routerReq)*len(req.BuildIDs)*mult + len(instanceIDs)
 	}
 	if cells > maxJobCells {
 		return fmt.Errorf("this matrix expands to %d cells, above the %d limit — narrow a sweep or split the job", cells, maxJobCells)
@@ -452,6 +460,9 @@ func (s *Server) validateBatchMatrix(modelIDs []string, overrides *benchmark.Con
 	// Then against each model's saved values, which fill in whichever
 	// side the job left alone.
 	for _, id := range modelIDs {
+		if benchmark.IsInstanceID(id) {
+			continue // fork and Radiance models take no batch settings
+		}
 		saved, err := s.registry.GetConfig(id)
 		if err != nil {
 			continue // a missing model fails later with a clearer error
@@ -623,6 +634,9 @@ func (s *Server) decodeJobRequest(r *http.Request) (jobCreateRequest, []benchmar
 		return req, nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 	if err := resolveSweeps(&req); err != nil {
+		return req, nil, err
+	}
+	if err := s.validateInstanceTargets(req); err != nil {
 		return req, nil, err
 	}
 	if err := validateJobRequest(req); err != nil {

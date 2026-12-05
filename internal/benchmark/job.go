@@ -1,7 +1,9 @@
 package benchmark
 
 import (
+	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -154,6 +156,43 @@ type BaseProfile struct {
 // nil.
 func (o *ConfigOverrides) IsEmpty() bool {
 	return overrideKey(o) == ""
+}
+
+// samplingOverrideNames are the override fields sent with each request
+// rather than loaded into the server: the only ones a fork or Radiance
+// model takes.
+var samplingOverrideNames = map[string]bool{
+	"temperature": true, "top_p": true, "top_k": true, "min_p": true, "repeat_penalty": true,
+}
+
+// ServerSettingLabels lists, sorted by label, the set fields that are
+// server settings (everything but sampling), by their form label. A job
+// with a fork or Radiance model may set none of them.
+func (o *ConfigOverrides) ServerSettingLabels() []string {
+	if o == nil {
+		return nil
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return nil
+	}
+	var set map[string]json.RawMessage
+	if json.Unmarshal(raw, &set) != nil {
+		return nil
+	}
+	var out []string
+	for name := range set {
+		if samplingOverrideNames[name] {
+			continue
+		}
+		label := name
+		if f, ok := LookupSweepField(name); ok && f.Label != "" {
+			label = f.Label
+		}
+		out = append(out, label)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ConfigOverrides applies on top of each model's saved ModelConfig for
