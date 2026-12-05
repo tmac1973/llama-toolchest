@@ -30,19 +30,47 @@ func findFork(id string) (forks.Fork, bool) {
 	return forks.Fork{}, false
 }
 
+// forkName is a fork's name for people, or its ID when this toolchest
+// does not know it.
+func forkName(id string) string {
+	if f, ok := findFork(id); ok {
+		return f.Name
+	}
+	return id
+}
+
+// instanceFork returns a fork instance and the fork it runs. ok is false
+// when forks are not loaded, the instance does not exist, or its fork is
+// not known.
+func (s *Server) instanceFork(instID string) (forks.Instance, forks.Fork, bool) {
+	if s.forks == nil {
+		return forks.Instance{}, forks.Fork{}, false
+	}
+	inst, err := s.forks.Instance(instID)
+	if err != nil {
+		return forks.Instance{}, forks.Fork{}, false
+	}
+	f, ok := findFork(inst.ForkID)
+	return inst, f, ok
+}
+
+// completeForkSets counts the fork's model sets that are fully
+// downloaded.
+func (s *Server) completeForkSets(f forks.Fork) int {
+	n := 0
+	for _, set := range f.Sets {
+		if ms, err := s.forks.ModelSet(f.ID, set.ID); err == nil && ms.Complete {
+			n++
+		}
+	}
+	return n
+}
+
 // forkStore returns the fork store, or writes the response and returns
 // nil: 404 while forks are off, 500 when forks.json could not be read at
 // startup.
 func (s *Server) forkStore(w http.ResponseWriter) *forks.Store {
-	if !s.forksOn() {
-		featureOff(w, "Forks")
-		return nil
-	}
-	if s.forks == nil {
-		http.Error(w, "fork store not loaded", http.StatusInternalServerError)
-		return nil
-	}
-	return s.forks
+	return featureStore(w, s.forksOn(), s.forks, "Forks", "fork")
 }
 
 // forkModelsDir is where the forks' model sets are downloaded: a folder
@@ -145,10 +173,7 @@ type forkModelsData struct {
 }
 
 func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
-	data := forkModelsData{FreeGB: -1}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 {
-		data.FreeGB = float64(avail) / 1e9
-	}
+	data := forkModelsData{FreeGB: s.freeDownloadGB()}
 	instances := map[string]int{}
 	for _, inst := range store.Instances() {
 		instances[inst.ForkID+"/"+inst.SetID]++
@@ -177,26 +202,17 @@ func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpe
 		// A running download's count includes the files it found
 		// already in place, so it replaces the group's count from disk
 		// when it is larger rather than adding to it.
-		for _, id := range s.forkDownloads.get(forkDownloadKey(f.ID, set.ID, g.First)) {
-			st, ok := s.downloader.Status(id)
-			if !ok {
-				continue
-			}
-			switch st.Status {
-			case "downloading":
-				row.Downloading = true
-				onDisk = max(onDisk, st.BytesDownloaded)
-			case "failed":
-				row.FailedError = st.Error
-			}
+		dl := s.downloadState(s.forkDownloads.get(forkDownloadKey(f.ID, set.ID, g.First)))
+		if dl.Running {
+			row.Downloading = true
+			onDisk = max(onDisk, dl.Bytes)
+		}
+		if dl.FailedError != "" {
+			row.FailedError = dl.FailedError
 		}
 		done += min(onDisk, g.Bytes)
 	}
-	row.SizeGB = float64(total) / 1e9
-	row.DoneGB = float64(done) / 1e9
-	if total > 0 {
-		row.Percent = int(done * 100 / total)
-	}
+	row.DoneGB, row.SizeGB, row.Percent = setProgress(done, total)
 	if ms, err := store.ModelSet(f.ID, set.ID); err == nil {
 		row.Complete = ms.Complete
 		row.Started = !ms.Complete && !row.Downloading
@@ -371,11 +387,7 @@ func (s *Server) handleForkModelDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, g := range forkFileGroups(spec) {
 		key := forkDownloadKey(f.ID, spec.ID, g.First)
-		for _, id := range s.forkDownloads.get(key) {
-			if st, ok := s.downloader.Status(id); ok && st.Status == "downloading" {
-				s.downloader.Cancel(id)
-			}
-		}
+		s.cancelRunning(s.forkDownloads.get(key))
 		s.forkDownloads.drop(key)
 	}
 

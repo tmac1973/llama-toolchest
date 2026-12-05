@@ -293,7 +293,7 @@ func (s *Server) renderLoadedModelsJSON(w http.ResponseWriter) {
 	// Fork instances run beside the router, often while it is stopped,
 	// and /v1/chat/completions serves them, so they are listed too.
 	// Running is true while the router or any fork instance runs.
-	if s.forksOn() && s.forks != nil {
+	if s.forksEnabled() {
 		for _, inst := range s.forks.Instances() {
 			if status, caps, ok := s.forkLoadedModel(inst); ok {
 				out.Models = append(out.Models, loadedModel{ID: inst.ID, Status: status, PublicName: inst.ID, Capabilities: caps})

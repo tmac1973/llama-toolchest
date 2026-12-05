@@ -232,7 +232,7 @@ func (e *jobEnv) ClaimInstanceGPUs(ctx context.Context, gpus []int, who, owner s
 // them for owner until ReleaseGPUs. A no-op with generation off.
 func (e *jobEnv) holdGPUs(ctx context.Context, gpus []int, who, owner string) (func(), error) {
 	s := e.s
-	if !s.generationOn() || s.gen == nil || s.genQueue == nil || len(gpus) == 0 {
+	if !s.genEnabled() || s.genQueue == nil || len(gpus) == 0 {
 		return func() {}, nil
 	}
 	if who == "" {
@@ -365,14 +365,9 @@ func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
 	case benchmark.TargetFork:
 		engine = "fork · " + t.Instance
 		model = t.Instance
-		if s.forks == nil {
-			return model, engine
-		}
-		if inst, err := s.forks.Instance(t.Instance); err == nil {
-			if f, ok := findFork(inst.ForkID); ok {
-				name, _ := s.forkInstanceModel(f, inst)
-				return name + " · " + inst.ID, f.Name + " · " + inst.ID
-			}
+		if inst, f, ok := s.instanceFork(t.Instance); ok {
+			name, _ := s.forkInstanceModel(f, inst)
+			return name + " · " + inst.ID, f.Name + " · " + inst.ID
 		}
 		return model, engine
 	case benchmark.TargetRadiance:

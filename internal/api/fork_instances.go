@@ -472,7 +472,7 @@ func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string, skipIdleLL
 			}
 		}
 	}
-	if s.generationOn() && s.gen != nil && s.genMgr != nil {
+	if s.genEnabled() && s.genMgr != nil {
 		// A stopped instance holds its GPU only when its reservation
 		// counts while stopped: always with auto-evict off, and with it on
 		// only when the instance is locked (kept running). With auto-evict

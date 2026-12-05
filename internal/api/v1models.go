@@ -118,12 +118,12 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 // only chat should skip kinds other than "text". Empty while generation
 // backends are off.
 func (s *Server) genV1Models() []map[string]any {
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		return nil
 	}
 	var out []map[string]any
 	for _, inst := range s.gen.Instances() {
-		if !inst.Enabled || inst.ReservedMiB == 0 {
+		if !genServed(inst) {
 			continue
 		}
 		if obj := s.genV1Model(inst); obj != nil {
@@ -274,8 +274,8 @@ func (s *Server) handleV1Model(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if m == nil && s.generationOn() && s.gen != nil {
-		if inst, err := s.gen.Instance(id); err == nil && inst.Enabled && inst.ReservedMiB > 0 {
+	if m == nil && s.genEnabled() {
+		if inst, err := s.gen.Instance(id); err == nil && genServed(inst) {
 			if obj := s.genV1Model(inst); obj != nil {
 				respondJSON(w, obj)
 				return

@@ -617,11 +617,7 @@ func (s *Server) handleRadianceModelDelete(w http.ResponseWriter, r *http.Reques
 		if key != rel && !strings.HasPrefix(key, rel+"/") && !strings.HasPrefix(rel, key+"/") {
 			continue
 		}
-		for _, id := range dl.IDs {
-			if st, ok := s.downloader.Status(id); ok && st.Status == "downloading" {
-				s.downloader.Cancel(id)
-			}
-		}
+		s.cancelRunning(dl.IDs)
 		s.radianceDLs.drop(key)
 	}
 	root := s.radModelsDir()

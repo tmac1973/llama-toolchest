@@ -59,7 +59,7 @@ func (s *Server) genVRAM(exclude string, activeOnly bool) map[int]*genVRAM {
 	out := map[int]*genVRAM{}
 	s.forkVRAM(out, exclude)
 	s.radianceVRAM(out, exclude)
-	if !s.generationOn() || s.gen == nil || s.genMgr == nil {
+	if !s.genEnabled() || s.genMgr == nil {
 		return out
 	}
 	for _, inst := range s.gen.Instances() {
@@ -371,7 +371,7 @@ func (c *procVRAMCache) read(pid int) (int, bool) {
 // entries already on the map, so every entry has a color of its own; the
 // map draws them striped to set them apart from LLMs.
 func (s *Server) genReservationAllocations(firstColor int) []models.GPUAllocation {
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		return nil
 	}
 	var out []models.GPUAllocation
@@ -408,7 +408,7 @@ type genBannerGPU struct {
 // genBannerGPUs lists the GPUs where an image or music job is running
 // while the router has an LLM loaded there, so chat on them is slowed.
 func (s *Server) genBannerGPUs() []genBannerGPU {
-	if !s.generationOn() || s.gen == nil || s.genQueue == nil {
+	if !s.genEnabled() || s.genQueue == nil {
 		return nil
 	}
 	hw := s.idleHardware()

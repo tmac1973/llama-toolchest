@@ -359,7 +359,7 @@ func (e *jobEnv) ApplyEphemeralConfig(ctx context.Context, modelID string, cfg b
 // do not fit are refused.
 func (e *jobEnv) ClaimGPUs(ctx context.Context, modelID string, cfg benchmark.ConfigSnapshot, base *models.ModelConfig, who, owner string, makeRoom bool) (func(), error) {
 	s := e.s
-	if !s.generationOn() || s.gen == nil || s.genQueue == nil {
+	if !s.genEnabled() || s.genQueue == nil {
 		return func() {}, nil
 	}
 	m, err := s.registry.Get(modelID)

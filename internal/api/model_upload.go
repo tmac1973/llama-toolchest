@@ -2,12 +2,10 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 
-	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelupload"
 )
 
@@ -86,9 +84,12 @@ func (s *Server) handleUploadPlan(w http.ResponseWriter, r *http.Request) {
 	if s.downloader != nil {
 		resp.Available = s.downloader.AvailableForDownload()
 	}
-	if resp.Available >= 0 && plan.ToSend > resp.Available {
-		resp.Error = fmt.Sprintf("not enough free disk space: the upload needs %.1f GiB and %.1f GiB is free",
-			models.BytesToGiB(plan.ToSend), models.BytesToGiB(resp.Available))
+	// The dialog reads Error from a 200 answer, so the plan's file list
+	// still shows when the upload does not fit.
+	if s.downloader != nil {
+		if err := s.checkSpace(plan.ToSend, "upload"); err != nil {
+			resp.Error = err.Error()
+		}
 	}
 	respondJSON(w, resp)
 }

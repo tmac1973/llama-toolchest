@@ -880,3 +880,10 @@ func (s *Server) autoStartGenInstances(afterRouter bool) {
 	}
 	s.autoStartInstances("generation", afterRouter, ids, s.startGenInstance)
 }
+
+// genServed reports whether clients can call a generation instance: it
+// is enabled and has a measured reservation. A stopped one starts on its
+// first request.
+func genServed(inst generation.Instance) bool {
+	return inst.Enabled && inst.ReservedMiB > 0
+}
