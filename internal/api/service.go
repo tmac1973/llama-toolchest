@@ -793,6 +793,9 @@ type modelConfigPanelData struct {
 	GPUOptions        []models.GPUOption
 	GPUAssignWarning  string
 	RerankHeadWarning string // see models.Model.RerankHeadMissing
+	// VRAMOverWarning says the settings plan more memory on a GPU than it
+	// has for models (vramOverWarning).
+	VRAMOverWarning string
 	NumGPUs           int
 	// EffectiveSplit is the split balanced by each card's room that the
 	// launch flags carry (models.BalancedSplit). The saved GPU assignment
@@ -1062,6 +1065,7 @@ func (s *Server) configPanelData(id string) (modelConfigPanelData, error) {
 			data.EffortLevels = append(data.EffortLevels, cfg.ReasoningEffort)
 		}
 		data.EffectiveSplit = models.BalancedSplit(model, cfg, s.activeTarget().Room().For(model, cfg))
+		data.VRAMOverWarning = vramOverWarning(models.OverBudgetCards(model, cfg, s.activeTarget().Room()), cfg)
 		data.SharedMemory = s.sharedMemory()
 		if gib := models.VRAMBreakdownForConfigOn(model, cfg, models.DeviceCountForConfig(cfg, numGPUs)).CPURAM; gib >= 0.05 && data.SharedMemory {
 			data.CPURAMLabel = fmt.Sprintf("The CPU runs about %.1f GiB of the model's weights with these settings.", gib)

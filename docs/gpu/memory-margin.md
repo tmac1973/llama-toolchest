@@ -37,6 +37,7 @@ This bar shows what toolchest counts on one GPU when it plans a load:
 
 - Autoconfigure, when it plans a model.
 - The fit labels on Download Models.
+- The warning in a model's Configure panel, when its settings plan more on a GPU than the card has left after the margin.
 - Measure, for generation backends.
 - The start check of a generation backend.
 - Eviction by llama-toolchest, when it decides what must unload.
@@ -62,6 +63,8 @@ A loaded model keeps its settings. Run Autoconfigure again to plan the model for
 ## If a load fails out of memory { #oom }
 
 Raise the margin of that GPU by 0.5 to 1 GiB, or give the model a smaller context.
+
+A model can also load and then fail on its first request. llama.cpp sizes some of its working memory again when the first request arrives, and on ROCm the last few hundred MiB that a card reports free cannot always be allocated. Qwen4-35B-A3B with an f16 cache at 160K loaded on a 32 GB R9700 with 0.4 GiB free, then failed on the first chat. Chat clients then get the error "The model ran out of GPU memory on this request" with what to change, in place of llama.cpp's own "failed to allocate compute pp buffers". Before you load, the Configure panel warns about settings like these: it shows a warning when the plan for a GPU is more than the card has after the margin. Toolchest still loads the model, because the plan is an estimate.
 
 ## Related { #related }
 

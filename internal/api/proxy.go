@@ -59,6 +59,7 @@ func (s *Server) newProxyHandler() http.Handler {
 			if usage != nil {
 				usage(0, 0, true)
 			}
+			explainOutOfMemory(resp)
 			return nil
 		}
 		path := resp.Request.URL.Path
