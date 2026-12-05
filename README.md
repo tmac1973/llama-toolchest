@@ -312,7 +312,7 @@ The biggest prompt gains are on long prompts (24K tokens). Memory use was within
 
 ## llama.cpp forks (experimental)
 
-Some llama.cpp forks are much faster than upstream for particular models. Llama Toolchest can build a short, curated list of them and run each as a **fork instance**: its own `llama-server`, serving one of the model sets the fork was made for, on one whole GPU (or two, for forks that can split a model), next to the normal router and any generation backends. The list lives in the source (`internal/forks`). The forks move too fast to pin, so each one builds from its latest commit; the model files are pinned to a revision of their Hugging Face repo.
+Some llama.cpp forks are much faster than upstream for particular models. Llama Toolchest can build a short, curated list of them and run each as a **fork instance**: its own `llama-server`, serving one of the model sets the fork was made for, on one whole GPU (or two, for forks that can split a model), next to the normal router and any generation backends. The list lives in the source (`internal/forks`). The forks move too fast to pin, so each one builds its newest code (Avalon its latest commit, llamAmpere its newest release); the model files are pinned to a revision of their Hugging Face repo.
 
 There are two forks right now.
 
@@ -323,7 +323,7 @@ There are two forks right now.
 To use it:
 
 1. Turn on **llama.cpp forks (experimental)** in Settings. With eviction set to llama.cpp, toolchest then decides what to unload instead of the router, as it does with generation backends.
-2. On **Builds**, pick the fork's project and build it for your GPU (Avalon: ROCm or CUDA; llamAmpere: CUDA). It builds the fork's latest commit; build again later to pick up new fixes.
+2. On **Builds**, pick the fork's project and build it for your GPU (Avalon: ROCm or CUDA; llamAmpere: CUDA). It builds Avalon's latest commit, or llamAmpere's newest release (you can also pick an older release); build again later to pick up new fixes.
 3. On **Models**, under *Fork model sets*, download a model set. Downloads resume after a restart.
 4. On **Server**, under *llama.cpp forks*, add an instance: pick the fork, the model (one of its sets, or for llamAmpere a downloaded chat model), the GPU, and optionally extra arguments or environment variables. For sets with card presets, the dialog suggests the one that fits your GPU. It also warns if the machine looks too small; you can still start it.
 5. Start it, then send requests to the normal API address with the instance name as `model`.

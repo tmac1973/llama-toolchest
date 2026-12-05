@@ -25,6 +25,11 @@ type Fork struct {
 	Repo string
 	// Backends lists the build profile backends the fork supports.
 	Backends []string
+	// ReleaseTags makes "latest" build the fork's newest vX.Y.Z release
+	// tag instead of its default branch, and lists those tags in the ref
+	// picker. llamAmpere cuts releases on release branches that its
+	// default branch does not have.
+	ReleaseTags bool
 	// MaxGPUs is how many GPUs one instance can use; 0 means 1. The fork
 	// itself decides how to use them: it sees only the instance's GPUs.
 	MaxGPUs int

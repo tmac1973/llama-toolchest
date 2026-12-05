@@ -159,7 +159,7 @@ func projects() []Project {
 // forkProject is a curated fork's project: built like llama.cpp, from the
 // fork's repo. It builds only "latest", the fork's default branch.
 func forkProject(llama Project, f forks.Fork) Project {
-	return Project{
+	p := Project{
 		ID:              f.ID,
 		Kind:            ForkKind,
 		Repo:            f.Repo,
@@ -175,6 +175,30 @@ func forkProject(llama Project, f forks.Fork) Project {
 		latestRef:       defaultBranchRef,
 		listRefs:        func(context.Context, string) ([]string, error) { return nil, nil },
 	}
+	if f.ReleaseTags {
+		p.latestRef = forkLatestRelease
+		p.listRefs = forkListReleases
+		p.LatestNotesURL = f.Repo + "/releases"
+	}
+	return p
+}
+
+// forkLatestRelease is "latest" for a fork that releases under vX.Y.Z
+// tags: the newest tag, or the default branch while there is none.
+func forkLatestRelease(ctx context.Context, srcDir string) (string, error) {
+	tags, err := listTags(ctx, srcDir, "v")
+	if err != nil {
+		return "", err
+	}
+	if len(tags) > 0 {
+		return tags[0], nil
+	}
+	return defaultBranchRef(ctx, srcDir)
+}
+
+// forkListReleases lists a fork's vX.Y.Z release tags, newest first.
+func forkListReleases(ctx context.Context, srcDir string) ([]string, error) {
+	return listTags(ctx, srcDir, "v")
 }
 
 // ninjaTargets lists the ninja targets a build runs; nil builds them all.

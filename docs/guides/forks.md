@@ -8,7 +8,7 @@ Some forks of llama.cpp are much faster for one model. llama-toolchest can build
 Forks need ROCm or CUDA, so they are not offered on a Mac.
 
 1. **Turn on** *llama.cpp forks (experimental)* in Settings (`/settings`). With eviction set to llama.cpp, toolchest then decides what to unload (see [Eviction](../gpu/eviction.md#modes)).
-2. **Build** the fork on Builds (`/builds`). It builds the newest commit of the fork. The fork changes fast, so toolchest does not pin one commit. Build again to get the newest fixes.
+2. **Build** the fork on Builds (`/builds`). It builds the newest code of the fork: Avalon's newest commit, and llamAmpere's newest release. llamAmpere makes its releases on separate branches, so its main branch is older than its releases. You can also pick an older llamAmpere release. The forks change fast, so toolchest does not pin one version. Build again to get the newest fixes.
 3. **Download a model set** on Models (`/models`), under *Fork model sets*. Each set has its own row. Avalon has one set, of about 90 GiB. llamAmpere has four, from 11 to 19 GB.
 4. **Add an instance** on Server (`/server`), under *llama.cpp forks*. Choose the fork, the *Model* (one of the fork's model sets), the GPU, and a *Second GPU* if you want the fork to use two. The dialog warns when the machine has too little RAM, no AVX2, or another GPU type. You can still start it.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.

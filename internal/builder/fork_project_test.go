@@ -1,6 +1,9 @@
 package builder
 
 import (
+	"context"
+	"os"
+	"os/exec"
 	"slices"
 	"testing"
 
@@ -26,8 +29,8 @@ func TestForkProjects(t *testing.T) {
 				t.Errorf("%s SupportsBackend(%s) disagrees with the fork entry", f.ID, b)
 			}
 		}
-		refs, err := p.listRefs(t.Context(), "")
-		if err != nil || len(refs) != 0 {
+		// A fork with release tags lists them (TestForkReleaseTags).
+		if refs, err := p.listRefs(t.Context(), ""); !f.ReleaseTags && (err != nil || len(refs) != 0) {
 			t.Errorf("%s refs = %v, %v; want none (latest only)", f.ID, refs, err)
 		}
 		// A fork takes llama.cpp's options, LLAMA_* included.
@@ -63,5 +66,45 @@ func TestBuildIDRefShortensFullSHA(t *testing.T) {
 	}
 	if got := buildIDRef("origin/main", sha); got != "main-ad2c6e7" {
 		t.Errorf("buildIDRef(origin/main) = %q", got)
+	}
+}
+
+// llamAmpere releases on branches its main does not have, so "latest"
+// is its newest vX.Y.Z tag; Avalon has no tags and keeps its branch.
+func TestForkReleaseTags(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	amp, _ := FindProject("llamampere")
+	avalon, _ := FindProject("avalon")
+	if amp.LatestNotesURL != "https://github.com/JakeATX/llamAmpere/releases" {
+		t.Errorf("llamampere notes URL = %q", amp.LatestNotesURL)
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
+	ctx := context.Background()
+	if ref, err := amp.latestRef(ctx, dir); err != nil || ref != "origin/master" {
+		t.Errorf("no tags: latest = %q, %v; want the default branch", ref, err)
+	}
+	for _, tag := range []string{"v0.8.0.4", "v0.8.0.10", "v0.8.0.5", "rc-v0.9"} {
+		git("tag", tag)
+	}
+	if ref, err := amp.latestRef(ctx, dir); err != nil || ref != "v0.8.0.10" {
+		t.Errorf("latest = %q, %v; want v0.8.0.10", ref, err)
+	}
+	if refs, _ := amp.listRefs(ctx, dir); !slices.Equal(refs, []string{"v0.8.0.10", "v0.8.0.5", "v0.8.0.4"}) {
+		t.Errorf("refs = %v", refs)
+	}
+	if ref, _ := avalon.latestRef(ctx, dir); ref != "origin/master" {
+		t.Errorf("avalon latest = %q, want its default branch", ref)
 	}
 }

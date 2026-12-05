@@ -137,7 +137,8 @@ func llamampere() Fork {
 		Repo:     "https://github.com/JakeATX/llamAmpere",
 		Backends: []string{"cuda"},
 		// Its tensor split runs Qwen3.8 27B on two cards.
-		MaxGPUs: 2,
+		ReleaseTags: true,
+		MaxGPUs:     2,
 		// Revisions and sizes from the Hugging Face API on 2026-12-04.
 		// The LSA map of the Qwen sets has no flag: llamAmpere reads it
 		// from the model's folder.
