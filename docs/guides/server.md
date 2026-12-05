@@ -9,11 +9,26 @@ State, the build to run (*Auto* picks the newest), the eviction mode in effect w
 !!! note "Since v2.51.0"
     Embedding and reranking models show in their own sections.
 
-Every enabled chat model, with a load icon and a copy icon for its public name. Embedding and reranking models follow in their own sections. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher in Settings (`/settings`). The use that a card reports is a few hundred MiB higher, for driver overhead.
+Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding and reranking models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
+
+- **Generation**: each enabled and measured instance, with its kind (image, video, music, upscale). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
+- **Radiance**: the models of each running instance, with the state Radiance reports. Radiance loads and parks its models itself.
+- **A fork** (for example Avalon): each running fork instance. A stopped fork instance does not answer, so it is not listed.
+- **Endpoints**: the model names routed to each endpoint that answers.
+
+Only llama.cpp models have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher in Settings (`/settings`). The use that a card reports is a few hundred MiB higher, for driver overhead.
+
+## Engines { #engines }
+
+One row per engine, with a status dot, its state and how many model names clients can call on it now:
+
+- **llama.cpp** is always there: running (with its uptime), starting, stopped or failed.
+- **Generation**, **Radiance**, each **fork** in use and **Endpoints** show when they are on. A fork is in use when it has an instance or a downloaded model set. Endpoints show when at least one endpoint is set up.
+- The dot is green when every instance runs, amber when some do, grey when none do, and red when llama.cpp failed or no endpoint answers. An endpoint that has not been asked yet counts as not running.
 
 ## API Endpoint and Agent Configs { #api-endpoint-and-agent-configs }
 
-The base URL for clients. *Agent Configs* gives config files for opencode, Kilo Code, pi, Goose and Crush, and shows where each file goes. The files are a snapshot: download them again after you change the served models or their context size. With an API key set, the files read it from `LLAMA_TOOLCHEST_API_KEY`.
+The base URL for clients, for every engine: the model name in a request picks the engine. The foot of the card counts the builds and models, with links to the Builds, Models and Download Models pages. *Agent Configs* gives config files for opencode, Kilo Code, pi, Goose and Crush, and shows where each file goes. The files are a snapshot: download them again after you change the served models or their context size. With an API key set, the files read it from `LLAMA_TOOLCHEST_API_KEY`.
 
 ## Live Performance { #live-performance }
 

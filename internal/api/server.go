@@ -1640,9 +1640,13 @@ type dashboardCardsData struct {
 	// Available is every chat model the running router serves; empty
 	// when the router is stopped or serves none. Embedding and Reranking
 	// are the same for those kinds, shown in their own sections.
-	Available  []availableModelRow
-	Embedding  []availableModelRow
-	Reranking  []availableModelRow
+	Available []availableModelRow
+	Embedding []availableModelRow
+	Reranking []availableModelRow
+	// Groups are the other engines' models, one group per engine.
+	Groups []availableModelGroup
+	// Engines is the Engines card: one row per engine.
+	Engines    []engineTab
 	BuildCount int
 	ModelCount int
 	APIURL     string
@@ -1654,8 +1658,14 @@ type availableModelRow struct {
 	ID         string
 	PublicName string
 	Tooltip    string
-	// State is "loaded", "loading" or "" (idle: offers the load button).
+	// State is "loaded", "loading" or "" (idle: offers the load button
+	// unless NoLoad).
 	State string
+	// Kind is shown after the name when set ("image", "music", …).
+	Kind string
+	// NoLoad leaves out the load button: the engine loads the model
+	// itself (another engine than llama.cpp).
+	NoLoad bool
 }
 
 // copyButtonData feeds the copy_button template: the button's tooltip
@@ -1668,6 +1678,15 @@ type copyButtonData struct {
 // CopyButton is the row's button that copies the model's public name.
 func (r availableModelRow) CopyButton() copyButtonData {
 	return copyButtonData{Title: "Copy model name", Copy: r.PublicName}
+}
+
+// ServedCount is how many model names the card lists, all engines.
+func (d dashboardCardsData) ServedCount() int {
+	n := len(d.Available) + len(d.Embedding) + len(d.Reranking)
+	for _, g := range d.Groups {
+		n += len(g.Rows)
+	}
+	return n
 }
 
 // APICopyButton is the button that copies the API endpoint URL.
@@ -1696,6 +1715,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	data.Available = s.availableModelRows(models.KindChat)
 	data.Embedding = s.availableModelRows(models.KindEmbedding)
 	data.Reranking = s.availableModelRows(models.KindRerank)
+	data.Groups = s.otherModelGroups(r.Context())
+	data.Engines = s.engineTabs()
 
 	respondHTML(w)
 	s.renderPartial(w, "dashboard_cards", data)

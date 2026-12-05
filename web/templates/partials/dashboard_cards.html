@@ -6,9 +6,15 @@
      deliberate. */}}
 {{define "dashboard_cards"}}
 <article>
-    <header>Available Models</header>
+    <header style="display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem;">
+        <span>Available Models</span>
+        {{- with .ServedCount}}<small style="color:var(--pico-muted-color);font-size:0.7rem;" title="Model names clients can call now, all engines">{{.}} served</small>{{end}}
+    </header>
     <div class="available-models-scroll">
-        {{- if or .Available .Embedding .Reranking -}}
+        {{- if .ServedCount -}}
+        {{- if and .Groups (or .Available .Embedding .Reranking) -}}
+        <div class="available-models-engine">llama.cpp</div>
+        {{- end -}}
         {{- range .Available}}{{template "available_model_row" .}}{{end -}}
         {{- with .Embedding -}}
         <div class="available-models-kind" title="Models that turn text into vectors, at /v1/embeddings.">Embedding</div>
@@ -18,16 +24,26 @@
         <div class="available-models-kind" title="Models that score how well each document answers a query, at /v1/rerank.">Reranking</div>
         {{- range .}}{{template "available_model_row" .}}{{end -}}
         {{- end -}}
+        {{- range .Groups -}}
+        <div class="available-models-engine" data-engine="{{.TabID}}">{{.Label}}</div>
+        {{- range .Rows}}{{template "available_model_row" .}}{{end -}}
+        {{- end -}}
         {{- else -}}
         <p>None</p>
         {{- end -}}
     </div>
 </article>
 <article>
-    <header>Inventory</header>
-    <p><strong>{{.BuildCount}}</strong> builds · <strong>{{.ModelCount}}</strong> models</p>
-    <p><a href="/builds">Builds →</a> · <a href="/models">Models →</a></p>
-    <p><a href="/models/browse">Get New Models →</a></p>
+    <header title="Each engine toolchest runs, and its state now">Engines</header>
+    <div class="engine-rows">
+        {{- range .Engines}}
+        <div class="engine-row" data-engine="{{.ID}}">
+            <span class="engine-dot {{.State}}" title="{{.State}}"></span>
+            <span class="engine-row-text"><strong>{{.Label}}</strong><br><small>{{.Summary}}</small></span>
+            <small class="engine-row-models">{{.ModelsText}}</small>
+        </div>
+        {{- end}}
+    </div>
 </article>
 <article>
     <header>API Endpoint</header>
@@ -35,10 +51,12 @@
         <pre style="user-select: all; cursor: pointer; margin:0; flex:1; overflow-x:auto;">{{.APIURL}}</pre>
         {{template "copy_button" .APICopyButton}}
     </div>
+    <p><small style="color:var(--pico-muted-color);">One address for every engine. The model name picks the engine.</small></p>
     {{with .ChatURL}}<p><a href="{{.}}" target="_blank">Open Chat UI →</a></p>{{end}}
     <p><a href="/docs/api" target="_blank" rel="noopener" title="All routes, fields and errors of this API, with a form for test requests.">API Reference →</a></p>
     <p><a href="#" onclick="openAgentConfigs(); return false;" title="Config files for opencode, Kilo Code, pi, Goose and Crush, with the models served now.">Agent Configs →</a></p>
     <p><a href="/settings">Settings →</a></p>
+    <p class="api-inventory"><strong>{{.BuildCount}}</strong> builds · <strong>{{.ModelCount}}</strong> models · <a href="/builds">Builds →</a> · <a href="/models">Models →</a> · <a href="/models/browse">Get New Models →</a></p>
 </article>
 {{end}}
 
@@ -46,12 +64,13 @@
      Data: availableModelRow (server.go). */}}
 {{define "available_model_row" -}}
 <div class="available-model-row" title="{{.Tooltip}}">
-    {{- if .State -}}
+    {{- if or .State .NoLoad -}}
     <span class="action-icon-placeholder">&nbsp;</span>
     {{- else -}}
     <button type="button" class="action-icon" title="Load into VRAM" hx-put="/api/models/{{.ID}}/activate" hx-swap="none" data-error-label="Load failed" hx-on::after-request="htmx.trigger('#dashboard-cards', 'load')">{{template "icon_play"}}</button>
     {{- end -}}
     {{template "copy_button" .CopyButton}}<code>{{.PublicName}}</code>
+    {{- with .Kind}} <small class="available-model-kind">{{.}}</small>{{end -}}
     {{- if .State}} <mark style="padding:0 0.3rem;font-size:0.65rem;">{{.State}}</mark>{{end -}}
 </div>
 {{- end}}
