@@ -76,6 +76,13 @@ type BenchmarkRun struct {
 	BuildProfile string        `json:"build_profile"`
 	Build        BuildSnapshot `json:"build,omitempty"`
 
+	// Engine names the fork or Radiance instance a run measured, through
+	// the /v1 API. Nil for llama.cpp router runs, which every run before
+	// instance targets existed is. A fork run also fills Build with the
+	// fork build it ran; a Radiance run leaves Build empty and names its
+	// image here.
+	Engine *EngineSnapshot `json:"engine,omitempty"`
+
 	// Hardware
 	GPUs []GPUSnapshot `json:"gpus"`
 
@@ -365,6 +372,20 @@ type BuildSnapshot struct {
 	GitRef     string            `json:"git_ref,omitempty"`
 	CMakeFlags map[string]string `json:"cmake_flags,omitempty"`
 	BinaryPath string            `json:"binary_path,omitempty"`
+}
+
+// EngineSnapshot records the fork or Radiance instance behind a run.
+type EngineSnapshot struct {
+	Kind     string `json:"kind"`     // "fork" | "radiance"
+	Instance string `json:"instance"` // instance ID
+	// Name is the engine's display name: the curated fork's name, or
+	// "Radiance". Stored so every view labels the run without a lookup.
+	Name string `json:"name"`
+	// Model is the name requests sent.
+	Model  string `json:"model,omitempty"`
+	ForkID string `json:"fork_id,omitempty"` // fork runs: the curated fork
+	Image  string `json:"image,omitempty"`   // Radiance runs: the container image
+	GPUs   []int  `json:"gpus,omitempty"`    // the instance's GPUs
 }
 
 // BenchmarkResult is one test point.

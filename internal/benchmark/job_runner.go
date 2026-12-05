@@ -1234,11 +1234,25 @@ func ExpandCellsWithSweeps(modelIDs, buildIDs, presets []string, sweeps []SweepA
 // A model's performance cells are grouped by starting point, so the
 // router reloads once per profile on each build rather than once per
 // cell. Capability cells still come last in the (build, model) group.
+//
+// Fork and Radiance models (instance targets) follow every router cell,
+// in the order listed, one cell per preset with no build, starting point
+// or sweep values: none of those reach an instance. Putting them last
+// means no router restart follows an instance cell, and each instance's
+// cells sit together, so it is started and stopped once.
 func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildIDs, presets []string, sweeps []SweepAxis) []JobCell {
 	combos := sweepCombinations(sweeps)
-	cells := make([]JobCell, 0, len(buildIDs)*len(modelIDs)*len(combos)*len(presets))
+	var routerIDs, instanceIDs []string
+	for _, m := range modelIDs {
+		if IsInstanceID(m) {
+			instanceIDs = append(instanceIDs, m)
+		} else {
+			routerIDs = append(routerIDs, m)
+		}
+	}
+	cells := make([]JobCell, 0, len(buildIDs)*len(routerIDs)*len(combos)*len(presets)+len(instanceIDs)*len(presets))
 	for _, b := range buildIDs {
-		for _, m := range modelIDs {
+		for _, m := range routerIDs {
 			// One emitted eval config per capability preset for this
 			// (model, build, starting point): the first combo carrying a
 			// given eval-reaching configuration wins, later combos
@@ -1289,6 +1303,11 @@ func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildI
 				}
 			}
 			cells = append(cells, capabilityCells...)
+		}
+	}
+	for _, m := range instanceIDs {
+		for _, p := range presets {
+			cells = append(cells, JobCell{ModelID: m, Preset: p, Status: CellStatusPending})
 		}
 	}
 	return cells

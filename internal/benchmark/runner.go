@@ -22,12 +22,19 @@ import (
 type RunConfig struct {
 	Run        BenchmarkRun
 	Preset     Preset
-	RouterURL  string // e.g. "http://localhost:8080"
-	RouterName string // model name the router knows
-	HFRepoID   string // HuggingFace repo id; passed to llama-benchy as --tokenizer
-	HFToken    string // forwarded as HF_TOKEN to llama-benchy (avoids HF rate limiting)
-	HFHome     string // forwarded as HF_HOME so the tokenizer cache persists across runs
-	Sampling   SamplingParams
+	RouterURL  string // e.g. "http://localhost:8080"; the /v1 proxy for an instance
+	RouterName string // model name the router (or the instance) knows
+	// Instance measures a fork or Radiance model through the toolchest's
+	// /v1 API: the router steps (unload all, load) are skipped, and the
+	// warmup waits for the instance's first answer.
+	Instance bool
+	// APIKey is sent as a bearer token with every request and given to
+	// llama-benchy. Empty sends none, as the router needs none.
+	APIKey   string
+	HFRepoID string // HuggingFace repo id; passed to llama-benchy as --tokenizer
+	HFToken  string // forwarded as HF_TOKEN to llama-benchy (avoids HF rate limiting)
+	HFHome   string // forwarded as HF_HOME so the tokenizer cache persists across runs
+	Sampling SamplingParams
 	// Reasoning is how this model's thinking mode is turned off, used by
 	// the recall workload so its generation is recall rather than
 	// deliberation.
@@ -148,15 +155,21 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 		send("error", run.Error, 0)
 	}
 
-	// Step 0: Unload all models to ensure clean VRAM for benchmarking
-	send("loading", "Unloading all models for clean benchmark...", 3)
-	r.unloadAllModels(ctx, cfg.RouterURL)
+	if cfg.Instance {
+		// The job started the instance; the warmup below waits for its
+		// first answer, which also loads a cold Radiance model.
+		send("loading", "Waiting for the instance to answer...", 5)
+	} else {
+		// Step 0: Unload all models to ensure clean VRAM for benchmarking
+		send("loading", "Unloading all models for clean benchmark...", 3)
+		r.unloadAllModels(ctx, cfg.RouterURL)
 
-	// Step 1: Load the benchmark target model
-	send("loading", "Loading model into VRAM — this may take a minute for large models...", 5)
-	if err := r.ensureModelLoaded(ctx, cfg.RouterURL, cfg.RouterName); err != nil {
-		fail(fmt.Sprintf("failed to load model: %v", err))
-		return
+		// Step 1: Load the benchmark target model
+		send("loading", "Loading model into VRAM — this may take a minute for large models...", 5)
+		if err := r.ensureModelLoaded(ctx, cfg.RouterURL, cfg.RouterName); err != nil {
+			fail(fmt.Sprintf("failed to load model: %v", err))
+			return
+		}
 	}
 
 	// Step 2: Warmup — retry with backoff since model may still be initializing
@@ -164,7 +177,7 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 	var warmupErr error
 	noRetry := false
 	for attempt := 1; attempt <= 5; attempt++ {
-		warmupErr = r.sendCompletion(ctx, cfg.RouterURL, cfg.RouterName, 64, 16)
+		warmupErr = r.sendCompletion(ctx, cfg.RouterURL, cfg.RouterName, 64, 16, cfg.APIKey)
 		if warmupErr == nil {
 			break
 		}
@@ -224,9 +237,14 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 		if len(concurrency) == 0 {
 			concurrency = []int{1}
 		}
+		apiKey := cfg.APIKey
+		if apiKey == "" {
+			// llama-benchy needs some key; the router takes any.
+			apiKey = "EMPTY"
+		}
 		results, cmdStr, err := runLlamaBenchy(ctx, BenchyConfig{
 			BaseURL:         cfg.RouterURL + "/v1",
-			APIKey:          "EMPTY",
+			APIKey:          apiKey,
 			ServedModelName: cfg.RouterName,
 			Tokenizer:       cfg.HFRepoID,
 			PromptSizes:     cfg.Preset.PromptTokens,
@@ -291,6 +309,7 @@ tests:
 				Style:     cfg.Preset.PromptStyle,
 				Reasoning: cfg.Reasoning,
 				Loaded:    true,
+				APIKey:    cfg.APIKey,
 			})
 			if err != nil {
 				lastErr = err
@@ -465,6 +484,9 @@ type promptOptions struct {
 	// so a reply that does not start counts as a stall. The warmup itself
 	// may wait for the model to load before the reply starts.
 	Loaded bool
+	// APIKey is sent as a bearer token when set (instance cells, which
+	// go through the toolchest's /v1 API).
+	APIKey string
 }
 
 // promptPrefix returns the per-repetition prefix for a style.
@@ -547,10 +569,10 @@ func buildPrompt(targetTokens int, repetition int) string {
 }
 
 // sendCompletion sends a chat completion and returns the timings.
-func (r *Runner) sendCompletion(ctx context.Context, routerURL, model string, promptTokens, genTokens int) error {
+func (r *Runner) sendCompletion(ctx context.Context, routerURL, model string, promptTokens, genTokens int, apiKey string) error {
 	// Warmup only needs the model resident; sampling settings are
 	// irrelevant to that and are left at server defaults.
-	_, err := r.sendCompletionWithTimings(ctx, routerURL, model, promptTokens, genTokens, 0, SamplingParams{}, "", promptOptions{})
+	_, err := r.sendCompletionWithTimings(ctx, routerURL, model, promptTokens, genTokens, 0, SamplingParams{}, "", promptOptions{APIKey: apiKey})
 	return err
 }
 
@@ -629,6 +651,9 @@ func (r *Runner) sendCompletionWithTimings(ctx context.Context, routerURL, model
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if opts.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+opts.APIKey)
+	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
