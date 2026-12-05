@@ -1,7 +1,8 @@
 {{define "content"}}
 <style>
-    /* The kinds of model to get are tabs (engine tab styles in layout.html);
-       no tab is open until one is chosen, and Hide closes the open one. */
+    /* The GGUF search and the kinds of model to get are tabs (engine tab
+       styles in layout.html); the search opens by default, and Hide in a
+       card goes back to it. */
     .dl-tabs { margin-bottom: 1.25rem; }
     .dl-tabs .engine-tablist [role="tab"] { font-size: 0.8rem; padding: 0.35rem 0.6rem; }
     .dl-tabs [role="tabpanel"] { padding: 0; }
@@ -33,15 +34,19 @@
      hx-on::before-swap="if(event.detail.xhr.responseText===this.innerHTML){event.detail.shouldSwap=false;}">
 </div>
 
-{{/* One tab per kind of model. A tab loads its card the first time it
-     opens and keeps it, so switching back is quick; Hide in a card closes
-     it. The open tab is in the address (?open=), so a reload keeps it, and
+{{/* The GGUF search, then one tab per kind of model. A tab loads its
+     card the first time it opens and keeps it, so switching back is
+     quick; Hide in a card goes back to the search. The open tab is in the address (?open=), so a reload keeps it, and
      the Models page links here with ?open=embedding, rerank, speech,
      generation or radiance. */}}
 <section class="dl-tabs" id="dl-tabs">
 <div class="engine-tab-bar">
 <div role="tablist" aria-label="Kinds of model" class="engine-tablist">
-    <button type="button" role="tab" id="dl-btn-recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="0"
+    <button type="button" role="tab" id="dl-btn-search" aria-controls="gguf-search" aria-selected="false" tabindex="-1"
+            title="Search HuggingFace or ModelScope for GGUF files for llama.cpp, then download one quant.">
+        Search llama.cpp GGUFs
+    </button>
+    <button type="button" role="tab" id="dl-btn-recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="-1"
             data-error-label="Recommendations not loaded"
             title="LLMs from Hugging Face that should run on this machine, with the quant and context of each. The first search can take a minute.">
         Find recommended LLMs
@@ -78,6 +83,40 @@
 </div>
 </div>
 
+<div role="tabpanel" id="gguf-search" aria-labelledby="dl-btn-search" hidden>
+<article class="dl-card">
+<header class="rec-head">
+    <div>
+        <strong>Search llama.cpp GGUFs</strong><br>
+        <small class="rec-muted">Find GGUF repos on HuggingFace or ModelScope for llama-server and its forks, and download one quant. The other tabs list models that are checked to work.</small>
+    </div>
+</header>
+<form hx-get="/api/hf/search"
+      data-error-label="Search failed"
+      hx-target="#hf-results"
+      hx-swap="innerHTML"
+      hx-indicator="#search-spinner">
+    <fieldset role="group" style="margin-bottom:0.5rem;">
+        <label style="display:inline-flex;align-items:center;gap:0.35rem;margin-right:1rem;font-weight:normal;">
+            <input type="radio" name="source" value="hf" {{if ne .DefaultSource "modelscope"}}checked{{end}}>
+            HuggingFace
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:normal;">
+            <input type="radio" name="source" value="modelscope" {{if eq .DefaultSource "modelscope"}}checked{{end}}>
+            ModelScope
+        </label>
+    </fieldset>
+    <div class="grid">
+        <input type="search" name="q" placeholder="Search GGUF models...">
+        <button type="submit">Search</button>
+    </div>
+</form>
+
+<span id="search-spinner" class="htmx-indicator" aria-busy="true">Searching...</span>
+
+<div id="hf-results"></div>
+</article>
+</div>
 <div role="tabpanel" id="recommend-feed" aria-labelledby="dl-btn-recommended" hidden></div>
 <div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>
 <div role="tabpanel" id="rerank-presets" aria-labelledby="dl-btn-rerank" hidden></div>
@@ -102,34 +141,12 @@
 </dialog>
 {{- end}}
 
-<form hx-get="/api/hf/search"
-      data-error-label="Search failed"
-      hx-target="#hf-results"
-      hx-swap="innerHTML"
-      hx-indicator="#search-spinner">
-    <fieldset role="group" style="margin-bottom:0.5rem;">
-        <label style="display:inline-flex;align-items:center;gap:0.35rem;margin-right:1rem;font-weight:normal;">
-            <input type="radio" name="source" value="hf" {{if ne .DefaultSource "modelscope"}}checked{{end}}>
-            HuggingFace
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:normal;">
-            <input type="radio" name="source" value="modelscope" {{if eq .DefaultSource "modelscope"}}checked{{end}}>
-            ModelScope
-        </label>
-    </fieldset>
-    <div class="grid">
-        <input type="search" name="q" placeholder="Search GGUF models..." autofocus>
-        <button type="submit">Search</button>
-    </div>
-</form>
 
-<span id="search-spinner" class="htmx-indicator" aria-busy="true">Searching...</span>
-
-<div id="hf-results"></div>
 
 <script>
 (function () {
     var cards = {
+        search: { target: 'gguf-search' },
         recommended: { target: 'recommend-feed', url: '/api/hf/recommend?intent=quality&ctx=32k' },
         embedding: { target: 'embedding-presets', url: '/api/models/embedding-presets' },
         rerank: { target: 'rerank-presets', url: '/api/models/rerank-presets' },
@@ -159,8 +176,9 @@
         if (!target) return;
         if (show === undefined) show = true;
         if (!show) {
-            target.hidden = true;
-            btn.setAttribute('aria-selected', 'false');
+            // Hide in a card goes back to the search, so the page is
+            // never left without a tab.
+            window.toggleDownloadCard('search', true);
             keepOpen('');
             return;
         }
@@ -173,7 +191,7 @@
             b.setAttribute('tabindex', on ? '0' : '-1');
         });
         keepOpen(name);
-        if (target.innerHTML.trim() !== '') return;
+        if (!cards[name].url || target.innerHTML.trim() !== '') return;
         btn.setAttribute('aria-busy', 'true');
         htmx.ajax('GET', cards[name].url, { source: btn, target: target, swap: 'innerHTML' })
             .finally(function () { btn.removeAttribute('aria-busy'); });
@@ -217,18 +235,16 @@
             .finally(function () { files.removeAttribute('aria-busy'); });
     }
 
-    // Opened from a link: the search box's autofocus would scroll the page
-    // down to it, past the card or the file list, so it is focused
-    // without scrolling.
-    var opened = params.get('open');
-    if (opened || repo) {
-        var search = document.querySelector('input[name="q"]');
-        search.removeAttribute('autofocus');
-        search.focus({ preventScroll: true });
-    }
-    if (opened) {
-        // One tab is open at a time; an old link with several opens the first.
-        window.toggleDownloadCard(opened.split(',')[0].trim(), true);
+    // Which tab opens: the search for a repository link, the tab in
+    // ?open= (an old link with several opens the first), or else the
+    // search. The search box is focused without scrolling, so a link
+    // that opens a card or a file list still shows it at the top.
+    var opened = (params.get('open') || '').split(',')[0].trim();
+    if (repo || !cards[opened] || !btnOf(opened)) opened = 'search';
+    window.toggleDownloadCard(opened, true);
+    if (opened === 'search') {
+        keepOpen('');
+        document.querySelector('input[name="q"]').focus({ preventScroll: true });
     }
 })();
 </script>

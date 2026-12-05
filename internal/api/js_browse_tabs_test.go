@@ -3,8 +3,9 @@ package api
 import "testing"
 
 // TestBrowseTabsJS runs the Download Models page's script against the DOM
-// stub: its kinds of model are tabs with one card at a time, a card is
-// loaded once, Hide closes it, and the open tab is kept in the address.
+// stub: the GGUF search and the kinds of model are tabs with one open at
+// a time, the search opens first, a card is loaded once, Hide goes back to
+// the search, and the open tab is kept in the address.
 //
 // Skipped when node isn't installed. `make js-test` runs it.
 func TestBrowseTabsJS(t *testing.T) {
