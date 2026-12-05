@@ -81,6 +81,11 @@ type radianceModelView struct {
 func (m radianceModelView) ContextShort() string { return contextKShort(m.Context) }
 func (m radianceModelView) FitsShort() string    { return contextKShort(m.Fits) }
 
+// CopyButton copies the name clients send.
+func (m radianceModelView) CopyButton() copyButtonData {
+	return copyButtonData{Title: "Copy model name", Copy: m.Name}
+}
+
 // TooLong reports whether the context is more than the cache holds.
 func (m radianceModelView) TooLong() bool { return m.Fits > 0 && m.Context > m.Fits }
 
@@ -566,6 +571,11 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		fail(err)
 		return
 	}
+	s.startRadianceSave(w, r, inst, old, editing, p)
+}
+
+// startRadianceSave starts the save job and answers with its progress.
+func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, inst, old radiance.Instance, editing bool, p radiance.Placement) {
 	job := &radianceSaveJob{Phase: "check", Image: inst.Image, ID: inst.ID}
 	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
 		job.Phase = "image"
@@ -575,6 +585,65 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 	go s.runRadianceSave(job, inst, old, editing, p)
 	respondHTML(w)
 	s.renderPartial(w, "radiance_save", view)
+}
+
+// handleRadianceUpdateImage moves an instance to the newest Hub image:
+// the same pull, check and save as an edit that changes only the image,
+// so a running instance restarts on it and Roll back goes back. The
+// dialog shows the progress; a failed check opens the form with the
+// error. Without htmx it runs to the end and answers with the instance.
+func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceAPIReady(w, r) {
+		return
+	}
+	old, err := s.radiance.Instance(chi.URLParam(r, "id"))
+	if err != nil {
+		writeRadianceError(w, r, err)
+		return
+	}
+	tags, err := s.radianceTags(r.Context())
+	if err != nil {
+		writeRadianceError(w, r, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
+		return
+	}
+	_, tag := radianceImageInfo(old.Image, tags)
+	if tag == "" {
+		writeRadianceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
+		return
+	}
+	inst := old
+	inst.Image = radianceImageWithTag(old.Image, tag)
+	inst.PrevImage = old.Image
+	p, err := s.radiancePlacement(r.Context())
+	if err == nil {
+		err = s.checkRadianceInstance(inst)
+	}
+	if err != nil {
+		writeRadianceError(w, r, err)
+		return
+	}
+	if isHTMX(r) {
+		s.startRadianceSave(w, r, inst, old, true, p)
+		return
+	}
+	job := &radianceSaveJob{}
+	s.runRadianceSave(job, inst, old, true, p)
+	if job.Err != "" {
+		writeRadianceError(w, r, errors.New(job.Err))
+		return
+	}
+	inst, _ = s.radiance.Instance(inst.ID)
+	respondJSON(w, s.radianceInstanceView(inst))
+}
+
+// radianceImageWithTag is image with its tag replaced, keeping the
+// repository as written ("docker.io/stilldeadcode/radiance:2.4.1" stays
+// on docker.io).
+func radianceImageWithTag(image, tag string) string {
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return image + ":" + tag
 }
 
 // runRadianceSave pulls the image, checks the config, saves, and applies

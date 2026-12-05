@@ -1116,6 +1116,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/", s.handleRadianceAddInstance)
 			r.Put("/{id}", s.handleRadianceEditInstance)
 			r.Delete("/{id}", s.handleRadianceDeleteInstance)
+			r.Post("/{id}/update", s.handleRadianceUpdateImage)
 			r.Post("/{id}/{action}", s.handleRadianceInstanceAction)
 		})
 		r.Route("/radiance/models", func(r chi.Router) {
