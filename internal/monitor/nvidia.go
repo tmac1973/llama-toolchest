@@ -5,9 +5,21 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
-type nvidiaBacked struct{}
+// nvidiaQuery is the field list Collect asks for and reads by position;
+// compute_cap comes last, so the query without it reads the same.
+const (
+	nvidiaQuery      = "index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id"
+	nvidiaQueryWithC = nvidiaQuery + ",compute_cap"
+)
+
+type nvidiaBacked struct {
+	// noComputeCap is set once nvidia-smi refused compute_cap (a driver
+	// older than the field); Collect then asks without it.
+	noComputeCap atomic.Bool
+}
 
 func newNVIDIA() GPUBackend {
 	if _, err := exec.LookPath("nvidia-smi"); err != nil {
@@ -23,10 +35,25 @@ func newNVIDIA() GPUBackend {
 func (n *nvidiaBacked) Name() string { return "nvidia" }
 
 func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
-	// Query all metrics in one call
-	out, err := exec.Command("nvidia-smi",
-		"--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id",
-		"--format=csv,noheader,nounits").Output()
+	// Query all metrics in one call. A driver that does not know
+	// compute_cap fails the whole query, so it is asked again without it,
+	// and from then on always without it.
+	query := func(fields string) ([]byte, error) {
+		return exec.Command("nvidia-smi", "--query-gpu="+fields, "--format=csv,noheader,nounits").Output()
+	}
+	var out []byte
+	var err error
+	if !n.noComputeCap.Load() {
+		out, err = query(nvidiaQueryWithC)
+		if err != nil {
+			if plain, err2 := query(nvidiaQuery); err2 == nil {
+				n.noComputeCap.Store(true)
+				out, err = plain, nil
+			}
+		}
+	} else {
+		out, err = query(nvidiaQuery)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("nvidia-smi: %w", err)
 	}
@@ -60,6 +87,11 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 			}
 		}
 
+		arch := ""
+		if len(fields) > 9 {
+			arch = nvidiaArch(fields[9])
+		}
+
 		gpus = append(gpus, GPUInfo{
 			Index:        idx,
 			Name:         strings.TrimSpace(fields[1]),
@@ -71,9 +103,26 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 			HasFan:       hasFan,
 			FanPercent:   fan,
 			PCIe:         pcie,
+			Arch:         arch,
 		})
 	}
 	return gpus, nil
+}
+
+// nvidiaArch turns nvidia-smi's compute capability ("8.6") into the
+// CUDA architecture name ("sm_86"); "" for "[N/A]" or anything else.
+func nvidiaArch(cc string) string {
+	major, minor, ok := strings.Cut(strings.TrimSpace(cc), ".")
+	if !ok {
+		return ""
+	}
+	if _, err := strconv.Atoi(major); err != nil {
+		return ""
+	}
+	if _, err := strconv.Atoi(minor); err != nil {
+		return ""
+	}
+	return "sm_" + major + minor
 }
 
 // nvidiaBDF turns nvidia-smi's bus id ("00000000:03:00.0", an 8-digit

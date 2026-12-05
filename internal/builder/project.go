@@ -137,7 +137,7 @@ func projects() []Project {
 		Submodules: true,
 		IDPrefix:   "ace-",
 		Backends:   gpuOnly,
-		mapFlags:   aceMapFlags,
+		mapFlags:   cudaArchsMapFlags,
 		Required:   BinarySpec{"ace-server", []string{"ace-server", filepath.Join("bin", "ace-server")}},
 		Optional: []BinarySpec{
 			{"ace-lm", []string{"ace-lm", filepath.Join("bin", "ace-lm")}},
@@ -159,7 +159,7 @@ func projects() []Project {
 // forkProject is a curated fork's project: built like llama.cpp, from the
 // fork's repo. It builds only "latest", the fork's default branch.
 func forkProject(llama Project, f forks.Fork) Project {
-	return Project{
+	p := Project{
 		ID:              f.ID,
 		Kind:            ForkKind,
 		Repo:            f.Repo,
@@ -171,9 +171,51 @@ func forkProject(llama Project, f forks.Fork) Project {
 		Optional:        []BinarySpec{llama.Optional[0]}, // llama-bench; nothing runs perplexity on a fork
 		ReleaseNotesURL: f.Repo + "/commit/{ref}",
 		LatestNotesURL:  f.Repo + "/commits",
+		mapFlags:        cudaArchsMapFlags,
 		latestRef:       defaultBranchRef,
 		listRefs:        func(context.Context, string) ([]string, error) { return nil, nil },
 	}
+	if f.ReleaseTags {
+		p.latestRef = forkLatestRelease
+		p.listRefs = forkListReleases
+		p.LatestNotesURL = f.Repo + "/releases"
+	}
+	return p
+}
+
+// forkLatestRelease is "latest" for a fork that releases under vX.Y.Z
+// tags: the newest tag, or the default branch while there is none.
+func forkLatestRelease(ctx context.Context, srcDir string) (string, error) {
+	tags, err := listTags(ctx, srcDir, "v")
+	if err != nil {
+		return "", err
+	}
+	if len(tags) > 0 {
+		return tags[0], nil
+	}
+	return defaultBranchRef(ctx, srcDir)
+}
+
+// forkListReleases lists a fork's vX.Y.Z release tags, newest first.
+func forkListReleases(ctx context.Context, srcDir string) ([]string, error) {
+	return listTags(ctx, srcDir, "v")
+}
+
+// ninjaTargets lists the ninja targets a build runs; nil builds them all.
+// A fork builds only the programs the toolchest installs from it: forks
+// add their own tools and benchmarks, and one that does not compile
+// (llamAmpere's bench-aif25v3 builds a CUDA header with the C++
+// compiler) must not fail the build of llama-server. llama.cpp keeps
+// building everything, because its target names change across versions.
+func (p Project) ninjaTargets() []string {
+	if !p.IsFork() {
+		return nil
+	}
+	targets := []string{p.Required.Name}
+	for _, o := range p.Optional {
+		targets = append(targets, o.Name)
+	}
+	return targets
 }
 
 // IsFork reports whether the project is a curated fork.
@@ -285,17 +327,20 @@ func sdMapFlags(flags map[string]string) {
 const sdNoLTOFlag = "GGML_LTO"
 
 // aceSafeCUDAArchs is acestep.cpp's own CUDA architecture list without
-// sm_121a. Upstream picks sm_121a whenever CUDA is 12.8 or newer, but
+// sm_121a. Forks get the same list (see cudaArchsMapFlags). Upstream picks sm_121a whenever CUDA is 12.8 or newer, but
 // nvcc only accepts it from CUDA 12.9, so the CUDA 12.8 container image
 // failed at cmake with "Unsupported gpu architecture 'compute_121a'".
 const aceSafeCUDAArchs = "75-virtual;80-virtual;86-real;89-real;120a-real"
 
-// aceMapFlags chooses the CUDA architectures for acestep.cpp, which does
-// not follow GGML_NATIVE for them: the GPUs present when native CPU
-// optimizations are on, as llama.cpp and sd.cpp do, otherwise
-// aceSafeCUDAArchs. A value from the build's extra cmake flags is applied
-// afterwards and wins.
-func aceMapFlags(flags map[string]string) {
+// cudaArchsMapFlags sets the CUDA architectures at the top level of the
+// cmake project. acestep.cpp does not follow GGML_NATIVE for them, and
+// forks add CUDA tools outside ggml (llamAmpere's tools/aif25v3 and
+// others), which cmake refuses with "CUDA_ARCHITECTURES is empty": ggml
+// sets the list only inside its own directory. The list is the GPUs
+// present when native CPU optimizations are on, as llama.cpp and sd.cpp
+// do, otherwise aceSafeCUDAArchs. A value from the build's extra cmake
+// flags is applied afterwards and wins.
+func cudaArchsMapFlags(flags map[string]string) {
 	if flags["GGML_CUDA"] != "ON" {
 		return
 	}

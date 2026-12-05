@@ -20,18 +20,39 @@ type HostInfo struct {
 	GPUArchs []string
 	Backend  string
 	// FreeDiskGiB is the models folder's free space. Callers leave it
-	// zero once the fork's model set is downloaded, since the space is
+	// zero once the set is downloaded, since the space is
 	// then already used.
 	FreeDiskGiB int
 }
 
-// CheckNeeds returns one sentence for each need of f the host does not
-// meet. An empty result means all known needs are met.
-func CheckNeeds(f Fork, host HostInfo) []string {
+// archWarnings is one sentence for each distinct known GPU architecture
+// that is not in tuned. An unknown architecture ("") gives none.
+func archWarnings(fork string, tuned, gpuArchs []string, effect string) []string {
+	var out, seen []string
+	for _, arch := range gpuArchs {
+		if arch == "" || slices.Contains(tuned, arch) || slices.Contains(seen, arch) {
+			continue
+		}
+		seen = append(seen, arch)
+		what := "This GPU is"
+		if len(gpuArchs) > 1 {
+			what = "A chosen GPU is"
+		}
+		out = append(out, fmt.Sprintf("%s %s. %s is tuned for %s and %s.",
+			what, arch, fork, strings.Join(tuned, ", "), effect))
+	}
+	return out
+}
+
+// CheckNeeds returns one sentence for each need of fork f and its set the
+// host does not meet. set may be nil (no set chosen yet, or a model that
+// is not a curated set): then only the fork's needs are checked. An empty
+// result means all known needs are met.
+func CheckNeeds(f Fork, set *SetSpec, host HostInfo) []string {
 	var out []string
 	n := f.Needs
-	if n.MinRAMGiB > 0 && host.RAMGiB > 0 && host.RAMGiB < n.MinRAMGiB {
-		out = append(out, fmt.Sprintf("This host has %d GiB of RAM. %s needs %d GiB or more.", host.RAMGiB, f.Name, n.MinRAMGiB))
+	if set != nil && set.MinRAMGiB > 0 && host.RAMGiB > 0 && host.RAMGiB < set.MinRAMGiB {
+		out = append(out, fmt.Sprintf("This host has %d GiB of RAM. %s needs %d GiB or more.", host.RAMGiB, set.Name, set.MinRAMGiB))
 	}
 	if n.AVX2 && host.AVX2Known && !host.AVX2 {
 		out = append(out, fmt.Sprintf("This CPU does not have AVX2. %s needs it.", f.Name))
@@ -42,31 +63,22 @@ func CheckNeeds(f Fork, host HostInfo) []string {
 		if len(n.ROCmArchs) == 0 {
 			out = append(out, fmt.Sprintf("%s does not support AMD GPUs.", f.Name))
 		} else {
-			var seen []string
-			for _, arch := range host.GPUArchs {
-				if arch == "" || slices.Contains(n.ROCmArchs, arch) || slices.Contains(seen, arch) {
-					continue
-				}
-				seen = append(seen, arch)
-				what := "This GPU is"
-				if len(host.GPUArchs) > 1 {
-					what = "A chosen GPU is"
-				}
-				out = append(out, fmt.Sprintf("%s %s. %s is tuned for %s and may not run on it.",
-					what, arch, f.Name, strings.Join(n.ROCmArchs, ", ")))
-			}
+			out = append(out, archWarnings(f.Name, n.ROCmArchs, host.GPUArchs, "may not run on it")...)
 		}
 	case "cuda":
-		if !n.CUDA {
+		switch {
+		case !n.CUDA:
 			out = append(out, fmt.Sprintf("%s does not support NVIDIA GPUs.", f.Name))
+		case len(n.CUDAArchs) > 0:
+			out = append(out, archWarnings(f.Name, n.CUDAArchs, host.GPUArchs, "may run slower on it")...)
 		}
 	default:
 		if !slices.Contains(f.Backends, host.Backend) {
 			out = append(out, fmt.Sprintf("%s does not support %s GPUs.", f.Name, host.Backend))
 		}
 	}
-	if n.MinDiskGiB > 0 && host.FreeDiskGiB > 0 && host.FreeDiskGiB < n.MinDiskGiB {
-		out = append(out, fmt.Sprintf("The models folder has %d GiB free. %s needs about %d GiB.", host.FreeDiskGiB, f.Name, n.MinDiskGiB))
+	if set != nil && set.MinDiskGiB > 0 && host.FreeDiskGiB > 0 && host.FreeDiskGiB < set.MinDiskGiB {
+		out = append(out, fmt.Sprintf("The models folder has %d GiB free. %s needs about %d GiB.", host.FreeDiskGiB, set.Name, set.MinDiskGiB))
 	}
 	return out
 }

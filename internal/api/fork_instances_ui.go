@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,6 +38,10 @@ func (n *forkStartNotes) get(id string) []string {
 type forkRow struct {
 	forks.Instance
 	ForkName string
+	// SetName is the name of the instance's model set, and PresetLabel
+	// its card preset ("16dense, no display"; "" for none).
+	SetName     string
+	PresetLabel string
 	// GPUList is the instance's GPUs with their names, the first one
 	// first.
 	GPUList []genGPUChoice
@@ -43,7 +49,7 @@ type forkRow struct {
 	// the newest of the fork; empty when there is none.
 	BuildLabel string
 	Status     process.Status
-	// SetReady reports whether the fork's model set is downloaded.
+	// SetReady reports whether the instance's model set is downloaded.
 	SetReady bool
 	Warnings []string
 	// DefaultBadge titles the "default" badge of the instance requests
@@ -73,13 +79,27 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 		for _, g := range inst.GPUs() {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
+		row.SetName = inst.SetID
+		if inst.Preset != "" {
+			row.PresetLabel = inst.Preset
+			if inst.Headless {
+				row.PresetLabel += ", no display"
+			}
+		}
 		if f, ok := findFork(inst.ForkID); ok {
 			row.ForkName = f.Name
+			if spec, ok := f.Set(inst.SetID); ok {
+				row.SetName = spec.Name
+			}
 			if b := s.resolveForkBuild(f.ID, inst.BuildID); b != nil {
 				row.BuildLabel = b.ID
 			}
 		}
-		if set, err := store.ModelSet(inst.ForkID); err == nil {
+		if inst.ModelID != "" {
+			row.SetName = inst.ModelID + " (chat model)"
+			_, err := s.forkRouterModel(inst.ModelID)
+			row.SetReady = err == nil
+		} else if set, err := store.ModelSet(inst.ForkID, inst.SetID); err == nil {
 			row.SetReady = set.Complete
 		}
 		if inst.ID == defaultID {
@@ -96,7 +116,10 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 // forkFormData feeds the fork_instance_form partial.
 type forkFormData struct {
 	Forks []forkChoice
-	GPUs  []genGPUChoice
+	// ChatModels are the router's downloaded chat models, for forks that
+	// run any model, sorted by ID.
+	ChatModels []string
+	GPUs       []genGPUChoice
 	// PortStart and PortEnd are the shared generation port range.
 	PortStart, PortEnd int
 	// Editing is set when the form changes a stopped instance.
@@ -112,8 +135,24 @@ type forkFormData struct {
 // forkChoice is one fork in the form, with what the form says about it.
 type forkChoice struct {
 	forks.Fork
-	SetReady bool
-	Builds   []forkBuildChoice
+	Sets   []forkSetChoice
+	Builds []forkBuildChoice
+}
+
+// forkSetChoice is one model set of a fork in the form.
+type forkSetChoice struct {
+	forks.SetSpec
+	Ready bool
+}
+
+// SetReady reports whether any of the fork's sets is downloaded.
+func (c forkChoice) SetReady() bool {
+	for _, set := range c.Sets {
+		if set.Ready {
+			return true
+		}
+	}
+	return false
 }
 
 type forkBuildChoice struct {
@@ -127,11 +166,21 @@ func (s *Server) forkFormChoices(store *forks.Store) forkFormData {
 	for _, g := range s.monitor.Current().GPU {
 		data.GPUs = append(data.GPUs, genGPUChoice{Index: g.Index, Name: g.Name, Link: g.PCIe})
 	}
+	for _, m := range s.registry.ListServing() {
+		if m.Kind() == models.KindChat {
+			data.ChatModels = append(data.ChatModels, m.ID)
+		}
+	}
+	slices.Sort(data.ChatModels)
 	vendor := s.monitor.GPUVendor()
 	for _, f := range curatedForks() {
 		c := forkChoice{Fork: f}
-		if set, err := store.ModelSet(f.ID); err == nil {
-			c.SetReady = set.Complete
+		for _, spec := range f.Sets {
+			sc := forkSetChoice{SetSpec: spec}
+			if set, err := store.ModelSet(f.ID, spec.ID); err == nil {
+				sc.Ready = set.Complete
+			}
+			c.Sets = append(c.Sets, sc)
 		}
 		for _, b := range s.builder.SuccessfulBuildsRankedFor(f.ID) {
 			// Only builds this machine's GPUs can run.
@@ -211,8 +260,71 @@ func (s *Server) handleForkNeeds(w http.ResponseWriter, r *http.Request) {
 	} else if s.monitor.GPUVendor() == "rocm" {
 		backend = "rocm"
 	}
+	var set *forks.SetSpec
+	if spec, ok := f.Set(r.URL.Query().Get("set")); ok {
+		set = &spec
+	}
 	respondHTML(w)
-	s.renderPartial(w, "fork_needs", forks.CheckNeeds(f, s.forkHostInfo(gpus, backend)))
+	s.renderPartial(w, "fork_needs", forks.CheckNeeds(f, set, s.forkHostInfo(gpus, backend)))
+}
+
+// forkPresetData feeds the fork_preset_field partial.
+type forkPresetData struct {
+	Presets  []forks.Preset
+	Selected string
+	Headless bool
+	// ShowHeadless reports whether the selected preset has a variant
+	// for a GPU with no display.
+	ShowHeadless bool
+	// Note warns that the smallest chosen GPU is below the selected
+	// preset's card size.
+	Note string
+}
+
+// handleForkPreset is the instance form's card preset field for a fork,
+// set and GPUs: the set's presets and None, with the stored preset
+// selected (preset=, headless=) when it is one of them, else the one
+// SuggestPreset picks. Empty for a set without presets.
+func (s *Server) handleForkPreset(w http.ResponseWriter, r *http.Request) {
+	if s.forkStore(w) == nil {
+		return
+	}
+	q := r.URL.Query()
+	respondHTML(w)
+	_, set, ok := findForkSet(q.Get("fork"), q.Get("set"))
+	if !ok || len(set.Presets) == 0 {
+		return
+	}
+	var totals []int
+	gpu, err := strconv.Atoi(q.Get("gpu"))
+	if err == nil {
+		totals = append(totals, s.gpuTotalMiB(gpu))
+	}
+	if second, err := strconv.Atoi(q.Get("second_gpu")); err == nil && second != gpu {
+		totals = append(totals, s.gpuTotalMiB(second))
+	}
+	data := forkPresetData{Presets: set.Presets, Selected: forks.SuggestPreset(set, totals)}
+	if q.Has("preset") {
+		want := q.Get("preset")
+		if _, ok := set.Preset(want); ok || want == "" {
+			data.Selected = want
+			data.Headless = q.Get("headless") == "true"
+		}
+	}
+	if p, ok := set.Preset(data.Selected); ok {
+		data.Headless = data.Headless && p.Headless
+		data.ShowHeadless = p.Headless
+		smallest := 0
+		for i, mib := range totals {
+			if i == 0 || mib < smallest {
+				smallest = mib
+			}
+		}
+		if smallest > 0 && smallest < p.MinVRAMMiB {
+			data.Note = fmt.Sprintf("This GPU has %.1f GiB. The %s preset is made for a %s.", float64(smallest)/1024, p.Name, p.Label)
+		}
+	}
+	s.renderPartial(w, "fork_preset_field", data)
 }
 
 // forkReservationAllocations adds the running fork instances to the GPU

@@ -11,8 +11,10 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
-// SchemaVersion is the forks.json format this build reads and writes.
-const SchemaVersion = 1
+// SchemaVersion is the forks.json format this build writes. Version 1
+// had one model set per fork and no set on an instance; Load upgrades it
+// (upgradeV1).
+const SchemaVersion = 2
 
 // Store errors that callers check for.
 var (
@@ -42,7 +44,35 @@ func StorePath(dataDir string) string {
 // Load reads the store under dataDir. A missing file is an empty store;
 // a file it cannot use gives a read-only store (ReadOnlyReason).
 func Load(dataDir string) *Store {
-	return &Store{f: jsonstore.Open(StorePath(dataDir), "fork settings", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})}
+	return &Store{f: jsonstore.OpenUpgrading(StorePath(dataDir), "fork settings", SchemaVersion,
+		storeFile{SchemaVersion: SchemaVersion}, upgradeV1)}
+}
+
+// upgradeV1 gives version 1 model sets and instances the one set their
+// fork had then: its first set. Entries of a fork this build does not
+// know keep an empty set ID; they stay in the file as they are.
+func upgradeV1(from int, d *storeFile) error {
+	if from != 1 {
+		return fmt.Errorf("unknown schema version %d", from)
+	}
+	firstSet := func(forkID string) string {
+		if f, ok := Find(forkID); ok && len(f.Sets) > 0 {
+			return f.Sets[0].ID
+		}
+		return ""
+	}
+	for i := range d.ModelSets {
+		if d.ModelSets[i].SetID == "" {
+			d.ModelSets[i].SetID = firstSet(d.ModelSets[i].ForkID)
+		}
+	}
+	for i := range d.Instances {
+		if d.Instances[i].SetID == "" {
+			d.Instances[i].SetID = firstSet(d.Instances[i].ForkID)
+		}
+	}
+	d.SchemaVersion = SchemaVersion
+	return nil
 }
 
 // ReadOnlyReason says why the store does not save: its file could not be
@@ -61,7 +91,7 @@ func (inst Instance) clone() Instance {
 var (
 	// A model set has no slices, so a plain copy is a deep one.
 	setList = jsonstore.List[ModelSet]{
-		Name: "model set for", ID: func(m ModelSet) string { return m.ForkID },
+		Name: "model set", ID: func(m ModelSet) string { return setKey(m.ForkID, m.SetID) },
 		Clone: func(m ModelSet) ModelSet { return m }, NotFound: ErrNotFound, Taken: ErrIDTaken,
 	}
 	instanceList = jsonstore.List[Instance]{
@@ -76,13 +106,17 @@ func (s *Store) ModelSets() (out []ModelSet) {
 	return out
 }
 
-// ModelSet returns the model set of a fork.
-func (s *Store) ModelSet(forkID string) (m ModelSet, err error) {
-	s.f.View(func(d *storeFile) { m, err = setList.Get(d.ModelSets, forkID) })
+// setKey is a model set's ID in the store.
+func setKey(forkID, setID string) string { return forkID + "/" + setID }
+
+// ModelSet returns a fork's downloaded set.
+func (s *Store) ModelSet(forkID, setID string) (m ModelSet, err error) {
+	s.f.View(func(d *storeFile) { m, err = setList.Get(d.ModelSets, setKey(forkID, setID)) })
 	return m, err
 }
 
-// PutModelSet stores a fork's model set, replacing the one it had.
+// PutModelSet stores a model set, replacing the one with the same fork
+// and set.
 func (s *Store) PutModelSet(m ModelSet) error {
 	return s.f.Update(func(d *storeFile) error {
 		setList.Put(&d.ModelSets, m)
@@ -90,10 +124,10 @@ func (s *Store) PutModelSet(m ModelSet) error {
 	})
 }
 
-// DeleteModelSet removes a fork's model set. The files are the caller's
-// to delete.
-func (s *Store) DeleteModelSet(forkID string) error {
-	return s.f.Update(func(d *storeFile) error { return setList.Delete(&d.ModelSets, forkID) })
+// DeleteModelSet removes a model set. The files are the caller's to
+// delete.
+func (s *Store) DeleteModelSet(forkID, setID string) error {
+	return s.f.Update(func(d *storeFile) error { return setList.Delete(&d.ModelSets, setKey(forkID, setID)) })
 }
 
 // Instances returns a copy of all fork instances.
@@ -137,10 +171,11 @@ var (
 // deniedArgs are the options a fork instance gets from toolchest or its
 // recipe's model files; a second copy in the extra arguments would win
 // over them and break the instance.
-var deniedArgs = []string{"--host", "--port", "-m", "--model", "-md", "--model-draft"}
+var deniedArgs = []string{"--host", "--port", "-m", "--model", "-md", "--model-draft", "--preset"}
 
 // validateInstance checks what the store can check alone: the ID, the
-// fork, the extra arguments and the environment lines. Ports and GPUs
+// fork, the set or router model (not whether the router model exists),
+// the preset, the extra arguments and the environment lines. Ports and GPUs
 // depend on the host and are checked by the caller.
 func validateInstance(inst Instance) error {
 	if !instanceIDPattern.MatchString(inst.ID) {
@@ -150,6 +185,31 @@ func validateInstance(inst Instance) error {
 	if !ok {
 		return fmt.Errorf("unknown fork %q", inst.ForkID)
 	}
+	return validateInstanceOf(f, inst)
+}
+
+// validateInstanceOf is validateInstance's check of an instance against
+// its fork f.
+func validateInstanceOf(f Fork, inst Instance) error {
+	switch {
+	case inst.SetID != "" && inst.ModelID != "", inst.SetID == "" && inst.ModelID == "":
+		return errors.New("choose a model set or a chat model")
+	case inst.ModelID != "":
+		if !f.AnyModel {
+			return fmt.Errorf("%s runs only its own model sets", f.Name)
+		}
+		if inst.Preset != "" || inst.Headless {
+			return errors.New("card presets are for model sets only")
+		}
+	default:
+		set, ok := f.Set(inst.SetID)
+		if !ok {
+			return fmt.Errorf("unknown model set %q for %s", inst.SetID, f.Name)
+		}
+		if err := checkPreset(set, inst); err != nil {
+			return err
+		}
+	}
 	if err := checkGPUs(f, inst.GPUs()); err != nil {
 		return err
 	}
@@ -157,6 +217,24 @@ func validateInstance(inst Instance) error {
 		return err
 	}
 	return CheckEnv(inst.ExtraEnv)
+}
+
+// checkPreset checks an instance's card preset against its set.
+func checkPreset(set SetSpec, inst Instance) error {
+	if inst.Preset == "" {
+		if inst.Headless {
+			return errors.New("choose a preset for the no-display option")
+		}
+		return nil
+	}
+	p, ok := set.Preset(inst.Preset)
+	if !ok {
+		return fmt.Errorf("%s has no preset %q", set.Name, inst.Preset)
+	}
+	if inst.Headless && !p.Headless {
+		return fmt.Errorf("the %s preset has no variant for a GPU with no display", p.Name)
+	}
+	return nil
 }
 
 // checkGPUs checks an instance's GPUs: no more than the fork can use, and

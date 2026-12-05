@@ -20,7 +20,7 @@
     {{- range .}}
         <tr>
             <td>{{.ID}}{{with .DefaultBadge}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.}}">default</mark>{{end}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}</td>
-            <td>{{.ForkName}}{{if not .SetReady}} <small style="display:block;color:var(--pico-del-color);" title="Download it on the Models page, under Fork model sets.">model not downloaded</small>{{end}}</td>
+            <td>{{.ForkName}} <small style="display:block;">{{.SetName}}{{with .PresetLabel}} <span title="The card preset the fork runs with.">({{.}})</span>{{end}}</small>{{if not .SetReady}} <small style="display:block;color:var(--pico-del-color);" title="Download it on the Models page, under Fork model sets.">model not downloaded</small>{{end}}</td>
             <td>{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build it on the Builds page.">no build</small>{{end}}</td>
             <td>{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
             <td>{{.Port}}</td>
@@ -81,15 +81,20 @@
     </div>
     {{- range .Forks}}
     <div class="fork-form-about" data-fork="{{.ID}}" data-max-gpus="{{.GPULimit}}">
-        <p><small>{{.Notes}} Model: {{.ModelName}}{{if .SetReady}} (downloaded){{end}}. License: {{.License}}.</small></p>
-        {{- if not .SetReady}}
-        <p><small><mark>The model is not downloaded yet.</mark> Download it on the <a href="/models">Models</a> page, under Fork model sets. You can save the instance now and start it later.</small></p>
-        {{- end}}
+        <p><small>{{.Notes}} License: {{.License}}.</small></p>
         {{- if not .Builds}}
         <p><small><mark>No {{.Name}} build yet.</mark> Build it on the <a href="/builds">Builds</a> page. You can save the instance now and start it later.</small></p>
         {{- end}}
     </div>
     {{- end}}
+    <label title="The model the instance runs: a model set of the fork (download it on the Models page, under Fork model sets), or for some forks a chat model downloaded for the router.">Model
+        <select name="set" id="fork-form-set" onchange="forkSetChanged()">
+            {{- range .Forks}}{{$fork := .ID}}{{range .Sets}}<option value="{{.ID}}" data-fork="{{$fork}}" data-ready="{{.Ready}}"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq .ID $.Inst.SetID)}} selected{{end}}{{with .Notes}} title="{{.}}"{{end}}>{{.Name}}{{if .Ready}} (downloaded){{else}} (not downloaded){{end}}</option>{{end}}
+            {{- if .AnyModel}}{{range $.ChatModels}}<option value="model:{{.}}" data-fork="{{$fork}}" data-ready="true" data-chat="true"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq . $.Inst.ModelID)}} selected{{end}} title="A chat model downloaded for the router. The fork runs its file with the fork's own options, not the router's settings.">Chat model: {{.}}</option>{{end}}{{end}}{{end}}
+        </select>
+    </label>
+    <div id="fork-preset-field"{{if .Editing}} data-keep="true" data-preset="{{.Inst.Preset}}" data-headless="{{.Inst.Headless}}"{{end}}></div>
+    <p id="fork-form-set-missing" hidden><small><mark>This model set is not downloaded yet.</mark> Download it on the <a href="/models">Models</a> page, under Fork model sets. You can save the instance now and start it later.</small></p>
     <div class="grid">
         <label title="The build that runs it. Newest: the newest successful build of the fork. The list shows only builds for the GPUs of this machine.">Build
             <select name="build" id="fork-form-build" onchange="forkNeedsRefresh()">
@@ -104,7 +109,7 @@
         </label>
         {{- if gt (len .GPUs) 1}}
         <label id="fork-form-second-gpu-label" title="A second GPU for a fork that can use two. The fork server uses it whole too. None: one GPU only.">Second GPU
-            <select name="second_gpu" id="fork-form-second-gpu" onchange="forkNeedsRefresh()">
+            <select name="second_gpu" id="fork-form-second-gpu" onchange="forkSecondGPUChanged()">
                 <option value="">None</option>
                 {{- range .GPUs}}<option value="{{.Index}}"{{if and $.Editing (eq .Index $.SecondGPU)}} selected{{end}}>{{.Index}}: {{.Name}}{{with .Link}} ({{.Label}}){{end}}</option>{{end}}
             </select>
@@ -127,6 +132,26 @@
     <div id="fork-needs"></div>
     <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
 </form>
+{{end}}
+
+{{define "fork_preset_field"}}
+{{- /* The card preset of a set that has presets. Data: forkPresetData
+     (fork_instances_ui.go). */}}
+<div class="grid">
+    <label title="The fork's settings for this card size. The list starts with the one for the chosen GPU. None: the fork's own defaults.">Card preset
+        <select name="preset" id="fork-form-preset" onchange="forkPresetChanged()">
+            {{- range .Presets}}<option value="{{.Name}}" data-headless="{{.Headless}}"{{if eq .Name $.Selected}} selected{{end}}>{{.Name}} ({{.Label}})</option>{{end}}
+            <option value="" data-headless="false"{{if eq "" .Selected}} selected{{end}}>None</option>
+        </select>
+    </label>
+    <label id="fork-form-headless-label" style="align-self:end;" title="Use when no screen is connected to this GPU. The fork then uses more of its memory."{{if not .ShowHeadless}} hidden{{end}}>
+        <input type="checkbox" name="headless" id="fork-form-headless"{{if .Headless}} checked{{end}}>
+        No display on this GPU
+    </label>
+</div>
+{{- with .Note}}
+<p><small><mark>{{.}}</mark> You can still use it.</small></p>
+{{- end}}
 {{end}}
 
 {{define "fork_needs"}}

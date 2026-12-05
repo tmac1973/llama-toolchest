@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -469,6 +470,16 @@ func (s *Server) handleModelInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	id := s.registry.ResolveID(chi.URLParam(r, "id"))
+	// A fork instance runs the model's files; deleting them would break
+	// it, and removing the record would leave it with no model.
+	if s.forks != nil {
+		for _, inst := range s.forks.Instances() {
+			if inst.ModelID == id {
+				http.Error(w, fmt.Sprintf("Fork instance %s runs this model. Change or delete the instance first.", inst.ID), http.StatusConflict)
+				return
+			}
+		}
+	}
 
 	var err error
 	if r.URL.Query().Get("keep_files") == "true" {

@@ -19,23 +19,29 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
-// testFork is a small stand-in for Avalon: three shards, a draft model in
-// a subfolder and a ranking file. It keeps the ID "avalon" so the fork
-// store, which checks IDs against the real list, accepts its instances.
+// testFork is a small stand-in for Avalon: one set with three shards, a
+// draft model in a subfolder and a ranking file. It keeps the IDs
+// "avalon" and "iq3ks" so the fork store, which checks IDs against the
+// real list, accepts its instances.
 func testFork() forks.Fork {
 	f, _ := forks.Find("avalon")
-	f.ModelRepo = "test/fork-model"
-	f.ModelRevision = "1111111111111111111111111111111111111111"
-	f.ModelFiles = []forks.ModelFile{
+	set := f.Sets[0]
+	set.Repo = "test/fork-model"
+	set.Revision = "1111111111111111111111111111111111111111"
+	set.Files = []forks.ModelFile{
 		{Path: "m-00001-of-00003.gguf", Bytes: 10},
 		{Path: "m-00002-of-00003.gguf", Bytes: 20},
 		{Path: "m-00003-of-00003.gguf", Bytes: 30},
 		{Path: "MTP/draft.gguf", Bytes: 5},
 		{Path: "rank.bin", Bytes: 3},
 	}
-	f.Recipe.ModelFileArg, f.Recipe.DraftFileArg = "m-00001-of-00003.gguf", "MTP/draft.gguf"
+	set.ModelFileArg, set.DraftFileArg = "m-00001-of-00003.gguf", "MTP/draft.gguf"
+	f.Sets = []forks.SetSpec{set}
 	return f
 }
+
+// testSet is the test fork's one set.
+func testSet() forks.SetSpec { return testFork().Sets[0] }
 
 // forkServer is a test server with forks on, an empty fork store, the
 // test fork as the only curated one, and a downloader whose files come
@@ -61,8 +67,10 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 	s.forks = store
 	fake := &forkFake{gets: map[string]int{}, revisions: map[string]bool{}}
 	sizes := map[string]int64{}
-	for _, m := range f.ModelFiles {
-		sizes[m.Path] = m.Bytes
+	for _, set := range f.Sets {
+		for _, m := range set.Files {
+			sizes[m.Path] = m.Bytes
+		}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// /<repo>/<revision>/<file>
@@ -93,9 +101,11 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 	return s, fake
 }
 
+// withFork adds the {fork} and {set} URL parameters (the test fork's set).
 func withFork(r *http.Request, id string) *http.Request {
 	rc := chi.NewRouteContext()
 	rc.URLParams.Add("fork", id)
+	rc.URLParams.Add("set", "iq3ks")
 	return r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rc))
 }
 
@@ -118,14 +128,14 @@ func TestForkModelRoutesHiddenWhileOff(t *testing.T) {
 // complete.
 func TestForkModelDownloadCompletes(t *testing.T) {
 	s, fake := forkServer(t)
-	f := testFork()
+	f := testSet()
 	rec := httptest.NewRecorder()
 	s.handleForkModelDownload(rec, withFork(htmxReq("POST", "/", nil), "avalon"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
 	testutil.EventuallyMsg(t, func() bool {
-		set, _ := s.forks.ModelSet("avalon")
+		set, _ := s.forks.ModelSet("avalon", "iq3ks")
 		return set.Complete
 	}, func() string { return "set never completed" })
 
@@ -133,7 +143,7 @@ func TestForkModelDownloadCompletes(t *testing.T) {
 	if !strings.HasPrefix(dir, filepath.Join(s.cfg.DataDir, "models", "fork-models")) {
 		t.Errorf("set folder %s is not under fork-models", dir)
 	}
-	for _, m := range f.ModelFiles {
+	for _, m := range f.Files {
 		if !forkFileOnDisk(dir, m) {
 			t.Errorf("%s not in place", m.Path)
 		}
@@ -145,7 +155,7 @@ func TestForkModelDownloadCompletes(t *testing.T) {
 			t.Errorf("%s fetched %d times, want once", file, n)
 		}
 	}
-	if len(fake.revisions) != 1 || !fake.revisions[f.ModelRevision] {
+	if len(fake.revisions) != 1 || !fake.revisions[f.Revision] {
 		t.Errorf("revisions fetched = %v, want only the pinned one", fake.revisions)
 	}
 
@@ -164,7 +174,7 @@ func TestForkModelDownloadCompletes(t *testing.T) {
 // Shards go in one group, so the downloader (which fetches every shard
 // when given one) is started once for them.
 func TestForkFileGroups(t *testing.T) {
-	groups := forkFileGroups(testFork())
+	groups := forkFileGroups(testSet())
 	if len(groups) != 3 {
 		t.Fatalf("groups = %+v, want shards, draft, ranking", groups)
 	}
@@ -172,7 +182,7 @@ func TestForkFileGroups(t *testing.T) {
 		t.Errorf("shard group = %+v", g)
 	}
 	real, _ := forks.Find("avalon")
-	if g := forkFileGroups(real); len(g) != 3 || len(g[0].Files) != 33 {
+	if g := forkFileGroups(real.Sets[0]); len(g) != 3 || len(g[0].Files) != 33 {
 		t.Errorf("Avalon groups: %d, first has %d files", len(g), len(g[0].Files))
 	}
 }
@@ -181,8 +191,7 @@ func TestForkFileGroups(t *testing.T) {
 // fetched again, and the set is not complete until it is.
 func TestForkModelResumeKeepsGoodFiles(t *testing.T) {
 	s, fake := forkServer(t)
-	f := testFork()
-	dir := s.forkSetDir(f)
+	dir := s.forkSetDir(testSet())
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "rank.bin"), []byte("xxx"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "MTP"), 0o755)
@@ -196,7 +205,7 @@ func TestForkModelResumeKeepsGoodFiles(t *testing.T) {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
 	testutil.EventuallyMsg(t, func() bool {
-		set, _ := s.forks.ModelSet("avalon")
+		set, _ := s.forks.ModelSet("avalon", "iq3ks")
 		return set.Complete
 	}, func() string { return "set never completed" })
 	fake.mu.Lock()
@@ -217,14 +226,13 @@ func TestForkModelResumeKeepsGoodFiles(t *testing.T) {
 
 func TestForkModelDelete(t *testing.T) {
 	s, _ := forkServer(t)
-	f := testFork()
-	dir := s.forkSetDir(f)
+	dir := s.forkSetDir(testSet())
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "rank.bin"), []byte("xxx"), 0o644)
-	if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", Dir: dir}); err != nil {
+	if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon"}); err != nil {
+	if err := s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks"}); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -242,7 +250,7 @@ func TestForkModelDelete(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("set folder still there")
 	}
-	if _, err := s.forks.ModelSet("avalon"); err == nil {
+	if _, err := s.forks.ModelSet("avalon", "iq3ks"); err == nil {
 		t.Error("store entry still there")
 	}
 }
@@ -254,7 +262,7 @@ func TestForkModelDeleteStaysInsideForkModels(t *testing.T) {
 	keep := filepath.Join(outside, "keep")
 	os.WriteFile(keep, []byte("x"), 0o644)
 	for _, dir := range []string{outside, s.forkModelsDir(), filepath.Join(s.forkModelsDir(), "..")} {
-		if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", Dir: dir}); err != nil {
+		if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: dir}); err != nil {
 			t.Fatal(err)
 		}
 		rec := httptest.NewRecorder()
@@ -271,7 +279,8 @@ func TestForkModelDeleteStaysInsideForkModels(t *testing.T) {
 func TestForkModelDownloadNeedsSpace(t *testing.T) {
 	s, _ := forkServer(t)
 	big := testFork()
-	big.ModelFiles = []forks.ModelFile{{Path: "huge.gguf", Bytes: 1 << 60}}
+	big.Sets[0].Files = []forks.ModelFile{{Path: "huge.gguf", Bytes: 1 << 60}}
+	big.Sets[0].ModelFileArg, big.Sets[0].DraftFileArg = "huge.gguf", ""
 	curatedForks = func() []forks.Fork { return []forks.Fork{big} }
 	// Free space is read from the models folder, so it must exist.
 	os.MkdirAll(filepath.Join(s.cfg.DataDir, "models"), 0o755)

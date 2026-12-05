@@ -29,7 +29,7 @@ A web-based management interface for [llama.cpp](https://github.com/ggerganov/ll
 - **Built-in chat UI** — llama.cpp's native chat interface with a model-selector dropdown.
 - **Agent CLI** — Lightweight terminal chat client (`cmd/agent`) with optional filesystem tool use.
 - **Image, video and music generation** — Run stable-diffusion.cpp and acestep.cpp next to llama.cpp, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, video and music endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes, and edit it later. The in-app Help page covers setup in its *Image, video and music generation* section.
-- **Curated llama.cpp forks (experimental)** — Build and run hand-picked forks of llama.cpp for the one model each is tuned for, next to the normal router. The first is [Avalon](https://github.com/freriadoc/Avalon), which runs Qwen3.8-Flash-Next on a single RDNA3 card. See [llama.cpp forks](#llamacpp-forks-experimental).
+- **Curated llama.cpp forks (experimental)** — Build and run hand-picked forks of llama.cpp for the models each is tuned for, next to the normal router. [Avalon](https://github.com/freriadoc/Avalon) runs Qwen3.8-Flash-Next on a single RDNA3 card, and [llamAmpere](https://github.com/JakeATX/llamAmpere) runs Qwen3.8 27B and Inkling 2 Mini on RTX 30-series cards. See [llama.cpp forks](#llamacpp-forks-experimental).
 
 ## Installation
 
@@ -312,16 +312,20 @@ The biggest prompt gains are on long prompts (24K tokens). Memory use was within
 
 ## llama.cpp forks (experimental)
 
-Some llama.cpp forks are much faster than upstream for one particular model. Llama Toolchest can build a short, curated list of them and run each as a **fork instance**: its own `llama-server`, serving the model the fork was made for, on one whole GPU, next to the normal router and any generation backends. The list lives in the source (`internal/forks`). The forks move too fast to pin, so each one builds from its latest commit; the model files are pinned to a revision of their Hugging Face repo.
+Some llama.cpp forks are much faster than upstream for particular models. Llama Toolchest can build a short, curated list of them and run each as a **fork instance**: its own `llama-server`, serving one of the model sets the fork was made for, on one whole GPU (or two, for forks that can split a model), next to the normal router and any generation backends. The list lives in the source (`internal/forks`). The forks move too fast to pin, so each one builds its newest code (Avalon its latest commit, llamAmpere its newest release); the model files are pinned to a revision of their Hugging Face repo.
 
-Right now there is one fork, [Avalon](https://github.com/freriadoc/Avalon). It runs Qwen3.8-Flash-Next (a 125B MoE, about 90 GiB) on one RDNA3 GPU, keeping the dense weights, the KV cache and a cache of the busiest experts in VRAM and the rest of the experts in system RAM. Its author reports around 90 tokens/s on an RX 7900 XT. It wants 32 GB or more of RAM, a CPU with AVX2, and about 98 GB of disk for the model.
+There are two forks right now.
+
+[Avalon](https://github.com/freriadoc/Avalon) runs Qwen3.8-Flash-Next (a 125B MoE, about 90 GiB) on one RDNA3 GPU, keeping the dense weights, the KV cache and a cache of the busiest experts in VRAM and the rest of the experts in system RAM. Its author reports around 90 tokens/s on an RX 7900 XT. It wants 32 GB or more of RAM, a CPU with AVX2, and about 98 GB of disk for the model.
+
+[llamAmpere](https://github.com/JakeATX/llamAmpere) is tuned for RTX 30-series cards (Ampere, from the RTX 3070 to the 3090 and the RTX A4000). It ships its own compressed builds of Qwen3.8 27B and Inkling 2 Mini, plus a card preset for each memory size that picks the context, KV cache and drafter. On one RTX A4000 it wrote 46 tokens/s on Qwen3.8 27B and 49 on Inkling 2 Mini after a 100K-token prompt, where stock llama.cpp managed 13.6 and 8.3 across two of the same cards. It can also run any chat model you have downloaded for the router, without the presets. Its speed comes partly from approximations (sparse attention over long prompts and a 4-bit KV cache), so treat it as a trade, not a free lunch.
 
 To use it:
 
 1. Turn on **llama.cpp forks (experimental)** in Settings. With eviction set to llama.cpp, toolchest then decides what to unload instead of the router, as it does with generation backends.
-2. On **Builds**, pick the Avalon project and build it for your GPU (ROCm or CUDA). It builds Avalon's latest commit; build again later to pick up new fixes.
-3. On **Models**, under *Fork model sets*, download the model. Downloads resume after a restart.
-4. On **Server**, under *llama.cpp forks*, add an instance: pick the GPU, and optionally extra arguments or environment variables. The dialog warns if the machine looks too small; you can still start it.
+2. On **Builds**, pick the fork's project and build it for your GPU (Avalon: ROCm or CUDA; llamAmpere: CUDA). It builds Avalon's latest commit, or llamAmpere's newest release (you can also pick an older release); build again later to pick up new fixes.
+3. On **Models**, under *Fork model sets*, download a model set. Downloads resume after a restart.
+4. On **Server**, under *llama.cpp forks*, add an instance: pick the fork, the model (one of its sets, or for llamAmpere a downloaded chat model), the GPU, and optionally extra arguments or environment variables. For sets with card presets, the dialog suggests the one that fits your GPU. It also warns if the machine looks too small; you can still start it.
 5. Start it, then send requests to the normal API address with the instance name as `model`.
 
 A few things to know:

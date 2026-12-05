@@ -413,9 +413,9 @@
     </article>
 </dialog>
 <script>
-// The form shows the chosen fork's notes and only its builds, shows the
-// second GPU only for a fork that can use two, then asks the server what
-// this machine lacks for it on the chosen GPUs.
+// The form shows the chosen fork's notes and only its model sets and
+// builds, shows the second GPU only for a fork that can use two, then asks
+// the server what this machine lacks for it on the chosen GPUs.
 function forkFormChanged() {
     var sel = document.getElementById('fork-form-fork');
     if (!sel) return;
@@ -437,7 +437,44 @@ function forkFormChanged() {
         o.hidden = !!o.dataset.fork && o.dataset.fork !== sel.value;
         if (o.hidden && o.selected) build.value = '';
     }
+    forkSetOptions();
+    forkSetChanged();
+}
+// Only the chosen fork's model sets are offered. When the chosen set
+// belongs to another fork, the first downloaded set of this fork is
+// chosen, else its first set.
+function forkSetOptions() {
+    var fork = document.getElementById('fork-form-fork');
+    var set = document.getElementById('fork-form-set');
+    if (!fork || !set) return;
+    var keep = null, ready = null, first = null;
+    for (var i = 0; i < set.options.length; i++) {
+        var o = set.options[i];
+        o.hidden = o.dataset.fork !== fork.value;
+        if (o.hidden) continue;
+        if (o.selected) keep = o;
+        if (!first) first = o;
+        if (!ready && o.dataset.ready === 'true') ready = o;
+    }
+    var pick = keep || ready || first;
+    if (pick) set.value = pick.value;
+    for (var j = 0; j < set.options.length; j++) set.options[j].selected = set.options[j] === pick;
+}
+// The selected set's option, or null.
+function forkSelectedSet() {
+    var set = document.getElementById('fork-form-set');
+    if (!set) return null;
+    for (var i = 0; i < set.options.length; i++) {
+        if (set.options[i].selected && !set.options[i].hidden) return set.options[i];
+    }
+    return null;
+}
+function forkSetChanged() {
+    var o = forkSelectedSet();
+    var missing = document.getElementById('fork-form-set-missing');
+    if (missing) missing.hidden = !o || o.dataset.ready === 'true';
     forkNeedsRefresh();
+    forkPresetRefresh();
 }
 // The second GPU cannot be the first one.
 function forkSecondGPUOptions() {
@@ -453,6 +490,42 @@ function forkSecondGPUOptions() {
 function forkGPUChanged() {
     forkSecondGPUOptions();
     forkNeedsRefresh();
+    forkPresetRefresh();
+}
+function forkSecondGPUChanged() {
+    forkNeedsRefresh();
+    forkPresetRefresh();
+}
+// The card preset field comes from the server: the set's presets with
+// the one for the chosen GPUs selected. Right after the Edit form opens
+// it keeps the instance's stored preset instead (data-keep).
+function forkPresetRefresh() {
+    var field = document.getElementById('fork-preset-field');
+    var fork = document.getElementById('fork-form-fork');
+    if (!field || !fork) return;
+    var second = document.getElementById('fork-form-second-gpu');
+    var params = {
+        fork: fork.value,
+        set: (forkSelectedSet() || {value: ''}).value,
+        gpu: document.getElementById('fork-form-gpu').value,
+        second_gpu: second && !second.disabled ? second.value : '',
+    };
+    if (field.dataset.keep === 'true') {
+        params.preset = field.dataset.preset || '';
+        params.headless = field.dataset.headless || 'false';
+        field.dataset.keep = 'false';
+    }
+    htmx.ajax('GET', '/api/forks/preset?' + new URLSearchParams(params), {target: '#fork-preset-field', swap: 'innerHTML'});
+}
+// The no-display box shows only for a preset that has that variant.
+function forkPresetChanged() {
+    var sel = document.getElementById('fork-form-preset');
+    var label = document.getElementById('fork-form-headless-label');
+    if (!sel || !label) return;
+    var opt = null;
+    for (var i = 0; i < sel.options.length; i++) if (sel.options[i].selected) opt = sel.options[i];
+    label.hidden = !opt || opt.dataset.headless !== 'true';
+    if (label.hidden) document.getElementById('fork-form-headless').checked = false;
 }
 function forkNeedsRefresh() {
     var fork = document.getElementById('fork-form-fork');
@@ -462,6 +535,7 @@ function forkNeedsRefresh() {
         fork: fork.value,
         gpu: document.getElementById('fork-form-gpu').value,
         second_gpu: second && !second.disabled ? second.value : '',
+        set: (forkSelectedSet() || {value: ''}).value,
         build: document.getElementById('fork-form-build').value,
     }), {target: '#fork-needs', swap: 'innerHTML'});
 }

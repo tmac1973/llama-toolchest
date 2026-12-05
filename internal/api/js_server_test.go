@@ -9,6 +9,8 @@ import "testing"
 func TestServerPageJS(t *testing.T) {
 	extracted, missing := extractFunctions(templateScripts(t, "server.html"), []string{
 		"forkFormChanged", "forkSecondGPUOptions", "forkGPUChanged", "forkNeedsRefresh",
+		"forkSetOptions", "forkSelectedSet", "forkSetChanged",
+		"forkSecondGPUChanged", "forkPresetRefresh", "forkPresetChanged",
 		"radianceTPMax", "radianceTPValue", "radianceLimitTP",
 		"markNewEngineNotes", "localEngineNotesTimes",
 	})

@@ -2,7 +2,7 @@ package forks
 
 // Curated returns the curated forks, in the order the UI lists them.
 func Curated() []Fork {
-	return []Fork{avalon()}
+	return []Fork{avalon(), llamampere()}
 }
 
 // Find returns the curated fork with the given ID.
@@ -32,26 +32,40 @@ func avalon() Fork {
 		Repo:     "https://github.com/freriadoc/Avalon",
 		Backends: []string{"rocm", "cuda"},
 		MaxGPUs:  2,
+		Sets:     []SetSpec{avalonSet()},
+		License:  "MIT (Avalon); Qwen Community License 1.0 (model)",
+		Notes:    "Runs Qwen3.8-Flash-Next on one RDNA3 GPU with the experts in system RAM, or on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
+		Needs: Needs{
+			AVX2:      true,
+			ROCmArchs: []string{"gfx1100", "gfx1101", "gfx1102"},
+			CUDA:      true,
+		},
+	}
+}
+
+// avalonSet is Avalon's one model set, Qwen3.8-Flash-Next in quant types
+// only Avalon has.
+func avalonSet() SetSpec {
+	return SetSpec{
+		ID:   "iq3ks",
+		Name: "Qwen3.8-Flash-Next Avalon IQ3_KS",
 		// The launch command of Avalon's README. --fit, on by default,
 		// puts the dense weights on the GPU and the experts in RAM, and
 		// the expert cache takes the rest of the VRAM; --parallel 1 keeps
 		// other slots from holding part of the KV cache.
-		Recipe: Recipe{
-			Args: []string{
-				"-c", "262144", "-b", "9536", "-ub", "9536",
-				"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
-				"--jinja", "--parallel", "1",
-				"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
-				"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
-			},
-			ModelFileArg: avalonModelFile,
-			DraftFileArg: avalonDraftFile,
+		Args: []string{
+			"-c", "262144", "-b", "9536", "-ub", "9536",
+			"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
+			"--jinja", "--parallel", "1",
+			"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+			"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
 		},
-		ModelRepo:     "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
-		ModelRevision: "372fe3a4e572c5ba75a90e579de0695633d083a8",
-		ModelName:     "Qwen3.8-Flash-Next Avalon IQ3_KS",
+		ModelFileArg: avalonModelFile,
+		DraftFileArg: avalonDraftFile,
+		Repo:         "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
+		Revision:     "372fe3a4e572c5ba75a90e579de0695633d083a8",
 		// Sizes from the Hugging Face tree API on 2026-10-31.
-		ModelFiles: []ModelFile{
+		Files: []ModelFile{
 			{avalonModelFile, 693388160},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00002-of-00033.gguf", 38400184512},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00003-of-00033.gguf", 1959834208},
@@ -90,15 +104,8 @@ func avalon() Fork {
 			// reads it from beside the model.
 			{"moe-cache-ranking.bin", 177192},
 		},
-		License: "MIT (Avalon); Qwen Community License 1.0 (model)",
-		Notes:   "Runs Qwen3.8-Flash-Next on one RDNA3 GPU with the experts in system RAM, or on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
-		Needs: Needs{
-			MinRAMGiB:  32,
-			AVX2:       true,
-			ROCmArchs:  []string{"gfx1100", "gfx1101", "gfx1102"},
-			CUDA:       true,
-			MinDiskGiB: 98,
-		},
+		MinRAMGiB:  32,
+		MinDiskGiB: 98,
 		// The thinking-mode values on the model card,
 		// https://huggingface.co/Qwen/Qwen3.8-Flash-Next.
 		SamplingDefaults: map[string]any{
@@ -106,6 +113,123 @@ func avalon() Fork {
 			"top_p":       0.95,
 			"top_k":       20,
 			"min_p":       0.0,
+		},
+	}
+}
+
+// llamampere is JakeATX/llamAmpere, a fork tuned for RTX 30-series
+// (Ampere, sm_86) cards. It runs its own Qwen3.8 27B and Inkling 2 Mini
+// files ("ATX" quants that only it reads) with one --preset per card
+// size, which sets the context, the KV cache, the drafter, the memory
+// margin and the sampling. It also runs ordinary GGUF files.
+//
+// On compute2 (one RTX A4000) on 2026-12-04, v0.8.0.4 decoded Qwen3.8
+// 27B at 46 tok/s and Inkling 2 Mini at 49 tok/s after a 100K-token
+// prompt, against 13.6 and 8.3 tok/s for stock llama.cpp on two cards.
+func llamampere() Fork {
+	qwenSampling := map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
+	// generation_config.json of thinkingmachines/Inkling-2-Mini.
+	inklingSampling := map[string]any{"temperature": 1.0}
+	const inklingMmproj = "mmproj-Inkling-2-Mini-F16.gguf"
+	return Fork{
+		ID:       "llamampere",
+		Name:     "llamAmpere",
+		Repo:     "https://github.com/JakeATX/llamAmpere",
+		Backends: []string{"cuda"},
+		// Its tensor split runs Qwen3.8 27B on two cards.
+		ReleaseTags: true,
+		MaxGPUs:     2,
+		// Revisions and sizes from the Hugging Face API on 2026-12-04.
+		// The LSA map of the Qwen sets has no flag: llamAmpere reads it
+		// from the model's folder.
+		Sets: []SetSpec{
+			{
+				ID:       "qwen27b-ai3",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI3 (12 and 16 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3",
+				Revision: "000dd3cab1af67feb4a39d3f2e1d88f974fb2370",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf", 11242149920},
+					{"lsa-qwen38-27b-d2048.gguf", 8390624},
+				},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            "Qwen3.8 27B (Swift 1.5 fine-tune) at 3 bits per weight, with MTP drafting built in.",
+				Presets: []Preset{
+					{Name: "16dense", Label: "16 GB card", MinVRAMMiB: 15000, Headless: true},
+					{Name: "12dense", Label: "12 GB card", MinVRAMMiB: 11000, Headless: true},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 12,
+			},
+			{
+				ID:       "qwen27b-ai4",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI4 (24 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4",
+				Revision: "30cc4e6a3785e81f9f53861a7b69de2300cdf54b",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4.gguf", 14416419520},
+				},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            "Qwen3.8 27B (Swift 1.5 fine-tune) at 4.2 bits per weight, with MTP drafting built in.",
+				Presets: []Preset{
+					{Name: "24dense", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 15,
+			},
+			{
+				ID:       "inkling-12gb",
+				Name:     "Inkling 2 Mini ATX 4.1 bpw (12 and 16 GB cards)",
+				Repo:     "jakeatx/Inkling-2-Mini-ATX-12GB-4.1bpw-GGUF",
+				Revision: "d367be9f02c62f758421aa1db50fa076550ca8dd",
+				Files: []ModelFile{
+					{"Inkling-2-Mini-ATX-12GB-4.1bpw.gguf", 13467311072},
+					{inklingMmproj, 639348192},
+				},
+				ModelFileArg:     "Inkling-2-Mini-ATX-12GB-4.1bpw.gguf",
+				MmprojFileArg:    inklingMmproj,
+				SamplingDefaults: inklingSampling,
+				Notes:            "Inkling 2 Mini with most experts in system RAM and the busiest in a GPU cache. Takes images.",
+				Presets: []Preset{
+					{Name: "12ink", Label: "12 GB card", MinVRAMMiB: 11000, Headless: true},
+				},
+				// The preset locks about 11 GiB of experts in RAM and wants
+				// headroom on top (compute2 log: "need 17.3 GiB").
+				MinRAMGiB:  32,
+				MinDiskGiB: 15,
+			},
+			{
+				ID:       "inkling-24gb",
+				Name:     "Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards)",
+				Repo:     "jakeatx/Inkling-2-Mini-ATX-GGUF",
+				Revision: "de1fb7d0f1365660dfc4b2e90846be8c91893b98",
+				Files: []ModelFile{
+					{"Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf", 17557184320},
+					{"Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
+					{inklingMmproj, 639348192},
+				},
+				ModelFileArg:     "Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf",
+				DraftFileArg:     "Inkling-2-Mini-ATX-Drafter-Q8_0.gguf",
+				MmprojFileArg:    inklingMmproj,
+				SamplingDefaults: inklingSampling,
+				Notes:            "Inkling 2 Mini on the GPU, with its drafter. Takes images.",
+				Presets: []Preset{
+					{Name: "24ink", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+				},
+				MinRAMGiB:  32,
+				MinDiskGiB: 20,
+			},
+		},
+		AnyModel:     true,
+		AnyModelArgs: []string{"--fit", "on", "-fa", "on", "--jinja"},
+		License:      "MIT (llamAmpere); Apache 2.0 (Qwen3.8 27B Swift 1.5 and Inkling 2 Mini files)",
+		Notes:        "Tuned for RTX 30-series (Ampere) cards. Runs its own Qwen3.8 27B and Inkling 2 Mini files with card presets, or a downloaded chat model.",
+		Needs: Needs{
+			AVX2:      true,
+			CUDA:      true,
+			CUDAArchs: []string{"sm_86"},
 		},
 	}
 }

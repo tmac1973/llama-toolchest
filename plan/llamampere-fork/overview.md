@@ -33,7 +33,7 @@ The curated-fork feature cannot carry it as it is. A curated fork (`internal/for
 The user runs the toolchest on a Linux host with one or more Ampere NVIDIA cards and serves models to their own clients.
 
 1. Forks are on in Settings ("llama.cpp forks (experimental)").
-2. On Builds, the user builds the project "llamAmpere" with the CUDA profile. It builds the fork's default branch.
+2. On Builds, the user builds the project "llamAmpere" with the CUDA profile. It builds the fork's newest release tag.
 3. On Models, under *Fork model sets*, llamAmpere shows four sets. The user downloads one or more, for example "Qwen3.8 27B ATX-AI3 (12/16 GB cards)".
 4. On Server, under *llama.cpp forks*, the user adds an instance: fork llamAmpere, then a model (one of the downloaded curated sets, or "Any chat model" and a model from the router's list), the GPU, an optional second GPU, the port and extra arguments and environment lines.
 5. For a curated set, the dialog suggests a preset from the GPU's VRAM (16dense on an A4000), with the headless checkbox. The user keeps it, picks another of the set's presets, or picks none. For any chat model there is no preset; the fork's base flags apply.
@@ -45,7 +45,7 @@ The user runs the toolchest on a Linux host with one or more Ampere NVIDIA cards
 - Go backend in `internal/`, HTML templates with inline scripts in `web/templates/`, htmx; follow the existing fork code (`internal/forks`, `internal/api/fork_*.go`, `internal/builder/project.go`).
 - `forks.json` has `schema_version` 1 with model sets keyed by fork ID. Old files must load, and Avalon's existing download must stay complete without a new download.
 - Curated set files are pinned to a Hugging Face revision with their sizes, as Avalon's are; a later upload cannot change a set.
-- llamAmpere builds from its default branch (the fork moves fast: five releases on 2026-12-03/04). The ATX 12 GB Inkling file needs v0.8 or newer.
+- llamAmpere builds its newest release tag (the fork moves fast: five releases on 2026-12-03/04, made on release branches that its default branch lacks; changed from "default branch" during the field test). The ATX 12 GB Inkling file needs v0.8 or newer.
 - llamAmpere's presets size context and memory from the GPU's free memory at start; a desktop on the card lowers what fits. The headless variants leave a 500 MiB margin instead of 1,024 MiB.
 - The small-card Inkling presets page-lock the experts in system RAM (11 GiB for the 12 GB file); this worked on compute2 with an 8 MB memlock limit.
 - Container and host installs both work; host mode needs a test before release (phase 06 tests host mode without an NVIDIA GPU: migration, the Models page and one download).
@@ -76,3 +76,4 @@ The user runs the toolchest on a Linux host with one or more Ampere NVIDIA cards
 - **Storing sets and the instance's model (plan)** → forks.json schema v2 with an in-memory upgrade of v1 files; sets keyed by fork and set ID; an instance names a set or a router model, plus a preset.
 - **What a router-model instance takes from the router's settings (plan)** → only the files (model and vision projector); context, KV cache, draft and sampling flags come from the fork's base flags and the extra arguments.
 - **Sampling defaults for fork instances (plan)** → per curated set; a router-model instance uses that model's router sampling defaults.
+- **What llamAmpere builds (field test, 2026-12-05)** → its newest `vX.Y.Z` release tag, with older releases in the ref picker; its default branch was 2,539 commits behind v0.8.0.5. Avalon keeps its default branch.

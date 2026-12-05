@@ -31,7 +31,11 @@ var ErrReadOnly = errors.New("store is read-only")
 // left as it is for a missing file (a first start), and for a file that
 // could not be read or parsed. A file of a newer schema version is read
 // as far as this build knows it. what names the store ("fork settings").
-func load[D any](path, what string, version int, v *D) string {
+// upgrade, when not nil, takes a file of an older schema version: the
+// file is read into v and upgrade changes it to the current version. Its
+// error makes the store read-only. Without upgrade an older file is
+// refused.
+func load[D any](path, what string, version int, v *D, upgrade func(from int, d *D) error) string {
 	file := filepath.Base(path)
 	subject := capitalize(what)
 	raw, err := os.ReadFile(path)
@@ -44,8 +48,7 @@ func load[D any](path, what string, version int, v *D) string {
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return readonly.ParseReason(file, subject, err)
 	}
-	switch {
-	case head.SchemaVersion < version:
+	if head.SchemaVersion < version && upgrade == nil {
 		return readonly.ParseReason(file, subject,
 			fmt.Errorf("schema version %d; this build reads version %d", head.SchemaVersion, version))
 	}
@@ -53,6 +56,12 @@ func load[D any](path, what string, version int, v *D) string {
 	got := *v
 	if err := json.Unmarshal(raw, &got); err != nil {
 		return readonly.ParseReason(file, subject, err)
+	}
+	if head.SchemaVersion < version {
+		if err := upgrade(head.SchemaVersion, &got); err != nil {
+			return readonly.ParseReason(file, subject,
+				fmt.Errorf("upgrading schema version %d to %d: %w", head.SchemaVersion, version, err))
+		}
 	}
 	*v = got
 	if head.SchemaVersion > version {

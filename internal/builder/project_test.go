@@ -253,6 +253,12 @@ func TestAceMapFlags(t *testing.T) {
 			t.Errorf("CMAKE_CUDA_ARCHITECTURES = %q, want %q", got, tc.want)
 		}
 	}
+	amp, _ := FindProject("llamampere")
+	flags := map[string]string{"GGML_CUDA": "ON", "GGML_NATIVE": "ON"}
+	amp.MapFlags(flags)
+	if flags["CMAKE_CUDA_ARCHITECTURES"] != "native" {
+		t.Errorf("llamampere CMAKE_CUDA_ARCHITECTURES = %q, want native", flags["CMAKE_CUDA_ARCHITECTURES"])
+	}
 	if strings.Contains(aceSafeCUDAArchs, "121") {
 		t.Error("the fallback list still has sm_121a")
 	}

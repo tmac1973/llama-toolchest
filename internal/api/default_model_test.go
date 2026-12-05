@@ -187,7 +187,7 @@ func TestResolveDefaultModel(t *testing.T) {
 
 func TestResolveDefaultModelForks(t *testing.T) {
 	s, _ := runningFork(t) // "qwen-next", running; no router
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 
 	if got := mustResolve(t, s); !got.Fork || got.ID != "qwen-next" || got.Reason != defaultReasonLoaded {
 		t.Errorf("unpinned: %+v, want the running fork", got)
@@ -229,7 +229,7 @@ func TestDefaultNameClash(t *testing.T) {
 	if s.defaultNameClash(m.ID) == "" || s.defaultNameClash(m.PublicName()) == "" {
 		t.Error("a model's ID or public name does not clash")
 	}
-	s.forks.AddInstance(forks.Instance{ID: "chat", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "chat", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	s.cfg.ForksEnabled = false
 	if s.defaultNameClash("chat") == "" {
 		t.Error("a fork instance name does not clash while forks are off")
@@ -367,7 +367,7 @@ func TestProxyDefaultModelLoadsPin(t *testing.T) {
 // A pinned fork that is stopped answers as the fork does.
 func TestProxyDefaultModelStoppedForkPin(t *testing.T) {
 	s, _ := forkInstanceServer(t)
-	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", GPU: 0, Port: 1})
+	s.forks.AddInstance(forks.Instance{ID: "stopped", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	s.cfg.DefaultModel.Pin = config.DefaultModelForkPrefix + "stopped"
 	rec := proxyPost(s, "/v1/chat/completions", `{"model":"default","messages":[]}`)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Fork instance stopped is not running") {

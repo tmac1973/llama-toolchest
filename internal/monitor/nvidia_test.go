@@ -47,7 +47,7 @@ func TestNVIDIACollectQueriesFieldsInParseOrder(t *testing.T) {
 	}
 	args := strings.Fields(string(raw))
 	want := []string{
-		"--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id",
+		"--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id,compute_cap",
 		"--format=csv,noheader,nounits",
 	}
 	if !reflect.DeepEqual(args, want) {
@@ -173,5 +173,49 @@ func TestNVIDIACollectReadsTheLink(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].PCIe.Label() != "PCIe 4.0 x4, shared" || got[1].PCIe.Label() != "PCIe 4.0 x8" {
 		t.Errorf("links = %q, %q; want the chipset card and the CPU card", got[0].PCIe.Label(), got[1].PCIe.Label())
+	}
+}
+
+// compute_cap, the last field, becomes the GPU's architecture.
+func TestNVIDIACollectReadsComputeCap(t *testing.T) {
+	fakeNVIDIASMI(t, "0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41, [N/A], 8.6\n"+
+		"1, NVIDIA GeForce RTX 4090, 0, 4, 24564, 37, 14.09, 41, [N/A], [N/A]\n", 0)
+	got, err := (&nvidiaBacked{}).Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Arch != "sm_86" || got[1].Arch != "" {
+		t.Errorf("archs = %+v", got)
+	}
+	for in, want := range map[string]string{"8.6": "sm_86", " 12.0 ": "sm_120", "[N/A]": "", "": "", "x.y": ""} {
+		if got := nvidiaArch(in); got != want {
+			t.Errorf("nvidiaArch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A driver that refuses compute_cap fails the whole query; Collect asks
+// again without it, and keeps asking without it.
+func TestNVIDIACollectWithoutComputeCap(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls.txt")
+	script := "#!/bin/sh\n" +
+		"echo \"$1\" >> '" + calls + "'\n" +
+		"case \"$1\" in *compute_cap*) echo 'Field \"compute_cap\" is not a valid field to query.'; exit 2;; esac\n" +
+		"echo '0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41'\n"
+	if err := os.WriteFile(filepath.Join(dir, "nvidia-smi"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	n := &nvidiaBacked{}
+	for i := 0; i < 2; i++ {
+		got, err := n.Collect()
+		if err != nil || len(got) != 1 || got[0].Arch != "" {
+			t.Fatalf("Collect %d = %+v, %v", i, got, err)
+		}
+	}
+	raw, _ := os.ReadFile(calls)
+	if n := strings.Count(string(raw), "compute_cap"); n != 1 {
+		t.Errorf("compute_cap asked %d times, want once:\n%s", n, raw)
 	}
 }

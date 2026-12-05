@@ -183,6 +183,7 @@ func TestGenEditInstanceClearsMeasurement(t *testing.T) {
 // move, or one between GPUs the monitor does not list, clears it.
 func TestSameGPUModel(t *testing.T) {
 	a4000 := monitor.GPUInfo{Name: "NVIDIA RTX A4000", VRAMTotalMiB: 16376}
+	a4000sm := monitor.GPUInfo{Name: "NVIDIA RTX A4000", VRAMTotalMiB: 16376, Arch: "sm_86"}
 	r9700 := monitor.GPUInfo{Name: "AMD Radeon AI PRO R9700", VRAMTotalMiB: 32624, Arch: "gfx1201"}
 	r9700b := r9700
 	r9700b.Index = 1
@@ -196,6 +197,7 @@ func TestSameGPUModel(t *testing.T) {
 		want bool
 	}{
 		{"same model", []monitor.GPUInfo{r9700, r9700b}, 0, 1, true},
+		{"same NVIDIA model with arch", []monitor.GPUInfo{a4000sm, a4000sm}, 0, 1, true},
 		{"other model", []monitor.GPUInfo{r9700, a4000}, 0, 1, false},
 		{"same name, other VRAM", []monitor.GPUInfo{a4000, smaller}, 0, 1, false},
 		{"integrated and discrete", []monitor.GPUInfo{r9700, igpu}, 0, 1, false},

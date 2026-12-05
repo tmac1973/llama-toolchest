@@ -139,7 +139,7 @@ type Server struct {
 	// which download completions make from their own goroutines.
 	forkSetMu sync.Mutex
 	// forkDownloads holds each fork file group's download, keyed
-	// "<fork>|<first file>".
+	// "<fork>/<set>|<first file>" (forkDownloadKey).
 	forkDownloads genDownloads
 	genMove       genMove
 	// genMgr runs the generation backend instances.
@@ -1098,6 +1098,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/sets/{id}/download", s.handleGenSetDownload)
 		})
 		r.Get("/forks/needs", s.handleForkNeeds)
+		r.Get("/forks/preset", s.handleForkPreset)
 		r.Route("/forks/instances", func(r chi.Router) {
 			r.Get("/", s.handleForkInstances)
 			r.Get("/form", s.handleForkInstanceForm)
@@ -1136,8 +1137,8 @@ func (s *Server) buildRouter() chi.Router {
 		})
 		r.Route("/forks/models", func(r chi.Router) {
 			r.Get("/", s.handleForkModels)
-			r.Post("/{fork}/download", s.handleForkModelDownload)
-			r.Delete("/{fork}", s.handleForkModelDelete)
+			r.Post("/{fork}/{set}/download", s.handleForkModelDownload)
+			r.Delete("/{fork}/{set}", s.handleForkModelDelete)
 		})
 		r.Route("/hf", func(r chi.Router) {
 			r.Get("/search", s.handleHFSearch)
