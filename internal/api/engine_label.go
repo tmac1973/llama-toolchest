@@ -3,7 +3,7 @@ package api
 import (
 	"strings"
 
-	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/enginekey"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
@@ -16,11 +16,10 @@ const routerTarget = "router"
 // "Radiance · <instance>", "Endpoint · <id>" and "Generation · <instance>".
 // A target it does not know comes back as it is.
 func (s *Server) engineLabel(target string) string {
-	switch {
-	case target == routerTarget || target == "":
+	if target == routerTarget || target == "" {
 		return "llama.cpp"
-	case strings.HasPrefix(target, config.DefaultModelForkPrefix):
-		id := strings.TrimPrefix(target, config.DefaultModelForkPrefix)
+	}
+	if id, ok := strings.CutPrefix(target, enginekey.Fork); ok {
 		name := "Fork"
 		if s.forks != nil {
 			if inst, err := s.forks.Instance(id); err == nil {
@@ -30,12 +29,13 @@ func (s *Server) engineLabel(target string) string {
 			}
 		}
 		return name + " · " + id
-	case strings.HasPrefix(target, "radiance:"):
-		return "Radiance · " + strings.TrimPrefix(target, "radiance:")
-	case strings.HasPrefix(target, "endpoint:"):
-		return "Endpoint · " + strings.TrimPrefix(target, "endpoint:")
-	case strings.HasPrefix(target, "gen:"):
-		return "Generation · " + strings.TrimPrefix(target, "gen:")
+	}
+	for _, k := range []struct{ prefix, label string }{
+		{enginekey.Radiance, "Radiance"}, {enginekey.Endpoint, "Endpoint"}, {enginekey.Gen, "Generation"},
+	} {
+		if id, ok := strings.CutPrefix(target, k.prefix); ok {
+			return k.label + " · " + id
+		}
 	}
 	return target
 }

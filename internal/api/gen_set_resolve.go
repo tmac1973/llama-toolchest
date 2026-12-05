@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/generation"
@@ -35,40 +34,20 @@ func (s *Server) hfRepos() hfRepoAPI {
 	return s.hfClient
 }
 
-// hfRepoCache keeps repository file lists by "repo@rev". A list at a
+// repoFiles returns the files of repo at rev, from the cache when the
+// list is recent enough. The cache keeps lists by "repo@rev". A list at a
 // commit never changes; one at a branch may be up to hfRepoCacheTTL old,
 // which is fine for browsing, and an add always pins a commit again.
-type hfRepoCache struct {
-	mu      sync.Mutex
-	entries map[string]hfRepoCacheEntry
-}
-
-type hfRepoCacheEntry struct {
-	files []modelsource.RepoFile
-	at    time.Time
-}
-
-// repoFiles returns the files of repo at rev, from the cache when the
-// list is recent enough.
 func (s *Server) repoFiles(ctx context.Context, repo, rev string) ([]modelsource.RepoFile, error) {
 	key := repo + "@" + rev
-	c := &s.hfRepoCache
-	c.mu.Lock()
-	if e, ok := c.entries[key]; ok && time.Since(e.at) < hfRepoCacheTTL {
-		c.mu.Unlock()
-		return e.files, nil
+	if files, ok := s.hfRepoCache.Get(key, hfRepoCacheTTL); ok {
+		return files, nil
 	}
-	c.mu.Unlock()
 	files, err := s.hfRepos().RepoFilesAt(ctx, repo, rev)
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	if c.entries == nil {
-		c.entries = map[string]hfRepoCacheEntry{}
-	}
-	c.entries[key] = hfRepoCacheEntry{files: files, at: time.Now()}
-	c.mu.Unlock()
+	s.hfRepoCache.Set(key, files)
 	return files, nil
 }
 

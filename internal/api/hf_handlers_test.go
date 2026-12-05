@@ -15,7 +15,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/config"
@@ -213,12 +212,7 @@ func TestHFModelCachesTheListingBriefly(t *testing.T) {
 // handleHFModel can be tested with the HuggingFace source without any
 // request leaving the test.
 func hfhSeedDetail(s *Server, source string, d *modelsource.Detail) {
-	s.detailMu.Lock()
-	defer s.detailMu.Unlock()
-	if s.detailCache == nil {
-		s.detailCache = map[string]detailEntry{}
-	}
-	s.detailCache[source+"\x00"+d.ID] = detailEntry{detail: d, at: time.Now()}
+	s.detailCache.Set(source+"\x00"+d.ID, d)
 }
 
 // The JSON view marks a file that is already registered as downloaded,

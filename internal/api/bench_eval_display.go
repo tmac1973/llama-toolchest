@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
@@ -176,24 +175,4 @@ func evalMeaningText(p benchmark.Preset) string {
 		return "Pronoun-resolution accuracy — the share of sentences completed with the correct referent; higher is better."
 	}
 	return "—"
-}
-
-// fmtDurationSince renders a duration as a coarse relative age for the
-// logits cache list: minutes, hours, or days (never "0 seconds ago").
-func fmtDurationSince(d time.Duration) string {
-	switch {
-	case d < 0:
-		return "just now"
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		m := int(d.Minutes())
-		return fmt.Sprintf("%d min ago", m)
-	case d < 24*time.Hour:
-		h := int(d.Hours())
-		return fmt.Sprintf("%d h ago", h)
-	default:
-		days := int(d.Hours() / 24)
-		return fmt.Sprintf("%d %s ago", days, plural(days, "day", "days"))
-	}
 }

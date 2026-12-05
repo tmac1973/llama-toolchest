@@ -1325,7 +1325,7 @@ func (r *Registry) OrphanParts() []OrphanPart {
 		if len(parts) < 2 {
 			return nil // .part directly under modelsDir — no owning model dir
 		}
-		modelID := strings.ReplaceAll(parts[0], "--", "/")
+		modelID := ModelIDFromSafe(parts[0])
 		dir := filepath.Dir(finalPath)
 		shards := findShards(dir, filepath.Base(finalPath))
 		firstName := filepath.Base(shards[0])
@@ -1473,9 +1473,9 @@ func (r *Registry) ScanModels() int {
 		rel, _ := filepath.Rel(modelsDir, path)
 		parts := strings.SplitN(rel, string(filepath.Separator), 2)
 
-		dirName := parts[0]                               // e.g., "unsloth--Qwen3.5-27B-GGUF"
-		filename := info.Name()                           // e.g., "Qwen3.5-27B-Q4_K_M.gguf"
-		modelID := strings.ReplaceAll(dirName, "--", "/") // e.g., "unsloth/Qwen3.5-27B-GGUF"
+		dirName := parts[0]                 // e.g., "unsloth--Qwen3.5-27B-GGUF"
+		filename := info.Name()             // e.g., "Qwen3.5-27B-Q4_K_M.gguf"
+		modelID := ModelIDFromSafe(dirName) // e.g., "unsloth/Qwen3.5-27B-GGUF"
 
 		safeName := dirName
 		safeFilename := strings.ReplaceAll(strings.TrimSuffix(rel, ".gguf"), string(filepath.Separator), "--")

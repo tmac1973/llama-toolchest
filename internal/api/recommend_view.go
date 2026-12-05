@@ -27,16 +27,16 @@ type recommendFeedView struct {
 	Profile, ProfileTip string
 	// EnginesNote says what toolchest's own engines hold on the GPUs now,
 	// which the list leaves out (recommendEnginesNote).
-	EnginesNote string
-	Age                 string
-	Stale               string
-	Unavailable         string
-	Intent, Ctx         string
-	Intents, Contexts   []feedButton
-	Cards, More         []recommendCardView
-	Hidden              string
-	Empty               string
-	Unverified          []recommend.Unverified
+	EnginesNote       string
+	Age               string
+	Stale             string
+	Unavailable       string
+	Intent, Ctx       string
+	Intents, Contexts []feedButton
+	Cards, More       []recommendCardView
+	Hidden            string
+	Empty             string
+	Unverified        []recommend.Unverified
 }
 
 // recommendCardView is one model's card.
@@ -300,6 +300,8 @@ func profileLine(p recommend.Profile) (line, tip string) {
 	return strings.Join(parts, " · "), tip
 }
 
+// agoText is how long ago something happened, in words: "just now",
+// "5 minutes ago", "3 hours ago" or "2 days ago".
 func agoText(d time.Duration) string {
 	switch {
 	case d < time.Minute:
@@ -307,7 +309,10 @@ func agoText(d time.Duration) string {
 	case d < time.Hour:
 		n := int(d / time.Minute)
 		return fmt.Sprintf("%d %s ago", n, plural(n, "minute", "minutes"))
+	case d < 24*time.Hour:
+		n := int(d / time.Hour)
+		return fmt.Sprintf("%d %s ago", n, plural(n, "hour", "hours"))
 	}
-	n := int(d / time.Hour)
-	return fmt.Sprintf("%d %s ago", n, plural(n, "hour", "hours"))
+	n := int(d / (24 * time.Hour))
+	return fmt.Sprintf("%d %s ago", n, plural(n, "day", "days"))
 }

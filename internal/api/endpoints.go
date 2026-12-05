@@ -114,7 +114,7 @@ func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 
 // what names the upstream in messages.
 func (u upstream) what() string {
-	if u.Kind == "radiance" {
+	if u.Kind == upstreamRadiance {
 		return "Radiance instance " + u.ID
 	}
 	return "External endpoint " + u.ID
@@ -178,7 +178,7 @@ type endpointModel struct {
 
 // upstreamID is the endpoint's or instance's ID.
 func (m endpointModel) upstreamID() string {
-	if m.Kind == "radiance" {
+	if m.Kind == upstreamRadiance {
 		return m.Radiance.ID
 	}
 	return m.Endpoint.ID
@@ -190,7 +190,7 @@ func (m endpointModel) upstreamID() string {
 // pool, each up to its whole context. An endpoint does not say, so it is
 // one: a client then queues its requests, which is safe on any server.
 func (m endpointModel) parallel() (int, bool) {
-	if m.Kind != "radiance" {
+	if m.Kind != upstreamRadiance {
 		return 1, false
 	}
 	for _, e := range m.Radiance.Models {
@@ -226,7 +226,7 @@ func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 		}
 		for _, name := range ep.Models {
 			rm, listed := st.Models[name]
-			out = append(out, endpointModel{Name: name, Kind: "endpoint", Endpoint: ep, Remote: rm, Listed: listed})
+			out = append(out, endpointModel{Name: name, Kind: upstreamEndpoint, Endpoint: ep, Remote: rm, Listed: listed})
 		}
 	}
 	return out
@@ -241,7 +241,7 @@ func endpointV1Model(m endpointModel) map[string]any {
 		"kind":  "text",
 		"state": endpointModelState(m.Remote.State),
 	}
-	if m.Kind == "radiance" {
+	if m.Kind == upstreamRadiance {
 		meta["radiance"] = m.Radiance.ID
 		meta["gpus"] = m.Radiance.GPUs
 	} else {

@@ -130,17 +130,8 @@ func (c *Client) Search(ctx context.Context, query string) ([]modelsource.Search
 	req.Header.Set("Content-Type", "application/json")
 	c.SetAuth(req)
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ModelScope API returned HTTP %d", resp.StatusCode)
-	}
-
 	var raw searchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := c.doJSON(req, &raw); err != nil {
 		return nil, err
 	}
 	if !raw.Success {
@@ -252,17 +243,8 @@ func (c *Client) listFiles(ctx context.Context, modelID string) ([]repoFileEntry
 	}
 	c.SetAuth(req)
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ModelScope API returned HTTP %d", resp.StatusCode)
-	}
-
 	var raw filesResponse
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := c.doJSON(req, &raw); err != nil {
 		return nil, err
 	}
 	if !raw.Success {
@@ -341,4 +323,18 @@ func splitID(modelID string) (owner, name string, ok bool) {
 		return "", "", false
 	}
 	return owner, name, true
+}
+
+// doJSON sends an API request and decodes its JSON answer into v. A
+// status other than 200 is an error.
+func (c *Client) doJSON(req *http.Request, v any) error {
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ModelScope API returned HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
 }

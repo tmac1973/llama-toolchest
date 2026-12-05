@@ -98,7 +98,7 @@ func (s *Server) forkRunningBuild(forkID string, inst forks.Instance) *builder.B
 // radianceBenchInfo describes one model of a Radiance instance.
 func (s *Server) radianceBenchInfo(id, model string) (benchmark.InstanceInfo, error) {
 	if !s.radianceEnabled() {
-		return benchmark.InstanceInfo{}, errors.New("Radiance is switched off; switch it on in Settings")
+		return benchmark.InstanceInfo{}, errors.New(radianceOff)
 	}
 	inst, err := s.radiance.Instance(id)
 	if err != nil {
@@ -131,7 +131,7 @@ func radianceEntry(inst radiance.Instance, model string) (radiance.ModelEntry, b
 
 // radianceEntryRepo is the Hugging Face repo of a Radiance model entry:
 // its starter's repo, else the repo its download folder is named after
-// ("<Owner>--<repo>/...", as huggingface.SafeModelID writes it). Owner
+// ("<Owner>--<repo>/...", as models.SafeModelID writes it). Owner
 // names hold no "--", so the first one is the separator.
 func radianceEntryRepo(e radiance.ModelEntry) string {
 	if e.Starter != "" {
@@ -193,7 +193,7 @@ func (s *Server) ensureForkStarted(ctx context.Context, id string) (bool, error)
 // benchmark's warmup request.
 func (s *Server) ensureRadianceStarted(ctx context.Context, id string) (bool, error) {
 	if !s.radianceEnabled() {
-		return false, errors.New("Radiance is switched off; switch it on in Settings")
+		return false, errors.New(radianceOff)
 	}
 	started := false
 	if !s.radianceActive(id) {

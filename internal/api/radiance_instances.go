@@ -219,7 +219,7 @@ type radianceStart struct {
 // already starting or running.
 func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radianceStart, error) {
 	if !s.radianceEnabled() {
-		return nil, conflictf("Radiance is switched off; switch it on in Settings.")
+		return nil, conflictf(radianceOff + ".")
 	}
 	inst, err := s.radiance.Instance(id)
 	if err != nil {
@@ -335,7 +335,7 @@ func (s *Server) radianceSwitched(was, now bool) {
 // upstream is where a request for a model name goes past the router: an
 // external endpoint or a Radiance instance.
 type upstream struct {
-	// Kind is "endpoint" or "radiance".
+	// Kind is upstreamEndpoint or upstreamRadiance.
 	Kind string
 	// ID is the endpoint's or the instance's.
 	ID      string
@@ -349,13 +349,18 @@ type upstream struct {
 
 // Target is the upstream's name in the traffic viewer and messages:
 // "endpoint:<id>" or "radiance:<id>".
-func (u upstream) Target() string { return u.Kind + ":" + u.ID }
+func (u upstream) Target() string {
+	if u.Kind == upstreamRadiance {
+		return radianceKey(u.ID)
+	}
+	return endpointKey(u.ID)
+}
 
 // routeTarget returns where a model name goes past the router: an
 // enabled endpoint first, then a Radiance instance while Radiance is on.
 func (s *Server) routeTarget(model string) (upstream, bool) {
 	if ep, ok := s.endpointForModel(model); ok {
-		return upstream{Kind: "endpoint", ID: ep.ID, BaseURL: ep.BaseURL, APIKey: ep.APIKey}, true
+		return upstream{Kind: upstreamEndpoint, ID: ep.ID, BaseURL: ep.BaseURL, APIKey: ep.APIKey}, true
 	}
 	if !s.radianceEnabled() {
 		return upstream{}, false
@@ -364,7 +369,7 @@ func (s *Server) routeTarget(model string) (upstream, bool) {
 	if !ok {
 		return upstream{}, false
 	}
-	u := upstream{Kind: "radiance", ID: inst.ID, APIKey: inst.APIKey}
+	u := upstream{Kind: upstreamRadiance, ID: inst.ID, APIKey: inst.APIKey}
 	switch s.radianceStatus(inst.ID).State {
 	case process.StateRunning:
 		u.BaseURL = s.radianceBaseURL(inst)
@@ -427,7 +432,7 @@ func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 		switch state {
 		case process.StateStarting:
 			for _, m := range inst.Models {
-				out = append(out, endpointModel{Name: m.Name, Kind: "radiance", Radiance: inst,
+				out = append(out, endpointModel{Name: m.Name, Kind: upstreamRadiance, Radiance: inst,
 					Remote: endpoints.RemoteModel{State: "loading"}, Listed: true})
 			}
 		case process.StateRunning:
@@ -438,7 +443,7 @@ func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 			}
 			for _, m := range inst.Models {
 				rm, listed := st.Models[m.Name]
-				out = append(out, endpointModel{Name: m.Name, Kind: "radiance", Radiance: inst, Remote: rm, Listed: listed})
+				out = append(out, endpointModel{Name: m.Name, Kind: upstreamRadiance, Radiance: inst, Remote: rm, Listed: listed})
 			}
 		}
 	}
@@ -496,7 +501,7 @@ func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
 func (s *Server) radianceAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case !s.radianceEnabled():
-		writeRadianceError(w, r, conflictf("Radiance is switched off; switch it on in Settings."))
+		writeRadianceError(w, r, conflictf(radianceOff + "."))
 	default:
 		return true
 	}

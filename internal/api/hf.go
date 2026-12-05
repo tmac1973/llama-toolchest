@@ -440,7 +440,7 @@ func (s *Server) handleDownloadsPanel(w http.ResponseWriter, r *http.Request) {
 		failed[f.ID] = f
 	}
 	for _, p := range s.registry.OrphanParts() {
-		id := huggingface.SafeModelID(p.ModelID) + "--" + huggingface.SafeFileID(p.Filename)
+		id := models.SafeModelID(p.ModelID) + "--" + huggingface.SafeFileID(p.Filename)
 		if activeIDs[id] {
 			continue
 		}
@@ -515,7 +515,7 @@ func (s *Server) handleIncompleteDiscard(w http.ResponseWriter, r *http.Request)
 	}
 
 	root := s.cfg.ModelsPath()
-	safeName := huggingface.SafeModelID(modelID)
+	safeName := models.SafeModelID(modelID)
 	modelDir := filepath.Join(root, safeName)
 
 	removed := 0
@@ -555,7 +555,7 @@ func (s *Server) handleHFDownloadCancel(w http.ResponseWriter, r *http.Request) 
 
 // onDownloadComplete is called by the downloader when a file finishes.
 func (s *Server) onDownloadComplete(source, downloadID, modelID, filename string, sizeBytes int64) {
-	safeName := huggingface.SafeModelID(modelID)
+	safeName := models.SafeModelID(modelID)
 	filePath := filepath.Join(s.cfg.ModelsPath(), safeName, filename)
 
 	// An update replaces a file that a loaded model may still have open.
@@ -662,23 +662,15 @@ func (s *Server) onDownloadComplete(source, downloadID, modelID, filename string
 // repository's contents can change; it only has to outlive one page.
 func (s *Server) modelDetail(ctx context.Context, source, modelID string) (*modelsource.Detail, error) {
 	key := source + "\x00" + modelID
-	s.detailMu.RLock()
-	e, ok := s.detailCache[key]
-	s.detailMu.RUnlock()
-	if ok && time.Since(e.at) < detailCacheTTL {
-		return copyDetail(e.detail), nil
+	if d, ok := s.detailCache.Get(key, detailCacheTTL); ok {
+		return copyDetail(d), nil
 	}
 
 	detail, err := s.sourceClient(source).GetModel(ctx, modelID)
 	if err != nil {
 		return nil, err
 	}
-	s.detailMu.Lock()
-	if s.detailCache == nil {
-		s.detailCache = map[string]detailEntry{}
-	}
-	s.detailCache[key] = detailEntry{detail: copyDetail(detail), at: time.Now()}
-	s.detailMu.Unlock()
+	s.detailCache.Set(key, copyDetail(detail))
 	return detail, nil
 }
 

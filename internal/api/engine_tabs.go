@@ -20,6 +20,33 @@ const (
 	engineError   = "error"
 )
 
+// Engine tab kinds. A fixed tab's ID is its kind; a fork tab's ID is
+// forkTabID(fork ID). The templates compare engineTab.Kind with the same
+// strings.
+const (
+	tabLlama      = "llama"
+	tabGeneration = "generation"
+	tabRadiance   = "radiance"
+	tabFork       = "fork"
+	tabEndpoints  = "endpoints"
+)
+
+// forkTabID is a fork tab's ID: "fork-<fork ID>".
+func forkTabID(forkID string) string { return "fork-" + forkID }
+
+// engineTabLabels names the fixed tabs. A fork tab shows the fork's name.
+var engineTabLabels = map[string]string{
+	tabLlama:      "llama.cpp",
+	tabGeneration: "Generation",
+	tabRadiance:   "Radiance",
+	tabEndpoints:  "Endpoints",
+}
+
+// fixedTab is the tab of kind, before its state and counts are filled in.
+func fixedTab(kind string) engineTab {
+	return engineTab{ID: kind, Label: engineTabLabels[kind], Kind: kind}
+}
+
 // engineTab is one engine the Server and Models pages show: llama.cpp
 // always, then each engine that is on and in use.
 type engineTab struct {
@@ -93,13 +120,13 @@ func (s *Server) modelsTabBar() engineTabBar {
 	for i := range bar.Tabs {
 		t := &bar.Tabs[i]
 		switch t.Kind {
-		case "llama":
+		case tabLlama:
 			t.Count = count(len(s.registry.List()), "model", "models")
-		case "generation":
+		case tabGeneration:
 			t.Count = count(len(s.gen.ModelSets()), "set", "sets")
-		case "radiance":
+		case tabRadiance:
 			t.Count = count(len(s.radianceModelsView()), "model", "models")
-		case "fork":
+		case tabFork:
 			n := 0
 			if f, ok := findFork(t.ForkID); ok {
 				for _, set := range f.Sets {
@@ -109,7 +136,7 @@ func (s *Server) modelsTabBar() engineTabBar {
 				}
 			}
 			t.Count = count(n, "set", "sets")
-		case "endpoints":
+		case tabEndpoints:
 			n := 0
 			for _, ep := range s.endpoints.List() {
 				if !ep.Disabled {
@@ -162,7 +189,7 @@ func (s *Server) engineTabs() []engineTab {
 }
 
 func (s *Server) llamaTab() engineTab {
-	t := engineTab{ID: "llama", Label: "llama.cpp", Kind: "llama"}
+	t := fixedTab(tabLlama)
 	st := s.process.GetStatus()
 	switch st.State {
 	case process.StateRunning:
@@ -194,7 +221,7 @@ func (s *Server) generationTab() (engineTab, bool) {
 	if !s.generationOn() || s.gen == nil {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "generation", Label: "Generation", Kind: "generation"}
+	t := fixedTab(tabGeneration)
 	enabled, running := 0, 0
 	for _, inst := range s.gen.Instances() {
 		if !inst.Enabled {
@@ -218,7 +245,7 @@ func (s *Server) radianceTab() (engineTab, bool) {
 	if !s.radianceEnabled() {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "radiance", Label: "Radiance", Kind: "radiance"}
+	t := fixedTab(tabRadiance)
 	insts := s.radiance.Instances()
 	running := 0
 	for _, inst := range insts {
@@ -241,7 +268,7 @@ func (s *Server) forkTabs() []engineTab {
 	}
 	var tabs []engineTab
 	for _, f := range s.forksInUse() {
-		t := engineTab{ID: "fork-" + f.ID, Label: f.Name, Kind: "fork", ForkID: f.ID}
+		t := engineTab{ID: forkTabID(f.ID), Label: f.Name, Kind: tabFork, ForkID: f.ID}
 		total, running := 0, 0
 		for _, inst := range s.forks.Instances() {
 			if inst.ForkID != f.ID {
@@ -308,7 +335,7 @@ func (s *Server) endpointsTab() (engineTab, bool) {
 	if !s.hasEndpoints() {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "endpoints", Label: "Endpoints", Kind: "endpoints"}
+	t := fixedTab(tabEndpoints)
 	total, up, probed := 0, 0, 0
 	for _, ep := range s.endpoints.List() {
 		if ep.Disabled {

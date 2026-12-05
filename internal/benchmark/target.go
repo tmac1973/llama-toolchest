@@ -1,6 +1,10 @@
 package benchmark
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/enginekey"
+)
 
 // TargetKind names the engine a job's model runs on.
 type TargetKind string
@@ -14,12 +18,11 @@ const (
 	TargetRadiance TargetKind = "radiance"
 )
 
-// Prefixes of instance targets in a job's model IDs. A registry ID never
-// starts with them: registry IDs are Hugging Face repo paths or file
-// names.
+// Prefixes of instance targets in a job's model IDs: the same keys the
+// rest of the app uses for these instances.
 const (
-	forkTargetPrefix     = "fork:"
-	radianceTargetPrefix = "radiance:"
+	forkTargetPrefix     = enginekey.Fork
+	radianceTargetPrefix = enginekey.Radiance
 )
 
 // Target is what one model ID of a job names.

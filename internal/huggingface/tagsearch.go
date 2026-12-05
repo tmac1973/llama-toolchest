@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"time"
 )
@@ -50,19 +49,6 @@ func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit i
 	for _, f := range []string{"downloads", "likes", "pipeline_tag", "gated", "lastModified", "createdAt"} {
 		q.Add("expand[]", f)
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", c.apiURL()+"/models?"+q.Encode(), nil)
-	if err != nil {
-		return nil, err
-	}
-	c.SetAuth(req)
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Hugging Face API returned HTTP %d", resp.StatusCode)
-	}
 	var raw []struct {
 		ID           string          `json:"id"`
 		Downloads    int             `json:"downloads"`
@@ -72,7 +58,7 @@ func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit i
 		LastModified time.Time       `json:"lastModified"`
 		CreatedAt    time.Time       `json:"createdAt"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := c.getJSON(ctx, c.apiURL()+"/models?"+q.Encode(), &raw); err != nil {
 		return nil, err
 	}
 	out := make([]TaggedModel, 0, len(raw))

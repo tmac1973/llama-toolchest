@@ -62,24 +62,8 @@ func (c *Client) Search(ctx context.Context, query string) ([]ModelSearchResult,
 	u := fmt.Sprintf("%s/models?search=%s&filter=gguf&sort=downloads&direction=-1&limit=50",
 		c.apiURL(), url.QueryEscape(query))
 
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.SetAuth(req)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Hugging Face API returned HTTP %d", resp.StatusCode)
-	}
-
 	var results []ModelSearchResult
-	if err := json.NewDecoder(resp.Body).Decode(&results); err != nil {
+	if err := c.getJSON(ctx, u, &results); err != nil {
 		return nil, err
 	}
 	return results, nil
@@ -88,23 +72,6 @@ func (c *Client) Search(ctx context.Context, query string) ([]ModelSearchResult,
 // GetModel fetches model details and returns only GGUF files.
 func (c *Client) GetModel(ctx context.Context, modelID string) (*ModelDetail, error) {
 	u := fmt.Sprintf("%s/models/%s", c.apiURL(), modelID)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.SetAuth(req)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, statusError(resp, modelID, c.Token() != "")
-	}
-
 	var raw struct {
 		ID       string `json:"id"`
 		Siblings []struct {
@@ -114,7 +81,7 @@ func (c *Client) GetModel(ctx context.Context, modelID string) (*ModelDetail, er
 			Total int64 `json:"total"`
 		} `json:"gguf"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := c.getModelJSON(ctx, u, modelID, &raw); err != nil {
 		return nil, err
 	}
 
@@ -164,23 +131,10 @@ func (c *Client) RepoCommit(ctx context.Context, modelID, rev string) (string, e
 		return rev, nil
 	}
 	u := fmt.Sprintf("%s/models/%s/revision/%s", c.apiURL(), modelID, url.PathEscape(rev))
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		return "", err
-	}
-	c.SetAuth(req)
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", statusError(resp, modelID, c.Token() != "")
-	}
 	var raw struct {
 		SHA string `json:"sha"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := c.getModelJSON(ctx, u, modelID, &raw); err != nil {
 		return "", err
 	}
 	if !isCommit(raw.SHA) {

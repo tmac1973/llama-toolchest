@@ -14,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
-	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
@@ -71,7 +70,7 @@ func (s *Server) updateTargets(m *models.Model) (targets []updateTarget, ok bool
 	if !strings.Contains(m.ModelID, "/") {
 		return nil, false
 	}
-	modelDir := filepath.Join(s.cfg.ModelsPath(), huggingface.SafeModelID(m.ModelID))
+	modelDir := filepath.Join(s.cfg.ModelsPath(), models.SafeModelID(m.ModelID))
 	rel := func(p string) (string, bool) {
 		r, err := filepath.Rel(modelDir, p)
 		if err != nil || r == "." || strings.HasPrefix(r, "..") {

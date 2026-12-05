@@ -249,18 +249,15 @@ var notesPeriods = map[string]time.Duration{
 // notesEngines are the engines the notes can be kept to, as the Server
 // page's tabs name them, with the sources of their events.
 var notesEngines = map[string][]string{
-	"llama":      {enginenotes.SourceLlamaServer},
-	"generation": {enginenotes.SourceSDServer, enginenotes.SourceAceServer},
+	tabLlama:      {enginenotes.SourceLlamaServer},
+	tabGeneration: {enginenotes.SourceSDServer, enginenotes.SourceAceServer},
 }
 
 // notesEngineLabel names an engine of notesEngines; "" (all engines) is
 // the notes as a whole.
 func notesEngineLabel(engine string) string {
-	switch engine {
-	case "llama":
-		return "llama.cpp"
-	case "generation":
-		return "Generation"
+	if _, ok := notesEngines[engine]; ok {
+		return engineTabLabels[engine]
 	}
 	return "Engine notes"
 }

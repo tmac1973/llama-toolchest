@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 // Suffix marks a file that is still being uploaded.
@@ -121,8 +122,7 @@ func badf(format string, args ...any) error {
 type Store struct {
 	modelsDir string
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex // per final path
+	locks syncmap.Map[string, *sync.Mutex] // per final path
 	// finishing serializes Finish, so two finishes cannot rename into
 	// the same place.
 	finishing sync.Mutex
@@ -130,17 +130,11 @@ type Store struct {
 
 // New returns a Store for modelsDir.
 func New(modelsDir string) *Store {
-	return &Store{modelsDir: modelsDir, locks: map[string]*sync.Mutex{}}
+	return &Store{modelsDir: modelsDir}
 }
 
 func (s *Store) lock(p string) func() {
-	s.mu.Lock()
-	l := s.locks[p]
-	if l == nil {
-		l = &sync.Mutex{}
-		s.locks[p] = l
-	}
-	s.mu.Unlock()
+	l := s.locks.GetOrSet(p, func() *sync.Mutex { return &sync.Mutex{} })
 	l.Lock()
 	return l.Unlock
 }
@@ -152,7 +146,7 @@ func (s *Store) lock(p string) func() {
 func CleanFolder(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if strings.Count(name, "/") == 1 {
-		name = strings.Replace(name, "/", "--", 1)
+		name = models.SafeModelID(name)
 	}
 	switch {
 	case name == "":
@@ -269,7 +263,7 @@ func (s *Store) Plan(folder string, files []File) (*Plan, error) {
 	if len(files) > MaxFiles {
 		return nil, badf("an upload can have at most %d files", MaxFiles)
 	}
-	plan := &Plan{Folder: folder, ModelID: strings.ReplaceAll(folder, "--", "/")}
+	plan := &Plan{Folder: folder, ModelID: models.ModelIDFromSafe(folder)}
 	inUpload := map[string]bool{}
 	for _, f := range files {
 		rel, err := CleanPath(f.Path)

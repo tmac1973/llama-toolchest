@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestGetOrSet(t *testing.T) {
+	var m Map[string, int]
+	calls := 0
+	mk := func() int { calls++; return 7 }
+	if v := m.GetOrSet("a", mk); v != 7 {
+		t.Errorf("first GetOrSet = %d", v)
+	}
+	if v := m.GetOrSet("a", func() int { calls++; return 8 }); v != 7 || calls != 1 {
+		t.Errorf("second GetOrSet = %d, %d calls; want the stored 7 and no new value", v, calls)
+	}
+}
+
 func TestMap(t *testing.T) {
 	var m Map[string, int]
 	if _, ok := m.Get("a"); ok {

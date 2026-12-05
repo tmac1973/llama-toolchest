@@ -36,12 +36,14 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelscope"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/modelupload"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/patchsets"
 	"github.com/tmac1973/llama-toolchest/internal/presets"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/recommend"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 	"github.com/tmac1973/llama-toolchest/web"
 )
 
@@ -126,11 +128,13 @@ type Server struct {
 	genDownloads genDownloads
 	// hfRepoCache keeps Hugging Face file lists for custom set downloads;
 	// hfRepoFake replaces the Hugging Face client for them in tests.
-	hfRepoCache hfRepoCache
+	hfRepoCache syncmap.TTL[string, []modelsource.RepoFile]
 	hfRepoFake  hfRepoAPI
 	// radianceSearches keeps recent Radiance model searches;
 	// radianceSearchFake replaces the Hub tag search in tests.
-	radianceSearches   radianceSearchCache
+	radianceSearches syncmap.TTL[string, []huggingface.TaggedModel]
+	// uploadStores holds the Upload model store, by models directory.
+	uploadStores       syncmap.Map[string, *modelupload.Store]
 	radianceSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
 
 	// forks holds the curated forks' model sets and fork instances.
@@ -249,12 +253,11 @@ type Server struct {
 	// one page: the listing and the deferred request that fills in its
 	// VRAM figures both need it, and fetching twice per click would double
 	// the calls made against a host that rate-limits.
-	detailMu    sync.RWMutex
-	detailCache map[string]detailEntry
+	detailCache syncmap.TTL[string, *modelsource.Detail]
 	// projectors caches where each repository's vision projector is,
 	// for models whose own repository has none (projector.go).
 	// findProjector replaces the HuggingFace lookup, for tests.
-	projectors    projectorCache
+	projectors    syncmap.TTL[string, projectorEntry]
 	findProjector func(ctx context.Context, repo, base string) (*huggingface.ProjectorRepo, error)
 	// hashes holds the SHA-256 of downloaded files, which the Update
 	// button on a model card compares with the repository's.
@@ -794,7 +797,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 		// fmtAge renders an mtime as a relative age ("3 days ago") for
 		// the KL logits cache list.
 		"fmtAge": func(t time.Time) string {
-			return fmtDurationSince(time.Since(t))
+			return agoText(time.Since(t))
 		},
 		// add is plain integer addition for template column math.
 		"add": func(a, b int) int { return a + b },
@@ -1256,12 +1259,6 @@ func (s *Server) buildRouter() chi.Router {
 	})
 
 	return r
-}
-
-// detailEntry is one cached repository listing and when it was fetched.
-type detailEntry struct {
-	detail *modelsource.Detail
-	at     time.Time
 }
 
 // detailCacheTTL is short on purpose: a repository's contents can change,

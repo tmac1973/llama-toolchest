@@ -4,6 +4,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/enginekey"
 )
 
 // DefaultModelConfig sets the virtual model name: a name clients send
@@ -25,7 +27,7 @@ const (
 	DefaultModelNameDefault = "default"
 	// DefaultModelForkPrefix marks a DefaultModelConfig.Pin that names a
 	// fork instance rather than a registry model.
-	DefaultModelForkPrefix = "fork:"
+	DefaultModelForkPrefix = enginekey.Fork
 )
 
 // DefaultModelName is the virtual model name clients send: the saved
