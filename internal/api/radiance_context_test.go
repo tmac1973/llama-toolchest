@@ -2,8 +2,14 @@ package api
 
 import (
 	"bufio"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
@@ -75,5 +81,48 @@ func TestRadianceFitCapped(t *testing.T) {
 	}
 	if radianceFitCapped(radiance.ModelEntry{MaxModelLen: 65536}, 400000) || radianceFitCapped(radiance.ModelEntry{}, 400000) {
 		t.Error("default max-num-seqs or default context capped")
+	}
+}
+
+// radianceReadFits keeps the fits it has when /metrics does not answer
+// with 200, or does not answer at all.
+func TestRadianceReadFitsKeepsFitsOnErrors(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	var status atomic.Int32
+	status.Store(http.StatusOK)
+	var tokens atomic.Int64
+	tokens.Store(412160)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/metrics" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(int(status.Load()))
+		fmt.Fprintf(w, "radiance:kv_cache_max_tokens{model_name=\"inkling\",engine=\"0\"} %d\n", tokens.Load())
+	}))
+	defer srv.Close()
+	s.radianceMgr.SetTestHooks(srv.URL, time.Hour)
+
+	m := radiance.ModelEntry{Name: "inkling", File: "o--r/inkling.rad", TP: 1}
+	inst := radiance.Instance{ID: "main", APIKey: "k", GPUs: []int{0}, Models: []radiance.ModelEntry{m}}
+	ctx := context.Background()
+	s.radianceReadFits(ctx, inst)
+	if got := s.radianceFits.get(inst, m).Tokens; got != 412160 {
+		t.Fatalf("fit from /metrics = %d, want 412160", got)
+	}
+
+	// A 500 with a different number in its body changes nothing.
+	status.Store(http.StatusInternalServerError)
+	tokens.Store(999)
+	s.radianceReadFits(ctx, inst)
+	if got := s.radianceFits.get(inst, m).Tokens; got != 412160 {
+		t.Errorf("after a 500: %d, want the fit kept", got)
+	}
+
+	// No answer at all changes nothing either.
+	srv.Close()
+	s.radianceReadFits(ctx, inst)
+	if got := s.radianceFits.get(inst, m).Tokens; got != 412160 {
+		t.Errorf("after no answer: %d, want the fit kept", got)
 	}
 }

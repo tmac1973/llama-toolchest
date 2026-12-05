@@ -206,3 +206,85 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
+
+// A probe that fails says why: another status with the start of the
+// body, a body that is not JSON, or no answer at all. Entries without an
+// ID are left out.
+func TestProbeErrors(t *testing.T) {
+	answer := ""
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	probe := func() Status { return Probe(context.Background(), srv.Client(), Endpoint{ID: "r", BaseURL: srv.URL}) }
+
+	status, answer = http.StatusBadGateway, "upstream down "+strings.Repeat("x", 400)
+	st := probe()
+	if st.Reachable() || !strings.Contains(st.Err.Error(), "HTTP 502 from /v1/models: upstream down") {
+		t.Errorf("502: %v", st.Err)
+	}
+	if len(st.Err.Error()) > 350 {
+		t.Errorf("the body is not cut short: %d bytes", len(st.Err.Error()))
+	}
+
+	status, answer = http.StatusOK, "<html>not json</html>"
+	if st := probe(); st.Reachable() || !strings.Contains(st.Err.Error(), "reading /v1/models") {
+		t.Errorf("bad JSON: %v", st.Err)
+	}
+
+	answer = `{"data":[{"id":""},{"id":"m"}]}`
+	if st := probe(); !st.Reachable() || len(st.Models) != 1 || st.Models["m"].ID != "m" {
+		t.Errorf("empty ID kept: %+v", st.Models)
+	}
+
+	srv.Close()
+	if st := probe(); st.Reachable() || st.Err == nil {
+		t.Errorf("closed server: %+v", st)
+	}
+}
+
+// Last gives the latest result without probing. Forget drops it, but a
+// model's details from an earlier listing stay, so a model that is now
+// listed cold keeps its context size.
+func TestProberLastAndForget(t *testing.T) {
+	answer := `{"data":[{"id":"inkling","state":"resident","max_model_len":65536,"capabilities":{"image":true}}]}`
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	p := Prober{Client: srv.Client()}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	if _, ok := p.Last("r"); ok {
+		t.Fatal("Last before any probe")
+	}
+	p.Status(context.Background(), ep)
+	if st, ok := p.Last("r"); !ok || !st.Reachable() || hits != 1 {
+		t.Errorf("Last after a probe: %+v %v, %d hits", st, ok, hits)
+	}
+
+	p.Forget("r")
+	if _, ok := p.Last("r"); ok {
+		t.Error("Forget kept the status")
+	}
+	answer = `{"data":[{"id":"inkling","state":"cold"}]}`
+	st := p.Status(context.Background(), ep)
+	m := st.Models["inkling"]
+	if hits != 2 || m.State != "cold" || m.MaxModelLen != 65536 || !m.Capabilities.Image {
+		t.Errorf("after Forget: %d hits, %+v; want a new probe with the remembered details", hits, m)
+	}
+}
+
+func TestEndpointServes(t *testing.T) {
+	e := Endpoint{ID: "r", Models: []string{"a", "b"}}
+	if !e.Serves("a") || e.Serves("c") {
+		t.Error("Serves on an enabled endpoint")
+	}
+	e.Disabled = true
+	if e.Serves("a") {
+		t.Error("a disabled endpoint serves")
+	}
+}

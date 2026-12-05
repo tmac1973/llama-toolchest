@@ -195,9 +195,13 @@ func cancelDGL(jobURL, id string, cause error) error {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// Before master-1132 there is no DGL cancel route.
+		slog.Info("sd-server cannot cancel DGL jobs (stable-diffusion.cpp before master-1132)", "job", id)
+		return still
+	}
 	if resp.StatusCode != http.StatusOK {
-		// 404 before master-1132: no DGL cancel route.
-		slog.Info("sd-server cannot cancel DGL jobs (stable-diffusion.cpp before master-1132)", "job", id, "status", resp.StatusCode)
+		slog.Warn("sd-server refused to cancel a DGL job", "job", id, "status", resp.StatusCode)
 		return still
 	}
 	for {

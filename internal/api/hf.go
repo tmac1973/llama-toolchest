@@ -576,7 +576,7 @@ func (s *Server) onDownloadComplete(source, downloadID, modelID, filename string
 	// --model-draft. Don't register; auto-associate with sibling main
 	// models like we do for mmproj.
 	if meta != nil && meta.IsMTPHead() {
-		slog.Info("MTP drafter head downloaded, associating with sibling models", "file", filePath)
+		slog.Info("downloaded an MTP drafter head; associating it with sibling models", "file", filePath)
 		s.registry.AutoDetectMTP()
 		return
 	}

@@ -12,6 +12,7 @@
 package modelupload
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +20,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -493,11 +494,8 @@ func (s *Store) Partials() []Partial {
 		out = append(out, Partial{Folder: parts[0], Path: strings.TrimSuffix(parts[1], Suffix), Bytes: info.Size()})
 		return nil
 	})
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Folder != out[j].Folder {
-			return out[i].Folder < out[j].Folder
-		}
-		return out[i].Path < out[j].Path
+	slices.SortFunc(out, func(a, b Partial) int {
+		return cmp.Or(cmp.Compare(a.Folder, b.Folder), cmp.Compare(a.Path, b.Path))
 	})
 	return out
 }

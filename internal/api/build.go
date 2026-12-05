@@ -484,7 +484,9 @@ func (s *Server) handleTriggerBuild(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		slog.Error("build failed to start", "profile", req.Profile, "git_ref", req.GitRef, "error", err)
+		// Answered 400: most of these are a bad request (profile, ref),
+		// which is not a server fault.
+		slog.Warn("build refused", "profile", req.Profile, "git_ref", req.GitRef, "error", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
