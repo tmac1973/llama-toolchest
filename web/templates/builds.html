@@ -65,8 +65,10 @@
             </label>
             <label>
                 <span id="git-ref-label">Git Ref</span>
-                <div style="display:flex;gap:0.5rem;align-items:center;">
-                    <select name="git_ref" id="git-ref-select" style="margin:0;"
+                {{/* The buttons wrap under the select when the column is narrow,
+                     so the select keeps room for a ref name. */}}
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+                    <select name="git_ref" id="git-ref-select" style="margin:0;flex:1 1 8rem;min-width:8rem;"
                             onchange="updateRefLink(); updatePatchNote()">
                         <option value="latest" selected>latest</option>
                     </select>
