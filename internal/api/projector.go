@@ -76,7 +76,10 @@ func (s *Server) projectorFor(ctx context.Context, m *models.Model) *huggingface
 	defer cancel()
 	repo, err := find(ctx, m.ModelID, m.BaseModelRepo)
 	if err != nil {
-		slog.Debug("projector lookup failed", "repo", m.ModelID, "error", err)
+		// A Warn, not a Debug: the model then shows no vision support,
+		// and this says why. A failed lookup is kept for
+		// projectorRetryTTL, so the line comes at most that often.
+		slog.Warn("projector lookup failed", "repo", m.ModelID, "error", err)
 	}
 	s.projectors.Set(m.ModelID, projectorEntry{repo: repo, failed: err != nil})
 	return repo

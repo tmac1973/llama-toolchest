@@ -53,19 +53,19 @@
 
 ### Standards
 - 28. `modelupload.Store` keeps its own mutex-guarded map of per-path locks, the pattern `syncmap` replaced. — `internal/modelupload/modelupload.go:124-136` *(#857 stage 2: fixed with 5.)*
-- 29. New `http.Error` messages are full capitalized sentences next to lowercase ones in the same handlers. — `internal/api/fork_models.go:368` (and `internal/api/models.go:478`, `internal/api/disk_space.go:19`)
-- 30. New code uses `sort.Slice`/`sort.SliceStable`/`sort.Strings` against the 2026-12-01 `slices` decision. — `internal/modelupload/modelupload.go:502`, `internal/benchmark/job_runner.go:1326,1446`, `internal/benchmark/benchmark.go:1448`, `internal/benchmark/job.go:198` *(#857 stage 4: the benchmark lines listed here use `slices`; `modelupload.go:502` is left for stage 6.)*
-- 31. The error from `s.radiance.Instance` after a save is dropped, so a failed reread renders an empty instance instead of `writeRadianceError`. — `internal/api/radiance_ui.go:635`
+- 29. New `http.Error` messages are full capitalized sentences next to lowercase ones in the same handlers. — `internal/api/fork_models.go:368` (and `internal/api/models.go:478`, `internal/api/disk_space.go:19`) *(#857 stage 6: kept. These messages are shown on the page as they are, so they are full sentences; `writeRadianceError` capitalizes for htmx for the same reason. The lowercase ones are API errors.)*
+- 30. New code uses `sort.Slice`/`sort.SliceStable`/`sort.Strings` against the 2026-12-01 `slices` decision. — `internal/modelupload/modelupload.go:502`, `internal/benchmark/job_runner.go:1326,1446`, `internal/benchmark/benchmark.go:1448`, `internal/benchmark/job.go:198` *(#857 stage 4: the benchmark lines listed here use `slices`; `modelupload.go:502` is left for stage 6.)* *(#857 stage 6: `modelupload.go` done; the finding is closed.)*
+- 31. The error from `s.radiance.Instance` after a save is dropped, so a failed reread renders an empty instance instead of `writeRadianceError`. — `internal/api/radiance_ui.go:635` *(#857 stage 6: fixed.)*
 
 ### Duplication
 - 32. Repeated inline predicates: "fork has a complete set" (twice) and "gen instance is served" (`Enabled && ReservedMiB > 0`, four files). — `internal/api/engine_tabs.go:104-109,273-277` (and `internal/api/available_models.go:68`, `internal/api/engine_tabs.go:207`, `internal/api/v1models.go:126`, `internal/api/recommend.go:217`) *(#857 stage 3: `completeForkSets` and `genServed`.)*
 - 33. Small text helpers repeated: "Radiance is switched off…" ×5, forks-off ×3, two "N … ago" helpers, three more duration formatters. — `internal/api/radiance_instances.go:222,499`, `internal/api/bench_instances.go:40,101,196,316`, `internal/api/recommend_view.go:303-313`, `internal/api/bench_eval_display.go:183-199`, `internal/api/engine_tabs.go:357`, `internal/api/engine_notes_view.go:330`, `internal/api/gen_instances.go:148` *(#857 stage 2: `radianceOff` constant; one `agoText` (minutes, hours, then days); the KL cache list now says "5 minutes ago" in place of "5 min ago". Kept: the forks-off messages (two different texts), and `shortDuration`, `formatSeconds` and `durationText`, which make three different formats on purpose (tab badge, notes, estimates).)*
 
 ### Logging
-- 34. "build failed to start" is logged at Error for user validation failures (bad profile/ref) that return 400. — `internal/api/build.go:487`
-- 35. Every non-200 from the DGL cancel route is logged at Info as "before master-1132"; only 404 means that. — `internal/api/gen_dgl.go:200`
-- 36. A failed projector lookup is logged at Debug but cached as failed, so a missing vision flag has no visible reason. — `internal/api/projector.go:100`
-- 37. slog message starts with a capital ("MTP drafter head downloaded…"). — `internal/api/hf.go:579`
+- 34. "build failed to start" is logged at Error for user validation failures (bad profile/ref) that return 400. — `internal/api/build.go:487` *(#857 stage 6: Warn "build refused"; `StartBuild` has no error type that tells a bad request from a server fault, and the handler answers 400.)*
+- 35. Every non-200 from the DGL cancel route is logged at Info as "before master-1132"; only 404 means that. — `internal/api/gen_dgl.go:200` *(#857 stage 6: 404 at Info as before; any other status at Warn.)*
+- 36. A failed projector lookup is logged at Debug but cached as failed, so a missing vision flag has no visible reason. — `internal/api/projector.go:100` *(#857 stage 6: Warn; a failed lookup is kept for `projectorRetryTTL`, so at most one line per repo per 10 minutes.)*
+- 37. slog message starts with a capital ("MTP drafter head downloaded…"). — `internal/api/hf.go:579` *(#857 stage 6: reworded to start lowercase; "MTP" is an acronym and stays.)*
 
 ### Security
 - 38. Migration writes the new config (with `hf_token`, `api_key`) with plain `> "$dst"` and no `chmod 600`. — `scripts/lib/migrate.sh:194` *(2026-12-05: fixed: file is made 0600 before the secrets are written; installer test checks the mode.)*
@@ -76,26 +76,26 @@
 - 43. The live traffic viewer streams full `/v1` bodies on the `/api` side (no login outside `--secure`), so key-protected traffic is readable while it is open. — `internal/api/traffic.go:20` *(2026-12-05: left as is: same as the open `/api` decision of 2026-12-01; in `--secure` the viewer is behind the admin login.)*
 
 ### Testing
-- 44. `Probe` tests cover only 200 and 401: not the generic non-200 branch, bad JSON, empty ids, or a transport error. — `internal/endpoints/probe.go:64,76`
-- 45. `Prober.Last` and `Endpoint.Serves` are not tested directly; nothing checks that `Forget` keeps model details. — `internal/endpoints/probe.go:137`, `internal/endpoints/store.go:51`
-- 46. The `ROCrDevices`/`BuildSpec` error for an unknown GPU index is untested. — `internal/radiance/spec.go:232`
+- 44. `Probe` tests cover only 200 and 401: not the generic non-200 branch, bad JSON, empty ids, or a transport error. — `internal/endpoints/probe.go:64,76` *(#857 stage 6: `TestProbeErrors`.)*
+- 45. `Prober.Last` and `Endpoint.Serves` are not tested directly; nothing checks that `Forget` keeps model details. — `internal/endpoints/probe.go:137`, `internal/endpoints/store.go:51` *(#857 stage 6: `TestProberLastAndForget`, `TestEndpointServes`.)*
+- 46. The `ROCrDevices`/`BuildSpec` error for an unknown GPU index is untested. — `internal/radiance/spec.go:232` *(#857 stage 6: no change: `TestBuildSpec` in `manager_test.go` already checks the unknown-GPU error through `BuildSpec`.)*
 - 47. `benchUseUnavailable` refusing fork/Radiance runs (`run.Engine != nil`) is untested. — `internal/api/bench_use.go:62` *(#857 stage 4: `TestBenchUseRefusesAnInstanceRun`.)*
-- 48. `radianceReadFits` error paths (request fails, non-200) are untested. — `internal/api/radiance_context.go:113`
+- 48. `radianceReadFits` error paths (request fails, non-200) are untested. — `internal/api/radiance_context.go:113` *(#857 stage 6: `TestRadianceReadFitsKeepsFitsOnErrors`.)*
 - 49. `TestServerPageForkCard` and `TestServerPageEngineTabs` assert the same fork-tab markup. — `internal/api/fork_instances_ui_test.go:34` (and `internal/api/engine_tabs_ui_test.go:44`) *(#857 stage 1: fixed.)*
 - 50. `TestServerPageEngineTabs` asserts whole escaped JS trigger expressions, which breaks on harmless reordering. — `internal/api/engine_tabs_ui_test.go:46` *(#857 stage 1: only the `engineTabs.isOpen(…)` part is checked.)*
 - 51. Fork test setup (`ForksEnabled = true; forks.Load; AddInstance`) is repeated instead of one helper. — `internal/api/bench_instances_test.go:146`, `internal/api/fork_models_test.go:65,305`, `internal/api/engine_tabs_test.go:101` *(#857 stage 1: `enableForks(t, s)`; the other `ForksEnabled = true` lines only flip the switch and stay.)*
 - 52. `TestMonitorSummaryLine` no-GPU check only rejects "VRAM 0"; it does not check the "CPU" prefix. — `internal/api/sidebar_map_test.go:155` *(#857 stage 1: fixed.)*
 
 ### Dependencies
-- 53. Deprecated indirect module (module graph only, via go-mp3, not built) — `github.com/hajimehoshi/oto/v2@v2.3.1 (v2.3.1 -> v2.4.3, deprecated)`
-- 54. Graph-only deps behind (not in the build list; govulncheck clean) — `golang.org/x/net@v0.38.0 (-> v0.63.0)`, `golang.org/x/image@v0.23.0 (-> v0.48.0)`, `github.com/jszwec/csvutil@v1.10.0 (-> v1.10.2)`
-- 55. Old pseudo-version indirect deps — `github.com/mewkiz/pkg`, `github.com/lufia/plan9stats`, `github.com/icza/mighty`, `golang.org/x/xerrors`
-- 56. `go.mod` says `go 1.26.0` but CI and the local toolchain use 1.27, so the minimum is never tested — `go.mod go directive (1.26.0 vs CI 1.27)`
-- 57. — `actions/setup-go@v5 (v5 -> v6)`, 4 uses
-- 58. — `actions/setup-node@v4 (v4 -> v6)`
-- 59. CI installs govulncheck `@latest` (not reproducible) — `.github/workflows/ci.yml`
-- 60. CUDA base image on 12.x — `nvidia/cuda@12.8.1-devel-ubuntu24.04 (12.8.1 -> 13.x)`
-- 61. Docs deps not checked (no venv) — `zensical@0.1.0 (docs/requirements.txt)`
+- 53. Deprecated indirect module (module graph only, via go-mp3, not built) — `github.com/hajimehoshi/oto/v2@v2.3.1 (v2.3.1 -> v2.4.3, deprecated)` *(#857: not planned; graph-only, never built.)*
+- 54. Graph-only deps behind (not in the build list; govulncheck clean) — `golang.org/x/net@v0.38.0 (-> v0.63.0)`, `golang.org/x/image@v0.23.0 (-> v0.48.0)`, `github.com/jszwec/csvutil@v1.10.0 (-> v1.10.2)` *(#857: not planned; graph-only, never built.)*
+- 55. Old pseudo-version indirect deps — `github.com/mewkiz/pkg`, `github.com/lufia/plan9stats`, `github.com/icza/mighty`, `golang.org/x/xerrors` *(#857: not planned; graph-only, never built.)*
+- 56. `go.mod` says `go 1.26.0` but CI and the local toolchain use 1.27, so the minimum is never tested — `go.mod go directive (1.26.0 vs CI 1.27)` *(#857 stage 6: new `min-go` job builds and vets with the go.mod version; checked locally with go1.26.0.)*
+- 57. — `actions/setup-go@v5 (v5 -> v6)`, 4 uses *(#857 stage 6: all `actions/setup-*` on v7, in ci, docs and release.)*
+- 58. — `actions/setup-node@v4 (v4 -> v6)` *(#857 stage 6: v7.)*
+- 59. CI installs govulncheck `@latest` (not reproducible) — `.github/workflows/ci.yml` *(#857 stage 6: pinned to v1.10.0.)*
+- 60. CUDA base image on 12.x — `nvidia/cuda@12.8.1-devel-ubuntu24.04 (12.8.1 -> 13.x)` *(#857: left for a separate decision: CUDA 13 images change the driver users need.)*
+- 61. Docs deps not checked (no venv) — `zensical@0.1.0 (docs/requirements.txt)` *(#857 stage 6: zensical 0.1.5 and its dependencies (pymdown-extensions 13.1.2); `zensical build --strict` passes.)*
 
 Clean: govulncheck reports no vulnerabilities; all direct Go deps are current; go.sum is committed; vendored htmx is 2.0.11 (current).
 

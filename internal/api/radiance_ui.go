@@ -632,8 +632,13 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 		writeRadianceError(w, r, errors.New(job.Err))
 		return
 	}
-	inst, _ = s.radiance.Instance(inst.ID)
-	respondJSON(w, s.radianceInstanceView(inst))
+	// Answer with the instance as the save stored it.
+	saved, err := s.radiance.Instance(inst.ID)
+	if err != nil {
+		writeRadianceError(w, r, err)
+		return
+	}
+	respondJSON(w, s.radianceInstanceView(saved))
 }
 
 // radianceImageWithTag is image with its tag replaced, keeping the
