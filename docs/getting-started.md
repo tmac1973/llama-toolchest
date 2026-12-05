@@ -38,3 +38,11 @@ Open `http://localhost:3000`, then:
 5. **Start the server.** On Server (`/server`), press *Start*.
 6. **Autotune it (optional).** Press *Autotune* on the model to measure faster speed settings. Then press *Use these settings* on the result you want. It takes a while, and the server cannot answer other requests while it runs.
 7. **Send a request** to the OpenAI-compatible address in the *API Endpoint* card, with the model's public name in the `model` field.
+
+## On a phone { #phone }
+
+The web UI works on a phone. On a touch screen 960 pixels wide or less (a phone held either way), or on any window 768 pixels wide or less, `http://<host>:3000` opens a home screen instead of the sidebar. GPU, VRAM, CPU and RAM sit at the top, with a large button for each section below.
+
+A section page uses the whole screen. The status is still at the top, but it scrolls away as you move down the page. Once it has gone, the bar pinned at the top shows a one-line summary, such as `VRAM 10.1/32.0GiB · CPU 6% · RAM 20.4/60.2GiB`, with VRAM added up over all GPUs. Tap the summary to jump back to the full status, or tap **Sections** to go back to the home screen.
+
+A wider window, such as a desktop browser filling half of a 1920 or 1600 pixel screen, keeps the sidebar and opens Server.

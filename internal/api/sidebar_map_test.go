@@ -132,3 +132,27 @@ func TestSidebarMapRenders(t *testing.T) {
 		t.Errorf("an empty GPU should draw an empty bar and no legend:\n%s", out)
 	}
 }
+
+func TestMonitorSummaryLine(t *testing.T) {
+	s := newTestServer(t)
+	data := monitorBarData(monitor.Metrics{
+		GPU: []monitor.GPUInfo{
+			{Index: 0, VRAMUsedMiB: 4096, VRAMTotalMiB: 16384},
+			{Index: 1, VRAMUsedMiB: 1024, VRAMTotalMiB: 16384},
+		},
+		CPU:    monitor.CPUInfo{UsagePercent: 6.4},
+		Memory: monitor.MemoryInfo{UsedMiB: 20480, TotalMiB: 65536},
+	})
+	rec := httptest.NewRecorder()
+	s.renderPartial(rec, "monitor_bar", data)
+	want := "VRAM 5.0/32.0GiB · CPU 6% · RAM 20.0/64.0GiB"
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("summary line lacks %q:\n%s", want, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	s.renderPartial(rec, "monitor_bar", monitorBarData(monitor.Metrics{}))
+	if strings.Contains(rec.Body.String(), "VRAM 0") {
+		t.Error("summary shows VRAM on a machine with no GPU")
+	}
+}
