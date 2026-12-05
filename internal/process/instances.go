@@ -83,6 +83,22 @@ func active(s *Supervisor) bool {
 	return st == StateStarting || st == StateRunning
 }
 
+// BinaryPath returns the binary a starting or running instance runs; ""
+// when it is stopped. A benchmark reads it to name the build that
+// answered, which is not always the newest one.
+func (m *Instances) BinaryPath(id string) string {
+	s := m.existing(id)
+	if s == nil || !active(s) {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config == nil {
+		return ""
+	}
+	return s.config.BinaryPath
+}
+
 // PID returns the instance's process ID, or 0 when it is not running.
 func (m *Instances) PID(id string) int {
 	if s := m.existing(id); s != nil {

@@ -83,6 +83,20 @@ func (e *fakeEnv) ClearEphemeralConfig(context.Context) error {
 	return nil
 }
 
+// Autotune measures router models only; the instance methods are never
+// called.
+func (e *fakeEnv) ResolveInstance(t benchmark.Target) (benchmark.InstanceInfo, error) {
+	return benchmark.InstanceInfo{}, errors.New("no instances in autotune tests")
+}
+func (e *fakeEnv) StartInstance(context.Context, benchmark.Target) (bool, error) { return false, nil }
+func (e *fakeEnv) StopInstance(context.Context, benchmark.Target) error          { return nil }
+func (e *fakeEnv) ClaimInstanceGPUs(context.Context, []int, string, string, bool) (func(), error) {
+	return func() {}, nil
+}
+func (e *fakeEnv) ProxyURL() string                      { return e.url }
+func (e *fakeEnv) ProxyAPIKey() string                   { return "" }
+func (e *fakeEnv) InstanceLog(benchmark.Target) []string { return nil }
+
 func (e *fakeEnv) ResolveBuild(id string) benchmark.BuildSnapshot {
 	return benchmark.BuildSnapshot{ID: id, Profile: "rocm", GitRef: "b1"}
 }

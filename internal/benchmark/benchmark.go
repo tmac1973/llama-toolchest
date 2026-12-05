@@ -236,6 +236,20 @@ func CardsInUse(m monitor.Metrics, cfg ConfigSnapshot) []CardMemory {
 	return out
 }
 
+// CardsOnGPUs reads the memory of the given GPUs (toolchest indices),
+// the cards a fork or Radiance instance holds whole. Integrated GPUs and
+// cards the monitor could not size are left out, as in CardsInUse.
+func CardsOnGPUs(m monitor.Metrics, gpus []int) []CardMemory {
+	var out []CardMemory
+	for _, g := range m.GPU {
+		if g.IsIGPU || g.VRAMTotalMiB <= 0 || !slices.Contains(gpus, g.Index) {
+			continue
+		}
+		out = append(out, CardMemory{Index: g.Index, UsedMiB: g.VRAMUsedMiB, TotalMiB: g.VRAMTotalMiB})
+	}
+	return out
+}
+
 // MemorySnapshot is one load's memory footprint, in GiB, as llama.cpp
 // itemised it while allocating.
 //
