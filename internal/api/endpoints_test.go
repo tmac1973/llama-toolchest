@@ -195,6 +195,10 @@ func TestV1ModelsListsEndpointModels(t *testing.T) {
 		meta["state"] != "unloaded" || meta["context_size"] != float64(65536) {
 		t.Errorf("inkling = %v", ink)
 	}
+	// An endpoint does not say how many requests it takes at once.
+	if meta["parallel"] != float64(1) || meta["context_shared"] != false || !strings.Contains(fmt.Sprint(meta["capabilities"]), "vision") {
+		t.Errorf("inkling parallel/vision meta = %v", meta)
+	}
 	if st := byID["minicpm"]["meta"].(map[string]any)["state"]; st != "loaded" {
 		t.Errorf("minicpm state = %v", st)
 	}

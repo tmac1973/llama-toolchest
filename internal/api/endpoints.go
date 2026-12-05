@@ -184,6 +184,23 @@ func (m endpointModel) upstreamID() string {
 	return m.Endpoint.ID
 }
 
+// parallel is how many requests the model serves at once, and whether
+// they share one context pool. A Radiance model serves its entry's
+// max-num-seqs (Radiance's default when unset) from one shared KV cache
+// pool, each up to its whole context. An endpoint does not say, so it is
+// one: a client then queues its requests, which is safe on any server.
+func (m endpointModel) parallel() (int, bool) {
+	if m.Kind != "radiance" {
+		return 1, false
+	}
+	for _, e := range m.Radiance.Models {
+		if e.Name == m.Name {
+			return radianceSeqs(e), true
+		}
+	}
+	return radianceDefaultSeqs, true
+}
+
 // upstreamModels lists the routed model names of every enabled endpoint
 // that answers, then those of the Radiance instances (radianceModels).
 // An upstream that does not answer is left out, so clients do not offer
@@ -234,6 +251,19 @@ func endpointV1Model(m endpointModel) map[string]any {
 		meta["context_size"] = m.Remote.MaxModelLen
 		meta["context_per_request"] = m.Remote.MaxModelLen
 	}
+	// The same parallel and vision fields as the capabilities object, so
+	// a client that reads only /v1/models sees them too.
+	parallel, shared := m.parallel()
+	meta["parallel"] = parallel
+	meta["context_shared"] = shared
+	caps := []string{"chat"}
+	in := []string{"text"}
+	if m.Remote.Capabilities.Image {
+		caps = append(caps, "vision")
+		in = append(in, "image")
+	}
+	meta["capabilities"] = caps
+	meta["architecture"] = map[string]any{"input_modalities": in, "output_modalities": []string{"text"}}
 	return map[string]any{
 		"id":       m.Name,
 		"object":   "model",
@@ -250,11 +280,12 @@ func endpointCapabilities(m endpointModel) map[string]any {
 	if m.Remote.MaxModelLen <= 0 {
 		return nil
 	}
+	parallel, shared := m.parallel()
 	return map[string]any{
 		"schema_version":      CapabilitiesSchemaVersion,
 		"context_size":        m.Remote.MaxModelLen,
-		"parallel":            1,
-		"context_shared":      false,
+		"parallel":            parallel,
+		"context_shared":      shared,
 		"context_per_request": m.Remote.MaxModelLen,
 		"vision":              m.Remote.Capabilities.Image,
 		"chat":                true,
