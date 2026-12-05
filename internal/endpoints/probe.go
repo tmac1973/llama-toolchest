@@ -133,6 +133,15 @@ func (p *Prober) Status(ctx context.Context, e Endpoint) Status {
 	return st
 }
 
+// Last returns the endpoint's latest status without probing; ok is
+// false when it has not been probed yet.
+func (p *Prober) Last(id string) (st Status, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, ok = p.last[id]
+	return st, ok
+}
+
 // fillDetailsLocked gives each model of st that is listed without a
 // context size the details it had when last listed with one, and keeps
 // the details of those that have them.

@@ -459,6 +459,33 @@
             font-size: 0.75rem;
             line-height: 1.4;
         }
+        .available-models-engine {
+            margin: 0.5rem 0 0.2rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--pico-muted-color);
+        }
+        .available-models-engine:first-child { margin-top: 0; }
+        .available-model-kind { color: var(--pico-muted-color); font-size: 0.7rem; }
+        .engine-rows { display: flex; flex-direction: column; gap: 0.35rem; }
+        .engine-row { display: flex; align-items: center; gap: 0.6rem; line-height: 1.25; }
+        .engine-row-text { flex: 1; min-width: 0; }
+        .engine-row-text small, .engine-row-models { color: var(--pico-muted-color); font-size: 0.75rem; }
+        .engine-dot {
+            width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none;
+            background: var(--pico-muted-color);
+        }
+        .engine-dot.running { background: var(--pico-ins-color, #8cc49a); }
+        .engine-dot.partial { background: #cba76a; }
+        .engine-dot.error { background: var(--pico-del-color); }
+        .api-inventory {
+            margin-top: 0.75rem;
+            padding-top: 0.5rem;
+            border-top: 1px solid var(--pico-muted-border-color);
+            font-size: 0.85rem;
+        }
         .engine-pill {
             padding: 0 0.4rem;
             border-radius: 0.6rem;

@@ -1,0 +1,268 @@
+package api
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/forks"
+	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+)
+
+// Engine states, for the status dot of an engine in the Engines card and
+// on its tab.
+const (
+	engineRunning = "running"
+	enginePartial = "partial"
+	engineStopped = "stopped"
+	engineError   = "error"
+)
+
+// engineTab is one engine the Server and Models pages show: llama.cpp
+// always, then each engine that is on and in use.
+type engineTab struct {
+	// ID is the tab's URL hash and DOM id: "llama", "generation",
+	// "radiance", "fork-<fork ID>" or "endpoints".
+	ID    string
+	Label string
+	// State is engineRunning, enginePartial, engineStopped or engineError.
+	State string
+	// Summary is one line for the Engines card, such as "Running 2h36m"
+	// or "2 of 6 running".
+	Summary string
+	// Count is the tab's badge, such as "1 loaded" or "2 / 6".
+	Count string
+	// Models is how many model names clients can call on this engine now.
+	Models int
+}
+
+// ModelsText is Models as the Engines card shows it.
+func (t engineTab) ModelsText() string {
+	if t.Models == 1 {
+		return "1 model"
+	}
+	return fmt.Sprintf("%d models", t.Models)
+}
+
+// engineTabs lists the engines in page order: llama.cpp, Generation,
+// Radiance, each fork in use (in curated order), Endpoints. It reads only
+// what toolchest holds in memory or on disk; it sends no requests.
+func (s *Server) engineTabs() []engineTab {
+	tabs := []engineTab{s.llamaTab()}
+	if t, ok := s.generationTab(); ok {
+		tabs = append(tabs, t)
+	}
+	if t, ok := s.radianceTab(); ok {
+		tabs = append(tabs, t)
+	}
+	tabs = append(tabs, s.forkTabs()...)
+	if t, ok := s.endpointsTab(); ok {
+		tabs = append(tabs, t)
+	}
+	return tabs
+}
+
+func (s *Server) llamaTab() engineTab {
+	t := engineTab{ID: "llama", Label: "llama.cpp"}
+	st := s.process.GetStatus()
+	switch st.State {
+	case process.StateRunning:
+		t.State, t.Summary = engineRunning, "Running"
+		if !st.StartedAt.IsZero() {
+			t.Summary += " " + shortDuration(time.Since(st.StartedAt))
+		}
+	case process.StateStarting:
+		t.State, t.Summary = engineRunning, "Starting"
+	case process.StateFailed:
+		t.State, t.Summary = engineError, "Failed"
+	default:
+		t.State, t.Summary = engineStopped, "Stopped"
+	}
+	loaded := 0
+	for _, kind := range []models.ModelKind{models.KindChat, models.KindEmbedding, models.KindRerank} {
+		for _, sm := range s.servedModels(kind) {
+			t.Models++
+			if sm.State == "loaded" {
+				loaded++
+			}
+		}
+	}
+	t.Count = fmt.Sprintf("%d loaded", loaded)
+	return t
+}
+
+func (s *Server) generationTab() (engineTab, bool) {
+	if !s.generationOn() || s.gen == nil {
+		return engineTab{}, false
+	}
+	t := engineTab{ID: "generation", Label: "Generation"}
+	enabled, running := 0, 0
+	for _, inst := range s.gen.Instances() {
+		if !inst.Enabled {
+			continue
+		}
+		enabled++
+		if s.genMgr.IsRunning(inst.ID) {
+			running++
+		}
+		if inst.ReservedMiB > 0 {
+			t.Models++ // served: it starts on its first request
+		}
+	}
+	t.State = groupState(running, enabled)
+	t.Summary = fmt.Sprintf("%d of %d running", running, enabled)
+	t.Count = fmt.Sprintf("%d / %d", running, enabled)
+	return t, true
+}
+
+func (s *Server) radianceTab() (engineTab, bool) {
+	if !s.radianceEnabled() {
+		return engineTab{}, false
+	}
+	t := engineTab{ID: "radiance", Label: "Radiance"}
+	insts := s.radiance.Instances()
+	running := 0
+	for _, inst := range insts {
+		if s.radianceStatus(inst.ID).State == process.StateRunning {
+			running++
+			t.Models += len(inst.Models)
+		}
+	}
+	t.State = groupState(running, len(insts))
+	t.Summary = fmt.Sprintf("%d of %d running", running, len(insts))
+	t.Count = fmt.Sprintf("%d / %d", running, len(insts))
+	return t, true
+}
+
+// forkTabs is a tab for each curated fork with an instance or a complete
+// model set.
+func (s *Server) forkTabs() []engineTab {
+	if !s.forksOn() || s.forks == nil {
+		return nil
+	}
+	var tabs []engineTab
+	for _, f := range s.forksInUse() {
+		t := engineTab{ID: "fork-" + f.ID, Label: f.Name}
+		total, running := 0, 0
+		for _, inst := range s.forks.Instances() {
+			if inst.ForkID != f.ID {
+				continue
+			}
+			total++
+			if s.forkMgr.Status(inst.ID).State == process.StateRunning {
+				running++
+				t.Models++
+			}
+		}
+		t.State = groupState(running, total)
+		t.Summary = fmt.Sprintf("%d of %d running", running, total)
+		t.Count = fmt.Sprintf("%d / %d", running, total)
+		tabs = append(tabs, t)
+	}
+	return tabs
+}
+
+// forksInUse are the curated forks with an instance or a complete model
+// set, in curated order.
+func (s *Server) forksInUse() []forks.Fork {
+	used := map[string]bool{}
+	for _, inst := range s.forks.Instances() {
+		used[inst.ForkID] = true
+	}
+	var out []forks.Fork
+	for _, f := range curatedForks() {
+		for _, set := range f.Sets {
+			if ms, err := s.forks.ModelSet(f.ID, set.ID); err == nil && ms.Complete {
+				used[f.ID] = true
+			}
+		}
+		if used[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// moreForks are the curated forks without a tab, in curated order; nil
+// when forks are off.
+func (s *Server) moreForks() []forks.Fork {
+	if !s.forksOn() || s.forks == nil {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, f := range s.forksInUse() {
+		used[f.ID] = true
+	}
+	var out []forks.Fork
+	for _, f := range curatedForks() {
+		if !used[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// endpointsTab is there when an enabled endpoint exists. Its state comes
+// from each endpoint's last probe; an endpoint not probed yet counts as
+// stopped.
+func (s *Server) endpointsTab() (engineTab, bool) {
+	if !s.hasEndpoints() {
+		return engineTab{}, false
+	}
+	t := engineTab{ID: "endpoints", Label: "Endpoints"}
+	total, up, probed := 0, 0, 0
+	for _, ep := range s.endpoints.List() {
+		if ep.Disabled {
+			continue
+		}
+		total++
+		st, ok := s.endpointProber.Last(ep.ID)
+		if !ok {
+			continue
+		}
+		probed++
+		if st.Reachable() {
+			up++
+			t.Models += len(ep.Models)
+		}
+	}
+	switch {
+	case probed == 0:
+		t.State = engineStopped
+	case up == total:
+		t.State = engineRunning
+	case up > 0:
+		t.State = enginePartial
+	default:
+		t.State = engineError
+	}
+	t.Summary = fmt.Sprintf("%d of %d answering", up, total)
+	t.Count = fmt.Sprintf("%d", total)
+	return t, true
+}
+
+// groupState is the state of an engine with running of total instances
+// running: stopped when none run (or there are none), running when all
+// do, partial otherwise.
+func groupState(running, total int) string {
+	switch {
+	case running == 0:
+		return engineStopped
+	case running == total:
+		return engineRunning
+	}
+	return enginePartial
+}
+
+// shortDuration writes d as "2h36m", "41m" or "12s".
+func shortDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	h, m := int(d.Hours()), int(d.Minutes())%60
+	switch {
+	case h > 0:
+		return fmt.Sprintf("%dh%02dm", h, m)
+	case m > 0:
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%ds", int(d.Seconds()))
+}
