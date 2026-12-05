@@ -52,6 +52,9 @@ func (t engineTab) ModelsText() string {
 
 // engineTabBar is the data of the engine_tab_bar partial.
 type engineTabBar struct {
+	// Page is "server" or "models": the Models page shows model counts,
+	// no "+ Fork" button, and a More forks tab in its place.
+	Page string
 	Tabs []engineTab
 	// MoreForks are the curated forks without a tab; the "+ Fork" button
 	// shows while there are any.
@@ -70,7 +73,53 @@ func (b engineTabBar) IDs() string {
 
 // engineTabBarData is the tab bar as the page shows it now.
 func (s *Server) engineTabBarData() engineTabBar {
-	return engineTabBar{Tabs: s.engineTabs(), MoreForks: s.moreForks()}
+	return engineTabBar{Page: "server", Tabs: s.engineTabs(), MoreForks: s.moreForks()}
+}
+
+// MoreForkIDs is the IDs of MoreForks, comma separated: the More forks
+// tab's ?fork= filter.
+func (b engineTabBar) MoreForkIDs() string {
+	ids := make([]string, len(b.MoreForks))
+	for i, f := range b.MoreForks {
+		ids[i] = f.ID
+	}
+	return strings.Join(ids, ",")
+}
+
+// modelsTabBar is the Models page's tab bar: the engine tabs with how many
+// models each holds as their count.
+func (s *Server) modelsTabBar() engineTabBar {
+	bar := engineTabBar{Page: "models", Tabs: s.engineTabs(), MoreForks: s.moreForks()}
+	for i := range bar.Tabs {
+		t := &bar.Tabs[i]
+		switch t.Kind {
+		case "llama":
+			t.Count = count(len(s.registry.List()), "model", "models")
+		case "generation":
+			t.Count = count(len(s.gen.ModelSets()), "set", "sets")
+		case "radiance":
+			t.Count = count(len(s.radianceModelsView()), "model", "models")
+		case "fork":
+			n := 0
+			if f, ok := findFork(t.ForkID); ok {
+				for _, set := range f.Sets {
+					if ms, err := s.forks.ModelSet(f.ID, set.ID); err == nil && ms.Complete {
+						n++
+					}
+				}
+			}
+			t.Count = count(n, "set", "sets")
+		case "endpoints":
+			n := 0
+			for _, ep := range s.endpoints.List() {
+				if !ep.Disabled {
+					n += len(ep.Models)
+				}
+			}
+			t.Count = count(n, "model", "models")
+		}
+	}
+	return bar
 }
 
 // handleEngineTabs answers GET /api/engine-tabs with the tab bar. When the

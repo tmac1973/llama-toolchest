@@ -301,8 +301,17 @@ func TestModelsPageForkSection(t *testing.T) {
 	if strings.Contains(render(), "fork-model-sets") {
 		t.Error("fork section shown with forks off")
 	}
+	// Forks on, none in use: every curated fork is under More forks.
 	s.cfg.ForksEnabled = true
-	if !strings.Contains(render(), `hx-get="/api/forks/models"`) {
-		t.Error("fork section missing with forks on")
+	s.forks = forks.Load(s.cfg.DataDir)
+	page := render()
+	if !strings.Contains(page, `role="tab" id="more-forks"`) || !strings.Contains(page, `hx-get="/api/forks/models?fork=`+s.engineTabBarData().MoreForkIDs()+`"`) {
+		t.Errorf("More forks tab missing with forks on:\n%s", page)
+	}
+	// A fork with an instance has its own tab and list.
+	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
+	page = render()
+	if !strings.Contains(page, `role="tab" id="fork-avalon"`) || !strings.Contains(page, `class="fork-model-sets" hx-get="/api/forks/models?fork=avalon"`) {
+		t.Error("the Avalon tab is missing")
 	}
 }

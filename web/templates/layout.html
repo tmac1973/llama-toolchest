@@ -495,6 +495,47 @@
             border-top: 1px solid var(--pico-muted-border-color);
             font-size: 0.85rem;
         }
+        /* Engine tabs (Server and Models pages): the tab list, then one
+           panel per engine. */
+        .engine-tabs { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 0; }
+        .engine-tab-bar {
+            display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.25rem 0.75rem;
+            border-bottom: 1px solid var(--pico-muted-border-color);
+        }
+        .engine-tablist { display: flex; flex-wrap: wrap; gap: 0.15rem; align-items: flex-end; flex: 1; }
+        .engine-tablist [role="tab"] {
+            display: flex; align-items: center; gap: 0.4rem; width: auto; margin: 0 0 -1px;
+            padding: 0.35rem 0.7rem; font-size: 0.8rem; line-height: 1.3;
+            background: transparent; color: var(--pico-primary);
+            border: 1px solid transparent; border-bottom: none;
+            border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;
+        }
+        .engine-tablist [role="tab"][aria-selected="true"] {
+            background: var(--pico-card-background-color); color: var(--pico-contrast); font-weight: 600;
+            border-color: var(--pico-muted-border-color);
+            border-bottom: 1px solid var(--pico-card-background-color);
+        }
+        .engine-tablist [role="tab"]:focus { box-shadow: none; }
+        .engine-tablist [role="tab"]:focus-visible { outline: 2px solid var(--pico-primary); outline-offset: -2px; }
+        .engine-tab-count {
+            font-size: 0.65rem; font-weight: 400; padding: 0 0.35rem; border-radius: 0.6rem;
+            background: var(--pico-muted-border-color); color: var(--pico-muted-color);
+        }
+        .engine-tab-add { width: auto; margin: 0 0 0.3rem; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+        .engine-panel {
+            padding: 1rem; margin-bottom: 1rem;
+            background: var(--pico-card-background-color);
+            border: 1px solid var(--pico-muted-border-color); border-top: none;
+            border-radius: 0 0 var(--pico-border-radius) var(--pico-border-radius);
+        }
+        .engine-panel > article { margin-bottom: 0; }
+        .engine-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
+        .engine-panel-head small, .engine-panel-about small { color: var(--pico-muted-color); }
+        .engine-panel-head button { width: auto; margin: 0; padding: 0.15rem 0.6rem; font-size: 0.8rem; flex-shrink: 0; }
+        .engine-panel-about { margin-bottom: 0.75rem; }
+        .models-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+        .models-panel-head h4 { margin: 0; }
+        .models-panel-head a[role="button"] { margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; width: auto; }
         .engine-pill {
             padding: 0 0.4rem;
             border-radius: 0.6rem;

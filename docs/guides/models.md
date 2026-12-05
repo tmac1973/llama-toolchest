@@ -1,6 +1,17 @@
 # Models
 
-Downloaded GGUFs, grouped by publisher and base model.
+The buttons at the top, the GPU Allocation Map and the Downloads card cover every engine. Below them, each engine has a tab.
+
+## Engine tabs { #engine-tabs }
+
+The tabs are the same as on the [Server page](server.md#engine-tabs), and the open tab is in the page address too, for example `/models#generation`. Each tab's count is how many models or model sets it holds.
+
+- **llama.cpp** is always there: the downloaded GGUFs, grouped by publisher and base model, then the embedding, reranking and helper models. The rest of this page describes this tab.
+- **Generation** holds the [generation model sets](generation.md), each with its *New instance* button.
+- **Radiance** holds the [Radiance models](radiance.md#models).
+- Each [fork](forks.md) in use has a tab with its model sets. A fork is in use when it has a downloaded set or an instance.
+- **More forks** holds the sets of the curated forks that are not in use yet. Download a set there; after the next page load the fork has its own tab.
+- **Endpoints** lists the model names routed to each [external endpoint](endpoints.md).
 
 ## Scan for Models { #scan-for-models }
 

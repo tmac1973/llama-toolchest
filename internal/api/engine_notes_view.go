@@ -51,9 +51,9 @@ func count(n int, one, many string) string {
 // newNotesStripView sums up the last 24 hours. A failure a job was there
 // to find — a setting that did not fit or that llama.cpp refused while
 // Autotune or a benchmark tried it — is counted but does not warn: an
-// Autotune run can leave dozens, and none of them is a problem.
-// newNotesStripView writes the strip; label starts its line ("llama.cpp",
-// "Generation", or "Engine notes" for all engines).
+// Autotune run can leave dozens, and none of them is a problem. label
+// starts the line ("llama.cpp", "Generation", or "Engine notes" for all
+// engines).
 func newNotesStripView(sum enginenotes.Summary, label string) notesStripView {
 	t := sum.Totals
 	var notable []enginenotes.Event
