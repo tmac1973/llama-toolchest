@@ -1,7 +1,7 @@
 // Drives the Download Models page's script (models_browse.html) with the
-// DOM stub: the kinds of model are tabs, one card shows at a time, a card
-// is loaded once and kept, Hide closes it, and the open tab is in the
-// address. Run by internal/api/js_browse_tabs_test.go.
+// DOM stub: the GGUF search and the kinds of model are tabs, the search
+// opens first, one card shows at a time, a card is loaded once and kept,
+// Hide goes back to the search, and the open tab is in the address. Run by internal/api/js_browse_tabs_test.go.
 const assert = require('assert');
 const fs = require('fs');
 const { El, makeDocument } = require('./dom.js');
@@ -20,11 +20,12 @@ global.htmx = {
   },
 };
 
-// The page: a tablist with three tabs and their panels, and the search box.
+// The page: a tablist with the search and three tabs, their panels, and
+// the search box.
 const section = new El('section'); section.id = 'dl-tabs';
 const list = new El('div'); list.setAttribute('role', 'tablist');
 section.appendChild(list);
-const kinds = { recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets' };
+const kinds = { search: 'gguf-search', recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets' };
 for (const [name, target] of Object.entries(kinds)) {
   const b = new El('button'); b.id = 'dl-btn-' + name; b.setAttribute('role', 'tab'); b.focus = () => {};
   list.appendChild(b);
@@ -41,8 +42,13 @@ const panel = n => doc.getElementById(kinds[n]);
 const tab = n => doc.getElementById('dl-btn-' + n);
 const shown = () => Object.keys(kinds).filter(n => !panel(n).hidden);
 
-// Nothing is open at first.
-assert.deepStrictEqual(shown(), []);
+// The search is open at first; it loads nothing and stays out of the address.
+let focused = 0;
+q.focus = () => { focused++; };
+assert.deepStrictEqual(shown(), ['search']);
+assert.strictEqual(tab('search').getAttribute('aria-selected'), 'true');
+assert.deepStrictEqual(loads, []);
+assert.strictEqual(location.search, '');
 
 // A click opens one tab and loads its card.
 list.dispatch('click', { target: tab('embedding') });
@@ -61,10 +67,17 @@ list.dispatch('click', { target: tab('embedding') });
 assert.deepStrictEqual(shown(), ['embedding']);
 assert.strictEqual(loads.length, 2);
 
-// Hide in a card closes it and takes it out of the address.
+// Hide in a card goes back to the search and takes it out of the address.
 toggleDownloadCard('embedding', false);
-assert.deepStrictEqual(shown(), []);
+assert.deepStrictEqual(shown(), ['search']);
 assert.strictEqual(location.search, '');
+
+// Back to the search with a click: nothing loads, and the box is not
+// focused (the arrow keys stay on the tabs).
+list.dispatch('click', { target: tab('search') });
+assert.deepStrictEqual(shown(), ['search']);
+assert.strictEqual(loads.length, 2);
+assert.strictEqual(focused, 0);
 
 // The arrow keys move to the next tab and open it.
 let prevented = false;

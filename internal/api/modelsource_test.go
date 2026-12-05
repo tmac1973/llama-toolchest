@@ -297,6 +297,7 @@ func TestBrowsePageDownloadButtons(t *testing.T) {
 	}
 	// The buttons are tabs over panels that start hidden.
 	for _, want := range []string{`role="tablist"`, `role="tab" id="dl-btn-embedding" aria-controls="embedding-presets"`,
+		`role="tab" id="dl-btn-search" aria-controls="gguf-search"`, "Search llama.cpp GGUFs", `hx-get="/api/hf/search"`,
 		`<div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("the page has no %q", want)
