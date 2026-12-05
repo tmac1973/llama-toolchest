@@ -12,6 +12,8 @@ There is one tab for each engine that is on:
 - Each [fork](forks.md) in use has its own tab, named after the fork, with its instances. A fork is in use when it has an instance or a downloaded model set. To add the first instance of another fork, press **+ Fork** at the end of the tab bar; the fork then gets its tab.
 - **Endpoints** lists the [external endpoints](endpoints.md) and their model names, when at least one is set up. Change them in Settings.
 
+On the Generation, Radiance and fork tabs, each instance row has one button, Stop while it runs, Start while it is stopped, or Enable while it is disabled, and a **⋯** menu with the other actions: Restart, Logs, Measure, Lock or Unlock, Disable, Roll back, Edit and Delete, each where it applies. Under the list, one log panel shows the log of one instance: choose it in the list at the top of the panel, or press Logs in the instance's menu. The panel picks a running instance first. Like the server log, it is connected only while its tab is open.
+
 Each tab shows a status dot (green when everything runs, amber when some instances do, grey when none do) and a count. The open tab is in the page address, for example `/server#radiance`, so a link or a reload opens that tab. A click on a row in the Engines card opens its tab too. Only the open tab's lists refresh, and the server log is connected only while the llama.cpp tab is open. With only llama.cpp on, the page has that one tab.
 
 ## Server card { #server-card }

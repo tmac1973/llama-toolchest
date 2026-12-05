@@ -127,9 +127,31 @@
     .traffic-note, .traffic-empty, #traffic-state { color: var(--pico-muted-color); font-size: 0.8rem; margin: 0.25rem 0; }
     /* Pico keeps a dialog's article narrow; the model table needs the room. */
     #engine-notes-dialog > article { max-width: none; width: 100%; }
-    /* The instance logs use most of the window: long lines, many of them. */
-    #fork-log-dialog > article, #gen-log-dialog > article, #radiance-log-dialog > article { max-width: none; width: 100%; }
-    #fork-log, #gen-log, #radiance-log { height: 75vh; max-height: none; overflow: auto; font-size: 0.8rem; }
+    /* The log of an engine tab's instances, under its list. */
+    .instance-log { margin: 1rem 0 0; }
+    .instance-log pre { height: 22rem; max-height: none; overflow: auto; font-size: 0.8rem; margin: 0; }
+    .instance-log-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem 1rem; }
+    .instance-log-pick { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.85rem; }
+    .instance-log-pick select { width: auto; min-width: 12rem; margin: 0; padding: 0.2rem 2rem 0.2rem 0.5rem; font-size: 0.85rem; height: auto; }
+    .instance-log-tools { display: flex; gap: 0.75rem; align-items: center; }
+    .instance-log-tools label { margin: 0; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
+    .instance-log-tools input { margin: 0; }
+    .instance-log-tools button { margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; width: auto; }
+    /* An instance row's actions: one button, then the ⋯ menu. */
+    .instance-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
+    .instance-menu { margin: 0; }
+    .instance-menu > summary {
+        margin: 0; padding: 0.1rem 0.6rem; font-size: 0.9rem; line-height: 1.3; height: auto;
+    }
+    details.dropdown.instance-menu > summary::after { display: none; }
+    .instance-menu > ul { min-width: 11rem; font-size: 0.85rem; z-index: 20; }
+    .instance-menu > ul li { padding: 0; }
+    .instance-menu .menu-item {
+        display: block; width: 100%; margin: 0; padding: 0.35rem 0.8rem; text-align: left; direction: ltr;
+        background: none; border: none; color: var(--pico-color); font-size: 0.85rem;
+    }
+    .instance-menu .menu-item:hover, .instance-menu .menu-item:focus-visible { background: var(--pico-secondary-background); }
+    .instance-menu .menu-item.danger { color: var(--pico-del-color); }
     #engine-notes-body { max-height: 70vh; overflow-y: auto; font-size: 0.85rem; }
     .engine-notes-periods { width: auto; margin-bottom: 0.6rem; }
     .engine-notes-periods button { padding: 0.25rem 0.75rem; font-size: 0.8rem; }
@@ -429,6 +451,7 @@
             <div id="gen-instances" hx-get="/api/gen/instances"
                  hx-trigger="load, every 5s [engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()], genInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
             <p class="engine-panel-about"><small>To add an instance, use the New instance button next to a model set on the <a href="/models">Models</a> page, under Generation models.</small></p>
+            {{template "instance_log_panel" .}}
         </div>
         {{- else if eq .Kind "radiance"}}
         <div role="tabpanel" id="panel-radiance" aria-labelledby="radiance" class="engine-panel" hidden>
@@ -440,7 +463,8 @@
                         data-error-label="Form not loaded">Add instance</button>
             </div>
             <div id="radiance-instances" hx-get="/api/radiance/instances"
-                 hx-trigger="load, every 5s [engineTabs.isOpen('radiance')], radianceInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+                 hx-trigger="load, every 5s [engineTabs.isOpen('radiance') &amp;&amp; !this.querySelector('.instance-menu[open]')], radianceInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+            {{template "instance_log_panel" .}}
         </div>
         {{- else if eq .Kind "fork"}}
         <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
@@ -449,7 +473,8 @@
                 <button type="button" class="outline" onclick="openForkForm('{{.ForkID}}')">Add instance</button>
             </div>
             <div class="fork-instances" data-fork="{{.ForkID}}" hx-get="/api/forks/instances?fork={{.ForkID}}"
-                 hx-trigger="load, every 5s [engineTabs.isOpen('{{.ID}}')], forkInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+                 hx-trigger="load, every 5s [engineTabs.isOpen('{{.ID}}') &amp;&amp; !this.querySelector('.instance-menu[open]')], forkInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+            {{template "instance_log_panel" .}}
         </div>
         {{- else if eq .Kind "endpoints"}}
         <div role="tabpanel" id="panel-endpoints" aria-labelledby="endpoints" class="engine-panel" hidden>
@@ -469,15 +494,6 @@
             <span id="fork-form-title">Add fork instance</span>
         </header>
         <div id="fork-form"></div>
-    </article>
-</dialog>
-<dialog id="fork-log-dialog" style="max-width:1600px;width:95vw;">
-    <article>
-        <header>
-            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
-            <span id="fork-log-title">Instance log</span>
-        </header>
-        <pre id="fork-log"></pre>
     </article>
 </dialog>
 <script>
@@ -610,32 +626,11 @@ function forkNeedsRefresh() {
 document.getElementById('fork-form').addEventListener('htmx:afterSwap', function(e) {
     if (e.target.id === 'fork-form') forkFormChanged();
 });
-// Streams one fork instance's log into the dialog while it is open, as
-// openGenLog does for generation instances.
-var forkLogSSE = null;
+// Logs in a fork instance's menu shows its log in the fork tab's log
+// panel (instance-logs.js).
 function openForkLog(id) {
-    var dlg = document.getElementById('fork-log-dialog');
-    var pre = document.getElementById('fork-log');
-    document.getElementById('fork-log-title').textContent = id + ' log';
-    pre.textContent = '';
-    if (forkLogSSE) forkLogSSE.close();
-    forkLogSSE = new LiveStream('/api/forks/instances/' + encodeURIComponent(id) + '/logs');
-    forkLogSSE.onopen = function() { pre.textContent = ''; };
-    forkLogSSE.onmessage = function(e) {
-        pre.textContent += e.data;
-        pre.scrollTop = pre.scrollHeight;
-    };
-    // The log stream answers 404 for an instance that never ran; say so
-    // rather than leave the dialog empty.
-    forkLogSSE.onerror = function() {
-        this.close();
-        if (!pre.textContent) pre.textContent = 'This instance has not run yet. Start it to see its log.';
-    };
-    dlg.showModal();
+    instanceLogs.show('fork', id);
 }
-document.getElementById('fork-log-dialog').addEventListener('close', function() {
-    if (forkLogSSE) { forkLogSSE.close(); forkLogSSE = null; }
-});
 </script>
 {{end}}
 
@@ -647,15 +642,6 @@ document.getElementById('fork-log-dialog').addEventListener('close', function() 
             <span id="radiance-form-title">Add Radiance instance</span>
         </header>
         <div id="radiance-form"></div>
-    </article>
-</dialog>
-<dialog id="radiance-log-dialog" style="max-width:1600px;width:95vw;">
-    <article>
-        <header>
-            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
-            <span id="radiance-log-title">Instance log</span>
-        </header>
-        <pre id="radiance-log"></pre>
     </article>
 </dialog>
 <script>
@@ -740,29 +726,11 @@ document.getElementById('radiance-form').addEventListener('htmx:afterSwap', func
 document.body.addEventListener('radianceFormDone', function() {
     document.getElementById('radiance-form-dialog').close();
 });
-// Streams one Radiance instance's log into the dialog while it is open.
-var radianceLogSSE = null;
+// Logs in a Radiance instance's menu shows its log in the Radiance tab's
+// log panel (instance-logs.js).
 function openRadianceLog(id) {
-    var dlg = document.getElementById('radiance-log-dialog');
-    var pre = document.getElementById('radiance-log');
-    document.getElementById('radiance-log-title').textContent = id + ' log';
-    pre.textContent = '';
-    if (radianceLogSSE) radianceLogSSE.close();
-    radianceLogSSE = new LiveStream('/api/radiance/instances/' + encodeURIComponent(id) + '/logs');
-    radianceLogSSE.onopen = function() { pre.textContent = ''; };
-    radianceLogSSE.onmessage = function(e) {
-        pre.textContent += e.data;
-        pre.scrollTop = pre.scrollHeight;
-    };
-    radianceLogSSE.onerror = function() {
-        this.close();
-        if (!pre.textContent) pre.textContent = 'This instance has not run yet. Start it to see its log.';
-    };
-    dlg.showModal();
+    instanceLogs.show('radiance', id);
 }
-document.getElementById('radiance-log-dialog').addEventListener('close', function() {
-    if (radianceLogSSE) { radianceLogSSE.close(); radianceLogSSE = null; }
-});
 </script>
 {{end}}
 
@@ -774,15 +742,6 @@ document.getElementById('radiance-log-dialog').addEventListener('close', functio
             Edit instance
         </header>
         <div id="gen-edit-form"></div>
-    </article>
-</dialog>
-<dialog id="gen-log-dialog" style="max-width:1600px;width:95vw;">
-    <article>
-        <header>
-            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
-            <span id="gen-log-title">Instance log</span>
-        </header>
-        <pre id="gen-log"></pre>
     </article>
 </dialog>
 <dialog id="gen-measure-start-dialog" style="max-width:560px;">
@@ -1104,29 +1063,11 @@ function genInstancesBusy() {
     var t = document.getElementById('gen-instances');
     return !!(t && (t.querySelector('details[open]') || t.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')));
 }
-// Streams one instance's log into the dialog while it is open.
-var genLogSSE = null;
-function openGenLog(id, name) {
-    var dlg = document.getElementById('gen-log-dialog');
-    var pre = document.getElementById('gen-log');
-    document.getElementById('gen-log-title').textContent = name + ' log';
-    pre.textContent = '';
-    if (genLogSSE) genLogSSE.close();
-    // LiveStream (live-stream.js) closes on the done event and while the
-    // tab is hidden. Each new connection sends the log again from the
-    // start, so the panel is emptied first.
-    genLogSSE = new LiveStream('/api/gen/instances/' + encodeURIComponent(id) + '/logs');
-    genLogSSE.onopen = function() { pre.textContent = ''; };
-    genLogSSE.onmessage = function(e) {
-        pre.textContent += e.data;
-        pre.scrollTop = pre.scrollHeight;
-    };
-    genLogSSE.onerror = function() { this.close(); };
-    dlg.showModal();
+// Logs in an instance's menu shows its log in the Generation tab's log
+// panel (instance-logs.js).
+function openGenLog(id) {
+    instanceLogs.show('generation', id);
 }
-document.getElementById('gen-log-dialog').addEventListener('close', function() {
-    if (genLogSSE) { genLogSSE.close(); genLogSSE = null; }
-});
 </script>
 {{end}}
 
@@ -1313,6 +1254,13 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
     if (e.detail && e.detail.target && e.detail.target.id === 'engine-tab-bar') {
         engineTabs.init(document.getElementById('engine-tabs-root'));
     }
+});
+
+// Each Generation, Radiance and fork tab has a log panel for one of its
+// instances (instance-logs.js).
+document.querySelectorAll('.instance-log').forEach(function(panel) {
+    var base = {generation: '/api/gen/instances/', radiance: '/api/radiance/instances/', fork: '/api/forks/instances/'}[panel.dataset.engine];
+    instanceLogs.attach(panel, function(id) { return base + encodeURIComponent(id) + '/logs'; });
 });
 
 // openForkForm opens the Add fork instance form, with fork chosen when it
