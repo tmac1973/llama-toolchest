@@ -863,10 +863,12 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 		return
 	}
 
-	// ninja — build all targets (target names vary across llama.cpp versions)
+	// ninja — build all targets (target names vary across llama.cpp
+	// versions), or only a fork's own programs (see Project.ninjaTargets).
 	slog.Info("running ninja", "build", result.ID)
 	sendLog("==> Running ninja...")
-	if err := b.runCmd(ctx, buildDir, logCh, result.ID, buildEnv, "ninja", "-j", fmt.Sprintf("%d", runtime.NumCPU())); err != nil {
+	ninjaArgs := append([]string{"-j", fmt.Sprintf("%d", runtime.NumCPU())}, proj.ninjaTargets()...)
+	if err := b.runCmd(ctx, buildDir, logCh, result.ID, buildEnv, "ninja", ninjaArgs...); err != nil {
 		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("ninja failed: %v", err))
 		sendLog(fmt.Sprintf("==> ninja FAILED: %v", err))
 		return

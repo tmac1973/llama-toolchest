@@ -40,6 +40,12 @@ func TestForkProjects(t *testing.T) {
 	if !ok || !amp.SupportsBackend("cuda") || amp.SupportsBackend("rocm") || amp.Repo != "https://github.com/JakeATX/llamAmpere" {
 		t.Errorf("llamampere project = %+v (found %v)", amp, ok)
 	}
+	if got := amp.ninjaTargets(); !slices.Equal(got, []string{"llama-server", "llama-bench"}) {
+		t.Errorf("llamampere ninja targets = %v", got)
+	}
+	if llama, _ := FindProject(""); llama.ninjaTargets() != nil {
+		t.Errorf("llama.cpp ninja targets = %v, want all", llama.ninjaTargets())
+	}
 	avalon, ok := FindProject("avalon")
 	if !ok || avalon.SupportsBackend("vulkan") {
 		t.Errorf("avalon project = %v, vulkan %v", ok, avalon.SupportsBackend("vulkan"))

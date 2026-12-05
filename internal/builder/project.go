@@ -177,6 +177,23 @@ func forkProject(llama Project, f forks.Fork) Project {
 	}
 }
 
+// ninjaTargets lists the ninja targets a build runs; nil builds them all.
+// A fork builds only the programs the toolchest installs from it: forks
+// add their own tools and benchmarks, and one that does not compile
+// (llamAmpere's bench-aif25v3 builds a CUDA header with the C++
+// compiler) must not fail the build of llama-server. llama.cpp keeps
+// building everything, because its target names change across versions.
+func (p Project) ninjaTargets() []string {
+	if !p.IsFork() {
+		return nil
+	}
+	targets := []string{p.Required.Name}
+	for _, o := range p.Optional {
+		targets = append(targets, o.Name)
+	}
+	return targets
+}
+
 // IsFork reports whether the project is a curated fork.
 func (p Project) IsFork() bool { return p.Kind == ForkKind }
 
