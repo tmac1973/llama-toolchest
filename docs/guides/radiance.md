@@ -168,6 +168,10 @@ The models of running instances show in `/v1/models`, with `owned_by` set to `ra
 
 Stopping or restarting toolchest leaves Radiance containers running, so their models stay loaded. When toolchest starts again it takes back each running container whose instance, config, image and GPUs are unchanged, and removes the others. It then starts the instances set to start automatically. Switching Radiance off stops and removes every instance's container; while the switch is off, toolchest removes any it finds at startup.
 
+## Benchmarks { #benchmarks }
+
+A benchmark job can measure Radiance chat models next to llama.cpp models, with the speed presets. If the instance is stopped, the job starts it and stops it again afterwards. See [Fork and Radiance models](benchmarks.md#fork-and-radiance-models).
+
 ## Security { #security }
 
 - **The socket.** The biggest choice is the one setup.sh asks about: a rootful engine's socket is root access to the machine (see [above](#engine-access)). Rootless Podman keeps it to your own user.

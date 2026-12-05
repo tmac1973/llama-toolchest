@@ -35,6 +35,34 @@ The dialog suggests a name from the sweep point or the profile the cell started 
 
 The profile is marked *(benchmark)*, with a note naming the job and what the result measured. Results recorded before this feature existed did not keep their whole config, so *Use* is turned off on them. Run the cell again to save it.
 
+## Fork and Radiance models { #fork-and-radiance-models }
+
+A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the chat models of [Radiance instances](radiance.md), next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Tick a llama.cpp model and the same model on a fork or on Radiance in one job, and the results sit side by side in the job's table and in *Compare*.
+
+These cells don't go through the llama.cpp router. The job sends its requests to the toolchest's own `/v1` API, the same way a client does, and that API passes them on to the instance:
+
+```mermaid
+flowchart LR
+    job[Benchmark job] -->|llama.cpp models| router[llama-server router]
+    job -->|fork and Radiance models| api["toolchest /v1 API"]
+    api --> fork[Fork instance]
+    api --> rad[Radiance instance]
+```
+
+So the numbers are what a client of this machine gets. One side effect: a fork adds its own sampling defaults to any value the job doesn't set, as it does for every request. llama.cpp cells talk to llama-server directly.
+
+If an instance is stopped when its first cell comes up, the job starts it and stops it again after its last cell, or when the job is cancelled or fails. An instance that was already running stays running. Before it starts a fork instance, the job unloads idle llama.cpp models on the fork's GPUs. A llama.cpp model that is answering a request there makes the cell fail, with the reason. While a cell runs, it keeps image and music jobs off the instance's GPUs.
+
+Fork and Radiance models run with the settings of their instance, so a job can only send them sampling settings (temperature, top-p, top-k, min-p, repeat penalty). The form turns off everything else while one of them is ticked, and the server refuses a job that has one of them plus any of these:
+
+- builds (these still apply to the llama.cpp models in the same job, and a job of only fork and Radiance models needs none)
+- server settings such as context size, batch size or GPU layers
+- sweeps, including sampling sweeps
+- saved profiles
+- capability tests
+
+Results show the engine (for example *Avalon · avalon-1* or *Radiance · main*) in the job's Engine column, in the run detail and in Compare. A fork run's build is the fork build that answered. A Radiance run shows its image version instead. Two things are missing compared with llama.cpp runs. There is no memory breakdown, only the free memory of the instance's GPUs at the end. *Use* is off too, because those settings live on the instance.
+
 ## Capability benchmarks { #capability-benchmarks }
 
 These score how *good* a model is, not how fast. They load the model directly, so **the server stops while one runs** and starts again after it. Sampling settings have no effect. The KV cache stays at full precision unless the job sets `kv_cache_quant`. Test data downloads at first use.

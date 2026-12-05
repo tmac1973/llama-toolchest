@@ -198,3 +198,16 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 		t.Errorf("forks off: %v", err)
 	}
 }
+
+// The job form offers each fork instance and each Radiance chat model;
+// an image model the running instance names is left out.
+func TestJobFormInstanceTargets(t *testing.T) {
+	s := instanceJobServer(t)
+	forkT, radT := s.jobFormInstanceTargets(context.Background())
+	if len(forkT) != 1 || forkT[0].ID != "fork:f1" || forkT[0].Running {
+		t.Errorf("fork targets = %+v", forkT)
+	}
+	if len(radT) != 1 || radT[0].ID != "radiance:main/minicpm" || !radT[0].Running || radT[0].Label != "minicpm · main" {
+		t.Errorf("Radiance targets = %+v", radT)
+	}
+}

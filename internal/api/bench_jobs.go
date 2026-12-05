@@ -1023,8 +1023,11 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		formModels = append(formModels, fm)
 	}
 
+	forkTargets, radianceTargets := s.jobFormInstanceTargets(r.Context())
 	s.renderPartial(w, "job_form", struct {
 		Models      []jobFormModel
+		Forks       []jobFormTarget
+		Radiance    []jobFormTarget
 		Builds      []buildOpt
 		Presets     []benchmark.Preset
 		GPUOptions  []models.GPUOption
@@ -1034,6 +1037,8 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		KLReference []klRepoGroup
 	}{
 		Models:      formModels,
+		Forks:       forkTargets,
+		Radiance:    radianceTargets,
 		Builds:      builds,
 		Presets:     benchmark.VisiblePresets(),
 		GPUOptions:  withGPULinks(models.GPUAssignOptions(numGPUs, igpuFlags(gpuList)), gpuList),

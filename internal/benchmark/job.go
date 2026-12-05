@@ -165,6 +165,10 @@ var samplingOverrideNames = map[string]bool{
 	"temperature": true, "top_p": true, "top_k": true, "min_p": true, "repeat_penalty": true,
 }
 
+// IsSamplingField reports whether a parameter is a sampling setting,
+// sent with each request: the only kind a fork or Radiance model takes.
+func IsSamplingField(name string) bool { return samplingOverrideNames[name] }
+
 // ServerSettingLabels lists, sorted by label, the set fields that are
 // server settings (everything but sampling), by their form label. A job
 // with a fork or Radiance model may set none of them.

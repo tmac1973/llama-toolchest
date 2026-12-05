@@ -399,3 +399,51 @@ func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
 	}
 	return t.ID(), "llama.cpp"
 }
+
+// jobFormTarget is a fork instance or a Radiance model in the job form.
+type jobFormTarget struct {
+	ID    string // the job model ID: fork:<instance> or radiance:<instance>/<model>
+	Label string // "<model> · <instance>"
+	// Engine is "fork" or "radiance", the form's data-engine.
+	Engine string
+	// Running is false when the job will start the instance itself.
+	Running bool
+}
+
+// jobFormInstanceTargets lists the fork instances and Radiance chat
+// models the job form offers, in instance order. Radiance image models
+// are left out when the running instance says which they are.
+func (s *Server) jobFormInstanceTargets(ctx context.Context) (forkTargets, radianceTargets []jobFormTarget) {
+	if s.forksEnabled() {
+		for _, inst := range s.forks.Instances() {
+			model, _ := s.instanceCellLabels(benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID})
+			forkTargets = append(forkTargets, jobFormTarget{
+				ID: benchmark.ForkTargetID(inst.ID), Label: model, Engine: string(benchmark.TargetFork),
+				Running: s.forkMgr.IsRunning(inst.ID),
+			})
+		}
+	}
+	if s.radianceEnabled() {
+		image := map[string]bool{}
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		for _, m := range s.radianceModels(ctx) {
+			if m.Remote.Capabilities.Image {
+				image[m.Radiance.ID+"/"+m.Name] = true
+			}
+		}
+		for _, inst := range s.radiance.Instances() {
+			running := s.radianceStatus(inst.ID).State == process.StateRunning
+			for _, e := range inst.Models {
+				if image[inst.ID+"/"+e.Name] {
+					continue
+				}
+				radianceTargets = append(radianceTargets, jobFormTarget{
+					ID: benchmark.RadianceTargetID(inst.ID, e.Name), Label: e.Name + " · " + inst.ID,
+					Engine: string(benchmark.TargetRadiance), Running: running,
+				})
+			}
+		}
+	}
+	return forkTargets, radianceTargets
+}
