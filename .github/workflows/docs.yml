@@ -5,8 +5,15 @@ name: docs
 # changes it.
 #
 # The build runs in strict mode, so a link to a page or an anchor that does
-# not exist fails the check. ci.yml skips changes that touch only docs/**
-# and *.md, so this is the only check that runs on a docs-only pull request.
+# not exist fails the check. ci.yml skips its Go jobs on changes that touch
+# only docs/** and *.md, so this is the only real check on a docs-only pull
+# request.
+#
+# build and links are required checks, so on a pull request the workflow
+# always runs: the changes job reads the changed files, and build and
+# links are skipped when none of them is in the list below. A skipped job
+# counts as passed for a required check. Pushes to main still filter by
+# path in the trigger.
 #
 # Pages must be set to "GitHub Actions" as its source in the repo settings
 # (Settings -> Pages -> Build and deployment). If the first deploy ran
@@ -21,13 +28,6 @@ name: docs
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "zensical.toml"
-      - "web/templates/**"
-      - "internal/api/docs_links*.go"
-      - "internal/api/testdata/docs_links/**"
-      - ".github/workflows/docs.yml"
   push:
     branches: [main]
     paths:
@@ -47,7 +47,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # docs is "true" when the pull request changes a file in the push paths
+  # above. On a push or a manual run it is always "true". If the file list
+  # cannot be read, everything runs.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          docs=true
+          if [ "$EVENT" = pull_request ] && files=$(gh pr diff "$PR" --name-only -R "$REPO") && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -qE '^docs/|^zensical\.toml$|^web/templates/|^internal/api/docs_links[^/]*\.go$|^internal/api/testdata/docs_links/|^\.github/workflows/docs\.yml$'; then
+              docs=false
+            fi
+          fi
+          echo "changed files: ${files:-(not read)}"
+          echo "docs=$docs" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -76,6 +105,8 @@ jobs:
           path: site
 
   links:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
