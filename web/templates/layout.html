@@ -9,6 +9,7 @@
     <script src="/static/htmx.min.js"></script>
     <script src="/static/htmx-sse.js"></script>
     <script src="/static/live-stream.js"></script>
+    <script src="/static/engine-tabs.js"></script>
     <script src="/static/log-panel.js" defer></script>
     <script src="/static/log-resize.js" defer></script>
     <script src="/static/errors.js" defer></script>
@@ -470,8 +471,15 @@
         .available-models-engine:first-child { margin-top: 0; }
         .available-model-kind { color: var(--pico-muted-color); font-size: 0.7rem; }
         .engine-rows { display: flex; flex-direction: column; gap: 0.35rem; }
-        .engine-row { display: flex; align-items: center; gap: 0.6rem; line-height: 1.25; }
+        .engine-row {
+            display: flex; align-items: center; gap: 0.6rem; line-height: 1.25;
+            margin: 0 -0.4rem; padding: 0.15rem 0.4rem; border-radius: var(--pico-border-radius);
+            color: inherit; text-decoration: none;
+        }
+        .engine-row:hover { background: var(--pico-secondary-background); color: inherit; }
         .engine-row-text { flex: 1; min-width: 0; }
+        .engine-rows-foot { margin: 0.75rem 0 0; }
+        .engine-rows-foot small { color: var(--pico-muted-color); }
         .engine-row-text small, .engine-row-models { color: var(--pico-muted-color); font-size: 0.75rem; }
         .engine-dot {
             width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none;

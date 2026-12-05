@@ -116,6 +116,9 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 // forkFormData feeds the fork_instance_form partial.
 type forkFormData struct {
 	Forks []forkChoice
+	// Preselect is the fork the Add form opens with (?fork=, from that
+	// fork's tab); empty for the first.
+	Preselect string
 	// ChatModels are the router's downloaded chat models, for forks that
 	// run any model, sorted by ID.
 	ChatModels []string
@@ -202,6 +205,7 @@ func (s *Server) handleForkInstanceForm(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	data := s.forkFormChoices(store)
+	data.Preselect = r.URL.Query().Get("fork")
 	if id := r.URL.Query().Get("id"); id != "" {
 		inst, err := store.Instance(id)
 		if err != nil {

@@ -2,6 +2,8 @@ package api
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/forks"
@@ -25,6 +27,10 @@ type engineTab struct {
 	// "radiance", "fork-<fork ID>" or "endpoints".
 	ID    string
 	Label string
+	// Kind is "llama", "generation", "radiance", "fork" or "endpoints":
+	// what the tab's panel holds. ForkID is the fork's ID for a fork tab.
+	Kind   string
+	ForkID string
 	// State is engineRunning, enginePartial, engineStopped or engineError.
 	State string
 	// Summary is one line for the Engines card, such as "Running 2h36m"
@@ -42,6 +48,50 @@ func (t engineTab) ModelsText() string {
 		return "1 model"
 	}
 	return fmt.Sprintf("%d models", t.Models)
+}
+
+// engineTabBar is the data of the engine_tab_bar partial.
+type engineTabBar struct {
+	Tabs []engineTab
+	// MoreForks are the curated forks without a tab; the "+ Fork" button
+	// shows while there are any.
+	MoreForks []forks.Fork
+}
+
+// IDs is the tab IDs joined with commas: the page sends them back with
+// each poll, so a change in the set of tabs reloads the page.
+func (b engineTabBar) IDs() string {
+	ids := make([]string, len(b.Tabs))
+	for i, t := range b.Tabs {
+		ids[i] = t.ID
+	}
+	return strings.Join(ids, ",")
+}
+
+// engineTabBarData is the tab bar as the page shows it now.
+func (s *Server) engineTabBarData() engineTabBar {
+	return engineTabBar{Tabs: s.engineTabs(), MoreForks: s.moreForks()}
+}
+
+// handleEngineTabs answers GET /api/engine-tabs with the tab bar. When the
+// tabs differ from the ones the page has (X-Engine-Tabs), it asks htmx to
+// reload the page instead, so the page gets the new panels.
+func (s *Server) handleEngineTabs(w http.ResponseWriter, r *http.Request) {
+	bar := s.engineTabBarData()
+	if have := r.Header.Get("X-Engine-Tabs"); have != "" && have != bar.IDs() {
+		w.Header().Set("HX-Refresh", "true")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	respondHTML(w)
+	s.renderPartial(w, "engine_tab_bar", bar)
+}
+
+// handleEndpointsStatus answers GET /api/endpoints/status: the Server
+// page's read-only Endpoints tab.
+func (s *Server) handleEndpointsStatus(w http.ResponseWriter, r *http.Request) {
+	respondHTML(w)
+	s.renderPartial(w, "endpoints_status", s.endpointsView(r.Context()))
 }
 
 // engineTabs lists the engines in page order: llama.cpp, Generation,
@@ -63,7 +113,7 @@ func (s *Server) engineTabs() []engineTab {
 }
 
 func (s *Server) llamaTab() engineTab {
-	t := engineTab{ID: "llama", Label: "llama.cpp"}
+	t := engineTab{ID: "llama", Label: "llama.cpp", Kind: "llama"}
 	st := s.process.GetStatus()
 	switch st.State {
 	case process.StateRunning:
@@ -95,7 +145,7 @@ func (s *Server) generationTab() (engineTab, bool) {
 	if !s.generationOn() || s.gen == nil {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "generation", Label: "Generation"}
+	t := engineTab{ID: "generation", Label: "Generation", Kind: "generation"}
 	enabled, running := 0, 0
 	for _, inst := range s.gen.Instances() {
 		if !inst.Enabled {
@@ -119,7 +169,7 @@ func (s *Server) radianceTab() (engineTab, bool) {
 	if !s.radianceEnabled() {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "radiance", Label: "Radiance"}
+	t := engineTab{ID: "radiance", Label: "Radiance", Kind: "radiance"}
 	insts := s.radiance.Instances()
 	running := 0
 	for _, inst := range insts {
@@ -142,7 +192,7 @@ func (s *Server) forkTabs() []engineTab {
 	}
 	var tabs []engineTab
 	for _, f := range s.forksInUse() {
-		t := engineTab{ID: "fork-" + f.ID, Label: f.Name}
+		t := engineTab{ID: "fork-" + f.ID, Label: f.Name, Kind: "fork", ForkID: f.ID}
 		total, running := 0, 0
 		for _, inst := range s.forks.Instances() {
 			if inst.ForkID != f.ID {
@@ -209,7 +259,7 @@ func (s *Server) endpointsTab() (engineTab, bool) {
 	if !s.hasEndpoints() {
 		return engineTab{}, false
 	}
-	t := engineTab{ID: "endpoints", Label: "Endpoints"}
+	t := engineTab{ID: "endpoints", Label: "Endpoints", Kind: "endpoints"}
 	total, up, probed := 0, 0, 0
 	for _, ep := range s.endpoints.List() {
 		if ep.Disabled {

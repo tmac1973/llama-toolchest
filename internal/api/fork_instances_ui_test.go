@@ -25,13 +25,15 @@ func renderServerPage(t *testing.T, s *Server) string {
 
 func TestServerPageForkCard(t *testing.T) {
 	s, _ := forkInstanceServer(t)
+	s.forks.AddInstance(forks.Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: 1})
 	s.cfg.ForksEnabled = false
-	if page := renderServerPage(t, s); strings.Contains(page, `id="fork-instances"`) || strings.Contains(page, "fork-form-dialog") {
-		t.Error("fork card shown with forks off")
+	if page := renderServerPage(t, s); strings.Contains(page, `class="fork-instances"`) || strings.Contains(page, `<dialog id="fork-form-dialog"`) {
+		t.Error("fork tab shown with forks off")
 	}
 	s.cfg.ForksEnabled = true
 	page := renderServerPage(t, s)
-	for _, want := range []string{`id="fork-instances"`, `hx-get="/api/forks/instances"`, `id="fork-form-dialog"`, `id="fork-log-dialog"`, "Add instance"} {
+	for _, want := range []string{`role="tab" id="fork-avalon"`, `id="panel-fork-avalon"`, `class="fork-instances" data-fork="avalon"`,
+		`hx-get="/api/forks/instances?fork=avalon"`, `<dialog id="fork-form-dialog"`, `id="fork-log-dialog"`, `onclick="openForkForm('avalon')"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("server page lacks %s", want)
 		}
@@ -55,7 +57,7 @@ func TestForkInstancesTable(t *testing.T) {
 	}
 	s.forks.AddInstance(forks.Instance{ID: "avalon-qwen", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port, AutoStart: true})
 	body := forkTable(t, s)
-	for _, want := range []string{"avalon-qwen", "Avalon", "auto-start", "avalon-ad2c6e7-rocm", "stopped", `hx-post="/api/forks/instances/avalon-qwen/start"`, "Edit", "Delete"} {
+	for _, want := range []string{"avalon-qwen", "Avalon", "auto-start", "avalon-ad2c6e7-rocm", "stopped", `hx-post="/api/forks/instances/avalon-qwen/start?fork=avalon"`, "Edit", "Delete"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("stopped row lacks %q", want)
 		}
@@ -82,7 +84,7 @@ func TestForkInstancesTable(t *testing.T) {
 	defer cancel()
 	s.forkMgr.WaitRunning(ctx, "avalon-qwen")
 	body = forkTable(t, s)
-	for _, want := range []string{"16 GiB of RAM", `hx-post="/api/forks/instances/avalon-qwen/stop"`, "Open web UI", fmt.Sprintf(`href="http://asmodean:%d"`, port)} {
+	for _, want := range []string{"16 GiB of RAM", `hx-post="/api/forks/instances/avalon-qwen/stop?fork=avalon"`, "Open web UI", fmt.Sprintf(`href="http://asmodean:%d"`, port)} {
 		if !strings.Contains(body, want) {
 			t.Errorf("running row lacks %q:\n%s", want, body)
 		}

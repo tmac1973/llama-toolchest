@@ -37,13 +37,14 @@
     <header title="Each engine toolchest runs, and its state now">Engines</header>
     <div class="engine-rows">
         {{- range .Engines}}
-        <div class="engine-row" data-engine="{{.ID}}">
+        <a class="engine-row" data-engine="{{.ID}}" href="#{{.ID}}" title="Open the {{.Label}} tab">
             <span class="engine-dot {{.State}}" title="{{.State}}"></span>
             <span class="engine-row-text"><strong>{{.Label}}</strong><br><small>{{.Summary}}</small></span>
             <small class="engine-row-models">{{.ModelsText}}</small>
-        </div>
+        </a>
         {{- end}}
     </div>
+    <p class="engine-rows-foot"><small>Turn engines on or off in <a href="/settings">Settings</a>.</small></p>
 </article>
 <article>
     <header>API Endpoint</header>

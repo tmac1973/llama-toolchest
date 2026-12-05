@@ -39,16 +39,16 @@
                 <span style="display:flex;gap:0.4rem;flex-wrap:wrap;">
                 {{- $id := .ID}}
                 {{- if .Active}}
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/stop" hx-target="#fork-instances" data-error-label="Not stopped">Stop</button>
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/stop?fork={{.ForkID}}" hx-target="closest .fork-instances" data-error-label="Not stopped">Stop</button>
                 {{- else}}
-                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/start" hx-target="#fork-instances" title="Start the fork server. It uses each of its GPUs whole, so they must be empty." data-error-label="Not started">Start</button>
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/forks/instances/{{$id}}/start?fork={{.ForkID}}" hx-target="closest .fork-instances" title="Start the fork server. It uses each of its GPUs whole, so they must be empty." data-error-label="Not started">Start</button>
                 {{- end}}
                     <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" data-id="{{$id}}" onclick="openForkLog(this.dataset.id)">Logs</button>
                 {{- if not .Active}}
                     <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-get="/api/forks/instances/form?id={{$id}}" hx-target="#fork-form" hx-swap="innerHTML"
                             hx-on::after-request="if (event.detail.successful) { document.getElementById('fork-form-title').textContent = 'Edit fork instance'; document.getElementById('fork-form-dialog').showModal(); }"
                             data-error-label="Form not loaded">Edit</button>
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-delete="/api/forks/instances/{{$id}}" hx-confirm="Delete fork instance {{$id}}? Its model files are kept." hx-target="#fork-instances" data-error-label="Not deleted">Delete</button>
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-delete="/api/forks/instances/{{$id}}?fork={{.ForkID}}" hx-confirm="Delete fork instance {{$id}}? Its model files are kept." hx-target="closest .fork-instances" data-error-label="Not deleted">Delete</button>
                 {{- end}}
                 </span>
             </td>
@@ -75,7 +75,7 @@
         </label>
         <label title="The curated fork to run.">Fork
             <select name="fork" id="fork-form-fork" onchange="forkFormChanged()">
-                {{- range .Forks}}<option value="{{.ID}}"{{if and $.Editing (eq .ID $.Inst.ForkID)}} selected{{end}}>{{.Name}}</option>{{end}}
+                {{- range .Forks}}<option value="{{.ID}}"{{if $.Editing}}{{if eq .ID $.Inst.ForkID}} selected{{end}}{{else if eq .ID $.Preselect}} selected{{end}}>{{.Name}}</option>{{end}}
             </select>
         </label>
     </div>
