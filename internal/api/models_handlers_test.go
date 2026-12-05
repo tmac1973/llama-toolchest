@@ -414,7 +414,7 @@ func TestModelsPageRerankSection(t *testing.T) {
 	}
 	page := string(b)
 	heading := strings.Index(page, ">Reranking Models</h4>")
-	button := strings.Index(page, `href="/models/browse?open=rerank"`)
+	button := strings.Index(page, `href="/models/browse#rerank"`)
 	list := strings.Index(page, `<div id="rerank-list"`)
 	if heading < 0 || button < 0 || list < 0 || !(heading < button && button < list) {
 		t.Errorf("models.html lacks the Reranking Models heading and button above the list (at %d, %d, %d)", heading, button, list)

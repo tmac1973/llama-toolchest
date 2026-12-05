@@ -35,6 +35,11 @@ class El {
   // dispatch calls the listeners for type with ev (default: an event with
   // only a type and a target).
   dispatch(type, ev){ ev=ev||{type, target:this}; (this.listeners[type]||[]).forEach(f=>f.call(this, ev)); }
+  // dispatchEvent is the browser call: the event's target is this
+  // element, and a bubbling event goes on to each parent.
+  dispatchEvent(ev){ ev.target=ev.target||this;
+    for(let n=this; n; n=ev.bubbles?n.parent:null) (n.listeners[ev.type]||[]).forEach(f=>f.call(n, ev));
+    return true; }
   // innerHTML keeps the markup as text; setting it drops the children, as
   // a browser replaces them.
   get innerHTML(){ return this._html || ''; }

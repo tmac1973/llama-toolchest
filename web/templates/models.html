@@ -50,14 +50,14 @@
         <hr>
     <div class="models-panel-head">
         <h4>Embedding Models</h4>
-        <a href="/models/browse?open=embedding" role="button" class="outline" title="Opens the Download Models tab with the list of embedding models.">Get embedding models</a>
+        <a href="/models/browse#embedding" role="button" class="outline" title="Opens the Download Models tab with the list of embedding models.">Get embedding models</a>
     </div>
         <div id="embedding-list" hx-get="/api/models/embeddings" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
         </div>
         <hr>
     <div class="models-panel-head">
         <h4 title="Models that score how well each document answers a query, at /v1/rerank.">Reranking Models</h4>
-        <a href="/models/browse?open=rerank" role="button" class="outline" title="Opens the Download Models tab with the list of reranking models.">Get reranking models</a>
+        <a href="/models/browse#rerank" role="button" class="outline" title="Opens the Download Models tab with the list of reranking models.">Get reranking models</a>
     </div>
         <div id="rerank-list" hx-get="/api/models/rerankers" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
         </div>
@@ -68,7 +68,7 @@
     <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
     <div class="models-panel-head">
         <h4 title="Model sets for the image and video (stable-diffusion.cpp) and music (acestep.cpp) backends. A set is the files that a backend loads together.">Generation models</h4>
-        <a href="/models/browse?open=generation" role="button" class="outline" title="Opens the Download Models tab with the catalog of generation model sets.">Get generation models</a>
+        <a href="/models/browse#generation" role="button" class="outline" title="Opens the Download Models tab with the catalog of generation model sets.">Get generation models</a>
     </div>
         <div id="gen-model-sets" hx-get="/api/gen/models" hx-trigger="load, genInstancesChanged from:body" hx-swap="innerHTML">
             Loading...
@@ -78,7 +78,7 @@
     <div role="tabpanel" id="panel-radiance" aria-labelledby="radiance" class="engine-panel" hidden>
     <div class="models-panel-head">
         <h4 title="Models for the Radiance instances on the Server page: .rad files and checkpoint folders in the rad folder of the models folder.">Radiance models</h4>
-        <a href="/models/browse?open=radiance" role="button" class="outline" title="Opens the Download Models tab with the Radiance starters and a box for any repo.">Get Radiance models</a>
+        <a href="/models/browse#radiance" role="button" class="outline" title="Opens the Download Models tab with the Radiance starters and a box for any repo.">Get Radiance models</a>
     </div>
         <div id="radiance-models" hx-get="/api/radiance/models" hx-trigger="load" hx-swap="innerHTML">
             Loading...

@@ -2,8 +2,8 @@
 //
 // Every .log-panel on the page is set up once, on DOMContentLoaded and
 // again after each htmx swap (for build logs inserted later).
-// copyToClipboard is also used by the templates' own copy buttons, so it
-// is exported as window.copyToClipboard.
+// copyToClipboard and flashCopy are also used by the other copy buttons
+// (templates, traffic.js), so they are exported on window.
 (function () {
     document.addEventListener('DOMContentLoaded', function () {
         initLogPanels();
@@ -41,23 +41,9 @@
             });
             observer.observe(pre, { childList: true, characterData: true, subtree: true });
 
-            // Copy to clipboard with fallback. A failed copy says so on the
-            // button and in the page's error notice (errors.js).
             if (copyBtn) {
-                var label = copyBtn.textContent;
                 copyBtn.addEventListener('click', function () {
-                    var text = pre.textContent || pre.innerText;
-                    copyToClipboard(text).then(function () {
-                        copyBtn.textContent = 'Copied!';
-                        setTimeout(function () { copyBtn.textContent = label; }, 1500);
-                    }).catch(function (e) {
-                        copyBtn.textContent = 'Failed';
-                        setTimeout(function () { copyBtn.textContent = label; }, 1500);
-                        if (window.showError) {
-                            window.showError('Copying the log failed: ' + ((e && e.message) || 'the browser refused it') +
-                                '. Select the text and copy it by hand.', copyBtn);
-                        }
-                    });
+                    flashCopy(copyBtn, pre.textContent || pre.innerText, 'the log');
                 });
             }
 
@@ -115,5 +101,32 @@
         });
     }
 
+    // flashCopy copies text and shows on btn how it went. A button with a
+    // data-icon-check shows that icon for a moment; any other button
+    // says "Copied!". A failed copy says "Failed" on a text button and
+    // shows the page's error notice (errors.js), which names what was
+    // copied ("the log", "the command").
+    function flashCopy(btn, text, what) {
+        var icon = btn.dataset && btn.dataset.iconCheck;
+        if (btn._copyLabel === undefined) btn._copyLabel = icon ? btn.innerHTML : btn.textContent;
+        function show(content, ms) {
+            if (icon) btn.innerHTML = content; else btn.textContent = content;
+            clearTimeout(btn._copyTimer);
+            btn._copyTimer = setTimeout(function () {
+                if (icon) btn.innerHTML = btn._copyLabel; else btn.textContent = btn._copyLabel;
+            }, ms);
+        }
+        return copyToClipboard(text).then(function () {
+            show(icon || 'Copied!', icon ? 900 : 1500);
+        }, function (e) {
+            if (!icon) show('Failed', 1500);
+            if (window.showError) {
+                window.showError('Copying ' + (what || 'the text') + ' failed: ' + ((e && e.message) || 'the browser refused it') +
+                    '. Select it and copy it by hand.', btn);
+            }
+        });
+    }
+
     window.copyToClipboard = copyToClipboard;
+    window.flashCopy = flashCopy;
 })();

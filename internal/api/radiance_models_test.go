@@ -194,7 +194,7 @@ func TestRadianceDownloadPageRender(t *testing.T) {
 		s.handleModelsBrowsePage(rec, httptest.NewRequest("GET", "/models/browse", nil))
 		return rec.Body.String()
 	}
-	if !strings.Contains(page(), `id="dl-btn-radiance"`) {
+	if !strings.Contains(page(), `role="tab" id="radiance"`) {
 		t.Error("no Radiance Starter models tab with Radiance on")
 	}
 	rec := radianceAPI(s, "GET", "/api/radiance/models/catalog", "")
@@ -218,7 +218,7 @@ func TestRadianceDownloadPageRender(t *testing.T) {
 	}
 
 	s.cfg.RadianceEnabled = false
-	if strings.Contains(page(), "dl-btn-radiance") {
+	if strings.Contains(page(), `role="tab" id="radiance"`) {
 		t.Error("Radiance Starter models tab shown with Radiance off")
 	}
 	if rec := radianceAPI(s, "GET", "/api/radiance/models/catalog", ""); rec.Code != http.StatusNotFound {

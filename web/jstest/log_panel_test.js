@@ -65,8 +65,10 @@ const a = mkPanel('/api/service/logs');
 eval(fs.readFileSync(path.join(__dirname, 'log-panel.js'), 'utf8'));
 doc.fire('DOMContentLoaded');
 
-// Only copyToClipboard is global; the rest stays inside the script.
+// Only copyToClipboard and flashCopy are global; the rest stays inside
+// the script.
 assert.strictEqual(typeof window.copyToClipboard, 'function', 'copyToClipboard is not exported');
+assert.strictEqual(typeof window.flashCopy, 'function', 'flashCopy is not exported');
 assert.strictEqual(typeof global.initLogPanels, 'undefined', 'initLogPanels leaked into the global scope');
 assert.strictEqual(typeof global.copyWithTextarea, 'undefined', 'copyWithTextarea leaked into the global scope');
 
