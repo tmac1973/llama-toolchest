@@ -137,7 +137,7 @@ func projects() []Project {
 		Submodules: true,
 		IDPrefix:   "ace-",
 		Backends:   gpuOnly,
-		mapFlags:   aceMapFlags,
+		mapFlags:   cudaArchsMapFlags,
 		Required:   BinarySpec{"ace-server", []string{"ace-server", filepath.Join("bin", "ace-server")}},
 		Optional: []BinarySpec{
 			{"ace-lm", []string{"ace-lm", filepath.Join("bin", "ace-lm")}},
@@ -171,6 +171,7 @@ func forkProject(llama Project, f forks.Fork) Project {
 		Optional:        []BinarySpec{llama.Optional[0]}, // llama-bench; nothing runs perplexity on a fork
 		ReleaseNotesURL: f.Repo + "/commit/{ref}",
 		LatestNotesURL:  f.Repo + "/commits",
+		mapFlags:        cudaArchsMapFlags,
 		latestRef:       defaultBranchRef,
 		listRefs:        func(context.Context, string) ([]string, error) { return nil, nil },
 	}
@@ -285,17 +286,20 @@ func sdMapFlags(flags map[string]string) {
 const sdNoLTOFlag = "GGML_LTO"
 
 // aceSafeCUDAArchs is acestep.cpp's own CUDA architecture list without
-// sm_121a. Upstream picks sm_121a whenever CUDA is 12.8 or newer, but
+// sm_121a. Forks get the same list (see cudaArchsMapFlags). Upstream picks sm_121a whenever CUDA is 12.8 or newer, but
 // nvcc only accepts it from CUDA 12.9, so the CUDA 12.8 container image
 // failed at cmake with "Unsupported gpu architecture 'compute_121a'".
 const aceSafeCUDAArchs = "75-virtual;80-virtual;86-real;89-real;120a-real"
 
-// aceMapFlags chooses the CUDA architectures for acestep.cpp, which does
-// not follow GGML_NATIVE for them: the GPUs present when native CPU
-// optimizations are on, as llama.cpp and sd.cpp do, otherwise
-// aceSafeCUDAArchs. A value from the build's extra cmake flags is applied
-// afterwards and wins.
-func aceMapFlags(flags map[string]string) {
+// cudaArchsMapFlags sets the CUDA architectures at the top level of the
+// cmake project. acestep.cpp does not follow GGML_NATIVE for them, and
+// forks add CUDA tools outside ggml (llamAmpere's tools/aif25v3 and
+// others), which cmake refuses with "CUDA_ARCHITECTURES is empty": ggml
+// sets the list only inside its own directory. The list is the GPUs
+// present when native CPU optimizations are on, as llama.cpp and sd.cpp
+// do, otherwise aceSafeCUDAArchs. A value from the build's extra cmake
+// flags is applied afterwards and wins.
+func cudaArchsMapFlags(flags map[string]string) {
 	if flags["GGML_CUDA"] != "ON" {
 		return
 	}
