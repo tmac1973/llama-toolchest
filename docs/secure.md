@@ -121,7 +121,7 @@ env var.
 # Self-signed, precomputed hash — nothing secret on the command line:
 ./setup.sh install --secure --tls self-signed \
   --auth-user admin \
-  --auth-hash "$(docker run --rm docker.io/library/caddy:2 caddy hash-password --plaintext 's3cret')" \
+  --auth-hash "$(docker run --rm -i docker.io/library/caddy:2 caddy hash-password < ~/secret)" \
   --yes
 
 # Let's Encrypt, password from the environment (hashed during install):
@@ -156,7 +156,7 @@ Re-run the install with new credentials, or regenerate the hash and edit
 `./Caddyfile` directly:
 
 ```bash
-docker run --rm docker.io/library/caddy:2 caddy hash-password --plaintext 'newpass'
+docker run --rm -it docker.io/library/caddy:2 caddy hash-password   # asks for the password twice
 # replace the hash after the username in ./Caddyfile, then:
 ./setup.sh down && ./setup.sh up
 ```

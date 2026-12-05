@@ -20,6 +20,8 @@ Forks need ROCm or CUDA, so they are not offered on a Mac.
 - While the instance runs, its row on the Server page has an **Open web UI** link: llama-server's own chat page, on the instance's port. Chats there go straight to the fork, so toolchest does not add the fork's sampling defaults. The link needs the Server URL in Settings. In a container, it also needs the generation ports published (setup.sh asks about this), the same as for the [generation backends](../api.md).
 - A fork instance can be the [default model](settings.md#default-model). Pin it in Settings, or leave no pin and use it last. The Server page then marks its row with a *default* badge.
 
+The instance's *Extra environment* takes `NAME=value` lines for this instance only. A value whose name contains `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL` or `AUTH` shows as `********`, as in the runtime environment. Leave that line as it is to keep the stored value.
+
 Known Avalon problems. Put the line in the instance's *Extra environment*:
 
 - `GGML_CUDA_MOE_PIN=0`: the machine has less RAM than the model. Without it, the load can stop and not finish.

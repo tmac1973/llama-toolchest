@@ -280,6 +280,27 @@ func TestEndpointSaveForm(t *testing.T) {
 	if e, _ := s.endpoints.Get("rad"); e.APIKey != "remote-key" || len(e.Models) != 1 {
 		t.Errorf("edit: %+v; %s", e, rec.Body)
 	}
+	// A blank key on another host is refused: the stored key is not sent
+	// there, and the stored endpoint is unchanged.
+	rec = postEndpointForm(s, "/api/endpoints", url.Values{
+		"editing": {"1"}, "id": {"rad"}, "base_url": {"http://10.9.9.9:8000"}, "models": {"inkling"}, "enabled": {"on"},
+	})
+	if !strings.Contains(rec.Body.String(), "It is not sent to another host") {
+		t.Errorf("other host: %s", rec.Body)
+	}
+	if e, _ := s.endpoints.Get("rad"); e.BaseURL != fake.srv.URL || e.APIKey != "remote-key" {
+		t.Errorf("other host changed the endpoint: %+v", e)
+	}
+	// A new key typed for the new host is saved.
+	postEndpointForm(s, "/api/endpoints", url.Values{
+		"editing": {"1"}, "id": {"rad"}, "base_url": {"http://10.9.9.9:8000"}, "api_key": {"new-key"}, "models": {"inkling"}, "enabled": {"on"},
+	})
+	if e, _ := s.endpoints.Get("rad"); e.BaseURL != "http://10.9.9.9:8000" || e.APIKey != "new-key" {
+		t.Errorf("new host with new key: %+v", e)
+	}
+	postEndpointForm(s, "/api/endpoints", url.Values{
+		"editing": {"1"}, "id": {"rad"}, "base_url": {fake.srv.URL}, "api_key": {"remote-key"}, "models": {"inkling"}, "enabled": {"on"},
+	})
 	// ...unless the key is removed.
 	postEndpointForm(s, "/api/endpoints", url.Values{
 		"editing": {"1"}, "id": {"rad"}, "base_url": {fake.srv.URL}, "models": {"inkling"}, "clear_key": {"on"},
@@ -315,6 +336,18 @@ func TestEndpointReadModels(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `id="endpoint-models-rad"`) || !strings.Contains(body, "inkling\nminicpm</textarea>") || !strings.Contains(body, "lists 2 models") {
 		t.Errorf("read models: %s", body)
+	}
+	// The stored key is not sent to a URL on another host.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("another host got the key: %q", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer other.Close()
+	rec = postEndpointForm(s, "/api/endpoints/read-models", url.Values{"id": {"rad"}, "base_url": {other.URL}, "field": {"endpoint-models-rad"}})
+	if body := rec.Body.String(); !strings.Contains(body, "It is not sent to another host") {
+		t.Errorf("read models on another host: %s", body)
 	}
 	// A new endpoint without the key gets the refusal.
 	rec = postEndpointForm(s, "/api/endpoints/read-models", url.Values{"base_url": {fake.srv.URL}, "field": {"endpoint-models-new"}, "models": {"typed"}})

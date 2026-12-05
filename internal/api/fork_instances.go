@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -27,10 +28,20 @@ type forkInstanceView struct {
 	Error string `json:"error,omitempty"`
 }
 
+// maskEnvLines returns NAME=value lines with secret-looking values
+// replaced by config.EnvSecretMask, as the runtime env is shown.
+func maskEnvLines(lines []string) []string {
+	if len(lines) == 0 {
+		return lines
+	}
+	return strings.Split(config.MaskEnvText(strings.Join(lines, "\n")), "\n")
+}
+
 func (s *Server) forkInstanceViews(store *forks.Store) []forkInstanceView {
 	var out []forkInstanceView
 	for _, inst := range store.Instances() {
 		st := s.forkMgr.Status(inst.ID)
+		inst.ExtraEnv = maskEnvLines(inst.ExtraEnv)
 		out = append(out, forkInstanceView{Instance: inst, State: string(st.State), Error: st.Error})
 	}
 	return out
@@ -139,8 +150,11 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		return http.StatusBadRequest, err
 	}
 	inst.ExtraArgs = args
+	// The form shows secret-looking values masked; a masked line keeps
+	// the instance's stored value.
+	submitted := config.UnmaskEnvText(r.FormValue("extra_env"), strings.Join(inst.ExtraEnv, "\n"))
 	inst.ExtraEnv = nil
-	for _, line := range strings.Split(r.FormValue("extra_env"), "\n") {
+	for _, line := range strings.Split(submitted, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			inst.ExtraEnv = append(inst.ExtraEnv, line)
 		}

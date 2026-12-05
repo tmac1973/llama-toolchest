@@ -221,7 +221,7 @@ func (s *Server) handleForkInstanceForm(w http.ResponseWriter, r *http.Request) 
 			data.SecondGPU = inst.ExtraGPUs[0]
 		}
 		data.ExtraArgs = joinArgs(inst.ExtraArgs)
-		data.ExtraEnv = strings.Join(inst.ExtraEnv, "\n")
+		data.ExtraEnv = strings.Join(maskEnvLines(inst.ExtraEnv), "\n")
 	}
 	respondHTML(w)
 	s.renderPartial(w, "fork_instance_form", data)

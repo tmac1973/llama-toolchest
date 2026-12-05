@@ -382,7 +382,7 @@ agent -work-dir /path/to/project      # working dir for tools
 LLAMA_API_KEY=sk-xxx agent            # authenticate
 ```
 
-Pass the API key through `LLAMA_API_KEY` rather than `-api-key`: a value on the command line shows in the process list (`ps`) and your shell history.
+With `-port 443` the agent uses `https://`. It warns when it would send the API key over plain HTTP to another machine. Pass the API key through `LLAMA_API_KEY` rather than `-api-key`: a value on the command line shows in the process list (`ps`) and your shell history.
 
 ### Test scripts
 

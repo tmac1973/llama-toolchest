@@ -522,6 +522,7 @@ EOF
     # A custom host models folder is bind-mounted at /data/models, so it
     # goes to .env, not into the container config.
     check_eq "to-container moves models_dir to the bind mount" "/srv/models" "$LLAMA_TOOLCHEST_MODELS_DIR"
+    check_eq "migrated config is readable by its owner only" "600" "$(stat -c %a "$dst" 2>/dev/null || stat -f %Lp "$dst")"
     check_eq "to-container body" \
 'listen_addr: ":3000"
 data_dir: "/data"
