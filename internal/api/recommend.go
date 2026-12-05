@@ -201,21 +201,17 @@ func (s *Server) recommendEnginesNote() string {
 			}
 		}
 	}
-	if s.forksOn() && s.forks != nil {
+	if s.forksEnabled() {
 		for _, inst := range s.forks.Instances() {
 			if s.forkMgr.IsActive(inst.ID) {
-				name := inst.ForkID
-				if f, ok := findFork(inst.ForkID); ok {
-					name = f.Name
-				}
-				parts = append(parts, name+" "+inst.ID+" on "+gpuListText(inst.GPUs()))
+				parts = append(parts, forkName(inst.ForkID)+" "+inst.ID+" on "+gpuListText(inst.GPUs()))
 			}
 		}
 	}
-	if s.generationOn() && s.gen != nil {
+	if s.genEnabled() {
 		reserved := 0
 		for _, inst := range s.gen.Instances() {
-			if inst.Enabled && inst.ReservedMiB > 0 {
+			if genServed(inst) {
 				reserved++
 			}
 		}

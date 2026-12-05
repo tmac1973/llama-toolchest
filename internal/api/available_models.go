@@ -61,11 +61,11 @@ func upstreamRowState(m endpointModel) string {
 // and measured. One that is stopped starts on its first request.
 func (s *Server) genModelGroup() availableModelGroup {
 	g := availableModelGroup{TabID: tabGeneration, Label: engineTabLabels[tabGeneration]}
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		return g
 	}
 	for _, inst := range s.gen.Instances() {
-		if !inst.Enabled || inst.ReservedMiB == 0 {
+		if !genServed(inst) {
 			continue
 		}
 		kind := "image"
@@ -85,7 +85,7 @@ func (s *Server) genModelGroup() availableModelGroup {
 // forkModelGroups is a group per fork in use, with its running instances:
 // a stopped fork instance does not answer.
 func (s *Server) forkModelGroups() []availableModelGroup {
-	if !s.forksOn() || s.forks == nil {
+	if !s.forksEnabled() {
 		return nil
 	}
 	var groups []availableModelGroup

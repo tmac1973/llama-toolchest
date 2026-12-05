@@ -54,15 +54,7 @@ func (g *genDownloads) drop(setID string) {
 // nil: 404 while generation backends are off, 500 when generation.json
 // could not be read at startup.
 func (s *Server) genStore(w http.ResponseWriter) *generation.Store {
-	if !s.generationOn() {
-		featureOff(w, "Generation backends")
-		return nil
-	}
-	if s.gen == nil {
-		http.Error(w, "generation store not loaded", http.StatusInternalServerError)
-		return nil
-	}
-	return s.gen
+	return featureStore(w, s.generationOn(), s.gen, "Generation backends", "generation")
 }
 
 // genModelsData feeds the gen_model_sets partial.
@@ -166,14 +158,11 @@ type genSetRow struct {
 
 func (s *Server) genModelsView(store *generation.Store) genModelsData {
 	data := genModelsData{Recipes: generation.Recipes(), VideoRecipes: generation.VideoRecipeIDs(),
-		UnavailableRecipes: map[string]string{}, FreeGB: -1}
+		UnavailableRecipes: map[string]string{}, FreeGB: s.freeDownloadGB()}
 	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindVideo} {
 		for _, r := range generation.ActiveRecipes().Unavailable(kind) {
 			data.UnavailableRecipes[r.ID] = r.Unavailable
 		}
-	}
-	if avail := s.downloader.AvailableForDownload(); avail >= 0 {
-		data.FreeGB = float64(avail) / 1e9
 	}
 	instances := map[string]int{}
 	for _, inst := range store.Instances() {
@@ -214,22 +203,11 @@ func (s *Server) genSetRowFor(m generation.ModelSet) genSetRow {
 			done += c.Bytes
 		}
 	}
-	for _, id := range s.genDownloads.get(m.ID) {
-		st, ok := s.downloader.Status(id)
-		if !ok {
-			continue
-		}
-		switch st.Status {
-		case "downloading":
-			row.Downloading = true
-			done += st.BytesDownloaded
-		case "failed":
-			row.FailedError = st.Error
-		}
-	}
+	dl := s.downloadState(s.genDownloads.get(m.ID))
+	row.Downloading, row.FailedError = dl.Running, dl.FailedError
+	done += dl.Bytes
 	if total > 0 {
-		row.TotalGB, row.DoneGB = float64(total)/1e9, float64(min(done, total))/1e9
-		row.Percent = int(min(done, total) * 100 / total)
+		row.DoneGB, row.TotalGB, row.Percent = setProgress(done, total)
 	}
 	if m.Complete {
 		row.Percent = 100
@@ -488,12 +466,7 @@ func (s *Server) startSetDownloads(set generation.ModelSet) error {
 
 // setDownloading reports whether any of the set's downloads is running.
 func (s *Server) setDownloading(setID string) bool {
-	for _, id := range s.genDownloads.get(setID) {
-		if st, ok := s.downloader.Status(id); ok && st.Status == "downloading" {
-			return true
-		}
-	}
-	return false
+	return s.downloadState(s.genDownloads.get(setID)).Running
 }
 
 // genFileDone records a downloaded file in its set, and marks the set
@@ -607,11 +580,7 @@ func (s *Server) handleGenDeleteSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	for _, dl := range s.genDownloads.get(id) {
-		if st, ok := s.downloader.Status(dl); ok && st.Status == "downloading" {
-			s.downloader.Cancel(dl)
-		}
-	}
+	s.cancelRunning(s.genDownloads.get(id))
 
 	s.genSetMu.Lock()
 	set, err := store.ModelSet(id)

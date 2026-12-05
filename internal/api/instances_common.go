@@ -90,6 +90,22 @@ func featureOff(w http.ResponseWriter, what string) {
 	http.Error(w, what+" are switched off; switch them on in Settings", http.StatusNotFound)
 }
 
+// featureStore returns a feature's store, or writes the answer and
+// returns nil: 404 (featureOff) while the feature is off, 500 when its
+// store could not be read at startup. what names the feature in the 404
+// ("Forks"); kind names the store in the 500 ("fork").
+func featureStore[T any](w http.ResponseWriter, on bool, store *T, what, kind string) *T {
+	if !on {
+		featureOff(w, what)
+		return nil
+	}
+	if store == nil {
+		http.Error(w, kind+" store not loaded", http.StatusInternalServerError)
+		return nil
+	}
+	return store
+}
+
 // logSource is what streamInstanceLogs reads an instance's log from:
 // process.Instances for generation and fork instances, radiance.Manager
 // for Radiance instances.

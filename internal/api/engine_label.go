@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/enginekey"
-	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
 // routerTarget is llama-server's router in the places that name the
@@ -21,12 +20,8 @@ func (s *Server) engineLabel(target string) string {
 	}
 	if id, ok := strings.CutPrefix(target, enginekey.Fork); ok {
 		name := "Fork"
-		if s.forks != nil {
-			if inst, err := s.forks.Instance(id); err == nil {
-				if f, ok := forks.Find(inst.ForkID); ok {
-					name = f.Name
-				}
-			}
+		if _, f, ok := s.instanceFork(id); ok {
+			name = f.Name
 		}
 		return name + " · " + id
 	}

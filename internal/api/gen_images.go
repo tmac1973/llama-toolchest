@@ -248,7 +248,7 @@ func (s *Server) serveGenSync(w http.ResponseWriter, r *http.Request, kind gener
 // the request once the instance is ready and holds the GPU.
 func (s *Server) serveGenSyncWith(w http.ResponseWriter, r *http.Request, kind generation.BackendKind, check func(generation.Instance, string, []byte) *requestError,
 	serve func(http.ResponseWriter, *http.Request, generation.Instance, []byte)) {
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		writeNotEnabled(w, "image")
 		return
 	}

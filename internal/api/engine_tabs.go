@@ -129,11 +129,7 @@ func (s *Server) modelsTabBar() engineTabBar {
 		case tabFork:
 			n := 0
 			if f, ok := findFork(t.ForkID); ok {
-				for _, set := range f.Sets {
-					if ms, err := s.forks.ModelSet(f.ID, set.ID); err == nil && ms.Complete {
-						n++
-					}
-				}
+				n = s.completeForkSets(f)
 			}
 			t.Count = count(n, "set", "sets")
 		case tabEndpoints:
@@ -218,7 +214,7 @@ func (s *Server) llamaTab() engineTab {
 }
 
 func (s *Server) generationTab() (engineTab, bool) {
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		return engineTab{}, false
 	}
 	t := fixedTab(tabGeneration)
@@ -263,7 +259,7 @@ func (s *Server) radianceTab() (engineTab, bool) {
 // forkTabs is a tab for each curated fork with an instance or a complete
 // model set.
 func (s *Server) forkTabs() []engineTab {
-	if !s.forksOn() || s.forks == nil {
+	if !s.forksEnabled() {
 		return nil
 	}
 	var tabs []engineTab
@@ -297,10 +293,8 @@ func (s *Server) forksInUse() []forks.Fork {
 	}
 	var out []forks.Fork
 	for _, f := range curatedForks() {
-		for _, set := range f.Sets {
-			if ms, err := s.forks.ModelSet(f.ID, set.ID); err == nil && ms.Complete {
-				used[f.ID] = true
-			}
+		if s.completeForkSets(f) > 0 {
+			used[f.ID] = true
 		}
 		if used[f.ID] {
 			out = append(out, f)
@@ -312,7 +306,7 @@ func (s *Server) forksInUse() []forks.Fork {
 // moreForks are the curated forks without a tab, in curated order; nil
 // when forks are off.
 func (s *Server) moreForks() []forks.Fork {
-	if !s.forksOn() || s.forks == nil {
+	if !s.forksEnabled() {
 		return nil
 	}
 	used := map[string]bool{}
