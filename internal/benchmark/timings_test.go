@@ -22,12 +22,12 @@ func sample(model string, promptTok int, promptSecs float64, genTok int, genSecs
 // a 2107-token one, so the headline figure tracked the traffic mix
 // rather than the hardware.
 func TestTimingSummaryIsTokenWeighted(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{}}
+	s := &Store{timings: map[timingKey][]TimingSample{}}
 	// 11 small requests at ~190 t/s, 1 large at ~1220 t/s.
 	for i := 0; i < 11; i++ {
-		s.timings["m"] = append(s.timings["m"], sample("m", 150, 150.0/190, 20, 20.0/30))
+		s.timings[timingKey{EngineRouter, "m"}] = append(s.timings[timingKey{EngineRouter, "m"}], sample("m", 150, 150.0/190, 20, 20.0/30))
 	}
-	s.timings["m"] = append(s.timings["m"], sample("m", 2107, 2107.0/1220, 100, 100.0/30))
+	s.timings[timingKey{EngineRouter, "m"}] = append(s.timings[timingKey{EngineRouter, "m"}], sample("m", 2107, 2107.0/1220, 100, 100.0/30))
 
 	got := s.TimingSummary()
 	if len(got) != 1 {
@@ -52,7 +52,7 @@ func TestTimingSummaryIsTokenWeighted(t *testing.T) {
 
 // Per-size rows are what make two periods comparable when the mix moved.
 func TestTimingSummaryBucketsByPromptSize(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{"m": {
+	s := &Store{timings: map[timingKey][]TimingSample{{EngineRouter, "m"}: {
 		sample("m", 100, 1, 10, 1),   // <512
 		sample("m", 1000, 1, 10, 1),  // 512–2k
 		sample("m", 4000, 1, 10, 1),  // 2k–8k
@@ -77,7 +77,7 @@ func TestTimingSummaryBucketsByPromptSize(t *testing.T) {
 // The prompt-length range stops a headline number being read as a
 // hardware measurement when it only covers tiny requests.
 func TestTimingSummaryReportsPromptRange(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{"m": {
+	s := &Store{timings: map[timingKey][]TimingSample{{EngineRouter, "m"}: {
 		sample("m", 72, 0.7, 10, 1),
 		sample("m", 2210, 4.9, 10, 1),
 	}}}
@@ -90,7 +90,7 @@ func TestTimingSummaryReportsPromptRange(t *testing.T) {
 // A sample with no prompt tokens (pure continuation) must not divide by
 // zero or drag the rate to zero.
 func TestTimingSummaryIgnoresEmptySamples(t *testing.T) {
-	s := &Store{timings: map[string][]TimingSample{"m": {
+	s := &Store{timings: map[timingKey][]TimingSample{{EngineRouter, "m"}: {
 		sample("m", 1000, 1, 10, 1),
 		{ModelID: "m", PromptTokens: 0, PromptTokPerSec: 0, GenTokens: 10, GenTokPerSec: 30},
 	}}}

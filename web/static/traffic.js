@@ -12,6 +12,7 @@
         this.max = max || 50;
         this.byId = {};
         this.order = []; // oldest first
+        this.labels = {}; // engine target → its name for people, from the server
     }
 
     TrafficStore.prototype._get = function (id) {
@@ -45,6 +46,7 @@
             break;
         case 'request':
             x.target = ev.target || '';
+            if (ev.target && ev.label) this.labels[ev.target] = ev.label;
             x.model = ev.model || '';
             x.body = ev.body || '';
             x.note = ev.note || '';
@@ -89,10 +91,12 @@
         }).reverse();
     };
 
-    // targetLabel names an engine for people: the router, or a fork
-    // instance by its name.
-    function targetLabel(t) {
-        if (t === 'router') return 'Router';
+    // targetLabel names an engine for people: the name the server sent
+    // with the request (labels), else llama.cpp for the router, a fork
+    // instance by its ID, or the target as it is.
+    function targetLabel(t, labels) {
+        if (labels && labels[t]) return labels[t];
+        if (t === 'router') return 'llama.cpp';
         if (t && t.indexOf('fork:') === 0) return 'Fork ' + t.slice(5);
         return t || '—';
     }
@@ -202,7 +206,7 @@
             all.value = '';
             sel.appendChild(all);
             values.forEach(function (v) {
-                var o = el('option', sel === targetSel ? targetLabel(v) : v);
+                var o = el('option', sel === targetSel ? targetLabel(v, store.labels) : v);
                 o.value = v;
                 sel.appendChild(o);
             });
@@ -230,11 +234,11 @@
                 b.type = 'button';
                 b.className = 'traffic-row' + (selected === x.id ? ' selected' : '') +
                     (x.done && x.status >= 400 ? ' failed' : '');
-                b.title = (x.model || '(no model)') + ' · ' + targetLabel(x.target) + ' · ' + x.path;
+                b.title = (x.model || '(no model)') + ' · ' + targetLabel(x.target, store.labels) + ' · ' + x.path;
                 b.appendChild(el('span', shortTime(x.time), 'traffic-time'));
                 b.appendChild(el('span', x.model || '(no model)', 'traffic-model'));
                 b.appendChild(el('span', statusText(x), 'traffic-status'));
-                b.appendChild(el('span', targetLabel(x.target) + ' · ' + x.path, 'traffic-path'));
+                b.appendChild(el('span', targetLabel(x.target, store.labels) + ' · ' + x.path, 'traffic-path'));
                 b.addEventListener('click', function () {
                     selected = x.id;
                     render();
@@ -271,7 +275,7 @@
             }
             var a = assemble(x);
             detailEl.appendChild(el('p',
-                (x.model || '(no model)') + ' · ' + targetLabel(x.target) + ' · ' + x.method + ' ' + x.path +
+                (x.model || '(no model)') + ' · ' + targetLabel(x.target, store.labels) + ' · ' + x.method + ' ' + x.path +
                 ' · ' + statusText(x) + (a && a.finish ? ' · stopped: ' + a.finish : ''), 'traffic-meta'));
 
             var req = x.body ? pretty(x.body) : '(not recorded)';

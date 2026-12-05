@@ -162,7 +162,7 @@ A request that names one of an instance's models goes straight to that instance,
 
 While an instance starts, its models answer `503` with "is loading" and a `Retry-After` header. A stopped instance's models answer `503` and say to start it. This holds on every route, media routes included.
 
-The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name.
+The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
 
 ### When toolchest restarts { #restarts }
 

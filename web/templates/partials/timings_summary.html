@@ -11,6 +11,7 @@
 <table role="grid" style="font-size:0.85rem;">
     <thead>
         <tr>
+            <th title="The engine that served the requests">Engine</th>
             <th>Model</th>
             <th title="Prompt length range these requests covered">Prompt size</th>
             <th title="Token-weighted generation tokens/sec">TG t/s</th>
@@ -23,6 +24,7 @@
     <tbody>
     {{range .Summary}}
     <tr>
+        <td style="white-space:nowrap;"><mark class="engine-pill">{{.EngineLabel}}</mark></td>
         <td><strong>{{.ModelID}}</strong></td>
         <td><small>{{if .MaxPromptTokens}}{{.MinPromptTokens}}–{{.MaxPromptTokens}} tok{{else}}—{{end}}</small></td>
         <td><strong>{{printf "%.1f" .AvgGenTokPerSec}}</strong></td>
@@ -31,10 +33,11 @@
         <td style="white-space:nowrap;">{{if .CacheCounted}}<strong>{{printf "%.0f" .CachePercent}}%</strong> <small>· {{.CacheHits}}/{{.CacheCounted}}</small>{{else}}—{{end}}</td>
         <td>
             <form hx-post="/api/timings/reset" hx-target="#timings-summary" hx-swap="innerHTML" style="margin:0;">
+                <input type="hidden" name="engine" value="{{.Engine}}">
                 <input type="hidden" name="model" value="{{.ModelID}}">
                 <button type="submit" class="outline secondary"
                         style="margin:0; padding:0.1rem 0.5rem; font-size:0.75rem; width:auto;"
-                        title="Clears this model's figures. New requests fill them again.">Reset</button>
+                        title="Clears this row's figures. New requests fill them again.">Reset</button>
             </form>
         </td>
     </tr>

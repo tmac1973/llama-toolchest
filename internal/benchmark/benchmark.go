@@ -459,12 +459,16 @@ type EvalScores = evaluate.Result
 
 // TimingSample is one observed timing from real usage.
 type TimingSample struct {
-	Timestamp       time.Time `json:"ts"`
-	ModelID         string    `json:"model"`
-	PromptTokens    int       `json:"prompt_n"`
-	GenTokens       int       `json:"gen_n"`
-	PromptTokPerSec float64   `json:"prompt_tps"`
-	GenTokPerSec    float64   `json:"gen_tps"`
+	Timestamp time.Time `json:"ts"`
+	// Engine is the target that served the request, as the live traffic
+	// viewer names it: "router", "fork:<id>", "radiance:<id>" or
+	// "endpoint:<id>". RecordTiming fills in "router" when it is empty.
+	Engine          string  `json:"engine,omitempty"`
+	ModelID         string  `json:"model"`
+	PromptTokens    int     `json:"prompt_n"`
+	GenTokens       int     `json:"gen_n"`
+	PromptTokPerSec float64 `json:"prompt_tps"`
+	GenTokPerSec    float64 `json:"gen_tps"`
 	// CacheTokens is llama-server's cache_n: the prompt tokens taken from
 	// the prompt cache, which PromptTokens leaves out. Nil when the
 	// response did not say (an engine without it).
@@ -767,7 +771,7 @@ type Store struct {
 	readOnly string
 
 	timingsMu sync.RWMutex
-	timings   map[string][]TimingSample // model ID → ring buffer
+	timings   map[timingKey][]TimingSample // engine and model → ring buffer
 }
 
 const maxTimingSamples = 1000
@@ -835,7 +839,7 @@ func NewStore(dataDir string, resolver BuildResolver) *Store {
 	s := &Store{
 		dataDir:  dataDir,
 		resolver: resolver,
-		timings:  make(map[string][]TimingSample),
+		timings:  make(map[timingKey][]TimingSample),
 	}
 	s.load()
 	return s
@@ -1322,41 +1326,64 @@ func (s *Store) RunCountsByJob() map[string]int {
 	return out
 }
 
+// EngineRouter is the Engine of a sample that llama-server's router
+// served.
+const EngineRouter = "router"
+
+// timingKey names one Live Performance row: the same model name served
+// by two engines is two rows.
+type timingKey struct {
+	Engine  string
+	ModelID string
+}
+
 // RecordTiming adds a passive timing sample.
 func (s *Store) RecordTiming(sample TimingSample) {
+	if sample.Engine == "" {
+		sample.Engine = EngineRouter
+	}
+	k := timingKey{sample.Engine, sample.ModelID}
 	s.timingsMu.Lock()
 	defer s.timingsMu.Unlock()
-	samples := s.timings[sample.ModelID]
+	samples := s.timings[k]
 	samples = append(samples, sample)
 	if len(samples) > maxTimingSamples {
 		samples = samples[len(samples)-maxTimingSamples:]
 	}
-	s.timings[sample.ModelID] = samples
+	s.timings[k] = samples
 }
 
-// ClearTimings drops one model's timing samples, so its Live Performance
-// row starts again from the next request. It reports whether the model
-// had any.
-func (s *Store) ClearTimings(modelID string) bool {
+// ClearTimings drops one row's timing samples (one model on one engine;
+// an empty engine is the router), so its Live Performance row starts
+// again from the next request. It reports whether the row had any.
+func (s *Store) ClearTimings(engine, modelID string) bool {
+	if engine == "" {
+		engine = EngineRouter
+	}
+	k := timingKey{engine, modelID}
 	s.timingsMu.Lock()
 	defer s.timingsMu.Unlock()
-	_, ok := s.timings[modelID]
-	delete(s.timings, modelID)
+	_, ok := s.timings[k]
+	delete(s.timings, k)
 	return ok
 }
 
-// Timings returns recent timing samples for a model (or all models if empty).
+// Timings returns recent timing samples for a model on every engine,
+// oldest first, or for all models newest first when modelID is empty.
 func (s *Store) Timings(modelID string) []TimingSample {
 	s.timingsMu.RLock()
 	defer s.timingsMu.RUnlock()
-	if modelID != "" {
-		out := make([]TimingSample, len(s.timings[modelID]))
-		copy(out, s.timings[modelID])
-		return out
-	}
 	var all []TimingSample
-	for _, samples := range s.timings {
-		all = append(all, samples...)
+	for k, samples := range s.timings {
+		if modelID == "" || k.ModelID == modelID {
+			all = append(all, samples...)
+		}
+	}
+	if modelID != "" {
+		sort.SliceStable(all, func(i, j int) bool {
+			return all[i].Timestamp.Before(all[j].Timestamp)
+		})
+		return all
 	}
 	sort.Slice(all, func(i, j int) bool {
 		return all[i].Timestamp.After(all[j].Timestamp)
@@ -1396,7 +1423,7 @@ func (s *Store) TimingSummary() []TimingModelSummary {
 	defer s.timingsMu.RUnlock()
 
 	var out []TimingModelSummary
-	for modelID, samples := range s.timings {
+	for k, samples := range s.timings {
 		if len(samples) == 0 {
 			continue
 		}
@@ -1423,7 +1450,8 @@ func (s *Store) TimingSummary() []TimingModelSummary {
 		}
 
 		m := TimingModelSummary{
-			ModelID:            modelID,
+			Engine:             k.Engine,
+			ModelID:            k.ModelID,
 			Count:              len(samples),
 			AvgGenTokPerSec:    sum.genRate(),
 			AvgPromptTokPerSec: sum.promptRate(),
@@ -1447,7 +1475,10 @@ func (s *Store) TimingSummary() []TimingModelSummary {
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].ModelID < out[j].ModelID
+		if out[i].ModelID != out[j].ModelID {
+			return out[i].ModelID < out[j].ModelID
+		}
+		return out[i].Engine < out[j].Engine
 	})
 	return out
 }
@@ -1526,6 +1557,7 @@ func (a *cacheAgg) share() float64 {
 
 // TimingModelSummary is aggregated timing stats for one model.
 type TimingModelSummary struct {
+	Engine             string  `json:"engine"`
 	ModelID            string  `json:"model_id"`
 	Count              int     `json:"count"`
 	AvgGenTokPerSec    float64 `json:"avg_gen_tok_per_sec"`

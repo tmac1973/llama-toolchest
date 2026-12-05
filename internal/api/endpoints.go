@@ -56,7 +56,7 @@ func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 	r.ContentLength = int64(len(body))
 	model := bodyModel(body)
 	s.proxyUpstream(w, r, u, func(resp *http.Response) error {
-		return s.endpointTimings(resp, model)
+		return s.endpointTimings(resp, u.Target(), model)
 	})
 }
 
@@ -122,15 +122,16 @@ func (u upstream) what() string {
 
 // endpointTimings records an endpoint's chat speeds in Live Performance
 // when its responses carry llama.cpp's timings object (Radiance's do).
-// The row is the model name the client sent.
-func (s *Server) endpointTimings(resp *http.Response, model string) error {
+// The row is the model name the client sent, on engine (the upstream's
+// target: "radiance:<id>" or "endpoint:<id>").
+func (s *Server) endpointTimings(resp *http.Response, engine, model string) error {
 	if model == "" || resp.StatusCode != http.StatusOK || resp.Request == nil ||
 		!strings.HasSuffix(resp.Request.URL.Path, "/chat/completions") {
 		return nil
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
 		resp.Body = newSSETimingCapture(resp.Body, func(_ string, timings map[string]any) {
-			s.captureTimings(model, timings)
+			s.captureTimings(engine, model, timings)
 		}, nil)
 		return nil
 	}
@@ -144,7 +145,7 @@ func (s *Server) endpointTimings(resp *http.Response, model string) error {
 		Timings map[string]any `json:"timings"`
 	}
 	if json.Unmarshal(body, &result) == nil && result.Timings != nil {
-		go s.captureTimings(model, result.Timings)
+		go s.captureTimings(engine, model, result.Timings)
 	}
 	return nil
 }

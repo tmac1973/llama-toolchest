@@ -78,8 +78,15 @@ t.apply({ type: 'response', id: 3, status: 200, content_type: 'application/json'
 t.apply({ type: 'chunk', id: 3, data: '{"data":[{"embedding":[0.1]}]}' });
 assert.strictEqual(assemble(t.byId[3]), null);
 
-assert.strictEqual(targetLabel('router'), 'Router');
+assert.strictEqual(targetLabel('router'), 'llama.cpp');
 assert.strictEqual(targetLabel('fork:avalon'), 'Fork avalon');
+assert.strictEqual(targetLabel('radiance:rad-main'), 'radiance:rad-main');
+// The label the server sent with a request names its engine from then on.
+const labelled = new TrafficStore(5);
+labelled.apply({ type: 'start', id: 1 });
+labelled.apply({ type: 'request', id: 1, target: 'radiance:rad-main', label: 'Radiance · rad-main', model: 'q' });
+assert.strictEqual(targetLabel('radiance:rad-main', labelled.labels), 'Radiance · rad-main');
+assert.strictEqual(targetLabel('router', labelled.labels), 'llama.cpp');
 assert.strictEqual(pretty('{"a":1}'), '{\n  "a": 1\n}');
 assert.strictEqual(pretty('{"a":1, cut'), '{"a":1, cut');
 

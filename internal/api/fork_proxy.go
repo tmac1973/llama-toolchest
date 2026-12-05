@@ -136,7 +136,7 @@ func (s *Server) forkTimings(resp *http.Response) error {
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
 		resp.Body = newSSETimingCapture(resp.Body, func(_ string, timings map[string]any) {
-			s.captureTimings(id, timings)
+			s.captureTimings(forkKey(id), id, timings)
 		}, nil)
 		return nil
 	}
@@ -150,7 +150,7 @@ func (s *Server) forkTimings(resp *http.Response) error {
 		Timings map[string]any `json:"timings"`
 	}
 	if json.Unmarshal(body, &result) == nil && result.Timings != nil {
-		go s.captureTimings(id, result.Timings)
+		go s.captureTimings(forkKey(id), id, result.Timings)
 	}
 	return nil
 }
