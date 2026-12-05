@@ -35,47 +35,49 @@
 </div>
 
 {{/* The GGUF search, then one tab per kind of model. A badge on each
-     tab names the engine that runs its models (styles in layout.html). A tab loads its
-     card the first time it opens and keeps it, so switching back is
-     quick; Hide in a card goes back to the search. The open tab is in the address (?open=), so a reload keeps it, and
-     the Models page links here with ?open=embedding, rerank, speech,
-     generation or radiance. */}}
+     tab names the engine that runs its models (styles in layout.html).
+     web/static/engine-tabs.js runs the tabs, as on the Server page: the
+     open tab is in the URL hash (#embedding), so a reload keeps it. A
+     tab loads its card the first time it opens and keeps it, so
+     switching back is quick; Hide in a card goes back to the search.
+     Older links with ?open=embedding (and rerank, speech, generation,
+     radiance) still open their tab. */}}
 <section class="dl-tabs" id="dl-tabs">
 <div class="engine-tab-bar">
 <div role="tablist" aria-label="Kinds of model" class="engine-tablist">
-    <button type="button" role="tab" id="dl-btn-search" aria-controls="gguf-search" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="search" aria-controls="gguf-search" aria-selected="false" tabindex="-1"
             title="Search HuggingFace or ModelScope for GGUF files for llama.cpp and its forks. Download one quant.">
         Search GGUFs <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
-    <button type="button" role="tab" id="dl-btn-recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="-1"
             data-error-label="Recommendations not loaded"
             title="LLMs from Hugging Face that should run on this machine, with the quant and context of each. The first search can take a minute.">
         Recommended LLMs <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
-    <button type="button" role="tab" id="dl-btn-embedding" aria-controls="embedding-presets" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="embedding" aria-controls="embedding-presets" aria-selected="false" tabindex="-1"
             data-error-label="Embedding models not loaded"
             title="Embedding models that work well with llama-server, for search and retrieval.">
         Embedding models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
-    <button type="button" role="tab" id="dl-btn-rerank" aria-controls="rerank-presets" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="rerank" aria-controls="rerank-presets" aria-selected="false" tabindex="-1"
             data-error-label="Reranking models not loaded"
             title="Reranking models checked with llama-server, for the reranking step of a RAG pipeline.">
         Reranking models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
-    <button type="button" role="tab" id="dl-btn-speech" aria-controls="speech-presets" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="speech" aria-controls="speech-presets" aria-selected="false" tabindex="-1"
             data-error-label="Speech models not loaded"
             title="Text-to-speech models checked with llama-server, for /tts.">
         Speech models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
     {{- if .GenerationEnabled}}
-    <button type="button" role="tab" id="dl-btn-generation" aria-controls="gen-catalog" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="generation" aria-controls="gen-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Generation models not loaded"
             title="Known-good model sets for the image, video and music backends (sd.cpp and acestep.cpp).">
         Model sets <span class="engine-badge engine-badge-generation">Generation</span>
     </button>
     {{- end}}
     {{- if .RadianceOn}}
-    <button type="button" role="tab" id="dl-btn-radiance" aria-controls="radiance-catalog" aria-selected="false" tabindex="-1"
+    <button type="button" role="tab" id="radiance" aria-controls="radiance-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Radiance models not loaded"
             title="Models for Radiance instances: the starters, or the .rad files of any Hugging Face repo.">
         Starter models <span class="engine-badge engine-badge-radiance">Radiance</span>
@@ -84,7 +86,7 @@
 </div>
 </div>
 
-<div role="tabpanel" id="gguf-search" aria-labelledby="dl-btn-search" hidden>
+<div role="tabpanel" id="gguf-search" aria-labelledby="search" hidden>
 <article class="dl-card">
 <header class="rec-head">
     <div>
@@ -118,15 +120,15 @@
 <div id="hf-results"></div>
 </article>
 </div>
-<div role="tabpanel" id="recommend-feed" aria-labelledby="dl-btn-recommended" hidden></div>
-<div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>
-<div role="tabpanel" id="rerank-presets" aria-labelledby="dl-btn-rerank" hidden></div>
-<div role="tabpanel" id="speech-presets" aria-labelledby="dl-btn-speech" hidden></div>
+<div role="tabpanel" id="recommend-feed" aria-labelledby="recommended" hidden></div>
+<div role="tabpanel" id="embedding-presets" aria-labelledby="embedding" hidden></div>
+<div role="tabpanel" id="rerank-presets" aria-labelledby="rerank" hidden></div>
+<div role="tabpanel" id="speech-presets" aria-labelledby="speech" hidden></div>
 {{- if .GenerationEnabled}}
-<div role="tabpanel" id="gen-catalog" aria-labelledby="dl-btn-generation" hidden></div>
+<div role="tabpanel" id="gen-catalog" aria-labelledby="generation" hidden></div>
 {{- end}}
 {{- if .RadianceOn}}
-<div role="tabpanel" id="radiance-catalog" aria-labelledby="dl-btn-radiance" hidden></div>
+<div role="tabpanel" id="radiance-catalog" aria-labelledby="radiance" hidden></div>
 {{- end}}
 </section>
 {{- if .GenerationEnabled}}
@@ -146,74 +148,42 @@
 
 <script>
 (function () {
+    // The URL each tab's card loads the first time the tab opens; the
+    // search is in the page already. The tab IDs are these names.
     var cards = {
-        search: { target: 'gguf-search' },
-        recommended: { target: 'recommend-feed', url: '/api/hf/recommend?intent=quality&ctx=32k' },
-        embedding: { target: 'embedding-presets', url: '/api/models/embedding-presets' },
-        rerank: { target: 'rerank-presets', url: '/api/models/rerank-presets' },
-        speech: { target: 'speech-presets', url: '/api/models/speech-presets' },
-        generation: { target: 'gen-catalog', url: '/api/gen/models/catalog' },
-        radiance: { target: 'radiance-catalog', url: '/api/radiance/models/catalog' },
+        search: '',
+        recommended: '/api/hf/recommend?intent=quality&ctx=32k',
+        embedding: '/api/models/embedding-presets',
+        rerank: '/api/models/rerank-presets',
+        speech: '/api/models/speech-presets',
+        generation: '/api/gen/models/catalog',
+        radiance: '/api/radiance/models/catalog',
     };
+    var root = document.getElementById('dl-tabs');
 
-    var names = Object.keys(cards);
-    function btnOf(name) { return document.getElementById('dl-btn-' + name); }
-    function panelOf(name) { return document.getElementById(cards[name].target); }
+    // engine-tabs.js fires engine-tab-shown on a panel when its tab
+    // opens: load the card then, once.
+    root.addEventListener('engine-tab-shown', function (e) {
+        var panel = e.target;
+        var tab = document.getElementById(panel.getAttribute('aria-labelledby'));
+        var url = tab && cards[tab.id];
+        if (!url || panel.innerHTML.trim() !== '') return;
+        tab.setAttribute('aria-busy', 'true');
+        htmx.ajax('GET', url, { source: tab, target: panel, swap: 'innerHTML' })
+            .finally(function () { tab.removeAttribute('aria-busy'); });
+    });
 
-    // keepOpen puts the open tab in the address (?open=), or takes it out.
-    function keepOpen(name) {
-        var p = new URLSearchParams(location.search);
-        if (name) p.set('open', name); else p.delete('open');
-        var q = p.toString();
-        history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
-    }
-
-    // toggleDownloadCard opens the tab of one kind of model and closes the
-    // others; show false closes it (the Hide buttons in the cards). A card
-    // is loaded the first time its tab opens and kept after that.
+    // toggleDownloadCard opens the tab of one kind of model; show false
+    // (Hide in a card) goes back to the search, so the page is never left
+    // without a tab, and takes the tab out of the address.
     window.toggleDownloadCard = function (name, show) {
-        var btn = cards[name] && btnOf(name);
-        var target = btn && panelOf(name);
-        if (!target) return;
-        if (show === undefined) show = true;
-        if (!show) {
-            // Hide in a card goes back to the search, so the page is
-            // never left without a tab.
-            window.toggleDownloadCard('search', true);
-            keepOpen('');
+        if (show === false) {
+            engineTabs.select('search');
+            history.replaceState(null, '', location.pathname + location.search);
             return;
         }
-        names.forEach(function (n) {
-            var b = btnOf(n), t = b && panelOf(n);
-            if (!t) return;
-            var on = n === name;
-            t.hidden = !on;
-            b.setAttribute('aria-selected', on ? 'true' : 'false');
-            b.setAttribute('tabindex', on ? '0' : '-1');
-        });
-        keepOpen(name);
-        if (!cards[name].url || target.innerHTML.trim() !== '') return;
-        btn.setAttribute('aria-busy', 'true');
-        htmx.ajax('GET', cards[name].url, { source: btn, target: target, swap: 'innerHTML' })
-            .finally(function () { btn.removeAttribute('aria-busy'); });
+        engineTabs.select(name, { hash: true });
     };
-
-    // Clicks and the arrow keys, as in the WAI-ARIA tabs pattern.
-    var list = document.querySelector('#dl-tabs [role="tablist"]');
-    list.addEventListener('click', function (e) {
-        var tab = e.target.closest('[role="tab"]');
-        if (tab) window.toggleDownloadCard(tab.id.replace('dl-btn-', ''));
-    });
-    list.addEventListener('keydown', function (e) {
-        var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
-        var i = tabs.indexOf(e.target);
-        if (i < 0) return;
-        var next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
-        if (next === undefined) return;
-        e.preventDefault();
-        tabs[next].focus();
-        window.toggleDownloadCard(tabs[next].id.replace('dl-btn-', ''));
-    });
 
     // Opened from the download icon of a model on the Models page: show
     // the files of that repository, as its Files button would.
@@ -236,15 +206,21 @@
             .finally(function () { files.removeAttribute('aria-busy'); });
     }
 
-    // Which tab opens: the search for a repository link, the tab in
-    // ?open= (an old link with several opens the first), or else the
-    // search. The search box is focused without scrolling, so a link
-    // that opens a card or a file list still shows it at the top.
+    // An older link names the tab in ?open= (one with several opens the
+    // first): move it to the hash, where engine-tabs.js reads it. A
+    // repository link always opens the search.
     var opened = (params.get('open') || '').split(',')[0].trim();
-    if (repo || !cards[opened] || !btnOf(opened)) opened = 'search';
-    window.toggleDownloadCard(opened, true);
-    if (opened === 'search') {
-        keepOpen('');
+    if (params.has('open')) {
+        params.delete('open');
+        var q = params.toString();
+        var hash = !repo && cards.hasOwnProperty(opened) && document.getElementById(opened) ? '#' + opened : location.hash;
+        history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + hash);
+    }
+    if (repo) history.replaceState(null, '', location.pathname + location.search);
+    var tab = engineTabs.init(root.querySelector('.engine-tab-bar'));
+    // The search box is focused without scrolling, so a link that opens
+    // a file list still shows it at the top.
+    if (tab && tab.id === 'search') {
         document.querySelector('input[name="q"]').focus({ preventScroll: true });
     }
 })();

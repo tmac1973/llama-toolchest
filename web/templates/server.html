@@ -1108,16 +1108,10 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
 
 <script>
 // --- Copy the value from a button's data-copy to clipboard (flash a check) ---
-// copyToClipboard (log-panel.js) falls back to a hidden textarea when the
-// async clipboard API is unavailable (HTTP on a LAN address, etc).
+// flashCopy (log-panel.js) falls back to a hidden textarea when the async
+// clipboard API is unavailable (HTTP on a LAN address, etc).
 function copyFromButton(btn) {
-    copyToClipboard(btn.dataset.copy || '').then(function() {
-        var originalIcon = btn.dataset.icon;
-        btn.innerHTML = btn.dataset.iconCheck;
-        setTimeout(function(){ btn.innerHTML = originalIcon; }, 900);
-    }).catch(function() {
-        showError('Copying failed: the browser refused it. Select the text and copy it by hand.', btn);
-    });
+    flashCopy(btn, btn.dataset.copy || '', 'the text');
 }
 
 // --- Clear "Settings saved." confirmation after a moment ---

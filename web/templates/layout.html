@@ -23,6 +23,7 @@
     <script src="/static/errors.js" defer></script>
     <script src="/static/keep-in-view.js" defer></script>
     <script src="/static/gen-set-browse.js" defer></script>
+    <script src="/static/phone-shell.js" defer></script>
     <style>
         /* ── Self-hosted IBM Plex (offline; no external font CDN) ── */
         @font-face {
@@ -1201,30 +1202,6 @@ function setTheme(theme) {
     }
     localStorage.setItem('llama-toolchest-theme', theme);
 }
-// Phone shell: when the status card scrolls off the screen, the pinned
-// Sections bar shows a one-line summary. The summary text comes with
-// each monitor poll, so it stays current.
-(function() {
-    var bar = document.querySelector('.phone-bar');
-    var status = document.querySelector('.status-block');
-    if (!bar || !status) return;
-    var summary = bar.querySelector('.phone-summary');
-    function copySummary() {
-        var src = document.querySelector('#monitor-bar .monitor-summary');
-        summary.textContent = src ? src.textContent.trim() : '';
-    }
-    document.body.addEventListener('htmx:afterSettle', function(e) {
-        if (e.target && e.target.id === 'monitor-bar') copySummary();
-    });
-    summary.addEventListener('click', function() {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-    if ('IntersectionObserver' in window) {
-        new IntersectionObserver(function(entries) {
-            bar.classList.toggle('status-away', !entries[0].isIntersecting);
-        }).observe(status);
-    }
-})();
 </script>
 </body>
 </html>

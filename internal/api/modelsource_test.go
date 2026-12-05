@@ -296,9 +296,9 @@ func TestBrowsePageDownloadButtons(t *testing.T) {
 		t.Error("the embedding models button is missing while generation is off")
 	}
 	// The buttons are tabs over panels that start hidden.
-	for _, want := range []string{`role="tablist"`, `role="tab" id="dl-btn-embedding" aria-controls="embedding-presets"`,
-		`role="tab" id="dl-btn-search" aria-controls="gguf-search"`, "Search GGUFs", `hx-get="/api/hf/search"`,
-		`<div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>`} {
+	for _, want := range []string{`role="tablist"`, `role="tab" id="embedding" aria-controls="embedding-presets"`,
+		`role="tab" id="search" aria-controls="gguf-search"`, "Search GGUFs", `hx-get="/api/hf/search"`,
+		`<div role="tabpanel" id="embedding-presets" aria-labelledby="embedding" hidden></div>`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("the page has no %q", want)
 		}

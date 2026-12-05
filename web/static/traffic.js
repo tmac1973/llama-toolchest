@@ -260,8 +260,10 @@
         function copyButton(text) {
             var b = el('button', 'Copy', 'outline secondary traffic-small');
             b.type = 'button';
+            // flashCopy (log-panel.js) also works outside a secure
+            // context and says when the copy failed.
             b.addEventListener('click', function () {
-                if (navigator.clipboard) navigator.clipboard.writeText(text());
+                flashCopy(b, text(), 'the text');
             });
             return b;
         }

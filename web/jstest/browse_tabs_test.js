@@ -1,88 +1,130 @@
-// Drives the Download Models page's script (models_browse.html) with the
-// DOM stub: the GGUF search and the kinds of model are tabs, the search
-// opens first, one card shows at a time, a card is loaded once and kept,
-// Hide goes back to the search, and the open tab is in the address. Run by internal/api/js_browse_tabs_test.go.
+// Drives the Download Models page's script (models_browse.html) with
+// web/static/engine-tabs.js and the DOM stub: the GGUF search and the
+// kinds of model are tabs, the search opens first, one card shows at a
+// time, a card is loaded once and kept, Hide goes back to the search, the
+// open tab is in the hash, and an older ?open= link still opens its tab.
+// Run by internal/api/js_browse_tabs_test.go.
 const assert = require('assert');
 const fs = require('fs');
 const { El, makeDocument } = require('./dom.js');
 
-const doc = makeDocument();
 global.window = global;
-global.location = { search: '', pathname: '/models/browse', hash: '' };
-const urls = [];
-global.history = { replaceState(_, __, url) { urls.push(url); location.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; } };
-const loads = [];
-global.htmx = {
-  ajax(method, url, opts) {
-    loads.push(url);
-    opts.target.innerHTML = '<article>' + url + '</article>';
-    return { finally(f) { f(); return this; } };
-  },
-};
+const winListeners = {};
+window.addEventListener = (t, f) => { (winListeners[t] = winListeners[t] || []).push(f); };
+global.CustomEvent = class { constructor(type, o) { this.type = type; this.bubbles = !!(o && o.bubbles); } };
 
-// The page: a tablist with the search and three tabs, their panels, and
-// the search box.
-const section = new El('section'); section.id = 'dl-tabs';
-const list = new El('div'); list.setAttribute('role', 'tablist');
-section.appendChild(list);
-const kinds = { search: 'gguf-search', recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets' };
-for (const [name, target] of Object.entries(kinds)) {
-  const b = new El('button'); b.id = 'dl-btn-' + name; b.setAttribute('role', 'tab'); b.focus = () => {};
-  list.appendChild(b);
-  const p = new El('div'); p.id = target; p.hidden = true;
-  section.appendChild(p);
+// load builds the page and runs its scripts with the address search+hash.
+function load(search, hash) {
+  const doc = makeDocument();
+  global.location = { search: search || '', pathname: '/models/browse', hash: hash || '' };
+  const urls = [];
+  global.history = {
+    replaceState(_, __, url) {
+      urls.push(url);
+      const h = url.indexOf('#');
+      const path = h >= 0 ? url.slice(0, h) : url;
+      location.hash = h >= 0 ? url.slice(h) : '';
+      location.search = path.includes('?') ? path.slice(path.indexOf('?')) : '';
+    },
+  };
+  const loads = [];
+  global.htmx = {
+    ajax(method, url, opts) {
+      loads.push(url);
+      opts.target.innerHTML = '<article>' + url + '</article>';
+      return { finally(f) { f(); return this; } };
+    },
+  };
+  // A tablist with the search and three kinds, their panels, and the
+  // search form.
+  const section = new El('section'); section.id = 'dl-tabs';
+  const bar = new El('div'); bar.className = 'engine-tab-bar';
+  const list = new El('div'); list.setAttribute('role', 'tablist');
+  bar.appendChild(list); section.appendChild(bar);
+  const kinds = { search: 'gguf-search', recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets' };
+  for (const [name, panelID] of Object.entries(kinds)) {
+    const b = new El('button'); b.id = name; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panelID);
+    b.focus = () => {};
+    list.appendChild(b);
+    const p = new El('div'); p.id = panelID; p.setAttribute('aria-labelledby', name); p.hidden = true;
+    section.appendChild(p);
+  }
+  doc.body.appendChild(section);
+  let focused = 0;
+  const q = new El('input'); q.setAttribute('name', 'q'); q.focus = () => { focused++; };
+  doc.body.appendChild(q);
+
+  eval(fs.readFileSync('engine-tabs.js', 'utf8'));
+  eval(fs.readFileSync('browse.js', 'utf8'));
+  return {
+    bar, loads, urls,
+    focused: () => focused,
+    tab: n => doc.getElementById(n),
+    shown: () => Object.keys(kinds).filter(n => !doc.getElementById(kinds[n]).hidden),
+  };
 }
-doc.body.appendChild(section);
-const q = new El('input'); q.setAttribute('name', 'q'); q.focus = () => {};
-doc.body.appendChild(q);
 
-eval(fs.readFileSync('browse.js', 'utf8'));
+{
+  const p = load();
+  // The search is open at first; it loads nothing, is focused, and the
+  // address is not rewritten.
+  assert.deepStrictEqual(p.shown(), ['search']);
+  assert.strictEqual(p.tab('search').getAttribute('aria-selected'), 'true');
+  assert.deepStrictEqual(p.loads, []);
+  assert.strictEqual(p.focused(), 1);
+  assert.deepStrictEqual(p.urls, []);
 
-const panel = n => doc.getElementById(kinds[n]);
-const tab = n => doc.getElementById('dl-btn-' + n);
-const shown = () => Object.keys(kinds).filter(n => !panel(n).hidden);
+  // A click opens one tab, loads its card and puts it in the hash.
+  p.bar.dispatch('click', { target: p.tab('embedding') });
+  assert.deepStrictEqual(p.shown(), ['embedding']);
+  assert.strictEqual(p.tab('embedding').getAttribute('aria-selected'), 'true');
+  assert.deepStrictEqual(p.loads, ['/api/models/embedding-presets']);
+  assert.strictEqual(location.hash, '#embedding');
 
-// The search is open at first; it loads nothing and stays out of the address.
-let focused = 0;
-q.focus = () => { focused++; };
-assert.deepStrictEqual(shown(), ['search']);
-assert.strictEqual(tab('search').getAttribute('aria-selected'), 'true');
-assert.deepStrictEqual(loads, []);
-assert.strictEqual(location.search, '');
+  // Another tab closes the first; only one card shows.
+  p.bar.dispatch('click', { target: p.tab('recommended') });
+  assert.deepStrictEqual(p.shown(), ['recommended']);
+  assert.strictEqual(p.tab('embedding').getAttribute('aria-selected'), 'false');
 
-// A click opens one tab and loads its card.
-list.dispatch('click', { target: tab('embedding') });
-assert.deepStrictEqual(shown(), ['embedding']);
-assert.strictEqual(tab('embedding').getAttribute('aria-selected'), 'true');
-assert.deepStrictEqual(loads, ['/api/models/embedding-presets']);
-assert.strictEqual(location.search, '?open=embedding');
+  // Back to the first: its card is kept, not loaded again.
+  p.bar.dispatch('click', { target: p.tab('embedding') });
+  assert.deepStrictEqual(p.shown(), ['embedding']);
+  assert.strictEqual(p.loads.length, 2);
 
-// Another tab closes the first; only one card shows.
-list.dispatch('click', { target: tab('recommended') });
-assert.deepStrictEqual(shown(), ['recommended']);
-assert.strictEqual(tab('embedding').getAttribute('aria-selected'), 'false');
+  // Hide in a card goes back to the search and takes it out of the address.
+  toggleDownloadCard('embedding', false);
+  assert.deepStrictEqual(p.shown(), ['search']);
+  assert.strictEqual(location.hash, '');
 
-// Back to the first: its card is kept, not loaded again.
-list.dispatch('click', { target: tab('embedding') });
-assert.deepStrictEqual(shown(), ['embedding']);
-assert.strictEqual(loads.length, 2);
+  // The arrow keys move to the next tab and open it.
+  let prevented = false;
+  p.bar.dispatch('keydown', { key: 'ArrowRight', target: p.tab('recommended'), preventDefault() { prevented = true; } });
+  assert.ok(prevented);
+  assert.deepStrictEqual(p.shown(), ['embedding']);
+}
 
-// Hide in a card goes back to the search and takes it out of the address.
-toggleDownloadCard('embedding', false);
-assert.deepStrictEqual(shown(), ['search']);
-assert.strictEqual(location.search, '');
+{
+  // A reload keeps the tab in the hash.
+  const p = load('', '#rerank');
+  assert.deepStrictEqual(p.shown(), ['rerank']);
+  assert.deepStrictEqual(p.loads, ['/api/models/rerank-presets']);
+  assert.strictEqual(p.focused(), 0);
+}
 
-// Back to the search with a click: nothing loads, and the box is not
-// focused (the arrow keys stay on the tabs).
-list.dispatch('click', { target: tab('search') });
-assert.deepStrictEqual(shown(), ['search']);
-assert.strictEqual(loads.length, 2);
-assert.strictEqual(focused, 0);
+{
+  // An older link with ?open= opens its tab, and the address moves to the
+  // hash; with several, the first.
+  const p = load('?open=embedding,rerank', '');
+  assert.deepStrictEqual(p.shown(), ['embedding']);
+  assert.strictEqual(location.search, '');
+  assert.strictEqual(location.hash, '#embedding');
+}
 
-// The arrow keys move to the next tab and open it.
-let prevented = false;
-list.dispatch('keydown', { key: 'ArrowRight', target: tab('recommended'), preventDefault() { prevented = true; } });
-assert.ok(prevented);
-assert.deepStrictEqual(shown(), ['embedding']);
+{
+  // An unknown ?open= opens the search.
+  const p = load('?open=nope', '');
+  assert.deepStrictEqual(p.shown(), ['search']);
+  assert.strictEqual(location.search, '');
+}
 
 console.log('ALL PASS');
