@@ -86,7 +86,8 @@ func (s *Server) forkInstanceModel(f forks.Fork, inst forks.Instance) (name, rep
 // a start would pick.
 func (s *Server) forkRunningBuild(forkID string, inst forks.Instance) *builder.BuildResult {
 	if bin := s.forkMgr.BinaryPath(inst.ID); bin != "" {
-		for _, b := range s.builder.List() {
+		// ListProject, not List: List holds llama.cpp's own builds only.
+		for _, b := range s.builder.ListProject(forkID) {
 			if b.BinaryPath == bin {
 				return &b
 			}
@@ -331,27 +332,29 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 			}
 		}
 	}
-	const remove = "Remove the fork and Radiance models, or "
+	// Lowercase and without a final period, like the other job checks;
+	// the form shows the text as it is.
+	const remove = "; remove the fork and Radiance models, or "
 	if len(req.Sweeps) > 0 {
-		return errors.New("Sweeps need llama.cpp router models only. " + remove + "the sweep.")
+		return errors.New("sweeps need llama.cpp router models only" + remove + "the sweep")
 	}
 	for _, p := range req.Presets {
 		preset := benchmark.GetPreset(p)
 		if preset.EffectiveSource() == benchmark.PresetSourceCapability {
-			return errors.New("Capability benchmarks need llama.cpp router models only. " + remove + "the capability preset.")
+			return errors.New("capability benchmarks need llama.cpp router models only" + remove + "the capability preset")
 		}
 		// The recall and edit workloads turn the model's thinking off the
 		// way its chat template says, which only a registry model has.
 		if preset.PromptStyle != benchmark.PromptStyleAnalyze {
-			return fmt.Errorf("%s needs llama.cpp router models only: it turns thinking off through the model's chat template. %sthe preset.", preset.Name, remove)
+			return fmt.Errorf("%s needs llama.cpp router models only, because it turns thinking off through the model's chat template%sthe preset", preset.Name, remove)
 		}
 	}
 	if names := req.Overrides.ServerSettingLabels(); len(names) > 0 {
-		return fmt.Errorf("Fork and Radiance models take sampling settings only. Remove %s, or the fork and Radiance models.", strings.Join(names, ", "))
+		return fmt.Errorf("fork and Radiance models take sampling settings only; remove %s, or the fork and Radiance models", strings.Join(names, ", "))
 	}
 	for _, names := range req.Starts {
 		if slices.ContainsFunc(names, func(n string) bool { return n != "" }) {
-			return errors.New("Saved profiles need llama.cpp router models only. " + remove + "the saved profiles.")
+			return errors.New("saved profiles need llama.cpp router models only" + remove + "the saved profiles")
 		}
 	}
 	return nil

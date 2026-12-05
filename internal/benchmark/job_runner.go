@@ -1,6 +1,7 @@
 package benchmark
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -706,33 +707,15 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		}
 	}
 
-	run := BenchmarkRun{
-		ID:            newRunID(cell.Attempt),
-		JobID:         job.ID,
-		CreatedAt:     time.Now(),
-		Status:        StatusRunning,
-		ModelID:       cell.ModelID,
-		ModelName:     modelInfo.DisplayName,
-		Quant:         modelInfo.Quant,
-		SizeGiB:       modelInfo.SizeGiB,
-		Config:        cfg,
-		LaunchConfig:  launchConfig(modelInfo, baseConfig, cfg),
-		BuildID:       buildSnap.ID,
-		BuildRef:      buildSnap.GitRef,
-		BuildProfile:  buildSnap.Profile,
-		Build:         buildSnap,
-		GPUs:          GPUSnapshotsFromMetrics(q.env.CurrentMetrics()),
-		Preset:        preset.Name,
-		SweepValues:   cell.SweepValues,
-		StartingPoint: startingPoint(bp),
-		PromptTokens:  preset.PromptTokens,
-		GenTokens:     preset.GenTokens,
-	}
-	q.store.Save(run)
-	cell.BenchmarkRunID = run.ID
-	q.store.SaveJob(*job)
+	run := q.newCellRun(job, cell, preset, buildSnap)
+	run.ModelName = modelInfo.DisplayName
+	run.Quant, run.SizeGiB = modelInfo.Quant, modelInfo.SizeGiB
+	run.Config, run.LaunchConfig = cfg, launchConfig(modelInfo, baseConfig, cfg)
+	run.SweepValues, run.StartingPoint = cell.SweepValues, startingPoint(bp)
 
-	q.runner.Run(ctx, RunConfig{
+	// The model is still loaded when the run ends: what is left on each
+	// card then is what these settings leave for normal use.
+	return q.executeCellRun(ctx, job, cell, RunConfig{
 		Run:        run,
 		Preset:     preset,
 		RouterURL:  q.env.RouterURL(),
@@ -744,9 +727,43 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		Reasoning:  modelInfo.Reasoning,
 		Memory:     q.env.MeasuredMemory,
 		ServerLog:  q.env.RecentServerLog,
-	}, nil)
+	}, func(final *BenchmarkRun) []CardMemory {
+		return CardsInUse(q.env.CurrentMetrics(), final.Config)
+	})
+}
 
-	final, err := q.store.Get(run.ID)
+// newCellRun is a cell's run as it starts: the fields every kind of cell
+// fills the same way. The caller adds the model and its settings.
+func (q *JobQueue) newCellRun(job *BenchmarkJob, cell *JobCell, preset Preset, build BuildSnapshot) BenchmarkRun {
+	return BenchmarkRun{
+		ID:           newRunID(cell.Attempt),
+		JobID:        job.ID,
+		CreatedAt:    time.Now(),
+		Status:       StatusRunning,
+		ModelID:      cell.ModelID,
+		BuildID:      build.ID,
+		BuildRef:     build.GitRef,
+		BuildProfile: build.Profile,
+		Build:        build,
+		GPUs:         GPUSnapshotsFromMetrics(q.env.CurrentMetrics()),
+		Preset:       preset.Name,
+		PromptTokens: preset.PromptTokens,
+		GenTokens:    preset.GenTokens,
+	}
+}
+
+// executeCellRun saves rc.Run as the cell's run, runs it, and reports how
+// it ended: nil when it completed, else its error. On a completed run,
+// cardsLeft gives the memory left on the cards while the model is still
+// loaded; the run keeps it when there is any.
+func (q *JobQueue) executeCellRun(ctx context.Context, job *BenchmarkJob, cell *JobCell, rc RunConfig, cardsLeft func(*BenchmarkRun) []CardMemory) error {
+	q.store.Save(rc.Run)
+	cell.BenchmarkRunID = rc.Run.ID
+	q.store.SaveJob(*job)
+
+	q.runner.Run(ctx, rc, nil)
+
+	final, err := q.store.Get(rc.Run.ID)
 	if err != nil {
 		return fmt.Errorf("read back run: %w", err)
 	}
@@ -756,9 +773,7 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		}
 		return fmt.Errorf("run ended with status %s", final.Status)
 	}
-	// The model is still loaded: what is left on each card now is what
-	// these settings leave for normal use.
-	if cards := CardsInUse(q.env.CurrentMetrics(), final.Config); len(cards) > 0 {
+	if cards := cardsLeft(final); len(cards) > 0 {
 		final.Cards = cards
 		q.store.Save(*final)
 	}
@@ -819,26 +834,14 @@ func (q *JobQueue) runCapabilityCell(ctx context.Context, job *BenchmarkJob, cel
 	}
 	defer release()
 
-	run := BenchmarkRun{
-		ID:            newRunID(cell.Attempt),
-		JobID:         job.ID,
-		CreatedAt:     time.Now(),
-		Status:        StatusRunning,
-		ModelID:       cell.ModelID,
-		ModelName:     modelInfo.DisplayName,
-		Quant:         modelInfo.Quant,
-		SizeGiB:       modelInfo.SizeGiB,
-		Config:        cfg,
-		LaunchConfig:  launchConfig(modelInfo, baseConfig, cfg),
-		BuildID:       buildSnap.ID,
-		BuildRef:      buildSnap.GitRef,
-		BuildProfile:  buildSnap.Profile,
-		Build:         buildSnap,
-		GPUs:          GPUSnapshotsFromMetrics(q.env.CurrentMetrics()),
-		Preset:        preset.Name,
-		SweepValues:   cell.SweepValues,
-		StartingPoint: startingPoint(bp),
-	}
+	run := q.newCellRun(job, cell, preset, buildSnap)
+	run.ModelName = modelInfo.DisplayName
+	run.Quant, run.SizeGiB = modelInfo.Quant, modelInfo.SizeGiB
+	run.Config, run.LaunchConfig = cfg, launchConfig(modelInfo, baseConfig, cfg)
+	run.SweepValues, run.StartingPoint = cell.SweepValues, startingPoint(bp)
+	// A capability run has no token counts: llama-perplexity reads its
+	// dataset, not the preset's prompt.
+	run.PromptTokens, run.GenTokens = nil, 0
 	q.store.Save(run)
 	cell.BenchmarkRunID = run.ID
 	q.store.SaveJob(*job)
@@ -1323,8 +1326,8 @@ func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildI
 			first[instanceKey(ParseTarget(m))] = i
 		}
 	}
-	sort.SliceStable(instanceIDs, func(i, j int) bool {
-		return first[instanceKey(ParseTarget(instanceIDs[i]))] < first[instanceKey(ParseTarget(instanceIDs[j]))]
+	slices.SortStableFunc(instanceIDs, func(a, b string) int {
+		return cmp.Compare(first[instanceKey(ParseTarget(a))], first[instanceKey(ParseTarget(b))])
 	})
 	cells := make([]JobCell, 0, len(buildIDs)*len(routerIDs)*len(combos)*len(presets)+len(instanceIDs)*len(presets))
 	for _, b := range buildIDs {
@@ -1443,13 +1446,16 @@ func sweepCombinations(sweeps []SweepAxis) []map[string]string {
 	// forcing a reload on every cell: sweeping temperature × ubatch_size
 	// alphabetically made ubatch alternate every cell, costing one reload
 	// per cell instead of one per ubatch value.
-	sort.Slice(ordered, func(i, j int) bool {
-		ri := SweepRestartsRouter([]SweepAxis{ordered[i]})
-		rj := SweepRestartsRouter([]SweepAxis{ordered[j]})
-		if ri != rj {
-			return ri
+	slices.SortFunc(ordered, func(a, b SweepAxis) int {
+		ra := SweepRestartsRouter([]SweepAxis{a})
+		rb := SweepRestartsRouter([]SweepAxis{b})
+		if ra != rb {
+			if ra {
+				return -1
+			}
+			return 1
 		}
-		return ordered[i].Field < ordered[j].Field
+		return cmp.Compare(a.Field, b.Field)
 	})
 
 	combos := []map[string]string{{}}

@@ -177,10 +177,10 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 	}
 
 	refused := map[string]string{
-		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`:           "Sweeps need llama.cpp router models only",
-		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["perplexity-quick"]}`:                        "Capability benchmarks need",
-		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:               "Remove Context Size",
-		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["internal-quick"],"starts":{"m1":["fast"]}}`: "Saved profiles need",
+		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`:           "sweeps need llama.cpp router models only",
+		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["perplexity-quick"]}`:                        "capability benchmarks need",
+		`{"name":"j","model_ids":["fork:f1"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:               "remove Context Size",
+		`{"name":"j","model_ids":["m1","fork:f1"],"build_ids":["b1"],"presets":["internal-quick"],"starts":{"m1":["fast"]}}`: "saved profiles need",
 		`{"name":"j","model_ids":["fork:nope"],"presets":["internal-quick"]}`:                                                `fork instance "nope" does not exist`,
 		`{"name":"j","model_ids":["radiance:main/other"],"presets":["internal-quick"]}`:                                      `does not serve "other"`,
 		`{"name":"j","model_ids":["radiance:main/minicpm"],"presets":["internal-echo"]}`:                                     "internal-echo needs llama.cpp router models only",

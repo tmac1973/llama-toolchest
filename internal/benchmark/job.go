@@ -3,7 +3,7 @@ package benchmark
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -195,7 +195,7 @@ func (o *ConfigOverrides) ServerSettingLabels() []string {
 		}
 		out = append(out, label)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

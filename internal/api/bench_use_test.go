@@ -116,6 +116,15 @@ func TestBenchUseRefusesARunWithoutLaunchConfig(t *testing.T) {
 	}
 }
 
+// A fork or Radiance run keeps its settings on the instance, so it is
+// never offered as a profile, even when it completed.
+func TestBenchUseRefusesAnInstanceRun(t *testing.T) {
+	run := &benchmark.BenchmarkRun{Status: benchmark.StatusCompleted, Engine: &benchmark.EngineSnapshot{Kind: "fork"}}
+	if why := benchUseUnavailable(run); !strings.Contains(why, "set on the instance") {
+		t.Errorf("instance run: %q", why)
+	}
+}
+
 func TestSuggestBenchProfileName(t *testing.T) {
 	s, run := newBenchUseServer(t)
 	cases := []struct {
