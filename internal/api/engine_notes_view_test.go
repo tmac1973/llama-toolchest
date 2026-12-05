@@ -43,16 +43,16 @@ func TestStripText(t *testing.T) {
 		{"one crash", enginenotes.Summary{
 			Totals:   enginenotes.Totals{Loads: 2, Crashes: 1},
 			Failures: []enginenotes.Event{crashAt(time.Hour, "Qwen3.6-35B-A3B", "")},
-		}, "1 crash in the last 24 h — last: Qwen3.6-35B-A3B", true},
+		}, "Engine notes — 1 crash in the last 24 h — last: Qwen3.6-35B-A3B", true},
 		{"crashes in jobs", enginenotes.Summary{
 			Totals: enginenotes.Totals{Crashes: 3, FailuresInJobs: 2},
 			Failures: []enginenotes.Event{crashAt(time.Hour, "A", "j"), crashAt(2*time.Hour, "B", "j"),
 				crashAt(3*time.Hour, "C", "")},
-		}, "3 crashes in the last 24 h (2 in jobs) — last: A", true},
+		}, "Engine notes — 3 crashes in the last 24 h (2 in jobs) — last: A", true},
 		{"GPU fault", enginenotes.Summary{
 			Totals:   enginenotes.Totals{Crashes: 1, GPUFaults: 1},
 			Failures: []enginenotes.Event{withCause(crashAt(time.Hour, "A", ""), enginenotes.CauseGPUFault)},
-		}, "1 crash in the last 24 h (1 GPU fault) — last: A (GPU fault)", true},
+		}, "Engine notes — 1 crash in the last 24 h (1 GPU fault) — last: A (GPU fault)", true},
 		// What Autotune finds would not run is counted, not warned about.
 		{"only expected failures", enginenotes.Summary{
 			Totals: enginenotes.Totals{Loads: 40, Crashes: 2, FailuresInJobs: 2, ExpectedFailures: 2},
@@ -63,17 +63,17 @@ func TestStripText(t *testing.T) {
 			Totals: enginenotes.Totals{Crashes: 2, FailuresInJobs: 1, ExpectedFailures: 1},
 			Failures: []enginenotes.Event{withCause(crashAt(time.Hour, "A", "j"), enginenotes.CauseOutOfVRAM),
 				withCause(crashAt(2*time.Hour, "B", ""), enginenotes.CauseOutOfVRAM)},
-		}, "1 crash in the last 24 h — last: B (out of VRAM)", true},
+		}, "Engine notes — 1 crash in the last 24 h — last: B (out of VRAM)", true},
 		{"crash and failed load", enginenotes.Summary{
 			Totals: enginenotes.Totals{Crashes: 1, FailedLoads: 1},
 			Failures: []enginenotes.Event{
 				{Kind: enginenotes.KindLoadFailed, Time: viewNow.Add(-time.Minute), RouterName: "b"},
 				crashAt(time.Hour, "A", "")},
-		}, "1 crash and 1 failed load in the last 24 h — last: b", true},
+		}, "Engine notes — 1 crash and 1 failed load in the last 24 h — last: b", true},
 	}
 	for _, c := range cases {
 		c.sum.To = viewNow
-		v := newNotesStripView(c.sum)
+		v := newNotesStripView(c.sum, "Engine notes")
 		if v.Text != c.want || v.Warn != c.warn {
 			t.Errorf("%s: %q warn=%v, want %q warn=%v", c.name, v.Text, v.Warn, c.want, c.warn)
 		}
@@ -138,7 +138,7 @@ func TestNotesBodyRenders(t *testing.T) {
 	s.renderPartial(rec, "engine_notes_body", newNotesBodyView("7d", sum))
 	html := rec.Body.String()
 	for _, want := range []string{
-		`hx-get="/api/service/notes?period=7d"`, `aria-current="true"`,
+		`hx-get="/api/service/notes?period=7d&amp;engine="`, `aria-current="true"`,
 		"<td>Qwen</td>", "3 h 12 m", "35 s", "1,234,567", "1,200",
 		"CUDA error: an illegal memory access", "last line written", "Build b9000 · gpu:1 · during job “night run”",
 		"exit status 1", `<time datetime="2026-10-30T14:00:00Z">14:00 UTC</time>`,
@@ -206,8 +206,59 @@ func TestNotesStripEndpoint(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleEngineNotesStrip(rec, httptest.NewRequest(http.MethodGet, "/api/service/notes/strip", nil))
 	html := rec.Body.String()
-	if !strings.Contains(html, `data-level="warning"`) || !strings.Contains(html, "1 crash in the last 24 h — last: Qwen at <time") {
+	if !strings.Contains(html, `data-level="warning"`) || !strings.Contains(html, "Engine notes — 1 crash in the last 24 h — last: Qwen at <time") {
 		t.Errorf("strip = %s", html)
+	}
+}
+
+// A tab's strip counts only its engine, names it, and opens the Review
+// dialog kept to it; an engine the notes do not know is refused.
+func TestNotesStripPerEngine(t *testing.T) {
+	s := newTestServer(t)
+	openTestNotes(t, s)
+	s.notes.Record(enginenotes.Event{Kind: enginenotes.KindCrash, Source: enginenotes.SourceSDServer, ModelID: "flux", ModelName: "flux"})
+	s.notes.Record(enginenotes.Event{Kind: enginenotes.KindLoad, ModelName: "Qwen", RouterName: "q"})
+	strip := func(engine string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.handleEngineNotesStrip(rec, httptest.NewRequest(http.MethodGet, "/api/service/notes/strip?engine="+engine, nil))
+		return rec
+	}
+	if html := strip("llama").Body.String(); !strings.Contains(html, "llama.cpp — 1 load in the last 24 h, no crashes") ||
+		!strings.Contains(html, `data-level="quiet"`) || !strings.Contains(html, `openEngineNotes('llama')`) {
+		t.Errorf("llama.cpp strip = %s", html)
+	}
+	if html := strip("generation").Body.String(); !strings.Contains(html, "Generation — 1 crash in the last 24 h") ||
+		!strings.Contains(html, `data-level="warning"`) || !strings.Contains(html, `openEngineNotes('generation')`) {
+		t.Errorf("generation strip = %s", html)
+	}
+	if rec := strip("radiance"); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown engine: %d", rec.Code)
+	}
+}
+
+// The Review dialog keeps to its engine, its period buttons keep the
+// engine, and the engine select shows only while generation is on.
+func TestNotesBodyPerEngine(t *testing.T) {
+	s := newTestServer(t)
+	openTestNotes(t, s)
+	s.notes.Record(enginenotes.Event{Kind: enginenotes.KindCrash, Source: enginenotes.SourceSDServer, ModelID: "flux", ModelName: "flux"})
+	body := func(q string) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/service/notes?"+q, nil)
+		req.Header.Set("HX-Request", "true")
+		s.handleEngineNotes(rec, req)
+		return rec.Body.String()
+	}
+	if html := body("period=24h&engine=llama"); !strings.Contains(html, "Nothing recorded in this period.") ||
+		!strings.Contains(html, `period=7d&amp;engine=llama`) || strings.Contains(html, `name="engine" class="engine-notes-engine"`) {
+		t.Errorf("llama.cpp body with generation off:\n%s", html)
+	}
+	s.cfg.GenerationEnabled = true
+	html := body("period=24h&engine=generation")
+	for _, want := range []string{"flux", `<option value="generation" selected>Generation</option>`, `<option value="">All engines</option>`, `name="engine" value="generation"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("generation body lacks %q", want)
+		}
 	}
 }
 

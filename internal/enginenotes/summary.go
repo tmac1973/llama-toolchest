@@ -1,6 +1,7 @@
 package enginenotes
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -99,9 +100,19 @@ type Resolver func(routerName string) (id, name string)
 
 // Summary reports the last window of time, or everything saved when
 // window is 0. open is the instances loaded now, whose time so far
-// counts too.
-func (s *Store) Summary(window time.Duration, open []OpenInstance, resolve Resolver) Summary {
+// counts too. With sources, only events, instances and usage of those
+// sources count (an empty source is llama-server's); without, all do.
+func (s *Store) Summary(window time.Duration, open []OpenInstance, resolve Resolver, sources ...string) Summary {
 	now := s.now().UTC()
+	keep := func(source string) bool {
+		if len(sources) == 0 {
+			return true
+		}
+		if source == "" {
+			source = SourceLlamaServer
+		}
+		return slices.Contains(sources, source)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -133,7 +144,7 @@ func (s *Store) Summary(window time.Duration, open []OpenInstance, resolve Resol
 	}
 
 	for _, e := range s.data.Events {
-		if e.Time.Before(from) || e.Time.After(now) {
+		if e.Time.Before(from) || e.Time.After(now) || !keep(e.Source) {
 			continue
 		}
 		t := &sum.Totals
@@ -196,6 +207,9 @@ func (s *Store) Summary(window time.Duration, open []OpenInstance, resolve Resol
 	}
 
 	for _, in := range open {
+		if !keep(in.Source) {
+			continue
+		}
 		id, name := in.RouterName, in.Name
 		if in.Source == "" && resolve != nil {
 			id, name = resolve(in.RouterName)
@@ -209,7 +223,11 @@ func (s *Store) Summary(window time.Duration, open []OpenInstance, resolve Resol
 		}
 	}
 
+	// Usage is the router's requests and tokens.
 	for id, byHour := range s.data.Usage {
+		if !keep(SourceLlamaServer) {
+			break
+		}
 		for key, u := range byHour {
 			// An hour counts whole when any of it is in the period;
 			// usage is not split within an hour. Overlap, not the

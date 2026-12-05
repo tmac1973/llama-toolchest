@@ -19,7 +19,7 @@ func TestServerPageLlamaOnlyTab(t *testing.T) {
 		t.Errorf("%d tabs, want 1", n)
 	}
 	panel := page[strings.Index(page, `id="panel-llama"`):]
-	for _, want := range []string{`class="server-card"`, `id="engine-notes"`, `id="service-logs"`, `id="traffic-open"`} {
+	for _, want := range []string{`class="server-card"`, `id="engine-notes-llama"`, `hx-get="/api/service/notes/strip?engine=llama"`, `id="service-logs"`, `id="traffic-open"`} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("llama.cpp panel lacks %s", want)
 		}
