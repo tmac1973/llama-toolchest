@@ -97,6 +97,8 @@ When a model has no projector, Configure asks Hugging Face where one is. It look
 
 Predicts several tokens per step, with no change to the answer. A draft model gives the biggest gain; n-gram modes need no extra model. The **?** button explains each mode.
 
+Selecting MTP sets the draft length to 2 tokens. An MTP head guesses the next token or two well and gets worse quickly after that, so longer drafts waste work on tokens that are thrown away. On Qwen4-35B-A3B, three draft tokens were no faster than no drafting at all once 128K of context was filled, and one token was the fastest. Try 1 if you mostly work with long chats. Autotune measures 1, 2 and 3.
+
 Toolchest reads which kind of trained head a file is from the file itself: EAGLE-3, DSpark, or one of the DFlash family (DFlash, DFlash2 and LiliCorr). All three DFlash kinds run under the *DFlash* mode, which works on every build that supports them. llama.cpp v1.1.0 also gives DFlash2 and LiliCorr their own `--spec-type` names; toolchest does not write them, because older builds do not know them.
 
 On hybrid models such as Qwen3.5 and Qwen3.6, the draft methods that run inside the model (MTP, EAGLE-3 and the DFlash family) also need memory to undo a draft that is partly rejected. Builds before llama.cpp b12676 keep a full copy of each conversation's recurrent state for every draft token, so a long draft costs a lot: about 600 MiB a conversation on a 27B model with three draft tokens. From b12676, llama.cpp keeps one copy and replays the accepted tokens instead, which takes about 160 MiB for the same case. The memory estimate follows the active build, so Autoconfigure can give these models more context on a newer build. A separate draft model needs none of this memory.

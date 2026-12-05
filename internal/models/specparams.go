@@ -40,10 +40,13 @@ func SpecDraftParams(mode string) []SpecModeParam {
 	case "draft":
 		return []SpecModeParam{draftMax("16"), draftMin("0"), pMin("0.75"), sampling("")}
 	case "draft-mtp":
-		// unsloth's MTP guidance uses --spec-draft-n-max 6; p-min is left
-		// at llama.cpp's default — MTP heads have their own acceptance
-		// logic.
-		return []SpecModeParam{draftMax("6"), draftMin("0"), pMin(""), sampling("")}
+		// Two tokens: an MTP head guesses the next one or two well and
+		// gets worse quickly after that. Unsloth's Qwen4 guide measured
+		// 2 as the best default and 3-4 as slower; on asmodean 3 drafts
+		// were no faster than none at 128K (#864). Autotune still tries
+		// 1 and 3. p-min is left at llama.cpp's default — MTP heads have
+		// their own acceptance logic.
+		return []SpecModeParam{draftMax("2"), draftMin("0"), pMin(""), sampling("")}
 	default:
 		return nil
 	}

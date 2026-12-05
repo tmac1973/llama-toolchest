@@ -2,6 +2,7 @@ package autotune
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -577,6 +578,9 @@ func planSpecParams(in PlanInput) []map[string]string {
 		draftValues := []string{""}
 		if mode != "" {
 			draftValues = paramValues(params, "draft_max", models.SpecDraftParams(mode), 3)
+			if mode == "draft-mtp" {
+				draftValues = withShortDrafts(draftValues)
+			}
 		}
 		assistKey := assistParamKey(assist)
 		assistValues := paramValues(params, assistKey, models.SpecAssistParams(assist), 0)
@@ -593,27 +597,39 @@ func planSpecParams(in PlanInput) []map[string]string {
 			cells = append(cells, withValue(c, "spec_type", benchmark.EncodeSpecValue(mode, assist, next)))
 			added++
 		}
+		// Every draft length first, at the finalist's own assist setting,
+		// then the rest of the grid while the budget lasts. In grid order
+		// alone, the cap cut off the later draft lengths whenever the
+		// assist had several values to try.
+		planned := map[string]bool{spec: true} // the finalist itself is already measured
+		add := func(d, a string) {
+			if added >= specParamsPerFinalist {
+				return
+			}
+			next := map[string]string{}
+			for k, v := range params {
+				next[k] = v
+			}
+			if d != "" {
+				next["draft_max"] = d
+			}
+			if a != "" && assistKey != "" {
+				next[assistKey] = a
+			}
+			value := benchmark.EncodeSpecValue(mode, assist, next)
+			if planned[value] {
+				return
+			}
+			planned[value] = true
+			cells = append(cells, withValue(c, "spec_type", value))
+			added++
+		}
+		for _, d := range draftValues {
+			add(d, assistValues[0])
+		}
 		for _, d := range draftValues {
 			for _, a := range assistValues {
-				if added >= specParamsPerFinalist {
-					break
-				}
-				next := map[string]string{}
-				for k, v := range params {
-					next[k] = v
-				}
-				if d != "" {
-					next["draft_max"] = d
-				}
-				if a != "" && assistKey != "" {
-					next[assistKey] = a
-				}
-				value := benchmark.EncodeSpecValue(mode, assist, next)
-				if value == spec {
-					continue // already measured as the finalist itself
-				}
-				cells = append(cells, withValue(c, "spec_type", value))
-				added++
+				add(d, a)
 			}
 		}
 	}
@@ -673,6 +689,31 @@ func paramValues(params map[string]string, key string, table []models.SpecModePa
 		}
 		seen[n] = true
 		out = append(out, strconv.Itoa(n))
+	}
+	return out
+}
+
+// shortDrafts are the MTP draft lengths Autotune always measures. An MTP
+// head predicts the next token or two well and gets worse fast after
+// that: on Qwen4-35B-A3B one draft token was about 25% faster than three
+// at 128K, and three were no faster than none. Halving and doubling from
+// 6, the default before #864, never reached 1 or 2, and a config saved
+// with a long draft still starts there.
+var shortDrafts = []string{"1", "2", "3"}
+
+// withShortDrafts puts shortDrafts right after the current value, ahead
+// of the longer lengths, so the cell budget reaches them first.
+func withShortDrafts(values []string) []string {
+	out := values[:1:1]
+	for _, d := range shortDrafts {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	for _, d := range values[1:] {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
 	}
 	return out
 }
