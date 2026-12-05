@@ -148,9 +148,11 @@
     .instance-menu > ul li { padding: 0; }
     .instance-menu .menu-item {
         display: block; width: 100%; margin: 0; padding: 0.35rem 0.8rem; text-align: left; direction: ltr;
-        background: none; border: none; color: var(--pico-color); font-size: 0.85rem;
+        background: none; border: none; color: var(--pico-dropdown-color); font-size: 0.85rem;
     }
-    .instance-menu .menu-item:hover, .instance-menu .menu-item:focus-visible { background: var(--pico-secondary-background); }
+    /* Pico sets --pico-color to the button-fill text color on every button,
+       so the items take the dropdown colors, which keep the page text color. */
+    .instance-menu .menu-item:hover, .instance-menu .menu-item:focus-visible { background: var(--pico-dropdown-hover-background-color); }
     .instance-menu .menu-item.danger { color: var(--pico-del-color); }
     #engine-notes-body { max-height: 70vh; overflow-y: auto; font-size: 0.85rem; }
     .engine-notes-periods { width: auto; margin-bottom: 0.6rem; }
