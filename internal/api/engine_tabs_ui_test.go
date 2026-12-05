@@ -137,3 +137,37 @@ func TestEndpointsStatus(t *testing.T) {
 		}
 	}
 }
+
+// The Models page has the same tabs, with model counts, a panel per
+// engine, and the per-fork filter on fork lists.
+func TestModelsPageTabs(t *testing.T) {
+	s := newTestServer(t)
+	page := func() string {
+		rec := httptest.NewRecorder()
+		s.handleModelsPage(rec, httptest.NewRequest("GET", "/models", nil))
+		return rec.Body.String()
+	}
+	p := page()
+	for _, want := range []string{`role="tab" id="llama"`, `id="panel-llama"`, `id="model-list"`, `id="embedding-list"`, `id="rerank-list"`, "0 models", `engineTabs.init(document.getElementById('engine-tabs-root'))`} {
+		if !strings.Contains(p, want) {
+			t.Errorf("llama.cpp-only Models page lacks %s", want)
+		}
+	}
+	if strings.Contains(p, `id="panel-generation"`) || strings.Contains(p, `id="more-forks"`) || strings.Contains(p, `<span class="engine-dot`) {
+		t.Error("llama.cpp-only Models page has another engine, or status dots")
+	}
+}
+
+// A fork's model list keeps only its sets, and its buttons keep the filter.
+func TestForkModelsFilter(t *testing.T) {
+	s, _ := forkServer(t)
+	a, b := testFork(), testFork()
+	b.ID, b.Name = "other", "Other fork"
+	curatedForks = func() []forks.Fork { return []forks.Fork{a, b} }
+	rec := httptest.NewRecorder()
+	s.handleForkModels(rec, htmxReq("GET", "/api/forks/models?fork=other", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, ">"+a.Name+"<") || !strings.Contains(body, ">Other fork<") || !strings.Contains(body, `?fork=other"`) || !strings.Contains(body, `hx-target="closest .fork-model-sets"`) {
+		t.Errorf("filtered list:\n%s", body)
+	}
+}

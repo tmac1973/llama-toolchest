@@ -1426,6 +1426,7 @@ func (s *Server) handleModelsPage(w http.ResponseWriter, r *http.Request) {
 		ForksEnabled:      cfg.ForksEnabled,
 		RadianceOn:        s.radianceOn(),
 		StoreNotices:      s.storeNotices(false),
+		TabBar:            s.modelsTabBar(),
 	})
 }
 
@@ -1440,6 +1441,8 @@ type modelsPageData struct {
 	RadianceOn        bool
 	// StoreNotices say why generation.json or forks.json is not saved.
 	StoreNotices []string
+	// TabBar is the engine tabs, with model counts; each tab has a panel.
+	TabBar engineTabBar
 }
 
 // benchmarksPageData is what benchmarks.html renders.

@@ -15,8 +15,13 @@ global.document = {
 global.htmx = {
   ajax(method, url, opts) { ajaxCalls.push({ method, url, opts }); },
 };
+// The page sets its engine tabs up (engine-tabs.js, tested on its own).
+let tabsRoot = null;
+global.engineTabs = { init(root) { tabsRoot = root; } };
+elements['engine-tabs-root'] = { id: 'engine-tabs-root' };
 
 eval(fs.readFileSync('models.js', 'utf8'));
+assert.strictEqual(tabsRoot, elements['engine-tabs-root'], 'the page sets up its engine tabs');
 
 assert.strictEqual(typeof handlers.modelConfigStale, 'function', 'the page listens for a stale config panel');
 assert.strictEqual(typeof handlers.vramUpdated, 'function', 'the page listens for a VRAM update');

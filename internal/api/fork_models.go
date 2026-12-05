@@ -138,6 +138,10 @@ type forkModelsData struct {
 	Rows []forkModelRow
 	// FreeGB is the space a new download may use, or -1 when unknown.
 	FreeGB float64
+	// Filter is the ?fork= the list was asked with (fork IDs, comma
+	// separated; empty for all). Its buttons send it again, so their
+	// answer keeps the same forks.
+	Filter string
 }
 
 func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
@@ -209,6 +213,21 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := s.forkModelsView(store)
+	// ?fork=a,b keeps those forks' sets: the Models page shows each fork
+	// on its own tab.
+	if filter := r.URL.Query().Get("fork"); filter != "" {
+		keep := map[string]bool{}
+		for _, id := range strings.Split(filter, ",") {
+			keep[strings.TrimSpace(id)] = true
+		}
+		var rows []forkModelRow
+		for _, row := range data.Rows {
+			if keep[row.Fork.ID] {
+				rows = append(rows, row)
+			}
+		}
+		data.Rows, data.Filter = rows, filter
+	}
 	if !isHTMX(r) {
 		respondJSON(w, data)
 		return

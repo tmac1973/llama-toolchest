@@ -31,57 +31,97 @@
      hx-on::after-swap="var act=this.querySelectorAll('.dl-row-active').length;var prev=parseInt(this.dataset.act||'0');if(prev>act){htmx.trigger(document.body,'modelsChanged');}this.dataset.act=act;">
 </div>
 
-<div id="model-list" hx-get="/api/models" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
-    Loading...
-</div>
-
-<hr>
-<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 0.25rem 0.5rem 0;">
-    <h4 style="margin:0;">Embedding Models</h4>
-    <a href="/models/browse?open=embedding" role="button" class="outline"
-       style="margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem;"
-       title="Opens the Download Models tab with the list of embedding models.">
-        Get embedding models
-    </a>
-</div>
-<div id="embedding-list" hx-get="/api/models/embeddings" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
-</div>
-
-<hr>
-<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 0.25rem 0.5rem 0;">
-    <h4 style="margin:0;" title="Models that score how well each document answers a query, at /v1/rerank.">Reranking Models</h4>
-    <a href="/models/browse?open=rerank" role="button" class="outline"
-       style="margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem;"
-       title="Opens the Download Models tab with the list of reranking models.">
-        Get reranking models
-    </a>
-</div>
-<div id="rerank-list" hx-get="/api/models/rerankers" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
-</div>
-
-<div id="helper-list" hx-get="/api/models/helpers" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
-</div>
+{{- /* One tab per engine (engine_tabs.go, web/static/engine-tabs.js), as
+     on the Server page. The lists load once with the page; none polls. */}}
+<section class="engine-tabs" id="engine-tabs-root">
+    <div class="engine-tab-bar">
+        {{template "engine_tab_bar" .TabBar}}
+    </div>
+    {{- range .TabBar.Tabs}}
+    {{- if eq .Kind "llama"}}
+    <div role="tabpanel" id="panel-llama" aria-labelledby="llama" class="engine-panel" hidden>
+    <div class="models-panel-head">
+        <h4 title="GGUF models for llama-server.">Chat models</h4>
+        <a href="/models/browse" role="button" class="outline" title="Opens the Download Models tab.">Get models</a>
+    </div>
+        <div id="model-list" hx-get="/api/models" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
+            Loading...
+        </div>
+        <hr>
+    <div class="models-panel-head">
+        <h4>Embedding Models</h4>
+        <a href="/models/browse?open=embedding" role="button" class="outline" title="Opens the Download Models tab with the list of embedding models.">Get embedding models</a>
+    </div>
+        <div id="embedding-list" hx-get="/api/models/embeddings" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
+        </div>
+        <hr>
+    <div class="models-panel-head">
+        <h4 title="Models that score how well each document answers a query, at /v1/rerank.">Reranking Models</h4>
+        <a href="/models/browse?open=rerank" role="button" class="outline" title="Opens the Download Models tab with the list of reranking models.">Get reranking models</a>
+    </div>
+        <div id="rerank-list" hx-get="/api/models/rerankers" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
+        </div>
+        <div id="helper-list" hx-get="/api/models/helpers" hx-trigger="load, modelsChanged from:body" hx-swap="innerHTML">
+        </div>
+    </div>
+    {{- else if eq .Kind "generation"}}
+    <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
+    <div class="models-panel-head">
+        <h4 title="Model sets for the image and video (stable-diffusion.cpp) and music (acestep.cpp) backends. A set is the files that a backend loads together.">Generation models</h4>
+        <a href="/models/browse?open=generation" role="button" class="outline" title="Opens the Download Models tab with the catalog of generation model sets.">Get generation models</a>
+    </div>
+        <div id="gen-model-sets" hx-get="/api/gen/models" hx-trigger="load, genInstancesChanged from:body" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
+    {{- else if eq .Kind "radiance"}}
+    <div role="tabpanel" id="panel-radiance" aria-labelledby="radiance" class="engine-panel" hidden>
+    <div class="models-panel-head">
+        <h4 title="Models for the Radiance instances on the Server page: .rad files and checkpoint folders in the rad folder of the models folder.">Radiance models</h4>
+        <a href="/models/browse?open=radiance" role="button" class="outline" title="Opens the Download Models tab with the Radiance starters and a box for any repo.">Get Radiance models</a>
+    </div>
+        <div id="radiance-models" hx-get="/api/radiance/models" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
+    {{- else if eq .Kind "fork"}}
+    <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
+        <div class="models-panel-head">
+            <h4 title="Models for the {{.Label}} fork. Each runs only on this fork, as a fork instance on the Server page.">{{.Label}} model sets</h4>
+        </div>
+        <div class="fork-model-sets" hx-get="/api/forks/models?fork={{.ForkID}}" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
+    {{- else if eq .Kind "endpoints"}}
+    <div role="tabpanel" id="panel-endpoints" aria-labelledby="endpoints" class="engine-panel" hidden>
+        <div id="endpoints-status" hx-get="/api/endpoints/status" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
+    {{- end}}
+    {{- end}}
+    {{- with .TabBar.MoreForks}}
+    <div role="tabpanel" id="panel-more-forks" aria-labelledby="more-forks" class="engine-panel" hidden>
+        <div class="models-panel-head">
+            <h4 title="Curated llama.cpp forks with no model set and no instance yet.">More forks</h4>
+        </div>
+        <p><small>Download a model set of one of these forks. The fork then gets its own tab here and on the Server page, where you add its instances.</small></p>
+        <div class="fork-model-sets" hx-get="/api/forks/models?fork={{$.TabBar.MoreForkIDs}}" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
+    {{- end}}
+</section>
 
 {{if .GenerationEnabled}}
-<hr>
-<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 0.25rem 0.5rem 0;">
-    <h4 style="margin:0;" title="Model sets for the image and video (stable-diffusion.cpp) and music (acestep.cpp) backends. A set is the files that a backend loads together.">Generation models</h4>
-    <a href="/models/browse?open=generation" role="button" class="outline"
-       style="margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem;"
-       title="Opens the Download Models tab with the catalog of generation model sets.">
-        Get generation models
-    </a>
-</div>
-<div id="gen-model-sets" hx-get="/api/gen/models" hx-trigger="load, genInstancesChanged from:body" hx-swap="innerHTML">
-    Loading...
-</div>
 <dialog id="gen-new-instance-dialog" style="max-width:760px;width:95vw;">
     <article>
         <header>
             <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
             New instance of <span id="gen-new-instance-name"></span>
         </header>
-        <p><small>The instance appears on the Server page, under Generation backends, where you measure, start and stop it.</small></p>
+        <p><small>The instance appears on the Server page, on the Generation tab, where you measure, start and stop it.</small></p>
         <div id="gen-new-instance-form"></div>
     </article>
 </dialog>
@@ -95,31 +135,6 @@
         <div id="gen-set-details-body"></div>
     </article>
 </dialog>
-{{end}}
-
-{{if .ForksEnabled}}
-<hr>
-<div style="padding: 0 0.25rem 0.5rem 0;">
-    <h4 style="margin:0;" title="Models for the curated llama.cpp forks. Each one runs only on its fork, as a fork instance on the Server page.">Fork model sets</h4>
-</div>
-<div id="fork-model-sets" hx-get="/api/forks/models" hx-trigger="load" hx-swap="innerHTML">
-    Loading...
-</div>
-{{end}}
-
-{{if .RadianceOn}}
-<hr>
-<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 0.25rem 0.5rem 0;">
-    <h4 style="margin:0;" title="Models for the Radiance instances on the Server page: .rad files and checkpoint folders in the rad folder of the models folder.">Radiance models</h4>
-    <a href="/models/browse?open=radiance" role="button" class="outline"
-       style="margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem;"
-       title="Opens the Download Models tab with the Radiance starters and a box for any repo.">
-        Get Radiance models
-    </a>
-</div>
-<div id="radiance-models" hx-get="/api/radiance/models" hx-trigger="load" hx-swap="innerHTML">
-    Loading...
-</div>
 {{end}}
 
 <template id="restart-icon-template">{{template "restart_icon"}}</template>
@@ -206,6 +221,10 @@
     </article>
 </dialog>
 <script src="/static/model-upload.js"></script>
+<script>
+// The engine tabs (engine-tabs.js): the hash names the open tab.
+engineTabs.init(document.getElementById('engine-tabs-root'));
+</script>
 <script>
 (function() {
     // --- VRAM estimate update from config save ---

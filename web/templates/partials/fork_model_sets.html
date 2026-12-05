@@ -6,7 +6,7 @@
 {{- $downloading := false}}
 {{- range .Rows}}{{if .Downloading}}{{$downloading = true}}{{end}}{{end}}
 {{- if $downloading}}
-<div hidden hx-get="/api/forks/models" hx-trigger="every 3s" hx-target="#fork-model-sets" hx-swap="innerHTML"></div>
+<div hidden hx-get="/api/forks/models?fork={{.Filter}}" hx-trigger="every 3s" hx-target="closest .fork-model-sets" hx-swap="innerHTML"></div>
 {{- end}}
 <table role="grid">
     <thead>
@@ -35,8 +35,8 @@
                 {{- if and (not .Complete) (not .Downloading)}}
                 <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Download all files of this model set. Downloads continue after a restart."
-                        hx-post="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}/download"
-                        hx-target="#fork-model-sets" hx-swap="innerHTML"
+                        hx-post="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}/download?fork={{$.Filter}}"
+                        hx-target="closest .fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Download not started">{{if .Started}}Resume{{else}}Download{{end}}</button>
                 {{- end}}
                 {{- if or .Complete .Started .Downloading}}
@@ -47,9 +47,9 @@
                 {{- else}}
                 <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Delete the downloaded files of this model set."
-                        hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}"
+                        hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}?fork={{$.Filter}}"
                         hx-confirm="Delete {{.Set.Name}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?"
-                        hx-target="#fork-model-sets" hx-swap="innerHTML"
+                        hx-target="closest .fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Not deleted">Delete</button>
                 {{- end}}
                 {{- end}}
