@@ -680,6 +680,7 @@ func (s *Server) runVUpscaleJob(ctx context.Context, id string, inst generation.
 		URL: "/v1/videos/upscale/jobs/" + id + "/video", MimeType: vupscaleMime(script.OutputFormat), Format: script.OutputFormat,
 		Frames: res.Frames, Width: res.Width, Height: res.Height, Bytes: st.Size(),
 	}, path)
+	s.recordGenTiming(inst, genUnitUpscale, 1, now)
 }
 
 // cancelVUpscaleJob asks a job to stop: a queued one leaves the queue at

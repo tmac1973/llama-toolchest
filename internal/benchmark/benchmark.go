@@ -473,6 +473,13 @@ type TimingSample struct {
 	// the prompt cache, which PromptTokens leaves out. Nil when the
 	// response did not say (an engine without it).
 	CacheTokens *int `json:"cache_n,omitempty"`
+	// A generation job (image, video, song, upscale) is a job sample:
+	// OutputUnit names what it made ("image", "video", "song",
+	// "upscale"), Outputs how many, and JobSeconds how long making them
+	// took. Its token fields stay zero.
+	JobSeconds float64 `json:"job_s,omitempty"`
+	Outputs    int     `json:"outputs,omitempty"`
+	OutputUnit string  `json:"unit,omitempty"`
 }
 
 // PresetSourceInternal drives the in-process API benchmark loop in
@@ -1449,6 +1456,11 @@ func (s *Store) TimingSummary() []TimingModelSummary {
 			}
 		}
 
+		if jobs := jobSummary(samples); jobs.JobCount > 0 {
+			jobs.Engine, jobs.ModelID = k.Engine, k.ModelID
+			out = append(out, jobs)
+			continue
+		}
 		m := TimingModelSummary{
 			Engine:             k.Engine,
 			ModelID:            k.ModelID,
@@ -1481,6 +1493,29 @@ func (s *Store) TimingSummary() []TimingModelSummary {
 		return out[i].Engine < out[j].Engine
 	})
 	return out
+}
+
+// jobSummary sums a row of generation job samples: the job count, the
+// unit of the newest, and the seconds per output over all of them. A row
+// without job samples gives a zero JobCount.
+func jobSummary(samples []TimingSample) TimingModelSummary {
+	var m TimingModelSummary
+	var secs float64
+	outputs := 0
+	for _, t := range samples {
+		if t.OutputUnit == "" {
+			continue
+		}
+		m.JobCount++
+		m.OutputUnit = t.OutputUnit
+		secs += t.JobSeconds
+		outputs += t.Outputs
+	}
+	m.Count = m.JobCount
+	if outputs > 0 {
+		m.SecondsPerOutput = secs / float64(outputs)
+	}
+	return m
 }
 
 func bucketFor(promptTokens int) int {
@@ -1575,6 +1610,12 @@ type TimingModelSummary struct {
 	CacheShare   float64 `json:"cache_share"`
 	CacheHits    int     `json:"cache_hits"`
 	CacheCounted int     `json:"cache_counted"`
+	// A row of generation jobs has these instead of token rates: the
+	// number of successful jobs, what they made, and the seconds each
+	// output took on average (total job time / total outputs).
+	JobCount         int     `json:"job_count,omitempty"`
+	OutputUnit       string  `json:"output_unit,omitempty"`
+	SecondsPerOutput float64 `json:"seconds_per_output,omitempty"`
 }
 
 // CachePercent is CacheShare as a percentage, for display.

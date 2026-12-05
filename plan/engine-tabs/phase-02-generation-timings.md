@@ -33,7 +33,7 @@ Successful generation jobs (image, video, video continuation, music, image upsca
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 

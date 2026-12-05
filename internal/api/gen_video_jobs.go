@@ -546,6 +546,7 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 		s.recordLastVideo(inst, res.video.Frames, res.video.Width, res.video.Height, continueInputs(req), now)
 		s.genVideoJobs.update(id, func(j *videoJob) { j.clip, j.latent, j.segment = res.clip, res.latent, res.segment })
 		finish(jobSucceeded, "", res.video, res.joined)
+		s.recordGenTiming(inst, genUnitVideo, 1, now)
 		return
 	}
 	base := inst.BaseURL()
@@ -588,6 +589,7 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 		URL: "/v1/videos/jobs/" + id + "/video", MimeType: res.MimeType, Format: format,
 		Frames: res.Frames, FPS: res.FPS, Width: width, Height: height, Bytes: int64(len(res.Data)),
 	}, path)
+	s.recordGenTiming(inst, genUnitVideo, 1, now)
 }
 
 // recordLastVideo notes a finished video and how long it took on its

@@ -27,7 +27,7 @@ Check the whole feature on real machines with several engines: asmodean (Radianc
 
 ## Build gate
 
-- `make test`, `make js-test`, `make docs` on the tested commit.
+- `go test ./...`, `make js-test`, `make docs` on the tested commit.
 
 ## Test plan
 

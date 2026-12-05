@@ -52,7 +52,7 @@ One Go function decides which engines the pages show, in which order, with what 
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 

@@ -33,7 +33,7 @@ Generation, fork and Radiance instance rows become short. Each row keeps one pri
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 

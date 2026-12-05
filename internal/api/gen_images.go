@@ -284,8 +284,61 @@ func (s *Server) serveGenSyncWith(w http.ResponseWriter, r *http.Request, kind g
 		openAIError(w, http.StatusServiceUnavailable, "server_error", "backend_unavailable", err.Error())
 		return
 	}
-	serve(w, r, inst, body)
+	started := time.Now()
+	sw := &statusWriter{ResponseWriter: w}
+	serve(sw, r, inst, body)
+	if sw.status() == http.StatusOK {
+		unit, outputs := syncGenOutputs(kind, r.Header.Get("Content-Type"), body)
+		s.recordGenTiming(inst, unit, outputs, started)
+	}
 }
+
+// syncGenOutputs says what a successful synchronous generation request
+// made: n images (1 when the request does not say) for sd-server, one
+// upscaled image for an upscale.
+func syncGenOutputs(kind generation.BackendKind, contentType string, body []byte) (string, int) {
+	if kind == generation.KindUpscale {
+		return genUnitUpscale, 1
+	}
+	n := 1
+	if req, err := imageJobRequestOf(contentType, body); err == nil && req.N > 0 {
+		n = req.N
+	}
+	return genUnitImage, n
+}
+
+// statusWriter remembers the status a handler sent, so the caller can
+// tell success from an error answer. It passes Flush on.
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.code == 0 {
+		w.code = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(p []byte) (int, error) {
+	if w.code == 0 {
+		w.code = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// status is the status sent, 0 when nothing was.
+func (w *statusWriter) status() int { return w.code }
 
 // forwardToInstance sends a request to an instance at path and copies the
 // answer back. The upstream request is not tied to the client: if the client

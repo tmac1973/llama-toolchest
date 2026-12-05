@@ -235,6 +235,9 @@ func (s *Server) runImageJob(ctx context.Context, id string, inst generation.Ins
 		refs = append(refs, imageJobImage{URL: fmt.Sprintf("/v1/images/jobs/%s/image/%d", id, n)})
 	}
 	finish(jobSucceeded, "", refs, paths)
+	if v, _ := s.genImageJobs.view(id); v.Status == jobSucceeded {
+		s.recordGenTiming(inst, genUnitImage, len(refs), now)
+	}
 }
 
 // generateImages sends a generation or edit request to sd-server at path

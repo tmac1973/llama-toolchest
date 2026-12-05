@@ -56,7 +56,7 @@ An install with only llama.cpp on shows the same layout with a single llama.cpp 
 - `/server#radiance` opens the Radiance tab directly; a reload keeps the tab; `/models#generation` opens the Generation tab.
 - An install with only llama.cpp on shows one tab and works as today.
 - Only the open tab's lists poll and only its log stream is open (checked in the browser's network panel).
-- `make test`, `make js-test`, `go vet` and the docs build pass.
+- `go test ./...`, `make js-test`, `go vet` and the docs build pass.
 - Field test on asmodean (Radiance, generation instances) passes.
 
 ## Decisions

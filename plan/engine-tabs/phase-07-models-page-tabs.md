@@ -36,7 +36,7 @@ The Models page gets the same tab bar as the Server page. The toolbar (Scan for 
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 
