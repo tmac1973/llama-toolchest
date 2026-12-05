@@ -913,6 +913,7 @@ func (s *Server) parseTemplates() map[string]*template.Template {
 		"server.html",
 		"settings.html",
 		"help.html",
+		"home.html",
 		"visualize.html",
 	}
 	for _, pf := range pageFiles {
@@ -938,8 +939,9 @@ func (s *Server) buildRouter() chi.Router {
 	r.Handle("/static/*", http.StripPrefix("/static/",
 		http.FileServer(http.FS(staticFS))))
 
-	// Page routes (server-rendered HTML)
-	r.Get("/", s.handleIndex) // redirects to /server
+	// Page routes (server-rendered HTML). / is the phone launcher;
+	// a wide window leaves it for /server.
+	r.Get("/", s.handleIndex)
 	r.Get("/builds", s.handleBuildsPage)
 	r.Get("/models", s.handleModelsPage)
 	r.Get("/models/browse", s.handleModelsBrowsePage)
@@ -1273,8 +1275,12 @@ type pageData struct {
 }
 
 // Page handlers — render full HTML pages
+
+// handleIndex renders the phone launcher: status, then one large button
+// per section. layout.html sends a wide window on to /server, so the
+// sidebar there is unchanged.
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/server", http.StatusFound)
+	s.render(w, "home.html", pageData{Title: "Home", Nav: "home"})
 }
 
 func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {

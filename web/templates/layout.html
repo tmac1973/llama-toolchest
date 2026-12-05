@@ -3,7 +3,12 @@
 <html lang="en" data-theme="dark" id="html-root">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    {{if eq .Nav "home"}}
+    <script>
+    if (window.matchMedia("(min-width: 961px)").matches) location.replace("/server");
+    </script>
+    {{end}}
     <title>Llama Toolchest{{if .Title}} — {{.Title}}{{end}}</title>
     <link rel="stylesheet" href="/static/pico.min.css">
     <script src="/static/htmx.min.js"></script>
@@ -125,7 +130,18 @@
             background: var(--accent-soft, var(--pico-primary-background));
             color: var(--pico-primary-hover);
         }
-        #monitor-bar { flex-shrink: 0; }
+        #monitor-bar {
+            flex-shrink: 0;
+            font-size: 0.75rem;
+            opacity: 0.8;
+            border-top: 1px solid var(--pico-muted-border-color);
+            padding-top: 0.75rem;
+        }
+        /* Beats Pico's nav a { display } rule, which would otherwise
+           show this link in the desktop sidebar. */
+        nav.sidebar a.phone-back { display: none; }
+        .nav-hint { display: none; }
+        .phone-status-label { display: none; }
         /* "New version available": filled in by /api/release-check, empty
            when this build is the newest release. */
         nav.sidebar a.update-badge {
@@ -916,11 +932,185 @@
         [data-custom-theme="graphite"] [role="switch"]:not(:checked) {
             --pico-switch-color: var(--pico-muted-color);
         }
+
+        /* Phone shell. At 960px and under the sidebar is a launcher:
+           GPU and memory status on top, then one large button per
+           section. A section opens full screen under that status, with
+           Sections to come back. Wider windows keep the sidebar, and
+           the home screen sends them to Server. 960 covers a phone
+           in landscape; a tablet on its side still gets the sidebar. */
+        @media (max-width: 960px) {
+            body {
+                flex-direction: column;
+                min-height: 100dvh;
+            }
+            body:not([data-nav="home"]) {
+                height: 100dvh;
+                overflow: hidden;
+            }
+            nav.sidebar {
+                width: auto;
+                min-width: 0;
+                padding: 0;
+                gap: 0;
+                border-right: none;
+                background: transparent;
+                justify-content: flex-start;
+            }
+            body[data-nav="home"] nav.sidebar { flex: 1 0 auto; }
+            body:not([data-nav="home"]) nav.sidebar {
+                flex: 0 0 auto;
+                position: sticky;
+                top: 0;
+                z-index: 30;
+                background: var(--pico-background-color);
+            }
+            .status-block {
+                order: -1;
+                margin: max(10px, env(safe-area-inset-top)) 12px 0;
+                padding: 12px 14px 14px;
+                background: var(--pico-card-background-color);
+                border: 1px solid var(--pico-muted-border-color);
+                border-radius: 16px;
+            }
+            .phone-status-label {
+                display: block;
+                margin: 0 0 8px;
+                font-size: 0.75rem;
+                font-weight: 600;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                color: var(--pico-muted-color);
+            }
+            #monitor-bar {
+                font-size: 0.95rem;
+                opacity: 1;
+                border-top: none;
+                padding-top: 0;
+            }
+            /* Two meters per row, so the status stays a header and the
+               section buttons start on the first screen. The inline
+               flex on the monitor partial would otherwise win. */
+            #monitor-bar > div {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr;
+                column-gap: 14px;
+                row-gap: 8px;
+            }
+            #monitor-bar .gpu-map {
+                grid-column: 1 / -1;
+                margin-bottom: 0;
+                padding-bottom: 0.4rem;
+            }
+            #monitor-bar progress { height: 10px !important; }
+            .side-map-bar { height: 12px; border-radius: 6px; }
+            .monitor-extra { display: none; }
+
+            body[data-nav="home"] .sidebar-top { padding: 12px 0 0; }
+            body[data-nav="home"] .brand {
+                margin-bottom: 8px;
+                padding: 0 16px;
+            }
+            body[data-nav="home"] main.container { display: none; }
+            body:not([data-nav="home"]) .brand,
+            body:not([data-nav="home"]) ul.section-nav { display: none; }
+            body:not([data-nav="home"]) nav.sidebar a.phone-back {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                margin: 8px 12px 10px;
+                padding: 12px 14px;
+                min-height: 56px;
+                border-radius: 14px;
+                text-decoration: none;
+                font-weight: 600;
+                background: var(--pico-card-background-color);
+                border: 1px solid var(--pico-muted-border-color);
+                color: var(--pico-color);
+            }
+            .phone-back-mark { font-size: 1.4rem; line-height: 1; }
+            .phone-back-label { font-size: 1.05rem; }
+            .phone-title {
+                margin-left: auto;
+                font-size: 1.05rem;
+                color: var(--pico-h3-color);
+            }
+
+            ul.section-nav {
+                gap: 10px;
+                padding: 4px 12px calc(20px + env(safe-area-inset-bottom));
+            }
+            ul.section-nav a {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                justify-content: center;
+                gap: 2px;
+                min-height: 76px;
+                padding: 16px 18px;
+                border-radius: 16px;
+                font-size: 1.35rem;
+                font-weight: 650;
+                background: var(--pico-card-background-color);
+                border: 1px solid var(--pico-muted-border-color);
+            }
+            ul.section-nav a:active {
+                background: var(--accent-soft, var(--pico-primary-background));
+            }
+            .nav-hint {
+                display: block;
+                font-size: 0.9rem;
+                font-weight: 450;
+                color: var(--pico-muted-color);
+            }
+
+            body:not([data-nav="home"]) main.container {
+                max-height: none;
+                flex: 1;
+                min-height: 0;
+                padding: 12px 14px calc(24px + env(safe-area-inset-bottom));
+            }
+            body:not([data-nav="home"]) .server-page {
+                height: auto;
+                min-height: 0;
+                overflow: visible;
+            }
+            .server-card .grid,
+            main .grid { grid-template-columns: 1fr; }
+            .model-card-header { display: none; }
+            .model-card-row {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 0.35rem;
+            }
+            .model-card-quant,
+            .model-card-vram,
+            .model-card-size { white-space: normal; }
+            .model-card-actions {
+                justify-self: stretch;
+                margin-top: 0.2rem;
+            }
+            .model-card-buttons {
+                width: 100%;
+                grid-template-columns: 1fr 1fr;
+            }
+            .model-card-buttons button {
+                min-height: 44px;
+                white-space: normal;
+            }
+            main button:not(.action-icon):not(.restart-btn),
+            main [role="button"] { min-height: 44px; }
+            main button.action-icon { min-width: 44px; min-height: 44px; }
+        }
     </style>
 </head>
-<body>
+<body data-nav="{{.Nav}}">
     <nav class="sidebar">
         <div class="sidebar-top">
+            <a class="phone-back" href="/">
+                <span class="phone-back-mark" aria-hidden="true">←</span>
+                <span class="phone-back-label">Sections</span>
+                <span class="phone-title">{{.Title}}</span>
+            </a>
             <div class="brand">
                 <hgroup>
                     <h3>Llama Toolchest</h3>
@@ -931,22 +1121,24 @@
                          hx-swap="innerHTML"></div>
                 </hgroup>
             </div>
-            <ul>
-                <li><a href="/server"{{if eq .Nav "server"}} aria-current="page"{{end}}>Server</a></li>
-                <li><a href="/builds"{{if eq .Nav "builds"}} aria-current="page"{{end}}>Builds</a></li>
-                <li><a href="/models"{{if eq .Nav "models"}} aria-current="page"{{end}}>Models</a></li>
-                <li><a href="/models/browse"{{if eq .Nav "browse"}} aria-current="page"{{end}}>Download Models</a></li>
-                <li><a href="/benchmarks"{{if eq .Nav "benchmarks"}} aria-current="page"{{end}}>Benchmarks</a></li>
-                <li><a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a></li>
-                <li><a href="/help"{{if eq .Nav "help"}} aria-current="page"{{end}}>Help</a></li>
-                <li><a href="{{docsURL ""}}" target="_blank" rel="noopener">Docs</a></li>
+            <ul class="section-nav">
+                <li><a href="/server"{{if eq .Nav "server"}} aria-current="page"{{end}}><span class="nav-label">Server</span><span class="nav-hint">Models, logs, and chat</span></a></li>
+                <li><a href="/models"{{if eq .Nav "models"}} aria-current="page"{{end}}><span class="nav-label">Models</span><span class="nav-hint">Load and configure</span></a></li>
+                <li><a href="/models/browse"{{if eq .Nav "browse"}} aria-current="page"{{end}}><span class="nav-label">Download Models</span><span class="nav-hint">Get a model</span></a></li>
+                <li><a href="/builds"{{if eq .Nav "builds"}} aria-current="page"{{end}}><span class="nav-label">Builds</span><span class="nav-hint">Compile llama.cpp and backends</span></a></li>
+                <li><a href="/benchmarks"{{if eq .Nav "benchmarks"}} aria-current="page"{{end}}><span class="nav-label">Benchmarks</span><span class="nav-hint">Speed tests</span></a></li>
+                <li><a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}><span class="nav-label">Settings</span><span class="nav-hint">Port, theme, and tokens</span></a></li>
+                <li><a href="/help"{{if eq .Nav "help"}} aria-current="page"{{end}}><span class="nav-label">Help</span><span class="nav-hint">How this works</span></a></li>
+                <li><a href="{{docsURL ""}}" target="_blank" rel="noopener"><span class="nav-label">Docs</span><span class="nav-hint">Opens the manual</span></a></li>
             </ul>
         </div>
-        <div id="monitor-bar"
-             hx-get="/api/monitor"
-             hx-trigger="load, every 3s"
-             hx-swap="innerHTML"
-             style="font-size:0.75rem;opacity:0.8;border-top:1px solid var(--pico-muted-border-color);padding-top:0.75rem;">
+        <div class="status-block">
+            <p class="phone-status-label">Status</p>
+            <div id="monitor-bar"
+                 hx-get="/api/monitor"
+                 hx-trigger="load, every 3s"
+                 hx-swap="innerHTML">
+            </div>
         </div>
     </nav>
     <main class="container">
