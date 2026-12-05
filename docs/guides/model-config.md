@@ -6,6 +6,8 @@
 
 One GPU, or layers split across a range or all of them.
 
+When the settings plan more memory on a GPU than it has left after the [GPU memory margin](../gpu/memory-margin.md), the panel shows a warning under the GPU fields. The model still loads, but it may run out of memory on its first request. See [If a load fails out of memory](../gpu/memory-margin.md#oom).
+
 ### Tensor Parallelism { #tensor-parallelism }
 
 Experimental: splits each tensor over N GPUs. Needs a fast link between GPUs (and NCCL at build time on CUDA), flash attention on, and an `f16` KV cache. N must divide the attention head count of the model.

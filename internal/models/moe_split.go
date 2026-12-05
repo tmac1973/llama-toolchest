@@ -1,6 +1,8 @@
 package models
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -415,6 +417,34 @@ func BalancedSplit(m *Model, cfg *ModelConfig, gpuMiB []int) []CardSplit {
 	for i, g := range activeGPUs(split, len(gpuMiB)) {
 		n, _ := strconv.Atoi(parts[g])
 		out = append(out, CardSplit{GPU: g, Layers: n, LoadGiB: loads[i], BudgetGiB: budgets[i]})
+	}
+	return out
+}
+
+// CardOver is one GPU that a config plans more memory on than the card
+// has for models: NeedMiB planned, BudgetMiB allowed (the card less other
+// programs, generation reservations and the GPU memory margin).
+type CardOver struct {
+	GPU, NeedMiB, BudgetMiB int
+}
+
+// OverBudgetCards lists, by GPU index, the cards where m under cfg plans
+// more than room lets models use, counted against the room the load
+// checks use (CardRoom.For). Such a config can load and then run out of
+// memory on its first request: llama.cpp sizes some buffers again then,
+// and on ROCm the last few hundred MiB a card reports free cannot be
+// allocated (#866).
+func OverBudgetCards(m *Model, cfg *ModelConfig, room CardRoom) []CardOver {
+	if m == nil || cfg == nil {
+		return nil
+	}
+	budget := room.For(m, cfg)
+	loads := CardLoadsMiB(m, cfg, budget)
+	var out []CardOver
+	for _, g := range slices.Sorted(maps.Keys(loads)) {
+		if g < len(budget) && loads[g] > budget[g] {
+			out = append(out, CardOver{GPU: g, NeedMiB: loads[g], BudgetMiB: budget[g]})
+		}
 	}
 	return out
 }

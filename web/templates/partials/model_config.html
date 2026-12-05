@@ -204,6 +204,10 @@
         {{range $i, $c := .EffectiveSplit}}{{if $i}} · {{end}}GPU {{$c.GPU}}: {{$c.Layers}} layers, {{printf "%.1f" $c.LoadGiB}} of {{printf "%.1f" $c.BudgetGiB}} GiB{{end}}
     </small>
     {{end}}
+    {{if .VRAMOverWarning}}
+    <p role="alert" style="margin:0 0 0.75rem;"
+       title="The estimate plus the GPU memory margin in Settings is more than the card has. Toolchest still loads the model, and llama.cpp decides whether it fits."><mark>&#9888; {{.VRAMOverWarning}}</mark></p>
+    {{end}}
     {{if .CPURAMLabel}}
     <small title="{{if $.SharedMemory}}Model weights the CPU runs with these settings, from GPU Layers and CPU Expert Layers. They use the same memory as the GPU, but the VRAM estimate does not include them.{{else}}Model weights that these settings keep in system memory, from GPU Layers and CPU Expert Layers. The VRAM estimate does not include them.{{end}}"
            style="display:block;margin-bottom:0.75rem;cursor:help;">{{.CPURAMLabel}}</small>

@@ -555,3 +555,30 @@ func TestCardLoadsOnTwoR9700s(t *testing.T) {
 		}
 	}
 }
+
+// A config is over budget on a card when its plan there is more than the
+// room the load checks count against, and on that card only (#866).
+func TestOverBudgetCards(t *testing.T) {
+	m := flashNext()
+	cfg := &ModelConfig{GPUAssign: "0", TensorSplit: "1,0", SplitMode: "layer", GPULayers: 999, CPUMoE: 32,
+		ContextSize: 131072, KVCacheQuant: "q8_0", FlashAttention: true}
+	room := CardRoom{Shared: []int{40000, 40000}}
+	need := CardLoadsMiB(m, cfg, room.Shared)[0]
+	if need == 0 {
+		t.Fatal("no plan on GPU 0")
+	}
+	if got := OverBudgetCards(m, cfg, room); len(got) != 0 {
+		t.Errorf("room for %d MiB, plan %d: want no card over, got %+v", room.Shared[0], need, got)
+	}
+	room.Shared[0] = need - 1
+	got := OverBudgetCards(m, cfg, room)
+	if len(got) != 1 || got[0] != (CardOver{GPU: 0, NeedMiB: need, BudgetMiB: need - 1}) {
+		t.Errorf("want GPU 0 over by 1 MiB, got %+v", got)
+	}
+	// Room freed by stopping generation backends counts: the plan fits
+	// the whole card.
+	room.Whole = []int{need, 40000}
+	if got := OverBudgetCards(m, cfg, room); len(got) != 0 {
+		t.Errorf("fits the whole card, but got %+v", got)
+	}
+}
