@@ -150,7 +150,7 @@ Both Docker and Podman (including rootless) are supported.
 
 ### First run
 
-Open `http://localhost:3000`. On a phone that page is a home screen of large section buttons; a wide window opens Server. [Getting started](https://tmac1973.github.io/llama-toolchest/getting-started/#first-steps) in the docs walks you from the first llama.cpp build to the first API request: build, download a model, enable it, Autoconfigure, start the server, and send a request to `http://localhost:3000/v1`.
+Open `http://localhost:3000`. On a phone, or in a narrow window, that page is a home screen of large section buttons; a wide window opens Server. [Getting started](https://tmac1973.github.io/llama-toolchest/getting-started/#first-steps) in the docs walks you from the first llama.cpp build to the first API request: build, download a model, enable it, Autoconfigure, start the server, and send a request to `http://localhost:3000/v1`.
 
 ## Configuration
 

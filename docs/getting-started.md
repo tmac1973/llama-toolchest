@@ -29,9 +29,7 @@ The [README](https://github.com/tmac1973/llama-toolchest#installation) lists the
 
 ## First steps { #first-steps }
 
-Open `http://localhost:3000`. On a phone, or any window narrower than 960 pixels, that address is a home screen. GPU, VRAM, CPU and RAM sit at the top, and each section is a large button that opens full screen. **Sections** returns to the home screen. A wider window opens Server and keeps the sidebar.
-
-Then:
+Open `http://localhost:3000`, then:
 
 1. **Build llama.cpp.** On Builds (`/builds`), pick the profile for your hardware (CUDA, ROCm, Vulkan, CPU) and start a build.
 2. **Download a model.** On Download Models (`/models/browse`), *Recommended LLMs* lists models that fit this machine, or *Search GGUFs* finds a GGUF repo where you pick a quant (`Q4_K_M` is a good default).
@@ -40,3 +38,11 @@ Then:
 5. **Start the server.** On Server (`/server`), press *Start*.
 6. **Autotune it (optional).** Press *Autotune* on the model to measure faster speed settings. Then press *Use these settings* on the result you want. It takes a while, and the server cannot answer other requests while it runs.
 7. **Send a request** to the OpenAI-compatible address in the *API Endpoint* card, with the model's public name in the `model` field.
+
+## On a phone { #phone }
+
+The web UI works on a phone. On a touch screen 960 pixels wide or less (a phone held either way), or on any window 768 pixels wide or less, `http://<host>:3000` opens a home screen instead of the sidebar. GPU, VRAM, CPU and RAM sit at the top, with a large button for each section below.
+
+A section page uses the whole screen. The status is still at the top, but it scrolls away as you move down the page. Once it has gone, the bar pinned at the top shows a one-line summary, such as `VRAM 10.1/32.0GiB · CPU 6% · RAM 20.4/60.2GiB`, with VRAM added up over all GPUs. Tap the summary to jump back to the full status, or tap **Sections** to go back to the home screen.
+
+A wider window, such as a desktop browser filling half of a 1920 or 1600 pixel screen, keeps the sidebar and opens Server.
