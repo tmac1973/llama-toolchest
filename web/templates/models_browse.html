@@ -1,9 +1,11 @@
 {{define "content"}}
 <style>
-    .dl-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-    .dl-buttons button { width: auto; margin: 0; }
-    .dl-buttons button[aria-expanded="true"] { box-shadow: inset 0 -3px 0 var(--pico-primary); }
-    #recommend-feed:not(:empty), #embedding-presets:not(:empty), #rerank-presets:not(:empty), #speech-presets:not(:empty), #gen-catalog:not(:empty), #radiance-catalog:not(:empty) { margin-bottom: 1.25rem; }
+    /* The kinds of model to get are tabs (engine tab styles in layout.html);
+       no tab is open until one is chosen, and Hide closes the open one. */
+    .dl-tabs { margin-bottom: 1.25rem; }
+    .dl-tabs .engine-tablist [role="tab"] { font-size: 0.8rem; padding: 0.35rem 0.6rem; }
+    .dl-tabs [role="tabpanel"] { padding: 0; }
+    .dl-tabs [role="tabpanel"] > * { margin: 0; border-radius: 0 0 var(--pico-border-radius) var(--pico-border-radius); }
     .rec-feed, .dl-card { padding: 1rem; margin: 0; }
     .rec-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; padding: 0 0 0.75rem; margin-bottom: 0.75rem; }
     .rec-actions { display: flex; gap: 0.4rem; }
@@ -31,58 +33,63 @@
      hx-on::before-swap="if(event.detail.xhr.responseText===this.innerHTML){event.detail.shouldSwap=false;}">
 </div>
 
-{{/* Each button opens its card below and closes it again. The Models
-     tab links here with ?open=embedding, ?open=rerank, ?open=speech, ?open=generation or ?open=radiance, which opens
-     that card when the page loads. */}}
-<div class="dl-buttons">
-    <button type="button" class="secondary" id="dl-btn-recommended" aria-expanded="false"
-            onclick="toggleDownloadCard('recommended')"
+{{/* One tab per kind of model. A tab loads its card the first time it
+     opens and keeps it, so switching back is quick; Hide in a card closes
+     it. The open tab is in the address (?open=), so a reload keeps it, and
+     the Models page links here with ?open=embedding, rerank, speech,
+     generation or radiance. */}}
+<section class="dl-tabs" id="dl-tabs">
+<div class="engine-tab-bar">
+<div role="tablist" aria-label="Kinds of model" class="engine-tablist">
+    <button type="button" role="tab" id="dl-btn-recommended" aria-controls="recommend-feed" aria-selected="false" tabindex="0"
             data-error-label="Recommendations not loaded"
             title="LLMs from Hugging Face that should run on this machine, with the quant and context of each. The first search can take a minute.">
         Find recommended LLMs
     </button>
-    <button type="button" class="secondary" id="dl-btn-embedding" aria-expanded="false"
-            onclick="toggleDownloadCard('embedding')"
+    <button type="button" role="tab" id="dl-btn-embedding" aria-controls="embedding-presets" aria-selected="false" tabindex="-1"
             data-error-label="Embedding models not loaded"
             title="Embedding models that work well with llama-server, for search and retrieval.">
         Get embedding models
     </button>
-    <button type="button" class="secondary" id="dl-btn-rerank" aria-expanded="false"
-            onclick="toggleDownloadCard('rerank')"
+    <button type="button" role="tab" id="dl-btn-rerank" aria-controls="rerank-presets" aria-selected="false" tabindex="-1"
             data-error-label="Reranking models not loaded"
             title="Reranking models checked with llama-server, for the reranking step of a RAG pipeline.">
         Get reranking models
     </button>
-    <button type="button" class="secondary" id="dl-btn-speech" aria-expanded="false"
-            onclick="toggleDownloadCard('speech')"
+    <button type="button" role="tab" id="dl-btn-speech" aria-controls="speech-presets" aria-selected="false" tabindex="-1"
             data-error-label="Speech models not loaded"
             title="Text-to-speech models checked with llama-server, for /tts.">
         Get speech models
     </button>
     {{- if .GenerationEnabled}}
-    <button type="button" class="secondary" id="dl-btn-generation" aria-expanded="false"
-            onclick="toggleDownloadCard('generation')"
+    <button type="button" role="tab" id="dl-btn-generation" aria-controls="gen-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Generation models not loaded"
             title="Known-good model sets for the image, video and music backends.">
         Get generation models
     </button>
     {{- end}}
     {{- if .RadianceOn}}
-    <button type="button" class="secondary" id="dl-btn-radiance" aria-expanded="false"
-            onclick="toggleDownloadCard('radiance')"
+    <button type="button" role="tab" id="dl-btn-radiance" aria-controls="radiance-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Radiance models not loaded"
             title="Models for Radiance instances: the starters, or the .rad files of any Hugging Face repo.">
         Get Radiance models
     </button>
     {{- end}}
 </div>
+</div>
 
-<div id="recommend-feed"></div>
-<div id="embedding-presets"></div>
-<div id="rerank-presets"></div>
-<div id="speech-presets"></div>
+<div role="tabpanel" id="recommend-feed" aria-labelledby="dl-btn-recommended" hidden></div>
+<div role="tabpanel" id="embedding-presets" aria-labelledby="dl-btn-embedding" hidden></div>
+<div role="tabpanel" id="rerank-presets" aria-labelledby="dl-btn-rerank" hidden></div>
+<div role="tabpanel" id="speech-presets" aria-labelledby="dl-btn-speech" hidden></div>
 {{- if .GenerationEnabled}}
-<div id="gen-catalog"></div>
+<div role="tabpanel" id="gen-catalog" aria-labelledby="dl-btn-generation" hidden></div>
+{{- end}}
+{{- if .RadianceOn}}
+<div role="tabpanel" id="radiance-catalog" aria-labelledby="dl-btn-radiance" hidden></div>
+{{- end}}
+</section>
+{{- if .GenerationEnabled}}
 {{template "gen_set_form_dialog" "catalog"}}
 <dialog id="gen-catalog-details-dialog" style="max-width:900px;width:95vw;">
     <article>
@@ -93,10 +100,6 @@
         <div id="gen-catalog-details-body"></div>
     </article>
 </dialog>
-{{- end}}
-
-{{- if .RadianceOn}}
-<div id="radiance-catalog"></div>
 {{- end}}
 
 <form hx-get="/api/hf/search"
@@ -135,28 +138,63 @@
         radiance: { target: 'radiance-catalog', url: '/api/radiance/models/catalog' },
     };
 
-    // toggleDownloadCard opens or closes one card. With show left out it
-    // switches between the two; the Hide buttons inside the cards pass false.
+    var names = Object.keys(cards);
+    function btnOf(name) { return document.getElementById('dl-btn-' + name); }
+    function panelOf(name) { return document.getElementById(cards[name].target); }
+
+    // keepOpen puts the open tab in the address (?open=), or takes it out.
+    function keepOpen(name) {
+        var p = new URLSearchParams(location.search);
+        if (name) p.set('open', name); else p.delete('open');
+        var q = p.toString();
+        history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+    }
+
+    // toggleDownloadCard opens the tab of one kind of model and closes the
+    // others; show false closes it (the Hide buttons in the cards). A card
+    // is loaded the first time its tab opens and kept after that.
     window.toggleDownloadCard = function (name, show) {
-        var card = cards[name];
-        var btn = document.getElementById('dl-btn-' + name);
-        var target = card && document.getElementById(card.target);
-        if (!target || !btn) return;
-        var open = target.innerHTML.trim() !== '';
-        if (show === undefined) show = !open;
+        var btn = cards[name] && btnOf(name);
+        var target = btn && panelOf(name);
+        if (!target) return;
+        if (show === undefined) show = true;
         if (!show) {
-            target.innerHTML = '';
-            btn.setAttribute('aria-expanded', 'false');
+            target.hidden = true;
+            btn.setAttribute('aria-selected', 'false');
+            keepOpen('');
             return;
         }
-        if (open) return;
+        names.forEach(function (n) {
+            var b = btnOf(n), t = b && panelOf(n);
+            if (!t) return;
+            var on = n === name;
+            t.hidden = !on;
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.setAttribute('tabindex', on ? '0' : '-1');
+        });
+        keepOpen(name);
+        if (target.innerHTML.trim() !== '') return;
         btn.setAttribute('aria-busy', 'true');
-        htmx.ajax('GET', card.url, { source: btn, target: target, swap: 'innerHTML' })
-            .finally(function () {
-                btn.removeAttribute('aria-busy');
-                btn.setAttribute('aria-expanded', target.innerHTML.trim() !== '' ? 'true' : 'false');
-            });
+        htmx.ajax('GET', cards[name].url, { source: btn, target: target, swap: 'innerHTML' })
+            .finally(function () { btn.removeAttribute('aria-busy'); });
     };
+
+    // Clicks and the arrow keys, as in the WAI-ARIA tabs pattern.
+    var list = document.querySelector('#dl-tabs [role="tablist"]');
+    list.addEventListener('click', function (e) {
+        var tab = e.target.closest('[role="tab"]');
+        if (tab) window.toggleDownloadCard(tab.id.replace('dl-btn-', ''));
+    });
+    list.addEventListener('keydown', function (e) {
+        var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+        var i = tabs.indexOf(e.target);
+        if (i < 0) return;
+        var next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        tabs[next].focus();
+        window.toggleDownloadCard(tabs[next].id.replace('dl-btn-', ''));
+    });
 
     // Opened from the download icon of a model on the Models page: show
     // the files of that repository, as its Files button would.
@@ -189,7 +227,8 @@
         search.focus({ preventScroll: true });
     }
     if (opened) {
-        opened.split(',').forEach(function (name) { window.toggleDownloadCard(name.trim(), true); });
+        // One tab is open at a time; an old link with several opens the first.
+        window.toggleDownloadCard(opened.split(',')[0].trim(), true);
     }
 })();
 </script>
