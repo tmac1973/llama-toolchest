@@ -29,7 +29,7 @@ The Engine notes strip shows only the open engine's events. The llama.cpp tab's 
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 

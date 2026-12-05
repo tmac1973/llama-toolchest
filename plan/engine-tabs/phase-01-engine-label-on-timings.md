@@ -33,7 +33,7 @@ Every Live Performance sample records which engine served it, and the table show
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 

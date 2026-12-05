@@ -78,3 +78,26 @@ func TestTimingsPerEngine(t *testing.T) {
 		t.Errorf("after reset = %+v, want only the router row", got)
 	}
 }
+
+// A row of generation jobs is seconds per output over all its jobs, with
+// the job count and the unit; token figures stay zero.
+func TestTimingSummaryJobs(t *testing.T) {
+	s := &Store{timings: map[timingKey][]TimingSample{}}
+	for _, j := range []struct {
+		secs    float64
+		outputs int
+	}{{10, 2}, {6, 1}, {8, 1}} {
+		s.RecordTiming(TimingSample{Engine: "gen:flux", ModelID: "flux", JobSeconds: j.secs, Outputs: j.outputs, OutputUnit: "image"})
+	}
+	got := s.TimingSummary()
+	if len(got) != 1 {
+		t.Fatalf("summary = %+v, want one row", got)
+	}
+	m := got[0]
+	if m.JobCount != 3 || m.Count != 3 || m.OutputUnit != "image" || math.Abs(m.SecondsPerOutput-6) > 1e-9 {
+		t.Errorf("row = %+v, want 3 jobs at 6 s / image", m)
+	}
+	if m.AvgGenTokPerSec != 0 || m.MaxPromptTokens != 0 || m.Engine != "gen:flux" || m.ModelID != "flux" {
+		t.Errorf("row = %+v, want no token figures", m)
+	}
+}

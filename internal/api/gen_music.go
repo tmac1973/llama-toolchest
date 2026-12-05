@@ -502,6 +502,9 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 		return
 	}
 	finish(musicSucceeded, "")
+	if v, _ := s.genMusic.view(id); v.Status == musicSucceeded {
+		s.recordGenTiming(inst, genUnitSong, 1, now)
+	}
 }
 
 // cancelMusic stops a job: a queued one leaves the queue, a running one is

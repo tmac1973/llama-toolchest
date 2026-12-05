@@ -53,7 +53,7 @@ The app gets one small tab component, and the Server page uses it. Below the sha
 ## Build gate
 
 - `go build ./...`, `go vet ./...`
-- `make test`
+- `go test ./...`
 - `make js-test`
 - `make docs`
 
