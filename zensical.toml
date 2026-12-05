@@ -4,7 +4,7 @@
 
 [project]
 site_name = "llama-toolchest"
-site_description = "Manage llama.cpp builds, models, and image, video and music generation on your own GPUs."
+site_description = "Run llama.cpp, its forks, Radiance, and image, video and music generation on your own GPUs, behind one OpenAI-compatible API."
 site_url = "https://tmac1973.github.io/llama-toolchest/"
 repo_url = "https://github.com/tmac1973/llama-toolchest"
 repo_name = "tmac1973/llama-toolchest"
