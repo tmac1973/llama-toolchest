@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.72.0](https://github.com/tmac1973/llama-toolchest/compare/v2.71.0...v2.72.0) (2026-12-05)
+
+
+### Features
+
+* **autoconfig:** add an Extra long (512K) context target ([#825](https://github.com/tmac1973/llama-toolchest/issues/825)) ([#826](https://github.com/tmac1973/llama-toolchest/issues/826)) ([c8e5ce8](https://github.com/tmac1973/llama-toolchest/commit/c8e5ce870548c1998a3c679916b687406a3b1c91))
+* **autoconfig:** option to keep the whole model on the GPU ([#822](https://github.com/tmac1973/llama-toolchest/issues/822)) ([#823](https://github.com/tmac1973/llama-toolchest/issues/823)) ([554d174](https://github.com/tmac1973/llama-toolchest/commit/554d1746dd7d7dbf8c1f86fe2d1170814e2ad69c))
+* **benchmark:** benchmarks for fork and Radiance models ([#839](https://github.com/tmac1973/llama-toolchest/issues/839)) ([40219f1](https://github.com/tmac1973/llama-toolchest/commit/40219f1a6fe9c601168aacafabe00e853556483c))
+* **engine-notes:** show each engine's notes on its own tab ([#841](https://github.com/tmac1973/llama-toolchest/issues/841)) ([5a59eb2](https://github.com/tmac1973/llama-toolchest/commit/5a59eb24e1f53642fce3eb6a7f75e276172f00dc))
+* **forks:** llamAmpere, with model sets, card presets and any chat model ([#833](https://github.com/tmac1973/llama-toolchest/issues/833)) ([bc2bb43](https://github.com/tmac1973/llama-toolchest/commit/bc2bb430b38db08c9d18ef5b6ffd8571e039c2fd))
+* **live-perf:** add generation jobs to Live Performance as seconds per output ([#837](https://github.com/tmac1973/llama-toolchest/issues/837)) ([33d4b7b](https://github.com/tmac1973/llama-toolchest/commit/33d4b7b871dca3107fc1b735fd1ff8b3ba48a508))
+* **live-perf:** label each Live Performance row with its engine ([#836](https://github.com/tmac1973/llama-toolchest/issues/836)) ([284822a](https://github.com/tmac1973/llama-toolchest/commit/284822a14966a790319ce8db8a75f73122344963))
+* **models:** one tab per engine on the Models page ([#843](https://github.com/tmac1973/llama-toolchest/issues/843)) ([4110c13](https://github.com/tmac1973/llama-toolchest/commit/4110c13ae2b41ab491cf8c8ce4c3fe8483c72c98))
+* **radiance:** Qwen4-35B-A3B starter and Hugging Face community model search ([#829](https://github.com/tmac1973/llama-toolchest/issues/829)) ([cc2642c](https://github.com/tmac1973/llama-toolchest/commit/cc2642c5ab33344ee2f9d0d0c40ef87a27932ae8))
+* **radiance:** Update button for a newer image and copy buttons for model names ([#830](https://github.com/tmac1973/llama-toolchest/issues/830)) ([c5fe8e6](https://github.com/tmac1973/llama-toolchest/commit/c5fe8e6b847b9b89b7131e27f2e52e52821e6a48))
+* **server:** action menus and inline logs for engine instances ([#842](https://github.com/tmac1973/llama-toolchest/issues/842)) ([e11b5b5](https://github.com/tmac1973/llama-toolchest/commit/e11b5b50797876118b2382466e4079c78b3b6abc))
+* **server:** Engines card and Available Models for every engine ([#838](https://github.com/tmac1973/llama-toolchest/issues/838)) ([235c4b3](https://github.com/tmac1973/llama-toolchest/commit/235c4b3809189fb8324f6057a99437be52302ba6))
+* **server:** one tab per engine on the Server page ([#840](https://github.com/tmac1973/llama-toolchest/issues/840)) ([2ba2ca3](https://github.com/tmac1973/llama-toolchest/commit/2ba2ca38b6984fb50c544f4efac41def65845411))
+* **settings:** one tab per group of settings, and a search box ([#848](https://github.com/tmac1973/llama-toolchest/issues/848)) ([8260a06](https://github.com/tmac1973/llama-toolchest/commit/8260a0696ffdd8428e83fe7db450c508226fc2e1))
+* **ui:** engine badges on the Download Models tabs ([#852](https://github.com/tmac1973/llama-toolchest/issues/852)) ([73dcb73](https://github.com/tmac1973/llama-toolchest/commit/73dcb732194d0b048ac6a80e3c6dc9852a52d148))
+* **ui:** GGUF search gets its own tab on Download Models ([#851](https://github.com/tmac1973/llama-toolchest/issues/851)) ([c9b3ace](https://github.com/tmac1973/llama-toolchest/commit/c9b3aceb17d57ab146c46c6e8e0d2204f0a1b345))
+
+
+### Bug Fixes
+
+* **autoconfig:** other-programs note offers less offload only when the plan has some ([#827](https://github.com/tmac1973/llama-toolchest/issues/827)) ([c608439](https://github.com/tmac1973/llama-toolchest/commit/c608439b91cf3fc886892ec480a10c27d035b025))
+* **download:** tabs on Download Models, and recommendations for the whole GPUs ([#846](https://github.com/tmac1973/llama-toolchest/issues/846)) ([a2af8ee](https://github.com/tmac1973/llama-toolchest/commit/a2af8ee9931f71162aa967b0d773752fffbbb917))
+* **radiance:** report parallel requests and vision for Radiance models ([#849](https://github.com/tmac1973/llama-toolchest/issues/849)) ([591e4fd](https://github.com/tmac1973/llama-toolchest/commit/591e4fd7a2e762b3e73d83cdf268d4b30cedc0d0))
+* **server:** public model names in Live Performance and no stale tab hash ([#845](https://github.com/tmac1973/llama-toolchest/issues/845)) ([2755cfd](https://github.com/tmac1973/llama-toolchest/commit/2755cfd7da56f9b897ce76fd9eaaf05154c89c0f))
+* **ui:** full-width, non-overlapping sidebar links ([#847](https://github.com/tmac1973/llama-toolchest/issues/847)) ([9976320](https://github.com/tmac1973/llama-toolchest/commit/99763205e16bb926ee0e6205068b6245446e0454))
+* **ui:** readable text in the instance ⋯ menu ([#850](https://github.com/tmac1973/llama-toolchest/issues/850)) ([9b3f29c](https://github.com/tmac1973/llama-toolchest/commit/9b3f29cbc920cb8083154c5212b077adae384859))
+
 ## [2.71.0](https://github.com/tmac1973/llama-toolchest/compare/v2.70.1...v2.71.0) (2026-12-04)
 
 
