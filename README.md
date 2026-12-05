@@ -4,7 +4,17 @@ Click this screenshot to watch the explainer video:
 
 [![Watch the video](https://img.youtube.com/vi/-HOuApAhLp4/maxresdefault.jpg)](https://youtu.be/-HOuApAhLp4)
 
-A web-based management interface for [llama.cpp](https://github.com/ggerganov/llama.cpp) inference servers. Build llama.cpp from source, download models from HuggingFace, configure and run inference, and expose an OpenAI-compatible API — all from a single containerized application.
+A self-hosted web app for running local AI models on your own GPUs. Llama Toolchest builds the inference engines from source, downloads their models, works out what fits in VRAM, and serves everything behind one OpenAI-compatible API.
+
+It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp), and llama.cpp is still the default engine. Today it also runs:
+
+- **Curated llama.cpp forks** that are much faster than upstream for the models they were tuned for.
+- **[Radiance](https://codeberg.org/StillDeadcode/radiance)**, an inference server for AMD GPUs with its own model format (experimental).
+- **[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)** for image and video generation, image editing and upscaling.
+- **[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)** for music.
+- **External endpoints**: any OpenAI-compatible server you run yourself, routed through the same address and API key.
+
+The engines share the GPUs. Toolchest decides what can load, what has to make room, and which card each one runs on.
 
 **Documentation:** https://tmac1973.github.io/llama-toolchest/
 
@@ -12,24 +22,39 @@ A web-based management interface for [llama.cpp](https://github.com/ggerganov/ll
 
 ## Features
 
-- **Build management** — Compile llama.cpp with CUDA / ROCm / Vulkan / Metal / CPU backends. Toggleable build options, real-time SSE log streaming.
-- **Model management** — Download GGUF models from HuggingFace, scan existing files, configure per-model parameters.
-- **Multi-model loading** — Run multiple models simultaneously via llama.cpp's router. Per-model isolated subprocess, LRU eviction at the VRAM limit.
+### Engines
+
+- **llama.cpp builds** — Compile llama.cpp with CUDA / ROCm / Vulkan / Metal / CPU backends. Toggleable build options, real-time SSE log streaming. Keep several builds on disk and switch between them. AMD users can also build [llama.cpp with RDNA boosts](#llamacpp-with-rdna-boosts).
+- **Multi-model loading** — Run multiple models simultaneously via llama.cpp's router. Per-model isolated subprocess, eviction by count or by VRAM.
+- **Curated llama.cpp forks (experimental)** — Build and run hand-picked forks of llama.cpp for the models each is tuned for, next to the normal router. [Avalon](https://github.com/freriadoc/Avalon) runs Qwen3.8-Flash-Next on a single RDNA3 card, and [llamAmpere](https://github.com/JakeATX/llamAmpere) runs Qwen3.8 27B and Inkling 2 Mini on RTX 30-series cards. See [llama.cpp forks](#llamacpp-forks-experimental).
+- **Radiance (experimental)** — On AMD GPUs, run Radiance instances in their own containers on whole GPUs, with starter models and a Hugging Face search for community `.rad` models. On one R9700 it generated text 3 to 8 times faster than llama.cpp on Inkling 2 Mini. See [Radiance](https://tmac1973.github.io/llama-toolchest/guides/radiance/) in the docs.
+- **Image, video and music generation** — Run stable-diffusion.cpp and acestep.cpp next to your LLMs, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, image edit, video, video upscale and music endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes. See [Image, video and music](https://tmac1973.github.io/llama-toolchest/guides/generation/) in the docs.
+- **External endpoints** — Route chosen model names to another OpenAI-compatible server. Clients keep one address and one API key, and the endpoint's models show in `/v1/models` next to the local ones.
+- **Shared GPUs** — LLMs, generation backends, forks and Radiance take turns on the same cards. A per-GPU memory margin, measured reservations and an allocation map show what fits where. See [How toolchest shares a GPU](https://tmac1973.github.io/llama-toolchest/gpu/).
+
+### Models
+
+- **Model management** — Download GGUF models from Hugging Face or ModelScope, upload model files from the browser, scan existing files, configure per-model parameters. Each engine has its own tab on the Models and Server pages.
 - **Per-model config** — Context size, KV cache quant, GPU layers, tensor split, flash attention, sampling, a default system prompt, aliases, and speculative-decoding draft model.
+- **Autoconfigure and Autotune** — Autoconfigure picks a context, KV cache and layout that fits your GPUs for the context size you ask for. Autotune tries settings on the real hardware and keeps the fastest.
 - **Sampling presets** — Fetched automatically at download time from the GGUF file's embedded defaults (`general.sampling.*`), the Unsloth docs (thinking / non-thinking / coding variants), and the base model's `generation_config.json`, and offered as one-click presets in the config UI.
 - **Vision / multimodal** — Auto-detect and pair `mmproj` files. Send images via the OpenAI chat API (requires OpenSSL build).
-- **Embedding models** — Curated one-click downloads (nomic-embed, bge, mxbai-embed, snowflake-arctic-embed) with automatic `--embeddings` injection.
+- **Speech** — Text-to-speech models such as Qwen3-TTS and Kokoro, served at `/tts` with a default voice and language per model.
+- **Embedding and reranking models** — Curated one-click downloads (nomic-embed, bge, mxbai-embed, snowflake-arctic-embed) with automatic `--embeddings` injection.
 - **Speculative decoding** — Pair a small draft model with a large model; draft picker auto-filters by architecture.
 - **Capability detection** — Tool calling, vision, audio input, speech output and reasoning-mode detection from GGUF metadata, surfaced as badges and via the `capabilities` block on `/api/service/loaded-models` (single-round-trip auto-discovery).
 - **VRAM estimation** — Architecture-aware estimates from GGUF metadata, accounting for KV cache size and quantization.
 - **Measured memory** — What llama.cpp really allocated on the last load — weights, KV cache and working buffers, per GPU — read from its own buffer report and shown beside the estimate in the Available Models tooltip. Needs *Model loading detail* 4 in Settings.
-- **Benchmarks** — Batch jobs sweeping models × builds × presets × any model parameter, with results compared across runs and exported to CSV/JSON. Each cell also records the memory its load actually used, so a sweep shows what a setting costs in VRAM as well as what it buys in speed — as a column, a visualization metric, and export columns.
-- **OpenAI-compatible API** — Chat completions (streaming, tool calling, JSON schema), completions, embeddings, reranking, model listing. Optional Bearer auth.
+
+### Serving and testing
+
+- **OpenAI-compatible API** — Chat completions (streaming, tool calling, JSON schema), completions, embeddings, reranking, images, video, music and speech, model listing. Every engine answers on the same address. Optional Bearer auth.
 - **Coding agent configs** — Ready-made config files for opencode, Kilo Code, pi, Goose and Crush, listing the models the server is serving with each one's context and capabilities (Server tab → API Endpoint → *Agent Configs*). See [Coding agents](#coding-agents).
+- **Live traffic and performance** — Watch proxied requests and their rendered prompts as they arrive, and see speed and prompt-cache hits for every running engine.
+- **Benchmarks** — Batch jobs sweeping models × builds × presets × any model parameter, with results compared across runs and exported to CSV/JSON. Each cell also records the memory its load actually used, so a sweep shows what a setting costs in VRAM as well as what it buys in speed — as a column, a visualization metric, and export columns. Jobs can also measure fork instances and Radiance models.
 - **Built-in chat UI** — llama.cpp's native chat interface with a model-selector dropdown.
+- **Phone-friendly UI** — On a phone the app opens to a home screen with status and full-screen sections.
 - **Agent CLI** — Lightweight terminal chat client (`cmd/agent`) with optional filesystem tool use.
-- **Image, video and music generation** — Run stable-diffusion.cpp and acestep.cpp next to llama.cpp, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, video and music endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes, and edit it later. The in-app Help page covers setup in its *Image, video and music generation* section.
-- **Curated llama.cpp forks (experimental)** — Build and run hand-picked forks of llama.cpp for the models each is tuned for, next to the normal router. [Avalon](https://github.com/freriadoc/Avalon) runs Qwen3.8-Flash-Next on a single RDNA3 card, and [llamAmpere](https://github.com/JakeATX/llamAmpere) runs Qwen3.8 27B and Inkling 2 Mini on RTX 30-series cards. See [llama.cpp forks](#llamacpp-forks-experimental).
 
 ## Installation
 
@@ -338,7 +363,7 @@ A few things to know:
 
 ## Architecture
 
-A single Go binary serves the web UI and manages llama-server subprocesses. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
+A single Go binary serves the web UI and the `/v1` proxy, and supervises the engines: the llama-server router, fork instances, and the sd-server and ace-server generation backends run as subprocesses; Radiance instances run in containers that toolchest starts through the container engine. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
 
 ```
 cmd/
@@ -346,18 +371,26 @@ cmd/
   agent/             Terminal chat client with tool use
 internal/
   api/               HTTP handlers, SSE streaming, /v1 proxy
+  autoconfig/        Autoconfigure: fit context, KV cache and layout to the GPUs
+  autotune/          Autotune: measure settings, keep the fastest
   benchmark/         benchmark jobs, parameter sweeps, comparison
-  builder/           llama.cpp build pipeline (git, cmake, ninja)
+  builder/           build pipeline for llama.cpp, forks and generation backends (git, cmake, ninja)
   config/            YAML configuration
+  endpoints/         external OpenAI-compatible endpoints
+  forks/             curated llama.cpp forks: recipes, model sets, instances
+  generation/        stable-diffusion.cpp and acestep.cpp instances and jobs
   huggingface/       HF API client and model downloader
+  modelscope/        ModelScope search and downloads
   models/            Registry, GGUF parser, VRAM estimation, preset INI
   monitor/           GPU/CPU/memory metrics (ROCm + NVIDIA)
   process/           llama-server router lifecycle
+  radiance/          Radiance instances in their own containers
 web/                 Templates + static assets (htmx, Pico CSS)
+docs/                Documentation site (Zensical, built with `make docs`)
 scripts/             API smoke tests (test-api, test-embeddings, test-rerank, test-tools, etc.)
 ```
 
-Container files: `Dockerfile.{cuda,rocm,cpu}`, `docker-compose.{cuda,rocm,cpu}.yml`, plus `setup.sh`.
+Container files: `Dockerfile.{cuda,rocm,rocm-next,cpu}`, `docker-compose.{cuda,rocm,rocm-next,cpu}.yml` plus overlays for secure installs, generation ports and Radiance, and `setup.sh`.
 
 ## Development
 
