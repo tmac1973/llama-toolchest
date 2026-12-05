@@ -64,8 +64,16 @@
         }
         var list = tabs();
         var want = hashID();
-        if (!list.some(function (t) { return t.id === want; })) want = selected;
-        return select(want);
+        var known = list.some(function (t) { return t.id === want; });
+        if (!known) want = selected;
+        var tab = select(want);
+        // A hash that names no tab (one that went away, such as a fork
+        // without instances after a reload) is dropped from the address,
+        // so it does not stay there while another tab is open.
+        if (!known && location.hash && tab) {
+            history.replaceState(null, '', location.pathname + location.search);
+        }
+        return tab;
     }
 
     // onKey moves between tabs with the arrow keys, Home and End, as the

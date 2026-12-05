@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
@@ -137,5 +138,34 @@ func TestTimingsRowsPerEngine(t *testing.T) {
 	got := s.bench.Timings("qwen")
 	if rec.Code != http.StatusOK || len(got) != 1 || got[0].Engine != routerTarget {
 		t.Errorf("reset of the Radiance row: %d, left %+v", rec.Code, got)
+	}
+}
+
+// A router row shows the model's public name, as Available Models does:
+// llama-server answers with its own name for the model. Reset still
+// sends the name the row is kept under.
+func TestTimingsRouterRowPublicName(t *testing.T) {
+	s := newTestServer(t)
+	s.bench = benchmark.NewStore(t.TempDir(), nil)
+	if err := s.registry.Add(&models.Model{ID: "ccore--Coder--Coder-Q8_0", ModelID: "ccore/Coder", Filename: "Coder-Q8_0.gguf"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := s.registry.Get("ccore--Coder--Coder-Q8_0")
+	s.captureTimings(routerTarget, "ccore--Coder--Coder-Q8_0", map[string]any{"prompt_n": 12.0, "predicted_n": 3.0,
+		"prompt_per_second": 100.0, "predicted_per_second": 10.0})
+	s.captureTimings("radiance:r", "inkling", map[string]any{"prompt_n": 12.0, "predicted_n": 3.0,
+		"prompt_per_second": 100.0, "predicted_per_second": 10.0})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/timings", nil)
+	req.Header.Set("HX-Request", "true")
+	s.handleTimings(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{`title="ccore--Coder--Coder-Q8_0">` + m.PublicName() + `</strong>`, `name="model" value="ccore--Coder--Coder-Q8_0"`, `<strong>inkling</strong>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("table lacks %q:\n%s", want, body)
+		}
+	}
+	if m.PublicName() == "ccore--Coder--Coder-Q8_0" {
+		t.Fatal("the test model's public name is its ID; the test checks nothing")
 	}
 }
