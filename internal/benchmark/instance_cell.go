@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 )
 
 // activeInstance is the fork or Radiance instance a job's current cells
@@ -86,30 +85,14 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 
 	sampling := samplingForCell(nil, cellOv)
 	engine := info.Engine
-	run := BenchmarkRun{
-		ID:        newRunID(cell.Attempt),
-		JobID:     job.ID,
-		CreatedAt: time.Now(),
-		Status:    StatusRunning,
-		ModelID:   cell.ModelID,
-		ModelName: info.DisplayName,
-		// No Config: the instance's settings are its own, not the job's.
-		// The sampling values the job sent are its overrides.
-		BuildID:      info.Build.ID,
-		BuildRef:     info.Build.GitRef,
-		BuildProfile: info.Build.Profile,
-		Build:        info.Build,
-		Engine:       &engine,
-		GPUs:         GPUSnapshotsFromMetrics(q.env.CurrentMetrics()),
-		Preset:       preset.Name,
-		PromptTokens: preset.PromptTokens,
-		GenTokens:    preset.GenTokens,
-	}
-	q.store.Save(run)
-	cell.BenchmarkRunID = run.ID
-	q.store.SaveJob(*job)
+	// No Config: the instance's settings are its own, not the job's. The
+	// sampling values the job sent are its overrides.
+	run := q.newCellRun(job, cell, preset, info.Build)
+	run.ModelName, run.Engine = info.DisplayName, &engine
 
-	q.runner.Run(ctx, RunConfig{
+	// The instance is still up when the run ends: what is left on its
+	// cards then is what it leaves for other use.
+	return q.executeCellRun(ctx, job, cell, RunConfig{
 		Run:        run,
 		Preset:     preset,
 		RouterURL:  q.env.ProxyURL(),
@@ -121,23 +104,7 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 		HFHome:     q.env.HFCacheDir(),
 		Sampling:   sampling,
 		ServerLog:  func() []string { return q.env.InstanceLog(t) },
-	}, nil)
-
-	final, err := q.store.Get(run.ID)
-	if err != nil {
-		return fmt.Errorf("read back run: %w", err)
-	}
-	if final.Status != StatusCompleted {
-		if final.Error != "" {
-			return fmt.Errorf("%s", final.Error)
-		}
-		return fmt.Errorf("run ended with status %s", final.Status)
-	}
-	// The instance is still up: what is left on its cards is what it
-	// leaves for other use.
-	if cards := CardsOnGPUs(q.env.CurrentMetrics(), info.Engine.GPUs); len(cards) > 0 {
-		final.Cards = cards
-		q.store.Save(*final)
-	}
-	return nil
+	}, func(*BenchmarkRun) []CardMemory {
+		return CardsOnGPUs(q.env.CurrentMetrics(), info.Engine.GPUs)
+	})
 }

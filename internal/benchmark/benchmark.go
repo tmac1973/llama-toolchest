@@ -1445,14 +1445,10 @@ func (s *Store) Timings(modelID string) []TimingSample {
 		}
 	}
 	if modelID != "" {
-		sort.SliceStable(all, func(i, j int) bool {
-			return all[i].Timestamp.Before(all[j].Timestamp)
-		})
+		slices.SortStableFunc(all, func(a, b TimingSample) int { return a.Timestamp.Compare(b.Timestamp) })
 		return all
 	}
-	sort.Slice(all, func(i, j int) bool {
-		return all[i].Timestamp.After(all[j].Timestamp)
-	})
+	slices.SortFunc(all, func(a, b TimingSample) int { return b.Timestamp.Compare(a.Timestamp) })
 	return all
 }
 
