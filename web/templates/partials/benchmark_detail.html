@@ -4,7 +4,7 @@
     <p style="color:var(--pico-del-color);">Failed: {{.Error}}</p>
     {{if .FailureLog}}
     <details style="margin-bottom:0.5rem;">
-        <summary><small title="Error lines of llama-server in this failed run, in order. The first line is usually the cause, for example a buffer that did not fit on a GPU." style="cursor:help;">What llama-server reported ({{len .FailureLog}} {{if eq (len .FailureLog) 1}}line{{else}}lines{{end}})</small></summary>
+        <summary><small title="Error lines of {{if .Engine}}the instance{{else}}llama-server{{end}} in this failed run, in order. The first line is usually the cause, for example a buffer that did not fit on a GPU." style="cursor:help;">What {{if .Engine}}the instance{{else}}llama-server{{end}} reported ({{len .FailureLog}} {{if eq (len .FailureLog) 1}}line{{else}}lines{{end}})</small></summary>
         <pre style="white-space:pre-wrap;font-size:0.8rem;margin:0.25rem 0 0;">{{range .FailureLog}}{{.}}
 {{end}}</pre>
     </details>
@@ -12,6 +12,16 @@
     {{end}}
 
     <div class="grid" style="margin-bottom:0.5rem;">
+        {{if .Engine}}
+        <div>
+            <small><strong>Engine</strong></small><br>
+            <small>
+                {{.EngineLabel}}{{if .Engine.Model}} &middot; model <kbd>{{.Engine.Model}}</kbd>{{end}}<br>
+                The instance used its own settings. The job sent the requests through the <code>/v1</code> API.
+                {{if .SweepValues}}<br>Sweep point: {{range $k, $v := .SweepValues}}<kbd>{{$k}}={{$v}}</kbd> {{end}}{{end}}
+            </small>
+        </div>
+        {{else}}
         <div>
             <small><strong>Configuration</strong>
                 {{if .ConfigUnverified}}
@@ -35,6 +45,7 @@
                 {{if .SweepValues}}<br>Sweep point: {{range $k, $v := .SweepValues}}<kbd>{{$k}}={{$v}}</kbd> {{end}}{{end}}
             </small>
         </div>
+        {{end}}
         <div>
             <small><strong>Hardware</strong></small><br>
             <small>
@@ -53,18 +64,31 @@
                 {{if ge .HostGiB 0.05}}<br>{{printf "%.1f" .HostGiB}} GiB on the CPU side{{end}}
                 {{if and (gt .CardDeltaGiB 0.0) (not .Contended)}}<br>Cards reported {{printf "%.1f" .CardDeltaGiB}} GiB, {{printf "%.1f" .Unreported}} above what llama.cpp itemises{{end}}
                 {{if .Contended}}<br>Another model was loading at the same time, so the card total could not be attributed{{end}}
+                {{else}}{{if $.Engine}}
+                Not measured for fork and Radiance runs. The free memory of the cards is below.
                 {{else}}
                 Not measured — llama.cpp reports what it allocated only at Model loading detail 4, on the <a href="/settings">Settings</a> page.
-                {{end}}
+                {{end}}{{end}}
             </small>
             {{with .LeastFreeCard}}
+            {{if $.Engine}}
+            <br><small title="Free VRAM on the fullest GPU of the instance at the end of the run. The instance uses its GPUs whole, so little free memory is normal." style="cursor:help;">
+                Least free: GPU {{.Index}}, {{.FreeMiB}} MiB of {{.TotalMiB}} MiB
+            {{else}}
             <br><small title="Free VRAM on the fullest GPU at the end of the run. Leave at least {{minCardFreeMiB}} MiB free on every GPU; less can run out of memory in normal use." style="cursor:help;">
                 Least free: GPU {{.Index}}, {{.FreeMiB}} MiB of {{.TotalMiB}} MiB{{if .TooFull}} <mark>&#9888; too little for normal use</mark>{{end}}
+            {{end}}
             </small>
             {{end}}
         </div>
     </div>
 
+    {{if and .Engine .Engine.Image}}
+    <div style="margin-bottom:0.5rem;">
+        <small><strong>Image</strong></small><br>
+        <small><kbd>{{.Engine.Image}}</kbd></small>
+    </div>
+    {{end}}
     {{with .EffectiveBuild}}{{if or .ID .GitRef}}
     <div style="margin-bottom:0.5rem;">
         <small><strong>Build</strong></small><br>

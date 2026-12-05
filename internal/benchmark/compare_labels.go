@@ -54,6 +54,8 @@ func comparisonDimensions(runs []BenchmarkRun) []runDimension {
 	dims := []runDimension{
 		{Name: "model", Value: func(r BenchmarkRun) string { return r.ModelName }},
 		{Name: "quant", Value: func(r BenchmarkRun) string { return r.Quant }},
+		// Constant, and so dropped, unless the runs differ in engine.
+		{Name: "engine", Value: func(r BenchmarkRun) string { return r.EngineLabel() }},
 		{Name: "build", Value: func(r BenchmarkRun) string { return compareBuildLabel(r) }},
 		{Name: "preset", Value: func(r BenchmarkRun) string { return r.Preset }},
 	}
@@ -119,6 +121,15 @@ func comparisonDimensions(runs []BenchmarkRun) []runDimension {
 	for _, d := range cfg {
 		if swept[configFieldForDimension(d.Name)] {
 			continue
+		}
+		// A fork or Radiance run has no config of the job's: its
+		// settings are the instance's own, so it has no value to show.
+		value := d.Value
+		d.Value = func(r BenchmarkRun) string {
+			if r.Engine != nil {
+				return ""
+			}
+			return value(r)
 		}
 		dims = append(dims, d)
 	}
@@ -189,6 +200,17 @@ func itoaOrEmpty(v int) string {
 	return strconv.Itoa(v)
 }
 
+// ImageTag is the tag of a container image ("2.5.0" of
+// "stilldeadcode/radiance:2.5.0"), or the whole reference when it has
+// none. A registry port ("host:5000/x") is not a tag.
+func ImageTag(image string) string {
+	i := strings.LastIndex(image, ":")
+	if i < 0 || strings.Contains(image[i+1:], "/") {
+		return image
+	}
+	return image[i+1:]
+}
+
 func onOff(b bool) string {
 	if b {
 		return "on"
@@ -197,8 +219,28 @@ func onOff(b bool) string {
 }
 
 // compareBuildLabel renders a run's build the way the compare view does:
-// profile and git ref when known, else the build id.
+// profile and git ref when known, else the build id. A Radiance run has
+// no build; its image tag stands in.
 func compareBuildLabel(r BenchmarkRun) string {
+	return r.VersionLabel()
+}
+
+// EngineLabel names the engine a run measured: "llama.cpp" for the
+// router, else "<engine> · <instance>" ("Avalon · avalon-1",
+// "Radiance · main").
+func (r BenchmarkRun) EngineLabel() string {
+	if r.Engine == nil {
+		return "llama.cpp"
+	}
+	return r.Engine.Name + " · " + r.Engine.Instance
+}
+
+// VersionLabel names what ran: the build (profile and git ref when known,
+// else its ID), or a Radiance run's image tag.
+func (r BenchmarkRun) VersionLabel() string {
+	if r.Engine != nil && r.Engine.Kind == string(TargetRadiance) {
+		return ImageTag(r.Engine.Image)
+	}
 	b := r.EffectiveBuild()
 	parts := make([]string, 0, 2)
 	if b.Profile != "" {
@@ -237,7 +279,7 @@ func labelPriority(d runDimension) int {
 	// A comparison of saved profiles exists to choose between them, so
 	// when the profile varies its name leads, before the settings that
 	// differ between the profiles.
-	case "model", "quant", "profile":
+	case "model", "quant", "profile", "engine":
 		return 1
 	case "preset", "build":
 		return 2
@@ -327,7 +369,7 @@ func shortLabel(r BenchmarkRun, dims []runDimension) string {
 		// Identity dimensions read fine on their own; a bare "1024"
 		// does not, so everything else carries its name.
 		switch d.Name {
-		case "model", "quant", "build", "preset", "profile", "starting point":
+		case "model", "quant", "engine", "build", "preset", "profile", "starting point":
 			parts = append(parts, v)
 		default:
 			parts = append(parts, d.Name+" "+v)

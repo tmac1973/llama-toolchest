@@ -107,19 +107,27 @@ func BuildBenchyArgs(c BenchyConfig) []string {
 	if c.Tokenizer != "" {
 		args = append(args, "--tokenizer", c.Tokenizer)
 	}
-	for _, pp := range c.PromptSizes {
-		args = append(args, "--pp", strconv.Itoa(pp))
-	}
-	for _, tg := range c.GenSizes {
-		args = append(args, "--tg", strconv.Itoa(tg))
-	}
+	// Each list goes after one flag: llama-benchy reads "--pp 512 2048"
+	// as two sizes, but of "--pp 512 --pp 2048" it keeps only the last.
+	args = appendIntList(args, "--pp", c.PromptSizes)
+	args = appendIntList(args, "--tg", c.GenSizes)
 	if c.Runs > 0 {
 		args = append(args, "--runs", strconv.Itoa(c.Runs))
 	}
-	for _, cc := range c.Concurrency {
-		args = append(args, "--concurrency", strconv.Itoa(cc))
-	}
+	args = appendIntList(args, "--concurrency", c.Concurrency)
 	args = append(args, "--format", "json", "--save-result", c.SaveResultPath)
+	return args
+}
+
+// appendIntList adds flag followed by every value, or nothing for none.
+func appendIntList(args []string, flag string, values []int) []string {
+	if len(values) == 0 {
+		return args
+	}
+	args = append(args, flag)
+	for _, v := range values {
+		args = append(args, strconv.Itoa(v))
+	}
 	return args
 }
 
@@ -199,6 +207,21 @@ func summarizeBenchy(results []LlamaBenchyResult) *BenchmarkSummary {
 		s.AvgTTFTMs = pick.E2ETTFT.Mean
 	} else if pick.TTFR != nil {
 		s.AvgTTFTMs = pick.TTFR.Mean
+	}
+	// With several numbers of requests at once, the best total speed and
+	// the number it was reached at: what an engine built for many users
+	// is measured by.
+	levels := map[int]bool{}
+	for _, r := range results {
+		levels[r.Concurrency] = true
+	}
+	if len(levels) > 1 {
+		for _, r := range results {
+			if r.TGThroughput != nil && r.TGThroughput.Mean > s.PeakGenTokPerSec {
+				s.PeakGenTokPerSec = r.TGThroughput.Mean
+				s.PeakConcurrency = r.Concurrency
+			}
+		}
 	}
 	return s
 }

@@ -179,6 +179,49 @@ type JobEnv interface {
 	// oldest first. A failed cell reads it to record what the server
 	// said about the failure.
 	RecentServerLog() []string
+
+	// ResolveInstance describes a fork or Radiance target for a cell. It
+	// fails when the instance (or the Radiance model) no longer exists,
+	// or names an image model.
+	ResolveInstance(t Target) (InstanceInfo, error)
+
+	// StartInstance starts the target's instance when it is stopped and
+	// waits until it answers. started is true only when this call started
+	// it, and may be true with an error: the instance was started and
+	// then failed, and must still be stopped. A fork's start first unloads
+	// the idle router models on its GPUs.
+	StartInstance(ctx context.Context, t Target) (started bool, err error)
+
+	// StopInstance stops the target's instance.
+	StopInstance(ctx context.Context, t Target) error
+
+	// ClaimInstanceGPUs holds gpus from image and music jobs for owner,
+	// as ClaimGPUs does for a router model. release gives them back to
+	// other measurements; they stay kept for owner until ReleaseGPUs.
+	ClaimInstanceGPUs(ctx context.Context, gpus []int, who, owner string, makeRoom bool) (release func(), err error)
+
+	// ProxyURL is the toolchest's own address, whose /v1 API sends a
+	// fork or Radiance model name to its instance, and ProxyAPIKey the
+	// key that API requires ("" when it requires none).
+	ProxyURL() string
+	ProxyAPIKey() string
+
+	// InstanceLog returns the instance's recent log lines, oldest first.
+	InstanceLog(t Target) []string
+}
+
+// InstanceInfo is what a fork or Radiance cell needs about its target.
+type InstanceInfo struct {
+	Engine EngineSnapshot
+	// Build is the fork build the instance runs; empty for Radiance.
+	Build BuildSnapshot
+	// DisplayName is "<model> · <instance>".
+	DisplayName string
+	// HFRepoID is the Hugging Face repo llama-benchy reads the tokenizer
+	// from.
+	HFRepoID string
+	// ServedName is the model name requests send.
+	ServedName string
 }
 
 // ModelInfo bundles registry data for a single model so the JobRunner
@@ -374,6 +417,11 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 	var prevBuildID string
 	var anyCompleted bool
 	var lastApplied appliedConfig
+	// The fork or Radiance instance the current cells measure. One this
+	// job started is stopped when the job moves on to another target, and
+	// at the end (the deferred stop below), so the machine ends as it
+	// began.
+	var active activeInstance
 
 	// The GPUs the cells claim stay kept until the job ends, and are given
 	// back after the router is restored below. An autotune stage leaves
@@ -395,6 +443,10 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 				"job", job.ID, "error", err)
 		}
 	}()
+	// Registered last so it runs first: an instance this job started
+	// gives its GPUs back before the router is restored and before image
+	// and music jobs get the GPUs again.
+	defer func() { q.stopInstance(context.WithoutCancel(ctx), job.ID, &active) }()
 
 	writeOffs := newWriteOffTracker()
 
@@ -427,12 +479,18 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 			continue
 		}
 
+		// Leaving an instance: stop it if this job started it, before the
+		// next cell needs its GPUs.
+		if active.set && active.key != instanceKey(ParseTarget(cell.ModelID)) {
+			q.stopInstance(context.WithoutCancel(ctx), job.ID, &active)
+		}
+
 		cell.Status = CellStatusRunning
 		cell.Attempt++
 		cell.Error = ""
 		q.store.SaveJob(job)
 
-		cellErr := q.runCell(ctx, &job, cell, &prevBuildID, &lastApplied)
+		cellErr := q.runCell(ctx, &job, cell, &prevBuildID, &lastApplied, &active)
 
 		// A capability cell ran StopRouterForEval (or will on retry), so
 		// the router is down and no config is "applied" anymore.
@@ -527,12 +585,18 @@ func (job *BenchmarkJob) modelsToMeasureOn(buildID string) []string {
 	return out
 }
 
-func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell, prevBuildID *string, lastApplied *appliedConfig) error {
+func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell, prevBuildID *string, lastApplied *appliedConfig, active *activeInstance) error {
 	// Logged before anything can fail, so a failure is always preceded by
 	// the cell it belongs to.
 	slog.Info("benchmark cell starting",
 		"job", job.ID, "model", cell.ModelID, "build", cell.BuildID,
 		"preset", cell.Preset, "sweep", cell.SweepValues)
+
+	// A fork or Radiance model never touches the router: no build switch,
+	// no registry model, no config apply. prevBuildID stays as it is.
+	if t := ParseTarget(cell.ModelID); t.IsInstance() {
+		return q.runInstanceCell(ctx, job, cell, t, active)
+	}
 
 	// Resolved before the build switch so EnsureBuildActive can be told
 	// whether a config apply follows it. Fixed overrides form the
@@ -1234,11 +1298,37 @@ func ExpandCellsWithSweeps(modelIDs, buildIDs, presets []string, sweeps []SweepA
 // A model's performance cells are grouped by starting point, so the
 // router reloads once per profile on each build rather than once per
 // cell. Capability cells still come last in the (build, model) group.
+//
+// Fork and Radiance models (instance targets) follow every router cell,
+// in the order listed, one cell per preset with no build, starting point
+// or sweep values: none of those reach an instance. Putting them last
+// means no router restart follows an instance cell, and each instance's
+// cells sit together, so it is started and stopped once.
 func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildIDs, presets []string, sweeps []SweepAxis) []JobCell {
 	combos := sweepCombinations(sweeps)
-	cells := make([]JobCell, 0, len(buildIDs)*len(modelIDs)*len(combos)*len(presets))
+	var routerIDs, instanceIDs []string
+	for _, m := range modelIDs {
+		if IsInstanceID(m) {
+			instanceIDs = append(instanceIDs, m)
+		} else {
+			routerIDs = append(routerIDs, m)
+		}
+	}
+	// The models of one Radiance instance go together, in the order the
+	// instance first appears, so it is not stopped and started again
+	// between them.
+	first := map[string]int{}
+	for i, m := range instanceIDs {
+		if _, ok := first[instanceKey(ParseTarget(m))]; !ok {
+			first[instanceKey(ParseTarget(m))] = i
+		}
+	}
+	sort.SliceStable(instanceIDs, func(i, j int) bool {
+		return first[instanceKey(ParseTarget(instanceIDs[i]))] < first[instanceKey(ParseTarget(instanceIDs[j]))]
+	})
+	cells := make([]JobCell, 0, len(buildIDs)*len(routerIDs)*len(combos)*len(presets)+len(instanceIDs)*len(presets))
 	for _, b := range buildIDs {
-		for _, m := range modelIDs {
+		for _, m := range routerIDs {
 			// One emitted eval config per capability preset for this
 			// (model, build, starting point): the first combo carrying a
 			// given eval-reaching configuration wins, later combos
@@ -1289,6 +1379,11 @@ func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildI
 				}
 			}
 			cells = append(cells, capabilityCells...)
+		}
+	}
+	for _, m := range instanceIDs {
+		for _, p := range presets {
+			cells = append(cells, JobCell{ModelID: m, Preset: p, Status: CellStatusPending})
 		}
 	}
 	return cells

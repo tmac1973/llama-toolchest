@@ -230,7 +230,7 @@ func writeCSVCells(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLookup
 		"tg_throughput", "tg_throughput_std",
 		"peak_throughput", "peak_throughput_std",
 		"ttft_ms", "ttfr_ms", "e2e_ttft_ms", "total_ms",
-	})
+	}, engineExportHeader)
 	if err := cw.Write(header); err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func writeCSVCells(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLookup
 					"", "",
 					ftoa(r.TTFTMs), "", "", ftoa(r.TotalMs),
 				)
-				if err := cw.Write(row); err != nil {
+				if err := cw.Write(append(row, engineExportFields(run)...)); err != nil {
 					return err
 				}
 			}
@@ -267,7 +267,7 @@ func writeCSVCells(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLookup
 				metricMean(b.PeakThroughput), metricStd(b.PeakThroughput),
 				"", metricMean(b.TTFR), metricMean(b.E2ETTFT), "",
 			)
-			if err := cw.Write(row); err != nil {
+			if err := cw.Write(append(row, engineExportFields(run)...)); err != nil {
 				return err
 			}
 		}
@@ -282,7 +282,7 @@ func writeCSVCells(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLookup
 				source = "benchy"
 			}
 			row = append(row, source, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "")
-			if err := cw.Write(row); err != nil {
+			if err := cw.Write(append(row, engineExportFields(run)...)); err != nil {
 				return err
 			}
 		}
@@ -305,7 +305,7 @@ func writeCSVSummary(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLook
 		"avg_pp_throughput", "avg_tg_throughput", "avg_ttft_ms",
 		"min_tg_throughput", "max_tg_throughput",
 		"result_count", "duration_ms",
-	})
+	}, engineExportHeader)
 	if err := cw.Write(header); err != nil {
 		return err
 	}
@@ -330,11 +330,25 @@ func writeCSVSummary(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLook
 			minTG, maxTG,
 			itoa(count), strconv.FormatInt(run.DurationMs, 10),
 		)
-		if err := cw.Write(row); err != nil {
+		if err := cw.Write(append(row, engineExportFields(run)...)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// engineExportHeader names the last columns of both CSV scopes: the fork
+// or Radiance instance a run measured. They come last so the columns
+// before them keep their places.
+var engineExportHeader = []string{"engine", "instance", "image"}
+
+// engineExportFields is one run's values for engineExportHeader:
+// "llama.cpp" and two empty fields for a router run.
+func engineExportFields(run benchmark.BenchmarkRun) []string {
+	if run.Engine == nil {
+		return []string{"llama.cpp", "", ""}
+	}
+	return []string{run.Engine.Name, run.Engine.Instance, run.Engine.Image}
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

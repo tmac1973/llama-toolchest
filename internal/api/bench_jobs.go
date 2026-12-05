@@ -295,8 +295,14 @@ func validateJobRequest(req jobCreateRequest) error {
 	if strings.TrimSpace(req.Name) == "" {
 		return errors.New("name is required")
 	}
-	if len(req.ModelIDs) == 0 || len(req.BuildIDs) == 0 || len(req.Presets) == 0 {
-		return errors.New("model_ids, build_ids, and presets are all required")
+	routerIDs, instanceIDs := splitJobModels(req.ModelIDs)
+	if len(req.ModelIDs) == 0 || len(req.Presets) == 0 {
+		return errors.New("model_ids and presets are both required")
+	}
+	// Fork and Radiance models run on their instance's own build, so a
+	// job of only those needs none.
+	if len(routerIDs) > 0 && len(req.BuildIDs) == 0 {
+		return errors.New("build_ids is required for llama.cpp router models")
 	}
 	if err := benchmark.ValidateSweeps(req.Sweeps); err != nil {
 		return err
@@ -324,7 +330,9 @@ func validateJobRequest(req jobCreateRequest) error {
 			}
 			mult *= len(sw.Values)
 		}
-		cells += startCount(req) * len(req.BuildIDs) * mult
+		routerReq := req
+		routerReq.ModelIDs = routerIDs
+		cells += startCount(routerReq)*len(req.BuildIDs)*mult + len(instanceIDs)
 	}
 	if cells > maxJobCells {
 		return fmt.Errorf("this matrix expands to %d cells, above the %d limit — narrow a sweep or split the job", cells, maxJobCells)
@@ -452,6 +460,9 @@ func (s *Server) validateBatchMatrix(modelIDs []string, overrides *benchmark.Con
 	// Then against each model's saved values, which fill in whichever
 	// side the job left alone.
 	for _, id := range modelIDs {
+		if benchmark.IsInstanceID(id) {
+			continue // fork and Radiance models take no batch settings
+		}
 		saved, err := s.registry.GetConfig(id)
 		if err != nil {
 			continue // a missing model fails later with a clearer error
@@ -623,6 +634,9 @@ func (s *Server) decodeJobRequest(r *http.Request) (jobCreateRequest, []benchmar
 		return req, nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 	if err := resolveSweeps(&req); err != nil {
+		return req, nil, err
+	}
+	if err := s.validateInstanceTargets(req); err != nil {
 		return req, nil, err
 	}
 	if err := validateJobRequest(req); err != nil {
@@ -827,8 +841,10 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		ModelName  string
 		Quant      string
 		BuildLbl   string
+		EngineLbl  string // "llama.cpp", or the fork or Radiance instance
 		TGTPS      string // formatted, "—" when no summary
 		PPTPS      string
+		Peak       string // "344 · c8" for a run at several concurrencies, "—" otherwise
 		Score      string // formatted capability score, "—" for performance cells
 		ScoreWarn  string // why the score is not comparable; "" when it is
 		ErrorShort string
@@ -851,6 +867,12 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 	// a job with no sweep has nothing to put there, and would be paying
 	// that width for a column of em-dashes.
 	hasSweep := false
+	// Whether any cell measures a fork or Radiance model: only then is
+	// the Engine column worth its width.
+	hasEngine := false
+	// Whether any run measured several numbers of requests at once: only
+	// then is the Peak column shown.
+	hasPeak := false
 	for i, c := range job.Cells {
 		if len(c.SweepValues) > 0 {
 			hasSweep = true
@@ -861,11 +883,16 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		case benchmark.CellStatusFailed:
 			failed++
 		}
-		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, TGTPS: "—", PPTPS: "—", Score: "—"}
+		row := cellRow{Idx: i, Cell: c, ModelName: models.ShortModelName(c.ModelID), BuildLbl: c.BuildID, EngineLbl: "llama.cpp", TGTPS: "—", PPTPS: "—", Peak: "—", Score: "—"}
 		row.ProfileLbl, row.ProfileTip = cellProfileLabel(job, c)
-		// Pull Quant from the registry first so pending cells (no run
-		// yet) still show it; the run's value wins once it exists.
-		if m, err := s.registry.Get(c.ModelID); err == nil {
+		if t := benchmark.ParseTarget(c.ModelID); t.IsInstance() {
+			// Named from the instance until the run names it.
+			hasEngine = true
+			row.ModelName, row.EngineLbl = s.instanceCellLabels(t)
+			row.BuildLbl = "—"
+		} else if m, err := s.registry.Get(c.ModelID); err == nil {
+			// Pull Quant from the registry first so pending cells (no run
+			// yet) still show it; the run's value wins once it exists.
 			row.Quant = m.Quant
 		}
 		if c.BenchmarkRunID != "" {
@@ -876,7 +903,12 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 				if run.Quant != "" {
 					row.Quant = run.Quant
 				}
-				if run.BuildID != "" {
+				if run.Engine != nil {
+					row.EngineLbl = run.EngineLabel()
+					if v := run.VersionLabel(); v != "" {
+						row.BuildLbl = v
+					}
+				} else if run.BuildID != "" {
 					row.BuildLbl = run.BuildID
 				}
 				if run.Status == benchmark.StatusCompleted {
@@ -897,6 +929,10 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 				} else if run.Summary != nil {
 					row.TGTPS = fmt.Sprintf("%.1f", run.Summary.AvgGenTokPerSec)
 					row.PPTPS = fmt.Sprintf("%.0f", run.Summary.AvgPromptTokPerSec)
+					if p := run.Summary.PeakText(); p != "" {
+						row.Peak = p
+						hasPeak = true
+					}
 				}
 			}
 		}
@@ -921,8 +957,13 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		// HasProfiles adds the Profile column: only a job comparing
 		// saved profiles has one worth showing.
 		HasProfiles bool
+		// HasEngine adds the Engine column: only a job with a fork or
+		// Radiance model has more than one engine.
+		HasEngine bool
+		// HasPeak adds the Peak gen t/s column.
+		HasPeak bool
 	}{Job: job, Rows: rows, Done: done, Failed: failed, Total: len(job.Cells), HasEval: hasEval, HasSweep: hasSweep,
-		HasProfiles: len(job.Profiles) > 0})
+		HasProfiles: len(job.Profiles) > 0, HasEngine: hasEngine, HasPeak: hasPeak})
 }
 
 // cellProfileLabel names the starting point a cell measures, for the
@@ -992,8 +1033,11 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		formModels = append(formModels, fm)
 	}
 
+	forkTargets, radianceTargets := s.jobFormInstanceTargets()
 	s.renderPartial(w, "job_form", struct {
 		Models      []jobFormModel
+		Forks       []jobFormTarget
+		Radiance    []jobFormTarget
 		Builds      []buildOpt
 		Presets     []benchmark.Preset
 		GPUOptions  []models.GPUOption
@@ -1003,6 +1047,8 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		KLReference []klRepoGroup
 	}{
 		Models:      formModels,
+		Forks:       forkTargets,
+		Radiance:    radianceTargets,
 		Builds:      builds,
 		Presets:     benchmark.VisiblePresets(),
 		GPUOptions:  withGPULinks(models.GPUAssignOptions(numGPUs, igpuFlags(gpuList)), gpuList),

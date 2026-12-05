@@ -189,11 +189,13 @@
             <tr>
                 <th>Model</th>
                 <th class="{{constCol .Varies "quant"}}">Quant</th>
+                <th class="{{constCol .Varies "engine"}}" title="What served the model: llama.cpp, or a fork or Radiance instance.">Engine</th>
                 <th class="sweep-cell {{constCol .Varies "sweep"}}" title="Which point of a parameter sweep this run measured">Sweep</th>
                 <th class="{{constCol .Varies "prompt sizes"}}" title="The prompt lengths that this run measured. Prompt speed changes much with length, so compare runs only when this matches. Hover for the breakdown.">Prompt sizes</th>
                 <th title="Prompt processing tokens/s, averaged over this run. The same value as the bar chart.">PP t/s</th>
                 <th title="Token generation tokens/s, averaged over this run. The same value as the bar chart.">TG t/s</th>
                 <th title="Time To First Token in milliseconds, averaged over everything this run measured.">TTFT (ms)</th>
+                {{if .HasPeak}}<th title="Total generated tokens per second at the best number of requests at once. c8 = 8 requests.">Peak gen t/s</th>{{end}}
                 {{if .HasEval}}<th title="Capability score; only capability runs have one. PPL: perplexity on wikitext-2, lower is better. HellaSwag, Winogrande: accuracy with confidence interval and task count. KLD: difference from the reference, 0 is identical.">Score</th>{{end}}
                 <th class="{{constCol .Varies "size"}}">Size</th>
                 <th title="VRAM that the load used, in GiB, from the llama.cpp report. Hover for weights, KV cache and buffers. A dash: no report; set Model loading detail to 4 in Settings.">VRAM</th>
@@ -226,11 +228,13 @@
             data-sort-score="{{printf "%.4f" (evalScoreValue $run.Eval)}}">
             <td title="{{(index $.Labels $run.ID).Full}}" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;">{{$run.ModelName}}</td>
             <td class="{{constCol $.Varies "quant"}}"><kbd>{{$run.Quant}}</kbd></td>
+            <td class="{{constCol $.Varies "engine"}}">{{compareCell "engine" $run}}</td>
             <td class="{{constCol $.Varies "sweep"}}">—</td>
             <td class="{{constCol $.Varies "prompt sizes"}}"><span title="A capability evaluation scores the predictions of the model over a fixed text. It measures no speed and no prompt lengths." style="color:var(--pico-muted-color);cursor:help;">not a speed run</span></td>
             <td>—</td>
             <td>—</td>
             <td>—</td>
+            {{if $.HasPeak}}<td>—</td>{{end}}
             {{if $.HasEval}}<td><strong>{{evalScoreText $run.Eval}}</strong></td>{{end}}
             <td class="{{constCol $.Varies "size"}}">{{printf "%.1f" $run.SizeGiB}} GiB</td>
             {{/* A capability run is measured with the router stopped, so
@@ -267,11 +271,13 @@
             data-sort-score="{{printf "%.4f" (evalScoreValue $run.Eval)}}">
             <td title="{{(index $.Labels $run.ID).Full}}" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;">{{if $run.ConfigUnverified}}<span title="The config columns of this run can be wrong: its job had overrides before they were applied. The throughput is valid." style="color:var(--pico-del-color,#b3261e);cursor:help;">&#9888;</span> {{end}}{{$run.ModelName}}</td>
             <td class="{{constCol $.Varies "quant"}}"><kbd>{{$run.Quant}}</kbd></td>
+            <td class="{{constCol $.Varies "engine"}}">{{compareCell "engine" $run}}</td>
             <td class="sweep-cell {{constCol $.Varies "sweep"}}">{{if $run.SweepValues}}{{range sweepChips $run.SweepValues}}<kbd>{{.}}</kbd> {{end}}{{else}}—{{end}}</td>
             <td class="{{constCol $.Varies "prompt sizes"}}" title="{{$run.PromptSizesDetail}}" style="cursor:help;">{{with $run.PromptSizesText}}{{.}}{{else}}—{{end}}</td>
             <td>{{printf "%.0f" $s.AvgPromptTokPerSec}}</td>
             <td><strong>{{printf "%.1f" $s.AvgGenTokPerSec}}</strong></td>
             <td>{{printf "%.0f" $s.AvgTTFTMs}}</td>
+            {{if $.HasPeak}}<td>{{with $s.PeakText}}{{.}}{{else}}—{{end}}</td>{{end}}
             {{if $.HasEval}}
             {{/* Each row renders its own metric — the mode is part of the
                  row identity, so a perplexity row and a HellaSwag row in

@@ -231,7 +231,8 @@ func TestBJHCreateJobRefusesInvalidRequests(t *testing.T) {
 	}{
 		{"bad JSON", `{"name":`, "invalid JSON"},
 		{"no name", `{"name":" ","model_ids":["m1"],"build_ids":["b1"],"presets":["internal-quick"]}`, "name is required"},
-		{"no presets", `{"name":"j","model_ids":["m1"],"build_ids":["b1"]}`, "are all required"},
+		{"no presets", `{"name":"j","model_ids":["m1"],"build_ids":["b1"]}`, "are both required"},
+		{"router model without a build", `{"name":"j","model_ids":["m1"],"presets":["internal-quick"]}`, "build_ids is required"},
 		{"unknown parameter", `{"name":"j","model_ids":["m1"],"build_ids":["b1"],"presets":["internal-quick"],"params":{"no_such_field":["1"]}}`, "unknown parameter"},
 		{"micro-batch above every batch", `{"name":"j","model_ids":["m1"],"build_ids":["b1"],"presets":["internal-quick"],"overrides":{"batch_size":512,"ubatch_size":4096}}`, "micro-batch"},
 		{"GPU assignment with tensor split", `{"name":"j","model_ids":["m1"],"build_ids":["b1"],"presets":["internal-quick"],"overrides":{"gpu_assign":"all","tensor_split":"1,1"}}`, "not both"},

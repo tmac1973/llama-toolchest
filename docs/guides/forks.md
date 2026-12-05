@@ -14,7 +14,7 @@ Forks need ROCm or CUDA, so they are not offered on a Mac.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
 - A fork instance uses its **whole GPU**, or both whole GPUs on two. It does not start while a router model, a generation instance or another fork instance is on one of its GPUs, and the router cannot load a model there while it runs.
-- Autotune, Autoconfigure and benchmarks do not cover fork instances.
+- Autotune and Autoconfigure do not cover fork instances. Benchmarks do, with speed tests: see [Fork and Radiance models](benchmarks.md#fork-and-radiance-models).
 - While the instance loads, requests get HTTP 503 with `Retry-After`. A large model can take several minutes.
 - `/props` and `/slots` of a fork instance are on its own port, not on the toolchest port.
 - While the instance runs, its row on the Server page has an **Open web UI** link: llama-server's own chat page, on the instance's port. Chats there go straight to the fork, so toolchest does not add the fork's sampling defaults. The link needs the Server URL in Settings. In a container, it also needs the generation ports published (setup.sh asks about this), the same as for the [generation backends](../api.md).

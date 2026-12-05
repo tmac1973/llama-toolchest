@@ -76,6 +76,13 @@ type BenchmarkRun struct {
 	BuildProfile string        `json:"build_profile"`
 	Build        BuildSnapshot `json:"build,omitempty"`
 
+	// Engine names the fork or Radiance instance a run measured, through
+	// the /v1 API. Nil for llama.cpp router runs, which every run before
+	// instance targets existed is. A fork run also fills Build with the
+	// fork build it ran; a Radiance run leaves Build empty and names its
+	// image here.
+	Engine *EngineSnapshot `json:"engine,omitempty"`
+
 	// Hardware
 	GPUs []GPUSnapshot `json:"gpus"`
 
@@ -229,6 +236,20 @@ func CardsInUse(m monitor.Metrics, cfg ConfigSnapshot) []CardMemory {
 	return out
 }
 
+// CardsOnGPUs reads the memory of the given GPUs (toolchest indices),
+// the cards a fork or Radiance instance holds whole. Integrated GPUs and
+// cards the monitor could not size are left out, as in CardsInUse.
+func CardsOnGPUs(m monitor.Metrics, gpus []int) []CardMemory {
+	var out []CardMemory
+	for _, g := range m.GPU {
+		if g.IsIGPU || g.VRAMTotalMiB <= 0 || !slices.Contains(gpus, g.Index) {
+			continue
+		}
+		out = append(out, CardMemory{Index: g.Index, UsedMiB: g.VRAMUsedMiB, TotalMiB: g.VRAMTotalMiB})
+	}
+	return out
+}
+
 // MemorySnapshot is one load's memory footprint, in GiB, as llama.cpp
 // itemised it while allocating.
 //
@@ -367,6 +388,20 @@ type BuildSnapshot struct {
 	BinaryPath string            `json:"binary_path,omitempty"`
 }
 
+// EngineSnapshot records the fork or Radiance instance behind a run.
+type EngineSnapshot struct {
+	Kind     string `json:"kind"`     // "fork" | "radiance"
+	Instance string `json:"instance"` // instance ID
+	// Name is the engine's display name: the curated fork's name, or
+	// "Radiance". Stored so every view labels the run without a lookup.
+	Name string `json:"name"`
+	// Model is the name requests sent.
+	Model  string `json:"model,omitempty"`
+	ForkID string `json:"fork_id,omitempty"` // fork runs: the curated fork
+	Image  string `json:"image,omitempty"`   // Radiance runs: the container image
+	GPUs   []int  `json:"gpus,omitempty"`    // the instance's GPUs
+}
+
 // BenchmarkResult is one test point.
 type BenchmarkResult struct {
 	PromptTokens    int     `json:"prompt_tokens"`
@@ -394,6 +429,22 @@ type BenchmarkSummary struct {
 	// deviation across repetitions — the shape llama-bench uses and the
 	// only form comparable to externally published numbers.
 	PerSize []SizeSummary `json:"per_size,omitempty"`
+
+	// PeakGenTokPerSec is the highest total generation speed of a
+	// llama-benchy run that measured several numbers of requests at once
+	// (benchy-concurrency), summed over the requests, and PeakConcurrency
+	// the number of requests it was reached at. Both 0 for a run with one
+	// level: the Avg fields already say everything about it.
+	PeakGenTokPerSec float64 `json:"peak_gen_tok_per_sec,omitempty"`
+	PeakConcurrency  int     `json:"peak_concurrency,omitempty"`
+}
+
+// PeakText is the peak as the tables print it, "344 · c8"; "" without one.
+func (s *BenchmarkSummary) PeakText() string {
+	if s == nil || s.PeakConcurrency == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.0f · c%d", s.PeakGenTokPerSec, s.PeakConcurrency)
 }
 
 // SizeSummary is one prompt length's results, equivalent to a single
@@ -604,7 +655,7 @@ func Presets() []Preset {
 		{
 			Name:         "benchy-quick",
 			Label:        "benchy-quick — 1 rep, 512 prompt / 32 gen via llama-benchy (~10s)",
-			Description:  "Single-shot llama-benchy run against the router. Smoke test for the API path; works with sharded GGUFs.",
+			Description:  "Single-shot llama-benchy run against the model's server. Smoke test for the API path; works with sharded GGUFs.",
 			Source:       PresetSourceBenchy,
 			PromptTokens: []int{512}, GenTokens: 32, Repetitions: 1, Concurrency: []int{1},
 		},
@@ -614,6 +665,13 @@ func Presets() []Preset {
 			Description:  "Three-run llama-benchy benchmark at 2048-token prompts. Replaces the legacy llama-bench raw inference test for sharded models.",
 			Source:       PresetSourceBenchy,
 			PromptTokens: []int{2048}, GenTokens: 128, Repetitions: 3, Concurrency: []int{1},
+		},
+		{
+			Name:         "benchy-concurrency",
+			Label:        "benchy-concurrency — 2048 prompt / 128 gen at 1, 4 and 8 requests at once via llama-benchy (~3 min)",
+			Description:  "Total generation speed when several requests run at the same time. Engines built for many users (Radiance) gain the most; a llama.cpp model with one slot answers them one after another.",
+			Source:       PresetSourceBenchy,
+			PromptTokens: []int{2048}, GenTokens: 128, Repetitions: 3, Concurrency: []int{1, 4, 8},
 		},
 		// Capability presets run llama-perplexity directly against the
 		// model (no router), all at the fixed evaluation context of

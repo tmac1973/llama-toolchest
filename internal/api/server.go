@@ -704,9 +704,10 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"groupThousands": models.GroupDigits,
 		// profileCell renders a run's saved profile for the comparison
 		// table: the name, "(edited)" when what ran differed from it.
-		"profileCell": benchmark.ProfileCellText,
-		"compareCell": benchmark.CompareCellText,
-		"hxVals":      hxVals,
+		"profileCell":     benchmark.ProfileCellText,
+		"compareCell":     benchmark.CompareCellText,
+		"isSamplingField": benchmark.IsSamplingField,
+		"hxVals":          hxVals,
 		// usesDraftFile and isHeadBasedDraftMode keep the model config
 		// panel's speculative-decoding sections on the same mode sets as
 		// the code that launches them.

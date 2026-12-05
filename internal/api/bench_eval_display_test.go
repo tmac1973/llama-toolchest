@@ -278,14 +278,14 @@ func TestCompareRendersPerModeScores(t *testing.T) {
 	}
 	rowEnd := strings.Index(out[idx:], "</tr>")
 	row := out[idx : idx+rowEnd]
-	// Cells after the "</td>" split: 0 model, 1 quant, 2 sweep, 3 test,
-	// 4 PP, 5 TG, 6 TTFT, 7 score. The score cell is an em-dash.
+	// Cells after the "</td>" split: 0 model, 1 quant, 2 engine, 3 sweep,
+	// 4 test, 5 PP, 6 TG, 7 TTFT, 8 score. The score cell is an em-dash.
 	rcells := strings.Split(row, "</td>")
-	if len(rcells) < 9 {
-		t.Fatalf("compare row has %d cells, want 9+\n%s", len(rcells), row)
+	if len(rcells) < 10 {
+		t.Fatalf("compare row has %d cells, want 10+\n%s", len(rcells), row)
 	}
-	if !strings.Contains(rcells[7], "<td>—") {
-		t.Errorf("compare row score cell = %q, want an em-dash", rcells[7])
+	if !strings.Contains(rcells[8], "<td>—") {
+		t.Errorf("compare row score cell = %q, want an em-dash", rcells[8])
 	}
 	// The score sort button only appears when there is a score to sort.
 	if !strings.Contains(out, `data-sort-key="score"`) {

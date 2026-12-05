@@ -630,11 +630,49 @@ function updateStartLists() {
         var sameWarn = current && current.parentElement.querySelector('.start-same-warn');
         if (sameWarn) sameWarn.hidden = !(current.checked && same && checkedNames[same]);
     });
+    // First: it unchecks saved profiles, which unlocks the parameters.
+    updateInstanceLimits(form);
     var locked = profilesChosen(form);
     var fields = document.getElementById('job-params-fields');
     if (fields) fields.disabled = locked;
     var note = document.getElementById('job-params-off');
     if (note) note.hidden = !locked;
+}
+
+// instanceModelsChosen is true when a checked model is a fork instance or
+// a Radiance model rather than a llama.cpp model.
+function instanceModelsChosen(form) {
+    return Array.from(form.querySelectorAll('input[name=model]')).some(function(c){
+        var e = c.getAttribute('data-engine');
+        return c.checked && e && e !== 'router';
+    });
+}
+
+// updateInstanceLimits turns off what fork and Radiance models cannot
+// take while one is checked: capability presets, the presets that turn
+// thinking off through a chat template (data-style), saved profiles and
+// every parameter that is not a sampling setting. Unchecking the last one turns
+// them on again. Turned-off choices are unchecked, so they are not sent;
+// the server refuses such a job anyway.
+function updateInstanceLimits(form) {
+    var on = instanceModelsChosen(form);
+    var note = document.getElementById('job-instance-note');
+    if (note) note.hidden = !on;
+    form.querySelectorAll('input[name=preset]').forEach(function(c){
+        if (c.getAttribute('data-source') !== 'capability' && !c.getAttribute('data-style')) return;
+        if (on) c.checked = false;
+        c.disabled = on;
+    });
+    form.querySelectorAll('input[name=start]').forEach(function(c){
+        if (c.value === '') return;               // current settings stay
+        if (on) c.checked = false;
+        c.disabled = on;
+    });
+    paramRows(form).forEach(function(row){
+        if (row.getAttribute('data-sampling')) return;
+        if (on) row.setAttribute('data-off', '1'); else row.removeAttribute('data-off');
+        row.hidden = on;
+    });
 }
 function closeJobForm() {
     document.getElementById('job-form-modal').close();
@@ -854,6 +892,7 @@ function syncParamRow(row) {
 function readParams(form) {
     var params = {};
     paramRows(form).forEach(function(row){
+        if (row.getAttribute('data-off')) return;   // off for fork and Radiance models
         var values = paramValues(row);
         if (values.length) params[row.getAttribute('data-param')] = values;
     });
@@ -881,10 +920,17 @@ function updateMatrixCount() {
     if (!form) return;
     updateStartLists();
     var models = form.querySelectorAll('input[name=model]:checked').length;
+    // Fork and Radiance models run once per preset: no build, starting
+    // point or sweep reaches them.
+    var instances = Array.from(form.querySelectorAll('input[name=model]:checked')).filter(function(c){
+        var e = c.getAttribute('data-engine');
+        return e && e !== 'router';
+    }).length;
+    var routerModels = models - instances;
     // Each starting point multiplies its own model's cells, so the
     // starting points take the place of the model count.
     var starts = checkedModelStarts(form);
-    var m = models;
+    var m = routerModels;
     var emptyModel = false;
     Object.keys(starts).forEach(function(id){
         m += starts[id].length - 1;
@@ -896,7 +942,7 @@ function updateMatrixCount() {
     var p = presetChecks.length;
     var preview = document.getElementById('job-matrix-preview');
     var btn = document.getElementById('job-submit-btn');
-    if (!(models && b && p)) {
+    if (!(models && p && (b || !routerModels))) {
         preview.textContent = 'Select models, builds, and presets to compute the matrix size.';
         btn.disabled = true;
         return;
@@ -917,6 +963,7 @@ function updateMatrixCount() {
     var desc = '';
     paramRows(form).forEach(function(row){
         if (locked) return;                       // parameters are off while comparing profiles
+        if (row.getAttribute('data-off')) return; // off for fork and Radiance models
         var n = paramValues(row).length;
         if (n < 2) return;                        // one value fixes it, no extra cells
         sweeps.push({
@@ -939,9 +986,19 @@ function updateMatrixCount() {
         });
         cells += m*b*mult;
     });
+    cells += instances*p;
 
-    var who = m === models ? m+' models' : m+' starting points ('+models+' models)';
-    var text = who+' × '+b+' builds × '+p+' presets'+desc+' = '+cells+' cells';
+    var who = m === routerModels ? m+' models' : m+' starting points ('+routerModels+' models)';
+    var text = who+' × '+b+' builds × '+p+' presets'+desc;
+    if (instances) {
+        text = (routerModels ? text+' + ' : '')+instances+' fork or Radiance '+(instances===1?'model':'models')+' × '+p+' presets';
+    }
+    text += ' = '+cells+' cells';
+    if (instances && sweeps.length) {
+        preview.textContent = text+' — sweeps need llama.cpp models only; pick one value per parameter, or uncheck the fork and Radiance models';
+        btn.disabled = true;
+        return;
+    }
     if (collapsed) {
         text += ' (capability presets collapsed to their eval-relevant parameters)';
     }
@@ -1005,6 +1062,9 @@ function submitNewJob() {
         payload.params = {};
         payload.overrides = null;
     }
+    // Overrides with no control in the form are server settings, which
+    // fork and Radiance models do not take.
+    if (instanceModelsChosen(form)) payload.overrides = null;
     var klSel = form.elements.kl_reference;
     if (klSel && klSel.value) payload.kl_reference = klSel.value;
     var isEdit = !!editingJobID;

@@ -26,7 +26,7 @@ func TestParameterControlsJS(t *testing.T) {
 		"addParamCustom", "addParamValue", "syncParamRow", "readParams",
 		"numEq", "fillUbatchLadder", "updateMatrixCount", "prefillJobForm",
 		"updateSpecValue", "updateStartLists", "checkedModelStarts",
-		"profilesChosen", "prefillStarts",
+		"profilesChosen", "prefillStarts", "instanceModelsChosen", "updateInstanceLimits",
 	}
 	extracted, missing := extractFunctions(templateScripts(t, "benchmarks.html"), wanted)
 	if len(missing) > 0 {

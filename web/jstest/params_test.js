@@ -193,4 +193,70 @@ assert.strictEqual(modBox.querySelectorAll('.spec-param-input').find(i=>i.getAtt
 assert.strictEqual(modBox.querySelectorAll('.spec-param-input').find(i=>i.getAttribute('data-key')==='assist_n_min').value, '',
    'a key the saved value omits is cleared, not left at its default');
 
+// 14. Fork and Radiance models: capability presets, saved profiles and
+// server parameters turn off while one is checked; the count adds one
+// cell per instance model and preset, with no build needed.
+paramRows(form).forEach(function(r){
+  const inh=r.querySelector('.param-inherit');
+  if(inh){ inh.checked=true; onParamInheritToggle(inh); }
+  const tx=r.querySelector('[data-param-text]');
+  if(tx) tx.value='';
+});
+row('temperature').setAttribute('data-sampling','1');
+const { El } = require('./dom.js');
+const cap = form.appendChild(new El('input'));
+cap.type='checkbox'; cap.setAttribute('name','preset'); cap.setAttribute('data-source','capability');
+cap.value='perplexity-quick'; cap.checked=false;
+const echo = form.appendChild(new El('input'));
+echo.type='checkbox'; echo.setAttribute('name','preset'); echo.setAttribute('data-style','echo');
+echo.value='internal-echo'; echo.checked=true;
+const fork = new El('input');
+fork.type='checkbox'; fork.setAttribute('name','model'); fork.setAttribute('data-engine','fork');
+fork.value='fork:f1'; form.appendChild(fork);
+form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c.value==='m1'; });
+global.editingJobID = null;
+
+cap.checked=true;
+fork.checked=true;
+updateMatrixCount();
+assert.strictEqual(cap.checked, false, 'a capability preset is unchecked while a fork model is checked');
+assert.strictEqual(cap.disabled, true, 'and turned off');
+assert.strictEqual(echo.checked, false, 'the echo preset is unchecked too');
+assert.strictEqual(echo.disabled, true, 'and turned off');
+assert.strictEqual(row('ubatch_size').hidden, true, 'a server parameter is hidden');
+assert.strictEqual(row('temperature').hidden, false, 'a sampling parameter stays');
+assert.strictEqual(document.getElementById('job-instance-note').hidden, false, 'the note shows');
+assert.ok(preview.textContent.indexOf('1 models × 1 builds × 1 presets + 1 fork or Radiance model × 1 presets = 2 cells')!==-1,
+   'mixed count: '+preview.textContent);
+
+// A server value set before is not sent while it is off.
+const ubv=row('ubatch_size').querySelectorAll('.param-value').find(c=>c.value==='512');
+ubv.checked=true; row('ubatch_size').querySelector('.param-inherit').checked=false;
+assert.strictEqual(readParams(form), null, 'a hidden server parameter is not sent');
+
+// Fork alone: no build needed.
+form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c===fork; });
+form.querySelectorAll('input[name=build]').forEach(c=>{ c.checked=false; });
+updateMatrixCount();
+assert.ok(preview.textContent.indexOf('1 fork or Radiance model × 1 presets = 1 cells')!==-1, 'fork-only count: '+preview.textContent);
+assert.strictEqual(btn.disabled, false, 'a fork-only job needs no build');
+
+// A sampling sweep with a fork model is refused before it is sent.
+['0','0.7'].forEach(function(v){
+  const c=row('temperature').querySelectorAll('.param-value').find(x=>x.value===v);
+  c.checked=true; onParamValueToggle(c);
+});
+assert.ok(preview.textContent.indexOf('sweeps need llama.cpp models only')!==-1, 'sweep refused: '+preview.textContent);
+assert.strictEqual(btn.disabled, true, 'submit is off for a sweep with a fork model');
+
+// Unchecking the fork model turns everything on again.
+fork.checked=false;
+form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c.value==='m1'; });
+form.querySelectorAll('input[name=build]').forEach(c=>{ c.checked=true; });
+updateMatrixCount();
+assert.strictEqual(cap.disabled, false, 'capability presets come back');
+assert.strictEqual(echo.disabled, false, 'the echo preset comes back');
+assert.strictEqual(row('ubatch_size').hidden, false, 'server parameters come back');
+assert.strictEqual(document.getElementById('job-instance-note').hidden, true, 'the note hides');
+
 console.log('ALL PASS');

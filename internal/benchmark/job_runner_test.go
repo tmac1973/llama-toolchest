@@ -89,6 +89,9 @@ type fakeEnv struct {
 	// owners lists the owner of each claim, and gpusReleased each
 	// ReleaseGPUs call.
 	owners, gpusReleased []string
+
+	// inst is the fork and Radiance side (instance_cells_test.go).
+	inst fakeInstances
 }
 
 func (f *fakeEnv) ClaimGPUs(_ context.Context, _ string, _ ConfigSnapshot, _ *models.ModelConfig, _, owner string, _ bool) (func(), error) {

@@ -14,6 +14,8 @@ import (
 // turning every form open into a blank modal.
 type jobFormTestData struct {
 	Models      []jobFormModel
+	Forks       []jobFormTarget
+	Radiance    []jobFormTarget
 	Builds      []buildOpt
 	Presets     []benchmark.Preset
 	GPUOptions  []models.GPUOption
@@ -113,5 +115,42 @@ func TestJobFormRendersWithoutModels(t *testing.T) {
 	// presets are what matter.
 	if !strings.Contains(out, `value="perplexity-quick"`) {
 		t.Error("presets missing when no models are enabled")
+	}
+}
+
+// Fork instances and Radiance models are listed beside the llama.cpp
+// models, each with its engine, and the sampling parameters are marked.
+func TestJobFormListsInstanceModels(t *testing.T) {
+	data := jobFormData(t)
+	data.Forks = []jobFormTarget{{ID: "fork:avalon-1", Label: "Qwen · avalon-1", Engine: "fork"}}
+	data.Radiance = []jobFormTarget{{ID: "radiance:main/qwen4", Label: "qwen4 · main", Engine: "radiance", Running: true}}
+	out := renderJobFormPartial(t, data)
+	for _, want := range []string{
+		`value="m4" data-engine="router"`,
+		`value="fork:avalon-1" data-engine="fork"`,
+		`value="radiance:main/qwen4" data-engine="radiance"`,
+		"Fork instances", "Radiance models", `id="job-instance-note"`,
+		`data-param="temperature"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("job form is missing %q", want)
+		}
+	}
+	if !strings.Contains(out, `The job starts it for its cells and stops it again.`) {
+		t.Error("a stopped instance does not say the job starts it")
+	}
+	i := strings.Index(out, `data-param="temperature"`)
+	if i < 0 || !strings.Contains(out[i:i+300], `data-sampling="1"`) {
+		t.Error("the temperature row is not marked as a sampling parameter")
+	}
+	j := strings.Index(out, `data-param="ubatch_size"`)
+	if j < 0 || strings.Contains(out[j:j+300], `data-sampling`) {
+		t.Error("the micro-batch row is marked as sampling")
+	}
+
+	// Without instances, no groups and no labels.
+	plain := renderJobFormPartial(t, jobFormData(t))
+	if strings.Contains(plain, "Fork instances") || strings.Contains(plain, "llama.cpp models</small>") {
+		t.Error("a form without instances shows the instance groups")
 	}
 }
