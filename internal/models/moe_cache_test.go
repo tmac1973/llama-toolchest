@@ -102,6 +102,10 @@ func TestPlanFitLeavesTheMoECacheOff(t *testing.T) {
 // The largest cache that fits does fit, on every card, and one step more
 // does not.
 func TestMaxMoECacheMiB(t *testing.T) {
+	// A4000s: the CUDA figures. ROCm's allow more for sparse attention's
+	// runtime memory, which leaves this fixture's cards no room.
+	SetVRAMBackend("cuda")
+	defer SetVRAMBackend("")
 	m := flashNext()
 	hw := Hardware{LogicalCores: 32, RAMTotalMiB: 64 * 1024}
 	for i := range 3 {
