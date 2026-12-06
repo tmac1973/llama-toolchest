@@ -155,6 +155,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 
 	progress("Checking what fits on your GPU")
 	fit := models.PlanFit(m, fitBase, d.Hardware, class)
+	planned := fitBase // what the current plan was made from
 	fit.Config.SpecType = start.SpecType
 	res := &Result{ModelID: id, Class: class, Base: base, Proposed: fit.Config, Fit: fit, KeepOnGPU: d.Hardware.KeepOnGPU}
 	notes := map[string][]models.ProfileNote{} // by field; "" for general notes
@@ -263,6 +264,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 		}
 		planBase.DraftModelPath = res.Proposed.DraftModelPath
 		fit = models.PlanFit(m, planBase, d.Hardware, class)
+		planned = planBase
 		res.Fit = fit
 		res.Proposed = fit.Config
 		for _, p := range checked.Proposals {
@@ -276,6 +278,9 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 		}
 	}
 	for _, n := range checked.Notes {
+		addNote(n)
+	}
+	if n, ok := oneCardNote(m, planned, d.Hardware, class, fit); ok {
 		addNote(n)
 	}
 	if d.WholeGPUs {
