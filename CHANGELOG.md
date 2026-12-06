@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.72.1](https://github.com/tmac1973/llama-toolchest/compare/v2.72.0...v2.72.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **radiance:** make Radiance containers work on Podman (seccomp path, bind mounts) ([#884](https://github.com/tmac1973/llama-toolchest/issues/884)) ([29acddb](https://github.com/tmac1973/llama-toolchest/commit/29acddb7dd235520545d97621e9c85ad7fe912f5))
+
 ## [2.72.0](https://github.com/tmac1973/llama-toolchest/compare/v2.71.0...v2.72.0) (2026-12-06)
 
 
