@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -83,6 +84,11 @@ type Config struct {
 	// llama-server on a whole GPU. Off by default; while off, nothing
 	// about them is shown or run.
 	ForksEnabled bool `yaml:"forks_enabled,omitempty"`
+	// ForksOff lists the IDs of the curated forks switched off one by one
+	// while ForksEnabled is on. A fork that is off is not shown or run, as
+	// if forks were off for it alone. A fork not listed is on, so a fork
+	// added in a later release shows without a new setting.
+	ForksOff []string `yaml:"forks_off,omitempty"`
 
 	// RadianceEnabled turns on Radiance instances: Radiance inference
 	// servers in their own containers, each on whole AMD GPUs (#746).
@@ -160,6 +166,7 @@ type Config struct {
 func (c *Config) Clone() Config {
 	out := *c
 	out.VRAMMarginByGPU = maps.Clone(c.VRAMMarginByGPU)
+	out.ForksOff = slices.Clone(c.ForksOff)
 	if c.file != nil {
 		f := *c.file
 		out.file = &f
@@ -255,6 +262,12 @@ const (
 // decide what to unload while it does (EffectiveEviction).
 func (c *Config) HoldsVRAMOutsideRouter() bool {
 	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled
+}
+
+// ForkOn reports whether the curated fork with this ID is on: forks are
+// on and the fork is not in ForksOff.
+func (c *Config) ForkOn(id string) bool {
+	return c.ForksEnabled && !slices.Contains(c.ForksOff, id)
 }
 
 // Eviction values: which models unload when a new model needs room.

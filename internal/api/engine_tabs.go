@@ -266,7 +266,7 @@ func (s *Server) forkTabs() []engineTab {
 	for _, f := range s.forksInUse() {
 		t := engineTab{ID: forkTabID(f.ID), Label: f.Name, Kind: tabFork, ForkID: f.ID}
 		total, running := 0, 0
-		for _, inst := range s.forks.Instances() {
+		for _, inst := range s.forkInstances() {
 			if inst.ForkID != f.ID {
 				continue
 			}
@@ -292,7 +292,7 @@ func (s *Server) forksInUse() []forks.Fork {
 		used[inst.ForkID] = true
 	}
 	var out []forks.Fork
-	for _, f := range curatedForks() {
+	for _, f := range s.onForks() {
 		if s.completeForkSets(f) > 0 {
 			used[f.ID] = true
 		}
@@ -314,7 +314,7 @@ func (s *Server) moreForks() []forks.Fork {
 		used[f.ID] = true
 	}
 	var out []forks.Fork
-	for _, f := range curatedForks() {
+	for _, f := range s.onForks() {
 		if !used[f.ID] {
 			out = append(out, f)
 		}

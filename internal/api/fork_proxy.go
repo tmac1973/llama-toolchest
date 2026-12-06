@@ -54,10 +54,10 @@ func (p *forkProxies) get(inst forks.Instance, modify func(*http.Response) error
 // forks are on. Only the instance name is matched: it is the one name a
 // fork instance answers to.
 func (s *Server) forkForModel(model string) (forks.Instance, bool) {
-	if model == "" || !s.forksEnabled() {
+	if model == "" {
 		return forks.Instance{}, false
 	}
-	inst, err := s.forks.Instance(model)
+	inst, err := s.onForkInstance(model)
 	return inst, err == nil
 }
 
@@ -185,11 +185,8 @@ func addSamplingDefaults(body []byte, defaults map[string]any) []byte {
 // chat models (meta.kind "text"), with meta.fork naming the fork and
 // meta.state "running" or "loading". Empty while forks are off.
 func (s *Server) forkV1Models() []map[string]any {
-	if !s.forksEnabled() {
-		return nil
-	}
 	var out []map[string]any
-	for _, inst := range s.forks.Instances() {
+	for _, inst := range s.forkInstances() {
 		if obj := s.forkV1Model(inst); obj != nil {
 			out = append(out, obj)
 		}

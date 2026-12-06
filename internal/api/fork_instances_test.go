@@ -303,7 +303,7 @@ func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 	}
 
 	// Turning forks off stops it, and the reservation goes.
-	s.forksSwitched(true, false)
+	s.forksSwitched(map[string]bool{"avalon": true}, map[string]bool{"avalon": false})
 	testutil.Eventually(t, func() bool { return !s.forkMgr.IsActive(inst.ID) }, "still running after forks were switched off")
 	s.cfg.ForksEnabled = true
 	if v := s.genVRAM("", false)[1]; v != nil {
@@ -315,7 +315,7 @@ func TestForkSwitchOnAutoStarts(t *testing.T) {
 	s, _ := forkInstanceServer(t)
 	started := make(chan struct{}, 1)
 	s.forkAutoStartFn = func() { started <- struct{}{} }
-	s.forksSwitched(false, true)
+	s.forksSwitched(map[string]bool{"avalon": false}, map[string]bool{"avalon": true})
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
@@ -444,5 +444,52 @@ func TestForkInstanceStartsOnUntunedArch(t *testing.T) {
 	}
 	if !s.forkMgr.IsActive(inst.ID) {
 		t.Error("instance not started")
+	}
+}
+
+// A fork switched off on its own hides its instances: they are not
+// listed, not sent requests, and do not start; switching it off stops
+// the running ones, and switching it on again auto-starts them.
+func TestForkSwitchedOffAlone(t *testing.T) {
+	s, port := forkInstanceServer(t)
+	s.forks.AddInstance(forks.Instance{ID: "av", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: port, AutoStart: true})
+	if _, err := s.startForkInstance("av"); err != nil {
+		t.Fatal(err)
+	}
+	was := forkSwitches(s.cfg)
+	s.cfg.ForksOff = []string{"avalon"}
+	s.forksSwitched(was, forkSwitches(s.cfg))
+	testutil.Eventually(t, func() bool { return !s.forkMgr.IsActive("av") }, "still running after its fork was switched off")
+
+	if _, ok := s.forkForModel("av"); ok {
+		t.Error("requests still go to an instance of a fork that is off")
+	}
+	if got := s.forkInstances(); len(got) != 0 {
+		t.Errorf("forkInstances = %+v, want none", got)
+	}
+	if _, err := s.startForkInstance("av"); err == nil || !strings.Contains(err.Error(), "switched off") {
+		t.Errorf("start: %v, want refused", err)
+	}
+	for _, f := range s.onForks() {
+		if f.ID == "avalon" {
+			t.Error("onForks lists avalon")
+		}
+	}
+	rec := httptest.NewRecorder()
+	s.handleForkInstances(rec, httptest.NewRequest("GET", "/", nil))
+	if strings.Contains(rec.Body.String(), `"av"`) {
+		t.Errorf("list shows the instance: %s", rec.Body)
+	}
+	if _, err := s.forks.Instance("av"); err != nil {
+		t.Errorf("instance not kept in the store: %v", err)
+	}
+
+	// On again: it shows and auto-starts.
+	was = forkSwitches(s.cfg)
+	s.cfg.ForksOff = nil
+	s.forksSwitched(was, forkSwitches(s.cfg))
+	testutil.Eventually(t, func() bool { return s.forkMgr.IsActive("av") }, "not auto-started after its fork was switched on")
+	if _, ok := s.forkForModel("av"); !ok {
+		t.Error("no requests to the instance after its fork was switched on")
 	}
 }

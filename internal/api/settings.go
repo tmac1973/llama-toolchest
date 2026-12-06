@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,13 +30,15 @@ type settingsResponse struct {
 	DefaultSource string `json:"default_model_source"`
 	DataDir       string `json:"data_dir"`
 
-	GenerationEnabled  bool `json:"generation_enabled"`
-	ForksEnabled       bool `json:"forks_enabled"`
-	RadianceEnabled    bool `json:"radiance_enabled"`
-	GenEvict           bool `json:"gen_evict"`
-	GenKeepPromptCache bool `json:"gen_keep_prompt_cache"`
-	GenPortStart       int  `json:"gen_port_start"`
-	GenPortCount       int  `json:"gen_port_count"`
+	GenerationEnabled bool `json:"generation_enabled"`
+	ForksEnabled      bool `json:"forks_enabled"`
+	// ForksOff are the IDs of the forks switched off one by one.
+	ForksOff           []string `json:"forks_off,omitempty"`
+	RadianceEnabled    bool     `json:"radiance_enabled"`
+	GenEvict           bool     `json:"gen_evict"`
+	GenKeepPromptCache bool     `json:"gen_keep_prompt_cache"`
+	GenPortStart       int      `json:"gen_port_start"`
+	GenPortCount       int      `json:"gen_port_count"`
 	// Eviction is the chosen eviction mode (off, llamacpp or toolchest),
 	// and EvictionEffective the one a router start uses now.
 	Eviction          string `json:"eviction"`
@@ -58,6 +61,21 @@ type settingsResponse struct {
 	// in use; a change saved through PUT goes to the config file and
 	// applies once the variable is removed.
 	EnvOverrides map[string]string `json:"env_overrides,omitempty"`
+}
+
+// validForksOff checks a forks_off list: each ID must name a curated
+// fork. It returns the list without repeats, nil when empty.
+func validForksOff(ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		if _, ok := findFork(id); !ok {
+			return nil, fmt.Errorf("forks_off: %q is not a curated fork", id)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 type connectionTestResult struct {
@@ -86,6 +104,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, cfg *conf
 
 		GenerationEnabled:  cfg.GenerationEnabled,
 		ForksEnabled:       cfg.ForksEnabled,
+		ForksOff:           cfg.ForksOff,
 		RadianceEnabled:    cfg.RadianceEnabled,
 		Eviction:           cfg.Eviction,
 		EvictionEffective:  cfg.EffectiveEviction(),
@@ -131,7 +150,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// Switching generation backends off stops every running instance;
 	// switching them on starts the auto-start ones, as a start does.
 	wasGenerationEnabled := s.cfg.GenerationEnabled
-	wasForksEnabled := s.cfg.ForksEnabled
+	wasForkOn := forkSwitches(s.cfg)
 	wasRadianceEnabled := s.cfg.RadianceEnabled
 	// eviction is the eviction mode as this request sets it, nil when it
 	// does not; applied once the rest is (applyEvictionLocked).
@@ -149,15 +168,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 			DefaultModelSource *string `json:"default_model_source,omitempty"`
 
-			GenerationEnabled  *bool   `json:"generation_enabled,omitempty"`
-			ForksEnabled       *bool   `json:"forks_enabled,omitempty"`
-			RadianceEnabled    *bool   `json:"radiance_enabled,omitempty"`
-			GenEvict           *bool   `json:"gen_evict,omitempty"`
-			GenKeepPromptCache *bool   `json:"gen_keep_prompt_cache,omitempty"`
-			GenPortStart       *int    `json:"gen_port_start,omitempty"`
-			GenPortCount       *int    `json:"gen_port_count,omitempty"`
-			Eviction           *string `json:"eviction,omitempty"`
-			ModelsMax          *int    `json:"models_max,omitempty"`
+			GenerationEnabled *bool `json:"generation_enabled,omitempty"`
+			ForksEnabled      *bool `json:"forks_enabled,omitempty"`
+			// ForksOff replaces the list of forks switched off one by
+			// one; [] switches every fork on.
+			ForksOff           *[]string `json:"forks_off,omitempty"`
+			RadianceEnabled    *bool     `json:"radiance_enabled,omitempty"`
+			GenEvict           *bool     `json:"gen_evict,omitempty"`
+			GenKeepPromptCache *bool     `json:"gen_keep_prompt_cache,omitempty"`
+			GenPortStart       *int      `json:"gen_port_start,omitempty"`
+			GenPortCount       *int      `json:"gen_port_count,omitempty"`
+			Eviction           *string   `json:"eviction,omitempty"`
+			ModelsMax          *int      `json:"models_max,omitempty"`
 			// VRAMMarginByGPU replaces every per-GPU margin; {} clears them.
 			VRAMMarginMiB   *int         `json:"vram_margin_mib,omitempty"`
 			VRAMMarginByGPU *map[int]int `json:"vram_margin_by_gpu,omitempty"`
@@ -221,6 +243,14 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if update.ForksEnabled != nil {
 			s.cfg.ForksEnabled = *update.ForksEnabled
+		}
+		if update.ForksOff != nil {
+			off, err := validForksOff(*update.ForksOff)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			s.cfg.ForksOff = off
 		}
 		if update.RadianceEnabled != nil {
 			s.cfg.RadianceEnabled = *update.RadianceEnabled
@@ -342,6 +372,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if r.Form.Has("forks_touched") {
 			s.cfg.ForksEnabled = r.FormValue("forks_enabled") == "on"
 		}
+		// The per-fork switches come in their own form, which carries
+		// a fork_off_touched marker and one fork_on value per fork that
+		// is on.
+		if r.Form.Has("fork_off_touched") {
+			var off []string
+			for _, f := range curatedForks() {
+				if !slices.Contains(r.Form["fork_on"], f.ID) {
+					off = append(off, f.ID)
+				}
+			}
+			s.cfg.ForksOff = off
+		}
 		if r.Form.Has("radiance_touched") {
 			s.cfg.RadianceEnabled = r.FormValue("radiance_enabled") == "on"
 		}
@@ -408,11 +450,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.autoStartGenInstances(false)
 		}()
 	}
-	s.forksSwitched(wasForksEnabled, s.cfg.ForksEnabled)
+	nowForkOn := forkSwitches(s.cfg)
+	s.forksSwitched(wasForkOn, nowForkOn)
 	s.radianceSwitched(wasRadianceEnabled, s.cfg.RadianceEnabled)
 
 	if isHTMX(r) {
-		if wasGenerationEnabled != s.cfg.GenerationEnabled || wasForksEnabled != s.cfg.ForksEnabled ||
+		if wasGenerationEnabled != s.cfg.GenerationEnabled || !maps.Equal(wasForkOn, nowForkOn) ||
 			wasRadianceEnabled != s.cfg.RadianceEnabled {
 			// The Settings page shows some generation settings only
 			// while generation is on, and draws them

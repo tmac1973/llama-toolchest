@@ -1,0 +1,22 @@
+{{/* Settings → Engines: one switch per curated fork, under the main forks
+     switch. A fork that is off is not shown or run; the form posts the
+     forks that are on as fork_on values. */}}
+{{define "fork_switches"}}
+<p style="margin-top:0.75rem;">Turn off the forks your GPUs cannot use. A fork
+   that is off is not shown or run, and its running instances stop. Its
+   instances and downloaded models are kept.</p>
+<form hx-put="/api/settings"
+      hx-target="#forks-status"
+      hx-swap="innerHTML"
+      hx-trigger="change"
+      hx-on::before-request="history.replaceState(null, '', '#forks')">
+    <input type="hidden" name="fork_off_touched" value="1">
+    {{range .}}
+    <label title="{{.Notes}}">
+        <input type="checkbox" role="switch" name="fork_on" value="{{.ID}}"
+               {{if .On}}checked{{end}}>
+        {{.Name}}
+    </label>
+    {{end}}
+</form>
+{{end}}

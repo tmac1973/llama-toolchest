@@ -4,11 +4,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/backup"
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
 func TestForksSwitchSavesAndReloads(t *testing.T) {
@@ -100,5 +102,73 @@ func TestSettingsPageForksSwitch(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("settings page lacks %s", want)
 		}
+	}
+}
+
+func TestForkSwitchesForm(t *testing.T) {
+	s := newSettingsServer(t, &config.Config{LlamaPort: 8080, ListenAddr: ":3000", ForksEnabled: true})
+	// Only llamAmpere is checked: Avalon goes off, and the page reloads.
+	req := httptest.NewRequest("PUT", "/api/settings", strings.NewReader(url.Values{"fork_off_touched": {"1"}, "fork_on": {"llamampere"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	s.handleUpdateSettings(rec, req)
+	if got := rec.Header().Get("HX-Refresh"); got != "true" {
+		t.Errorf("HX-Refresh %q, want true", got)
+	}
+	if !slices.Equal(s.cfg.ForksOff, []string{"avalon"}) || s.cfg.ForkOn("avalon") || !s.cfg.ForkOn("llamampere") {
+		t.Fatalf("ForksOff = %v", s.cfg.ForksOff)
+	}
+	cfg, err := config.Load(s.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.ForksOff, []string{"avalon"}) {
+		t.Errorf("not persisted: %v", cfg.ForksOff)
+	}
+	// Saving the main switch leaves the per-fork ones as they are.
+	putSettings(t, s, url.Values{"forks_touched": {"1"}, "forks_enabled": {"on"}})
+	if !slices.Equal(s.cfg.ForksOff, []string{"avalon"}) {
+		t.Errorf("main switch changed ForksOff: %v", s.cfg.ForksOff)
+	}
+	putSettings(t, s, url.Values{"fork_off_touched": {"1"}, "fork_on": {"avalon", "llamampere"}})
+	if s.cfg.ForksOff != nil {
+		t.Errorf("all on: ForksOff = %v, want nil", s.cfg.ForksOff)
+	}
+}
+
+func TestForkSwitchesJSON(t *testing.T) {
+	s := newSettingsServer(t, &config.Config{LlamaPort: 8080, ListenAddr: ":3000", ForksEnabled: true})
+	if rec := putSettingsJSON(t, s, `{"forks_off":["avalon","avalon"]}`); rec.Code != http.StatusOK || !slices.Equal(s.cfg.ForksOff, []string{"avalon"}) {
+		t.Fatalf("PUT: %d, ForksOff %v", rec.Code, s.cfg.ForksOff)
+	}
+	if rec := putSettingsJSON(t, s, `{"forks_off":["nope"]}`); rec.Code != http.StatusBadRequest || !slices.Equal(s.cfg.ForksOff, []string{"avalon"}) {
+		t.Errorf("unknown fork: %d, ForksOff %v", rec.Code, s.cfg.ForksOff)
+	}
+	rec := httptest.NewRecorder()
+	s.handleGetSettings(rec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+	if !strings.Contains(rec.Body.String(), `"forks_off":["avalon"]`) {
+		t.Errorf("GET does not report forks_off: %s", rec.Body)
+	}
+	if rec := putSettingsJSON(t, s, `{"forks_off":[]}`); rec.Code != http.StatusOK || s.cfg.ForksOff != nil {
+		t.Errorf("clear: %d, ForksOff %v", rec.Code, s.cfg.ForksOff)
+	}
+}
+
+func TestForkSwitchesPartial(t *testing.T) {
+	base := testTemplates(t)
+	var buf strings.Builder
+	sw := []forkSwitch{{Fork: forks.Fork{ID: "avalon", Name: "Avalon"}, On: false}, {Fork: forks.Fork{ID: "llamampere", Name: "llamAmpere"}, On: true}}
+	if err := base.ExecuteTemplate(&buf, "fork_switches", sw); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{`name="fork_off_touched"`, `value="avalon"`, `value="llamampere"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("partial lacks %s", want)
+		}
+	}
+	if strings.Count(out, "checked") != 1 {
+		t.Errorf("want one checked switch: %s", out)
 	}
 }

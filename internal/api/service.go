@@ -294,7 +294,7 @@ func (s *Server) renderLoadedModelsJSON(w http.ResponseWriter) {
 	// and /v1/chat/completions serves them, so they are listed too.
 	// Running is true while the router or any fork instance runs.
 	if s.forksEnabled() {
-		for _, inst := range s.forks.Instances() {
+		for _, inst := range s.forkInstances() {
 			if status, caps, ok := s.forkLoadedModel(inst); ok {
 				out.Models = append(out.Models, loadedModel{ID: inst.ID, Status: status, PublicName: inst.ID, Capabilities: caps})
 				out.Running = true

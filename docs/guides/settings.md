@@ -55,7 +55,7 @@ A model name that clients can send in place of a real one. Point a client at `de
 - **Pinned model** is the chat model or fork instance that always answers. A pinned model that isn't loaded loads on the next request. A pinned fork instance that is stopped answers 503 until you start it.
 - **No pin** sends each request to the loaded chat model, or running fork instance, that answered last. With nothing loaded, the chat model you used last loads, even after a restart.
 
-The *Now* line under the form says where requests go at the moment and why. If you delete or disable the pinned model, or remove its fork instance, the pin is cleared. A fork pin stays while forks are switched off. The [API page](../api.md#default-model) covers which routes take the name and what clients see in `/v1/models`.
+The *Now* line under the form says where requests go at the moment and why. If you delete or disable the pinned model, or remove its fork instance, the pin is cleared. A fork pin stays while forks, or that instance's fork, are switched off. The [API page](../api.md#default-model) covers which routes take the name and what clients see in `/v1/models`.
 
 ## Generation backends { #generation-backends }
 

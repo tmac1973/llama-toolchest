@@ -30,6 +30,53 @@ func findFork(id string) (forks.Fork, bool) {
 	return forks.Fork{}, false
 }
 
+// onForks are the curated forks switched on in Settings, in curated
+// order; nil while forks are off.
+func (s *Server) onForks() []forks.Fork {
+	if !s.forksEnabled() {
+		return nil
+	}
+	var out []forks.Fork
+	for _, f := range curatedForks() {
+		if s.forkOn(f.ID) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// forkInstances are the stored fork instances whose fork is switched on;
+// nil while forks are off. An instance of a fork that is off is kept in
+// the store but is not shown, started or sent requests.
+func (s *Server) forkInstances() []forks.Instance {
+	if !s.forksEnabled() {
+		return nil
+	}
+	var out []forks.Instance
+	for _, inst := range s.forks.Instances() {
+		if s.forkOn(inst.ForkID) {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
+// onForkInstance returns a stored fork instance whose fork is switched
+// on. An instance of a fork that is off is not found.
+func (s *Server) onForkInstance(id string) (forks.Instance, error) {
+	if !s.forksEnabled() {
+		return forks.Instance{}, errors.New("llama.cpp forks are off")
+	}
+	inst, err := s.forks.Instance(id)
+	if err != nil {
+		return forks.Instance{}, fmt.Errorf("fork instance %q does not exist", id)
+	}
+	if !s.forkOn(inst.ForkID) {
+		return forks.Instance{}, fmt.Errorf("fork instance %q: the %s fork is switched off in Settings", id, forkName(inst.ForkID))
+	}
+	return inst, nil
+}
+
 // forkName is a fork's name for people, or its ID when this toolchest
 // does not know it.
 func forkName(id string) string {
@@ -46,7 +93,7 @@ func (s *Server) instanceFork(instID string) (forks.Instance, forks.Fork, bool) 
 	if s.forks == nil {
 		return forks.Instance{}, forks.Fork{}, false
 	}
-	inst, err := s.forks.Instance(instID)
+	inst, err := s.onForkInstance(instID)
 	if err != nil {
 		return forks.Instance{}, forks.Fork{}, false
 	}
@@ -200,6 +247,9 @@ func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
 		instances[inst.ForkID+"/"+inst.SetID]++
 	}
 	for _, f := range curatedForks() {
+		if !s.forkOn(f.ID) {
+			continue
+		}
 		for _, set := range f.Sets {
 			data.Rows = append(data.Rows, s.forkModelRow(store, f, set, instances[f.ID+"/"+set.ID]))
 		}
@@ -285,6 +335,10 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 	f, spec, ok := findForkSet(chi.URLParam(r, "fork"), chi.URLParam(r, "set"))
 	if !ok {
 		http.Error(w, "unknown fork or model set", http.StatusNotFound)
+		return
+	}
+	if !s.forkOn(f.ID) {
+		http.Error(w, fmt.Sprintf("the %s fork is switched off in Settings", f.Name), http.StatusConflict)
 		return
 	}
 	dir := s.forkSetDir(spec)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
 // defaultModelView is what the Settings page's Default model card
@@ -57,7 +58,8 @@ func (s *Server) defaultModelInfo() defaultModelView {
 
 // defaultPinOptions lists what the pin can name: each chat model clients
 // can use, then, while forks are on, each fork instance, each group by
-// label. While forks are off a saved fork pin is still listed, so the
+// label. While forks, or the pinned instance's fork, are off a saved
+// fork pin is still listed, so the
 // select shows it and saving another field keeps it.
 func (s *Server) defaultPinOptions(cfg *config.Config) []defaultPinOption {
 	var chat, fork []defaultPinOption
@@ -66,12 +68,25 @@ func (s *Server) defaultPinOptions(cfg *config.Config) []defaultPinOption {
 			chat = append(chat, defaultPinOption{m.ID, m.PublicName()})
 		}
 	}
+	pinned := false
+	var insts []forks.Instance
 	if cfg.ForksEnabled && s.forks != nil {
-		for _, inst := range s.forks.Instances() {
-			fork = append(fork, defaultPinOption{config.DefaultModelForkPrefix + inst.ID, inst.ID + " (fork)"})
+		insts = s.forks.Instances()
+	}
+	for _, inst := range insts {
+		if !cfg.ForkOn(inst.ForkID) {
+			continue
 		}
-	} else if id, ok := strings.CutPrefix(cfg.DefaultModel.Pin, config.DefaultModelForkPrefix); ok {
-		fork = append(fork, defaultPinOption{cfg.DefaultModel.Pin, id + " (fork, forks are off)"})
+		pin := config.DefaultModelForkPrefix + inst.ID
+		pinned = pinned || pin == cfg.DefaultModel.Pin
+		fork = append(fork, defaultPinOption{pin, inst.ID + " (fork)"})
+	}
+	if id, ok := strings.CutPrefix(cfg.DefaultModel.Pin, config.DefaultModelForkPrefix); ok && !pinned {
+		why := "forks are off"
+		if cfg.ForksEnabled {
+			why = "fork switched off"
+		}
+		fork = append(fork, defaultPinOption{cfg.DefaultModel.Pin, id + " (fork, " + why + ")"})
 	}
 	byLabel := func(a, b defaultPinOption) int { return cmp.Compare(a.Label, b.Label) }
 	slices.SortFunc(chat, byLabel)

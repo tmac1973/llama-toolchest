@@ -74,6 +74,9 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 	_, defaultID := s.defaultTargetIDs()
 	var rows []forkRow
 	for _, inst := range store.Instances() {
+		if !s.forkOn(inst.ForkID) {
+			continue
+		}
 		row := forkRow{Instance: inst, ForkName: inst.ForkID,
 			Status: s.forkMgr.Status(inst.ID), Warnings: s.forkNotes.get(inst.ID)}
 		for _, g := range inst.GPUs() {
@@ -176,7 +179,7 @@ func (s *Server) forkFormChoices(store *forks.Store) forkFormData {
 	}
 	slices.Sort(data.ChatModels)
 	vendor := s.monitor.GPUVendor()
-	for _, f := range curatedForks() {
+	for _, f := range s.onForks() {
 		c := forkChoice{Fork: f}
 		for _, spec := range f.Sets {
 			sc := forkSetChoice{SetSpec: spec}

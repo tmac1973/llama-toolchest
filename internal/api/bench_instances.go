@@ -39,9 +39,9 @@ func (s *Server) forkBenchInfo(id string) (benchmark.InstanceInfo, error) {
 	if !s.forksEnabled() {
 		return benchmark.InstanceInfo{}, errors.New("llama.cpp forks are off; switch them on in Settings")
 	}
-	inst, err := s.forks.Instance(id)
+	inst, err := s.onForkInstance(id)
 	if err != nil {
-		return benchmark.InstanceInfo{}, fmt.Errorf("fork instance %q does not exist", id)
+		return benchmark.InstanceInfo{}, err
 	}
 	f, ok := findFork(inst.ForkID)
 	if !ok {
@@ -166,7 +166,7 @@ func (e *jobEnv) StartInstance(ctx context.Context, t benchmark.Target) (bool, e
 func (s *Server) ensureForkStarted(ctx context.Context, id string) (bool, error) {
 	started := false
 	if !s.forkMgr.IsActive(id) {
-		inst, err := s.forks.Instance(id)
+		inst, err := s.onForkInstance(id)
 		if err != nil {
 			return false, err
 		}
@@ -316,8 +316,8 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 			if !s.forksEnabled() {
 				return fmt.Errorf("fork instance %q does not exist: llama.cpp forks are off", t.Instance)
 			}
-			if _, err := s.forks.Instance(t.Instance); err != nil {
-				return fmt.Errorf("fork instance %q does not exist", t.Instance)
+			if _, err := s.onForkInstance(t.Instance); err != nil {
+				return err
 			}
 		case benchmark.TargetRadiance:
 			if !s.radianceEnabled() {
@@ -395,7 +395,7 @@ type jobFormTarget struct {
 // model's cell fails on its first chat request, with Radiance's reason.
 func (s *Server) jobFormInstanceTargets() (forkTargets, radianceTargets []jobFormTarget) {
 	if s.forksEnabled() {
-		for _, inst := range s.forks.Instances() {
+		for _, inst := range s.forkInstances() {
 			model, _ := s.instanceCellLabels(benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID})
 			forkTargets = append(forkTargets, jobFormTarget{
 				ID: benchmark.ForkTargetID(inst.ID), Label: model, Engine: string(benchmark.TargetFork),
