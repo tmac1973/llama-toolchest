@@ -180,6 +180,13 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	if got := s.radianceReservationAllocations(0); len(got) != 1 || len(got[0].GPUs) != 2 || !got[0].Reserved {
 		t.Errorf("GPU map %+v", got)
 	}
+	// So does the sidebar's map, as a running backend on both cards.
+	side := s.sidebarMapData(monitor.Metrics{GPU: []monitor.GPUInfo{{Index: 0, VRAMTotalMiB: 32768}, {Index: 1, VRAMTotalMiB: 32768}}})
+	for _, g := range side.GPUs {
+		if len(g.Segments) != 1 || g.Segments[0].Kind != sidebarGen || !strings.Contains(g.Segments[0].Title, "Radiance instance, running") {
+			t.Errorf("sidebar map GPU %d = %+v, want the running Radiance instance", g.Index, g.Segments)
+		}
+	}
 
 	// The Add dialog: both GPUs busy, the Hub tags with the newest
 	// chosen, Other image, the starters.

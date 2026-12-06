@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/enginekey"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
@@ -85,11 +86,30 @@ func (s *Server) sidebarMapData(m monitor.Metrics) sidebarMap {
 		overrides = env.jobRouterOptions().overrides
 	}
 	allocs := s.gpuMapAllocations(len(m.GPU), overrides)
+	markWholeGPURunning(allocs, running)
 	if s.genEvictOn() {
 		// A stopped backend gives its memory up, so it is not on the card.
 		allocs = slices.DeleteFunc(allocs, func(a models.GPUAllocation) bool { return a.Reserved && !running[a.ModelID] })
 	}
 	return buildSidebarMap(m.GPU, allocs, loaded, running)
+}
+
+// markWholeGPURunning marks the fork and Radiance instances in allocs as
+// running. gpuMapAllocations lists those only while they are active, so
+// each one there runs; without the mark the map took them for stopped
+// backends and, with eviction on, left them out.
+func markWholeGPURunning(allocs []models.GPUAllocation, running map[string]bool) {
+	for _, a := range allocs {
+		if isWholeGPUKey(a.ModelID) {
+			running[a.ModelID] = true
+		}
+	}
+}
+
+// isWholeGPUKey reports whether id names a fork or Radiance instance,
+// which holds each of its GPUs whole.
+func isWholeGPUKey(id string) bool {
+	return strings.HasPrefix(id, enginekey.Fork) || strings.HasPrefix(id, enginekey.Radiance)
 }
 
 // buildSidebarMap keeps the allocations that are on the GPUs now: LLMs
@@ -116,7 +136,7 @@ func buildSidebarMap(gpus []monitor.GPUInfo, allocs []models.GPUAllocation, load
 			bar.Segments = append(bar.Segments, sidebarSegment{
 				Name: sidebarName(a), Color: a.Color, Kind: kind,
 				WidthPct: min(100, gb/totalGB*100),
-				Title:    fmt.Sprintf("%s: about %.1f GiB on GPU %d (%s)", sidebarName(a), gb, gpu.Index, sidebarKindText(kind, loaded[a.ModelID])),
+				Title:    fmt.Sprintf("%s: about %.1f GiB on GPU %d (%s)", sidebarName(a), gb, gpu.Index, sidebarKindText(a, kind, loaded[a.ModelID])),
 			})
 		}
 		out.GPUs = append(out.GPUs, bar)
@@ -132,7 +152,7 @@ func buildSidebarMap(gpus []monitor.GPUInfo, allocs []models.GPUAllocation, load
 		}
 		out.Legend = append(out.Legend, sidebarLegendEntry{
 			Name: name, Color: a.Color, Kind: kind,
-			Title: fmt.Sprintf("%s: about %.1f GiB (%s)", sidebarName(a), a.TotalGB, sidebarKindText(kind, loaded[a.ModelID])),
+			Title: fmt.Sprintf("%s: about %.1f GiB (%s)", sidebarName(a), a.TotalGB, sidebarKindText(a, kind, loaded[a.ModelID])),
 		})
 	}
 	return out
@@ -159,7 +179,13 @@ func sidebarKind(a models.GPUAllocation, loaded map[string]string, running map[s
 }
 
 // sidebarKindText is the tooltip's word for what an entry is.
-func sidebarKindText(kind, routerStatus string) string {
+func sidebarKindText(a models.GPUAllocation, kind, routerStatus string) string {
+	switch {
+	case kind == sidebarGen && strings.HasPrefix(a.ModelID, enginekey.Radiance):
+		return "Radiance instance, running"
+	case kind == sidebarGen && strings.HasPrefix(a.ModelID, enginekey.Fork):
+		return "fork instance, running"
+	}
 	switch kind {
 	case sidebarGen:
 		return "generation backend, running"

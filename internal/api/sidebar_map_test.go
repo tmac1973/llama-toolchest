@@ -73,6 +73,31 @@ func TestSidebarMapShowsOnlyWhatIsOnTheGPUs(t *testing.T) {
 	}
 }
 
+// Fork and Radiance instances are on the map only while they run, so
+// the map draws them as running backends, not as stopped ones that
+// eviction would leave out.
+func TestSidebarMapShowsWholeGPUInstancesRunning(t *testing.T) {
+	gpus := []monitor.GPUInfo{{Index: 0, VRAMTotalMiB: 32768}, {Index: 1, VRAMTotalMiB: 32768}}
+	allocs := []models.GPUAllocation{
+		{ModelID: "gen:sd", ModelName: "sd (reserved)", GPUs: []int{0}, PerGPUGB: 4, TotalGB: 4, Reserved: true},
+		{ModelID: "fork:avalon", ModelName: "avalon (fork, whole GPU)", GPUs: []int{0}, GPULoadGB: map[int]float64{0: 32}, TotalGB: 32, Reserved: true},
+		{ModelID: "radiance:qwen4", ModelName: "qwen4 (Radiance, whole GPU)", GPUs: []int{1}, GPULoadGB: map[int]float64{1: 32}, TotalGB: 32, Reserved: true},
+	}
+	running := map[string]bool{"gen:sd": false}
+	markWholeGPURunning(allocs, running)
+	if running["gen:sd"] || !running["fork:avalon"] || !running["radiance:qwen4"] {
+		t.Fatalf("running = %v, want the fork and Radiance instances only", running)
+	}
+	got := buildSidebarMap(gpus, allocs, nil, running)
+	g0, g1 := got.GPUs[0].Segments, got.GPUs[1].Segments
+	if len(g0) != 2 || g0[0].Kind != sidebarStopped || g0[1].Kind != sidebarGen || !strings.Contains(g0[1].Title, "fork instance, running") {
+		t.Errorf("GPU 0 = %+v, want the stopped sd and the running fork", g0)
+	}
+	if len(g1) != 1 || g1[0].Kind != sidebarGen || g1[0].WidthPct != 100 || !strings.Contains(g1[0].Title, "Radiance instance, running") {
+		t.Errorf("GPU 1 = %+v, want the running Radiance instance on the whole card", g1)
+	}
+}
+
 // While a benchmark or Autoconfigure test load runs a model under its own
 // config, the map places the model by that config, not the saved one.
 func TestSidebarMapUsesJobConfig(t *testing.T) {
