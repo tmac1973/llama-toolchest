@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -209,4 +211,64 @@ func TestJobFormInstanceTargets(t *testing.T) {
 	if len(radT) != 2 || radT[0].ID != "radiance:main/inkling" || radT[1].ID != "radiance:main/minicpm" || !radT[1].Running || radT[1].Label != "minicpm · main" {
 		t.Errorf("Radiance targets = %+v", radT)
 	}
+}
+
+// Quick Benchmark takes a fork or Radiance model like a batch job does:
+// a one-cell job with no build, which needs no running router, and the
+// same refusals.
+func TestQuickBenchmarkInstanceModel(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	srv := httptest.NewServer(s.buildRouter())
+	t.Cleanup(srv.Close)
+	s.cfg.ListenAddr = srv.Listener.Addr().String()
+	s.jobs = benchmark.NewJobQueue(s.bench, newJobEnv(s))
+	post := func(model, preset string) *httptest.ResponseRecorder {
+		form := url.Values{"model_id": {model}, "preset": {preset}}
+		req := httptest.NewRequest(http.MethodPost, "/api/benchmarks", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		s.handleStartBenchmark(rec, req)
+		return rec
+	}
+
+	for model, want := range map[string]string{
+		"radiance:gone/minicpm": `Radiance instance "gone" does not exist`,
+		"fork:nope":             `fork instance "nope" does not exist: llama.cpp forks are off`,
+	} {
+		if rec := post(model, "internal-quick"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %q, want 400 %q", model, rec.Code, rec.Body, want)
+		}
+	}
+	if rec := post("radiance:main/minicpm", "internal-echo"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "needs llama.cpp router models only") {
+		t.Errorf("echo preset: %d %q", rec.Code, rec.Body)
+	}
+
+	// The router is not running in the test server.
+	rec := post("radiance:main/minicpm", "internal-quick")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	var job benchmark.BenchmarkJob
+	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if len(job.BuildIDs) != 0 || len(job.Cells) != 1 || job.Cells[0].ModelID != "radiance:main/minicpm" || job.Cells[0].BuildID != "" {
+		t.Errorf("job = %+v", job)
+	}
+	if job.Name != "Quick: minicpm · main / internal-quick" {
+		t.Errorf("name = %q", job.Name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.EventuallyTimeout)
+	defer cancel()
+	done, err := s.jobs.Wait(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Status != benchmark.JobStatusCompleted {
+		t.Fatalf("job = %s, cell %q", done.Status, done.Cells[0].Error)
+	}
+	waitRadianceState(t, s, "main", process.StateStopped)
 }

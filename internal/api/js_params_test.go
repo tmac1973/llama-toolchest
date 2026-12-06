@@ -81,3 +81,16 @@ func extractFunctions(src string, names []string) (string, []string) {
 	}
 	return out.String(), missing
 }
+
+// TestQuickBenchmarkFormJS runs the Quick Benchmark form's preset switch
+// for fork and Radiance models.
+func TestQuickBenchmarkFormJS(t *testing.T) {
+	extracted, missing := extractFunctions(templateScripts(t, "benchmarks.html"), []string{"quickBenchModelChanged"})
+	if len(missing) > 0 {
+		t.Fatalf("functions not found in benchmarks.html (renamed or removed?): %v", missing)
+	}
+	runNodeTest(t, map[string]string{
+		"quick.js": extracted,
+		"run.js":   jsTestFile(t, "quick_bench_test.js"),
+	})
+}

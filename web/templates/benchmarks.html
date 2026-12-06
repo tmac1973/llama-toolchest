@@ -639,6 +639,32 @@ function updateStartLists() {
     if (note) note.hidden = !locked;
 }
 
+// quickBenchModelChanged turns off, in the Quick Benchmark form, the
+// presets a fork or Radiance model cannot take (the ones that turn
+// thinking off through a chat template, data-style) while one is
+// picked. A turned-off preset that was picked moves to the first one
+// left, so the form never sends a preset the server refuses.
+function quickBenchModelChanged(form) {
+    if (!form) return;
+    var model = form.querySelector('select[name=model_id]');
+    var preset = form.querySelector('select[name=preset]');
+    if (!model || !preset) return;
+    var opt = model.options[model.selectedIndex];
+    var engine = opt ? opt.getAttribute('data-engine') : 'router';
+    var instance = engine && engine !== 'router';
+    Array.from(preset.options).forEach(function(o){
+        o.disabled = instance && !!o.getAttribute('data-style');
+    });
+    var cur = preset.options[preset.selectedIndex];
+    if (cur && cur.disabled) {
+        var first = Array.from(preset.options).find(function(o){ return !o.disabled; });
+        if (first) {
+            preset.value = first.value;
+            preset.dispatchEvent(new Event('change'));
+        }
+    }
+}
+
 // instanceModelsChosen is true when a checked model is a fork instance or
 // a Radiance model rather than a llama.cpp model.
 function instanceModelsChosen(form) {

@@ -197,9 +197,13 @@ func (s *Server) handleGetBenchmark(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleStartBenchmark is the Quick Benchmark entry point: it builds a
-// 1-cell job from a (model, preset) pair and submits it to the JobQueue,
-// using the currently-active build. Equivalent to the new-job form with
-// {ModelIDs:[modelID], BuildIDs:[active], Presets:[preset]}.
+// 1-cell job from a (model, preset) pair and submits it to the JobQueue.
+// A registry model runs on the router with the currently-active build,
+// like the new-job form with {ModelIDs:[modelID], BuildIDs:[active],
+// Presets:[preset]}. A fork instance or Radiance model (model_id
+// fork:<instance> or radiance:<instance>/<model>) runs on its own
+// instance with no build, like a batch job's instance cell; the router
+// need not be running.
 func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
@@ -212,32 +216,48 @@ func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	model, err := s.registry.Get(modelID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	if !s.process.IsRunning() {
-		http.Error(w, "router is not running — start the server first", http.StatusBadRequest)
-		return
-	}
-
-	// Resolve active build the same way startRouter does. resolveActiveBuild
-	// also validates the selected build actually succeeded, falling back to
-	// the latest successful one otherwise.
-	buildID := ""
-	if b := s.resolveActiveBuild(); b != nil {
-		buildID = b.ID
-	}
-	if buildID == "" {
-		http.Error(w, "no compiled build available — build llama.cpp first", http.StatusBadRequest)
-		return
-	}
-
 	preset := benchmark.GetPreset(presetName)
 
-	jobName := fmt.Sprintf("Quick: %s / %s", models.ShortModelName(model.ModelID), preset.Name)
+	var (
+		modelName string
+		buildIDs  []string
+	)
+	if benchmark.IsInstanceID(modelID) {
+		// The same checks a batch job runs: the instance exists and the
+		// preset is one an instance can take.
+		if err := s.validateInstanceTargets(jobCreateRequest{ModelIDs: []string{modelID}, Presets: []string{preset.Name}}); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		modelName, _ = s.instanceCellLabels(benchmark.ParseTarget(modelID))
+	} else {
+		model, err := s.registry.Get(modelID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+
+		if !s.process.IsRunning() {
+			http.Error(w, "router is not running — start the server first", http.StatusBadRequest)
+			return
+		}
+
+		// Resolve active build the same way startRouter does.
+		// resolveActiveBuild also validates the selected build actually
+		// succeeded, falling back to the latest successful one otherwise.
+		buildID := ""
+		if b := s.resolveActiveBuild(); b != nil {
+			buildID = b.ID
+		}
+		if buildID == "" {
+			http.Error(w, "no compiled build available — build llama.cpp first", http.StatusBadRequest)
+			return
+		}
+		modelName = models.ShortModelName(model.ModelID)
+		buildIDs = []string{buildID}
+	}
+
+	jobName := fmt.Sprintf("Quick: %s / %s", modelName, preset.Name)
 	job := benchmark.BenchmarkJob{
 		ID:        newJobID(),
 		Name:      jobName,
@@ -245,9 +265,9 @@ func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 		Status:    benchmark.JobStatusPending,
 		CreatedAt: time.Now(),
 		ModelIDs:  []string{modelID},
-		BuildIDs:  []string{buildID},
+		BuildIDs:  buildIDs,
 		Presets:   []string{preset.Name},
-		Cells:     benchmark.ExpandCells([]string{modelID}, []string{buildID}, []string{preset.Name}),
+		Cells:     benchmark.ExpandCells([]string{modelID}, buildIDs, []string{preset.Name}),
 	}
 
 	if !s.submitJob(w, job) {
@@ -493,7 +513,8 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 	// correctly), but the form has no KL-reference selector, its "router
 	// is not running — start the server first" gate is meaningless for
 	// capability cells (they stop the router), and its single-run
-	// framing is built around timing results.
+	// framing is built around timing results. Fork and Radiance models
+	// are offered too; the form turns off the presets they cannot take.
 	var quickPresets []benchmark.Preset
 	for _, p := range benchmark.VisiblePresets() {
 		if p.EffectiveSource() == benchmark.PresetSourceCapability {
@@ -502,14 +523,19 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 		quickPresets = append(quickPresets, p)
 	}
 
+	forkTargets, radianceTargets := s.jobFormInstanceTargets()
 	s.renderPartial(w, "benchmark_form", struct {
-		Models  []*models.Model
-		Presets []benchmark.Preset
-		Running bool
+		Models   []*models.Model
+		Forks    []jobFormTarget
+		Radiance []jobFormTarget
+		Presets  []benchmark.Preset
+		Running  bool
 	}{
-		Models:  enabledModels,
-		Presets: quickPresets,
-		Running: s.process.IsRunning(),
+		Models:   enabledModels,
+		Forks:    forkTargets,
+		Radiance: radianceTargets,
+		Presets:  quickPresets,
+		Running:  s.process.IsRunning(),
 	})
 }
 
