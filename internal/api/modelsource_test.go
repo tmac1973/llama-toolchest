@@ -93,12 +93,7 @@ func TestBrowsePageRadioFollowsConfiguredDefault(t *testing.T) {
 	base := testTemplates(t, "templates/layout.html", "templates/models_browse.html", "templates/partials/recommend_feed.html", "templates/partials/gen_set_form.html")
 	render := func(def string) string {
 		var buf bytes.Buffer
-		data := struct {
-			pageData
-			DefaultSource     string
-			GenerationEnabled bool
-			RadianceOn        bool
-		}{DefaultSource: def}
+		data := browsePageData{DefaultSource: def}
 		if err := base.ExecuteTemplate(&buf, "content", data); err != nil {
 			t.Fatalf("execute (default=%q): %v", def, err)
 		}
@@ -270,12 +265,7 @@ func TestBrowsePageDownloadButtons(t *testing.T) {
 	base := testTemplates(t, "templates/layout.html", "templates/models_browse.html", "templates/partials/recommend_feed.html", "templates/partials/gen_set_form.html")
 	render := func(gen bool) string {
 		var buf bytes.Buffer
-		data := struct {
-			pageData
-			DefaultSource     string
-			GenerationEnabled bool
-			RadianceOn        bool
-		}{GenerationEnabled: gen}
+		data := browsePageData{GenerationEnabled: gen}
 		if err := base.ExecuteTemplate(&buf, "content", data); err != nil {
 			t.Fatalf("execute (generation=%v): %v", gen, err)
 		}

@@ -1,9 +1,7 @@
 {{/* engine_tab_bar is the tab list of the Server and Models pages
      (engineTabBar, engine_tabs.go). web/static/engine-tabs.js picks the
      tab. The Server page polls it from /api/engine-tabs so the dots and
-     counts stay current. On the Models page the counts are models, and
-     the curated forks without a tab share a More forks tab, where their
-     first model set can be downloaded. */}}
+     counts stay current. On the Models page the counts are models. */}}
 {{define "engine_tab_bar"}}
 <div role="tablist" aria-label="Engines" class="engine-tablist">
     {{- range .Tabs}}
@@ -11,14 +9,9 @@
         {{- if eq $.Page "server"}}<span class="engine-dot {{.State}}"></span>{{end}}{{.Label}}<span class="engine-tab-count">{{.Count}}</span>
     </button>
     {{- end}}
-    {{- if .MoreForks}}
-    {{- if eq .Page "models"}}
-    <button type="button" role="tab" id="more-forks" aria-controls="panel-more-forks" aria-selected="false" tabindex="-1"
-            title="Curated llama.cpp forks with no model set and no instance yet. Download a set here; the fork then gets its own tab.">More forks</button>
-    {{- else}}
+    {{- if and .MoreForks (eq .Page "server")}}
     <button type="button" class="engine-tab-add outline secondary" onclick="openForkForm('')"
             title="Add an instance of a curated llama.cpp fork. The fork then gets its own tab.">+ Fork</button>
-    {{- end}}
     {{- end}}
 </div>
 {{end}}

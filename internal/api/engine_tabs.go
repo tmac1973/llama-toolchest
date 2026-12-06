@@ -79,12 +79,13 @@ func (t engineTab) ModelsText() string {
 
 // engineTabBar is the data of the engine_tab_bar partial.
 type engineTabBar struct {
-	// Page is "server" or "models": the Models page shows model counts,
-	// no "+ Fork" button, and a More forks tab in its place.
+	// Page is "server" or "models": the Models page shows model counts
+	// and no "+ Fork" button.
 	Page string
 	Tabs []engineTab
-	// MoreForks are the curated forks without a tab; the "+ Fork" button
-	// shows while there are any.
+	// MoreForks are the curated forks without a tab; the Server page's
+	// "+ Fork" button shows while there are any. Unset on the Models
+	// page: fork model sets are downloaded on Download Models.
 	MoreForks []forks.Fork
 }
 
@@ -103,20 +104,12 @@ func (s *Server) engineTabBarData() engineTabBar {
 	return engineTabBar{Page: "server", Tabs: s.engineTabs(), MoreForks: s.moreForks()}
 }
 
-// MoreForkIDs is the IDs of MoreForks, comma separated: the More forks
-// tab's ?fork= filter.
-func (b engineTabBar) MoreForkIDs() string {
-	ids := make([]string, len(b.MoreForks))
-	for i, f := range b.MoreForks {
-		ids[i] = f.ID
-	}
-	return strings.Join(ids, ",")
-}
-
 // modelsTabBar is the Models page's tab bar: the engine tabs with how many
-// models each holds as their count.
+// models each holds as their count. A fork has a tab there while it has
+// an instance or any model set on disk, a part-downloaded one too, so
+// every set can be deleted.
 func (s *Server) modelsTabBar() engineTabBar {
-	bar := engineTabBar{Page: "models", Tabs: s.engineTabs(), MoreForks: s.moreForks()}
+	bar := engineTabBar{Page: "models", Tabs: s.engineTabsWith(s.modelsForkTabs())}
 	for i := range bar.Tabs {
 		t := &bar.Tabs[i]
 		switch t.Kind {
@@ -127,9 +120,12 @@ func (s *Server) modelsTabBar() engineTabBar {
 		case tabRadiance:
 			t.Count = count(len(s.radianceModelsView()), "model", "models")
 		case tabFork:
+			// Every set the tab lists, part-downloaded ones too.
 			n := 0
-			if f, ok := findFork(t.ForkID); ok {
-				n = s.completeForkSets(f)
+			for _, ms := range s.forks.ModelSets() {
+				if ms.ForkID == t.ForkID {
+					n++
+				}
 			}
 			t.Count = count(n, "set", "sets")
 		case tabEndpoints:
@@ -170,6 +166,11 @@ func (s *Server) handleEndpointsStatus(w http.ResponseWriter, r *http.Request) {
 // Radiance, each fork in use (in curated order), Endpoints. It reads only
 // what toolchest holds in memory or on disk; it sends no requests.
 func (s *Server) engineTabs() []engineTab {
+	return s.engineTabsWith(s.forkTabs())
+}
+
+// engineTabsWith is engineTabs with the given fork tabs.
+func (s *Server) engineTabsWith(forkTabs []engineTab) []engineTab {
 	tabs := []engineTab{s.llamaTab()}
 	if t, ok := s.generationTab(); ok {
 		tabs = append(tabs, t)
@@ -177,7 +178,7 @@ func (s *Server) engineTabs() []engineTab {
 	if t, ok := s.radianceTab(); ok {
 		tabs = append(tabs, t)
 	}
-	tabs = append(tabs, s.forkTabs()...)
+	tabs = append(tabs, forkTabs...)
 	if t, ok := s.endpointsTab(); ok {
 		tabs = append(tabs, t)
 	}
@@ -301,6 +302,28 @@ func (s *Server) forksInUse() []forks.Fork {
 		}
 	}
 	return out
+}
+
+// modelsForkTabs is a Models page tab for each fork that is switched on
+// and has an instance or a model set in the store, complete or not.
+func (s *Server) modelsForkTabs() []engineTab {
+	if !s.forksEnabled() {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, inst := range s.forks.Instances() {
+		used[inst.ForkID] = true
+	}
+	for _, ms := range s.forks.ModelSets() {
+		used[ms.ForkID] = true
+	}
+	var tabs []engineTab
+	for _, f := range s.onForks() {
+		if used[f.ID] {
+			tabs = append(tabs, engineTab{ID: forkTabID(f.ID), Label: f.Name, Kind: tabFork, ForkID: f.ID})
+		}
+	}
+	return tabs
 }
 
 // moreForks are the curated forks without a tab, in curated order; nil

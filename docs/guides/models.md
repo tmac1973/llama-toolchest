@@ -9,8 +9,7 @@ The tabs are the same as on the [Server page](server.md#engine-tabs), and the op
 - **llama.cpp** is always there: the downloaded GGUFs, grouped by publisher and base model, then the embedding, reranking and helper models. The rest of this page describes this tab.
 - **Generation** holds the [generation model sets](generation.md), each with its *New instance* button.
 - **Radiance** holds the [Radiance models](radiance.md#models).
-- Each [fork](forks.md) in use has a tab with its model sets. A fork is in use when it has a downloaded set or an instance.
-- **More forks** holds the sets of the curated forks that are not in use yet. Download a set there; after the next page load the fork has its own tab.
+- Each [fork](forks.md) with a model set on disk or an instance has a tab with its downloaded sets and their *Delete* buttons. A part-downloaded set is there too. To download a set, use *Get … models*: it opens the [fork model sets](download-models.md) on Download Models.
 - **Endpoints** lists the model names routed to each [external endpoint](endpoints.md).
 
 ## Scan for Models { #scan-for-models }

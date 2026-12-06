@@ -87,14 +87,14 @@
         {{- end}}
     </div>
     {{- end}}
-    <label title="The model the instance runs: a model set of the fork (download it on the Models page, on the fork's tab or under More forks), or for some forks a chat model downloaded for the router.">Model
+    <label title="The model the instance runs: a model set of the fork (download it on Download Models, on the Model sets (Forks) tab), or for some forks a chat model downloaded for the router.">Model
         <select name="set" id="fork-form-set" onchange="forkSetChanged()">
             {{- range .Forks}}{{$fork := .ID}}{{range .Sets}}<option value="{{.ID}}" data-fork="{{$fork}}" data-ready="{{.Ready}}"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq .ID $.Inst.SetID)}} selected{{end}}{{with .Notes}} title="{{.}}"{{end}}>{{.Name}}{{if .Ready}} (downloaded){{else}} (not downloaded){{end}}</option>{{end}}
             {{- if .AnyModel}}{{range $.ChatModels}}<option value="model:{{.}}" data-fork="{{$fork}}" data-ready="true" data-chat="true"{{if and $.Editing (eq $fork $.Inst.ForkID) (eq . $.Inst.ModelID)}} selected{{end}} title="A chat model downloaded for the router. The fork runs its file with the fork's own options, not the router's settings.">Chat model: {{.}}</option>{{end}}{{end}}{{end}}
         </select>
     </label>
     <div id="fork-preset-field"{{if .Editing}} data-keep="true" data-preset="{{.Inst.Preset}}" data-headless="{{.Inst.Headless}}"{{end}}></div>
-    <p id="fork-form-set-missing" hidden><small><mark>This model set is not downloaded yet.</mark> Download it on the <a href="/models">Models</a> page, on the fork's tab (or More forks). You can save the instance now and start it later.</small></p>
+    <p id="fork-form-set-missing" hidden><small><mark>This model set is not downloaded yet.</mark> Download it on <a href="/models/browse#forks">Download Models</a>, on the Model sets (Forks) tab. You can save the instance now and start it later.</small></p>
     <div class="grid">
         <label title="The build that runs it. Newest: the newest successful build of the fork. The list shows only builds for the GPUs of this machine.">Build
             <select name="build" id="fork-form-build" onchange="forkNeedsRefresh()">
