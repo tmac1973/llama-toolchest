@@ -1,5 +1,62 @@
 # Changelog
 
+## [2.72.0](https://github.com/tmac1973/llama-toolchest/compare/v2.71.0...v2.72.0) (2026-12-06)
+
+
+### Features
+
+* **autoconfig:** add an Extra long (512K) context target ([#825](https://github.com/tmac1973/llama-toolchest/issues/825)) ([#826](https://github.com/tmac1973/llama-toolchest/issues/826)) ([c8e5ce8](https://github.com/tmac1973/llama-toolchest/commit/c8e5ce870548c1998a3c679916b687406a3b1c91))
+* **autoconfig:** option to keep the whole model on the GPU ([#822](https://github.com/tmac1973/llama-toolchest/issues/822)) ([#823](https://github.com/tmac1973/llama-toolchest/issues/823)) ([554d174](https://github.com/tmac1973/llama-toolchest/commit/554d1746dd7d7dbf8c1f86fe2d1170814e2ad69c))
+* **autoconfig:** say what one GPU holds when a plan splits a model ([#870](https://github.com/tmac1973/llama-toolchest/issues/870)) ([68a57fc](https://github.com/tmac1973/llama-toolchest/commit/68a57fc06c6e9a29aadd09bb2f8bab2298787715)), closes [#865](https://github.com/tmac1973/llama-toolchest/issues/865)
+* **autotune:** try MTP draft lengths 1-3 and default MTP to 2 drafts ([#868](https://github.com/tmac1973/llama-toolchest/issues/868)) ([9d1a3ac](https://github.com/tmac1973/llama-toolchest/commit/9d1a3ac1fd1fd341c07e253a7fc8e788a3c90ff9)), closes [#864](https://github.com/tmac1973/llama-toolchest/issues/864)
+* **benchmark:** benchmarks for fork and Radiance models ([#839](https://github.com/tmac1973/llama-toolchest/issues/839)) ([40219f1](https://github.com/tmac1973/llama-toolchest/commit/40219f1a6fe9c601168aacafabe00e853556483c))
+* **benchmarks:** run Quick Benchmark on fork and Radiance models ([#874](https://github.com/tmac1973/llama-toolchest/issues/874)) ([85d7575](https://github.com/tmac1973/llama-toolchest/commit/85d7575da75dd3ed5e4d76e0f20036a995998c9f))
+* **engine-notes:** show each engine's notes on its own tab ([#841](https://github.com/tmac1973/llama-toolchest/issues/841)) ([5a59eb2](https://github.com/tmac1973/llama-toolchest/commit/5a59eb24e1f53642fce3eb6a7f75e276172f00dc))
+* **forks:** add Avalon's Qwen4-35B-A3B download ([#873](https://github.com/tmac1973/llama-toolchest/issues/873)) ([c8218d2](https://github.com/tmac1973/llama-toolchest/commit/c8218d2516afe4be92cc5f0d59a83d5ba8324dd8))
+* **forks:** add llamAmpere's small-card and looped model sets ([#881](https://github.com/tmac1973/llama-toolchest/issues/881)) ([46d16a8](https://github.com/tmac1973/llama-toolchest/commit/46d16a81583ee6d5ccb9876324fa5a1120fa7a6f))
+* **forks:** download fork model sets on Download Models ([#879](https://github.com/tmac1973/llama-toolchest/issues/879)) ([12549cd](https://github.com/tmac1973/llama-toolchest/commit/12549cdbba2ffd2d25c4a4b8d2e269247b3fb54d))
+* **forks:** llamAmpere, with model sets, card presets and any chat model ([#833](https://github.com/tmac1973/llama-toolchest/issues/833)) ([bc2bb43](https://github.com/tmac1973/llama-toolchest/commit/bc2bb430b38db08c9d18ef5b6ffd8571e039c2fd))
+* **forks:** switch each fork on or off on its own ([#876](https://github.com/tmac1973/llama-toolchest/issues/876)) ([b36e3da](https://github.com/tmac1973/llama-toolchest/commit/b36e3daf1b704707452b681c9f69acb41e8ca658))
+* **live-perf:** add generation jobs to Live Performance as seconds per output ([#837](https://github.com/tmac1973/llama-toolchest/issues/837)) ([33d4b7b](https://github.com/tmac1973/llama-toolchest/commit/33d4b7b871dca3107fc1b735fd1ff8b3ba48a508))
+* **live-perf:** label each Live Performance row with its engine ([#836](https://github.com/tmac1973/llama-toolchest/issues/836)) ([284822a](https://github.com/tmac1973/llama-toolchest/commit/284822a14966a790319ce8db8a75f73122344963))
+* **models:** one tab per engine on the Models page ([#843](https://github.com/tmac1973/llama-toolchest/issues/843)) ([4110c13](https://github.com/tmac1973/llama-toolchest/commit/4110c13ae2b41ab491cf8c8ce4c3fe8483c72c98))
+* **radiance:** Qwen4-35B-A3B starter and Hugging Face community model search ([#829](https://github.com/tmac1973/llama-toolchest/issues/829)) ([cc2642c](https://github.com/tmac1973/llama-toolchest/commit/cc2642c5ab33344ee2f9d0d0c40ef87a27932ae8))
+* **radiance:** Update button for a newer image and copy buttons for model names ([#830](https://github.com/tmac1973/llama-toolchest/issues/830)) ([c5fe8e6](https://github.com/tmac1973/llama-toolchest/commit/c5fe8e6b847b9b89b7131e27f2e52e52821e6a48))
+* **server:** action menus and inline logs for engine instances ([#842](https://github.com/tmac1973/llama-toolchest/issues/842)) ([e11b5b5](https://github.com/tmac1973/llama-toolchest/commit/e11b5b50797876118b2382466e4079c78b3b6abc))
+* **server:** Engines card and Available Models for every engine ([#838](https://github.com/tmac1973/llama-toolchest/issues/838)) ([235c4b3](https://github.com/tmac1973/llama-toolchest/commit/235c4b3809189fb8324f6057a99437be52302ba6))
+* **server:** one tab per engine on the Server page ([#840](https://github.com/tmac1973/llama-toolchest/issues/840)) ([2ba2ca3](https://github.com/tmac1973/llama-toolchest/commit/2ba2ca38b6984fb50c544f4efac41def65845411))
+* **settings:** one tab per group of settings, and a search box ([#848](https://github.com/tmac1973/llama-toolchest/issues/848)) ([8260a06](https://github.com/tmac1973/llama-toolchest/commit/8260a0696ffdd8428e83fe7db450c508226fc2e1))
+* **ui:** engine badges on the Download Models tabs ([#852](https://github.com/tmac1973/llama-toolchest/issues/852)) ([73dcb73](https://github.com/tmac1973/llama-toolchest/commit/73dcb732194d0b048ac6a80e3c6dc9852a52d148))
+* **ui:** GGUF search gets its own tab on Download Models ([#851](https://github.com/tmac1973/llama-toolchest/issues/851)) ([c9b3ace](https://github.com/tmac1973/llama-toolchest/commit/c9b3aceb17d57ab146c46c6e8e0d2204f0a1b345))
+* **ui:** phone launcher with status and full-screen sections ([#853](https://github.com/tmac1973/llama-toolchest/issues/853)) ([2757abf](https://github.com/tmac1973/llama-toolchest/commit/2757abfe10ab87fdc531e748c1bc50c2415fda61))
+
+
+### Bug Fixes
+
+* **autoconfig:** cap each GPU's generation reservation at the card's size ([#875](https://github.com/tmac1973/llama-toolchest/issues/875)) ([55ecbc9](https://github.com/tmac1973/llama-toolchest/commit/55ecbc9cef10057aaf9ecf9cce4656016fde7c77))
+* **autoconfig:** other-programs note offers less offload only when the plan has some ([#827](https://github.com/tmac1973/llama-toolchest/issues/827)) ([c608439](https://github.com/tmac1973/llama-toolchest/commit/c608439b91cf3fc886892ec480a10c27d035b025))
+* **autotune:** tune the profile's own speculative setting when it wins ([#871](https://github.com/tmac1973/llama-toolchest/issues/871)) ([b0ac70f](https://github.com/tmac1973/llama-toolchest/commit/b0ac70fb01af22d2b64221bd08f5415d4ea2b20b))
+* **download:** tabs on Download Models, and recommendations for the whole GPUs ([#846](https://github.com/tmac1973/llama-toolchest/issues/846)) ([a2af8ee](https://github.com/tmac1973/llama-toolchest/commit/a2af8ee9931f71162aa967b0d773752fffbbb917))
+* forkRunningBuild searched builder.List(), which holds llama.cpp ([6bdaa22](https://github.com/tmac1973/llama-toolchest/commit/6bdaa22fb77508ec62355f5c554a2e41c82d6402))
+* **generation:** check for ffmpeg before a WebM video with sound ([#877](https://github.com/tmac1973/llama-toolchest/issues/877)) ([73bd7b2](https://github.com/tmac1973/llama-toolchest/commit/73bd7b2e05282b827ed29fbf74a2fb590a5e0f7a)), closes [#872](https://github.com/tmac1973/llama-toolchest/issues/872)
+* **radiance:** report parallel requests and vision for Radiance models ([#849](https://github.com/tmac1973/llama-toolchest/issues/849)) ([591e4fd](https://github.com/tmac1973/llama-toolchest/commit/591e4fd7a2e762b3e73d83cdf268d4b30cedc0d0))
+* **security:** keep stored secrets to their own host and out of view ([#855](https://github.com/tmac1973/llama-toolchest/issues/855)) ([22d325c](https://github.com/tmac1973/llama-toolchest/commit/22d325c0e54c85fb63dbfd33f945129259e93b9c))
+* **server:** public model names in Live Performance and no stale tab hash ([#845](https://github.com/tmac1973/llama-toolchest/issues/845)) ([2755cfd](https://github.com/tmac1973/llama-toolchest/commit/2755cfd7da56f9b897ce76fd9eaaf05154c89c0f))
+* **ui:** build options wrap instead of running out of the card ([#854](https://github.com/tmac1973/llama-toolchest/issues/854)) ([64fccfb](https://github.com/tmac1973/llama-toolchest/commit/64fccfbd75b930b05c54cdcf3ee672cdfef11af0))
+* **ui:** full-width, non-overlapping sidebar links ([#847](https://github.com/tmac1973/llama-toolchest/issues/847)) ([9976320](https://github.com/tmac1973/llama-toolchest/commit/99763205e16bb926ee0e6205068b6245446e0454))
+* **ui:** readable text in the instance ⋯ menu ([#850](https://github.com/tmac1973/llama-toolchest/issues/850)) ([9b3f29c](https://github.com/tmac1973/llama-toolchest/commit/9b3f29cbc920cb8083154c5212b077adae384859))
+* **ui:** warn when a model's plan is over a GPU's budget, and explain out-of-memory errors ([#869](https://github.com/tmac1973/llama-toolchest/issues/869)) ([7f35384](https://github.com/tmac1973/llama-toolchest/commit/7f353846e3059776e04924681ebe203efd199285)), closes [#866](https://github.com/tmac1973/llama-toolchest/issues/866)
+* **vram:** count Inkling 2's relative attention at what b12801+ uses ([#880](https://github.com/tmac1973/llama-toolchest/issues/880)) ([df7b465](https://github.com/tmac1973/llama-toolchest/commit/df7b465281f1a43cf02777a0e4988967b87d2618))
+* **vram:** count ROCm runtime memory for sparse attention and MTP drafting ([#878](https://github.com/tmac1973/llama-toolchest/issues/878)) ([3b5f9b2](https://github.com/tmac1973/llama-toolchest/commit/3b5f9b29d9e9549d1228e0635fffd33624a8d369))
+
+
+### Refactors
+
+* stage 2 of the 2026-12-05 audit fixes (shared helpers) ([#860](https://github.com/tmac1973/llama-toolchest/issues/860)) ([a9d2045](https://github.com/tmac1973/llama-toolchest/commit/a9d2045674a52438e87c7289464982f03795e8dd))
+* stage 3 of the 2026-12-05 audit fixes (engine model sets) ([#861](https://github.com/tmac1973/llama-toolchest/issues/861)) ([5060cc6](https://github.com/tmac1973/llama-toolchest/commit/5060cc6ccac71df7c2e7049baaeb58ac50f97f54))
+* stage 4 of the 2026-12-05 audit fixes (benchmark instance cells) ([#862](https://github.com/tmac1973/llama-toolchest/issues/862)) ([6bdaa22](https://github.com/tmac1973/llama-toolchest/commit/6bdaa22fb77508ec62355f5c554a2e41c82d6402))
+* stage 5 of the 2026-12-05 audit fixes (front end) ([#863](https://github.com/tmac1973/llama-toolchest/issues/863)) ([8a6f7c3](https://github.com/tmac1973/llama-toolchest/commit/8a6f7c3a9fc20c78adfacbd5cb7549181d1fbbc8))
+
 ## [2.71.0](https://github.com/tmac1973/llama-toolchest/compare/v2.70.1...v2.71.0) (2026-12-04)
 
 
