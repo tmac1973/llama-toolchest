@@ -538,7 +538,8 @@ func TestInstanceSetOrModel(t *testing.T) {
 	}
 }
 
-// llamAmpere's sets, as pinned on 2026-12-04. A later update must change
+// llamAmpere's sets, as pinned on 2026-12-04 and 2026-12-06 (the small
+// cards and the looped files). A later update must change
 // the catalog and this table together, on purpose.
 func TestLlamampereCatalog(t *testing.T) {
 	forkIDs := []string{}
@@ -561,20 +562,37 @@ func TestLlamampereCatalog(t *testing.T) {
 		id, revision string
 		files        []file
 		presets      []string
+		args         []string
 	}{
 		{"qwen27b-ai3", "000dd3cab1af67feb4a39d3f2e1d88f974fb2370",
 			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3.gguf", 11242149920}, {"lsa-qwen38-27b-d2048.gguf", 8390624}},
-			[]string{"16dense", "12dense"}},
+			[]string{"16dense", "12dense"}, nil},
 		{"qwen27b-ai4", "30cc4e6a3785e81f9f53861a7b69de2300cdf54b",
 			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4.gguf", 14416419520}},
-			[]string{"24dense"}},
+			[]string{"24dense"}, nil},
+		{"qwen27b-ai2", "0ea1f9fe964e325a8ef6db0f7a3d9022a891ea80",
+			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2.gguf", 9138303264}},
+			[]string{"10dense"}, nil},
+		{"qwen27b-ai2-8gb", "c24833e64ff8e45ebf2a4711a2d27412597fc7f6",
+			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2-8GB.gguf", 8393828704}, {"mtp-dm.gguf", 127489024},
+				{"lsa-qwen38-27b-d2048.gguf", 8390624}},
+			[]string{"8dense"}, nil},
+		{"qwen27b-ai4-looped", "4f204675afa3f1a98950274a6e40b2d1add58475",
+			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4-Looped.gguf", 14556747712}},
+			[]string{"24dense"}, []string{"-c", "131072"}},
+		{"qwen27b-12gb-looped", "9ff5e97af6bedadd1cebe6a31ae700faa2501e92",
+			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-12GB-3.0bpw-Looped.gguf", 11382478112}, {"lsa-qwen38-27b-d2048.gguf", 8390624}},
+			[]string{"12dense"}, []string{"-c", "180224"}},
 		{"inkling-12gb", "d367be9f02c62f758421aa1db50fa076550ca8dd",
 			[]file{{"Inkling-2-Mini-ATX-12GB-4.1bpw.gguf", 13467311072}, {"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
-			[]string{"12ink"}},
+			[]string{"12ink"}, nil},
 		{"inkling-24gb", "de1fb7d0f1365660dfc4b2e90846be8c91893b98",
 			[]file{{"Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf", 17557184320}, {"Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
 				{"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
-			[]string{"24ink"}},
+			[]string{"24ink"}, nil},
+		{"inkling-small", "a639e9a6250b5331f07e19c08b62029f633fd330",
+			[]file{{"Inkling-2-Mini-ATX-8GB-10GB-3.7bpw.gguf", 12206278464}, {"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
+			[]string{"10ink", "8ink"}, nil},
 	}
 	if len(f.Sets) != len(want) {
 		t.Fatalf("%d sets, want %d", len(f.Sets), len(want))
@@ -588,13 +606,29 @@ func TestLlamampereCatalog(t *testing.T) {
 		if set.ID != w.id || set.Revision != w.revision || !slices.Equal(set.Files, w.files) || !slices.Equal(presets, w.presets) {
 			t.Errorf("set %d = %s %s %v %v, want %+v", i, set.ID, set.Revision, set.Files, presets, w)
 		}
-		if len(set.SamplingDefaults) == 0 || len(set.Args) != 0 {
+		if len(set.SamplingDefaults) == 0 || !slices.Equal(set.Args, w.args) {
 			t.Errorf("%s: sampling %v, args %v", set.ID, set.SamplingDefaults, set.Args)
 		}
 	}
 	// The Inkling sets take images; the 24 GB one also has its drafter.
 	if s, _ := f.Set("inkling-24gb"); s.DraftFileArg == "" || s.MmprojFileArg == "" {
 		t.Errorf("inkling-24gb = %+v", s)
+	}
+	// 10dense reads the LSA map of the AI3 repo, at the AI3 pin.
+	ai2, _ := f.Set("qwen27b-ai2")
+	ai3, _ := f.Set("qwen27b-ai3")
+	if len(ai2.SideFiles) != 1 || ai2.SideFiles[0].Repo != ai3.Repo || ai2.SideFiles[0].Revision != ai3.Revision ||
+		ai2.SideFiles[0].Path != "lsa-qwen38-27b-d2048.gguf" || ai2.SideFiles[0].Bytes != 8390624 {
+		t.Errorf("qwen27b-ai2 side files = %+v", ai2.SideFiles)
+	}
+	// 8dense is always headless, so it offers no no-display choice.
+	if s, _ := f.Set("qwen27b-ai2-8gb"); s.Presets[0].Headless {
+		t.Error("8dense offers a headless variant")
+	}
+	// Cards get their own preset: an RTX 3080 (10,240 MiB) 10ink, an
+	// RTX 3070 (8,192 MiB) 8ink.
+	if s, _ := f.Set("inkling-small"); SuggestPreset(s, []int{10240}) != "10ink" || SuggestPreset(s, []int{8192}) != "8ink" {
+		t.Error("small Inkling presets are not picked by card size")
 	}
 	// An A4000 (15,352 MiB) gets the 16 GB preset.
 	if s, _ := f.Set("qwen27b-ai3"); SuggestPreset(s, []int{15352}) != "16dense" {

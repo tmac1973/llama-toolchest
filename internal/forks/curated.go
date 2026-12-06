@@ -177,6 +177,18 @@ func avalonQwen4Set() SetSpec {
 // On compute2 (one RTX A4000) on 2026-12-04, v0.8.0.4 decoded Qwen3.8
 // 27B at 46 tok/s and Inkling 2 Mini at 49 tok/s after a 100K-token
 // prompt, against 13.6 and 8.3 tok/s for stock llama.cpp on two cards.
+// qwenLSAMap is the LSA map of llamAmpere's Qwen3.8 27B files, from the
+// AI3 repo, for a set whose own repo does not ship it.
+var qwenLSAMap = SideFile{
+	Path:     "lsa-qwen38-27b-d2048.gguf",
+	Bytes:    8390624,
+	Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI3",
+	Revision: "000dd3cab1af67feb4a39d3f2e1d88f974fb2370",
+}
+
+// loopedNotes describes llamAmpere's looped Qwen3.8 27B files.
+const loopedNotes = "Qwen3.8 27B (Swift 1.5 fine-tune) with a loop adapter: layers 24 to 39 run three times per token, about 40% slower. No quality gain is measured yet. LLAMA_LOOP_PASSES=1 or 2 in Extra environment makes it faster."
+
 func llamampere() Fork {
 	qwenSampling := map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
 	// generation_config.json of thinkingmachines/Inkling-2-Mini.
@@ -231,6 +243,91 @@ func llamampere() Fork {
 				MinDiskGiB: 15,
 			},
 			{
+				ID:       "qwen27b-ai2",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI2 (10 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2",
+				Revision: "0ea1f9fe964e325a8ef6db0f7a3d9022a891ea80",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2.gguf", 9138303264},
+				},
+				// The repo has no LSA map; 10dense reads the AI3 repo's
+				// map from the model's folder.
+				SideFiles:        []SideFile{qwenLSAMap},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            "Qwen3.8 27B (Swift 1.5 fine-tune) at 2.3 bits per weight, with MTP drafting built in. Part of the work runs from system RAM.",
+				Presets: []Preset{
+					{Name: "10dense", Label: "10 GB card", MinVRAMMiB: 9500, Headless: true},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 10,
+			},
+			{
+				ID:       "qwen27b-ai2-8gb",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI2-8GB (8 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2-8GB",
+				Revision: "c24833e64ff8e45ebf2a4711a2d27412597fc7f6",
+				// 8dense reads the MTP drafter (mtp-dm.gguf) and the LSA
+				// map from the model's folder; it does not start without
+				// the drafter.
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2-8GB.gguf", 8393828704},
+					{"mtp-dm.gguf", 127489024},
+					{"lsa-qwen38-27b-d2048.gguf", 8390624},
+				},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2-8GB.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            "Qwen3.8 27B (Swift 1.5 fine-tune) for 8 GB cards, with a separate MTP drafter. Part of the work runs from system RAM. Best with no display on the card.",
+				Presets: []Preset{
+					// 8dense always uses its no-display margin, so it has
+					// no -headless choice.
+					{Name: "8dense", Label: "8 GB card", MinVRAMMiB: 7500},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 9,
+			},
+			{
+				ID:       "qwen27b-ai4-looped",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI4 Looped (24 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4-Looped-GGUF",
+				Revision: "4f204675afa3f1a98950274a6e40b2d1add58475",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4-Looped.gguf", 14556747712},
+				},
+				// The context llamAmpere's setup guide runs this file with.
+				Args:             []string{"-c", "131072"},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4-Looped.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            loopedNotes,
+				Presets: []Preset{
+					{Name: "24dense", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 15,
+			},
+			{
+				ID:       "qwen27b-12gb-looped",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX 3.0 bpw Looped (12 and 16 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-12GB-3.0bpw-Looped-GGUF",
+				Revision: "9ff5e97af6bedadd1cebe6a31ae700faa2501e92",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-12GB-3.0bpw-Looped.gguf", 11382478112},
+					{"lsa-qwen38-27b-d2048.gguf", 8390624},
+				},
+				// The context llamAmpere's setup guide runs this file with,
+				// on a 12 GB card with no display. 16dense does not start
+				// with this file, so a 16 GB card uses 12dense too.
+				Args:             []string{"-c", "180224"},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-12GB-3.0bpw-Looped.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            loopedNotes + " On a 12 GB card, choose No display: the context is sized for it.",
+				Presets: []Preset{
+					{Name: "12dense", Label: "12 and 16 GB cards", MinVRAMMiB: 11000, Headless: true},
+				},
+				MinRAMGiB:  16,
+				MinDiskGiB: 12,
+			},
+			{
 				ID:       "inkling-12gb",
 				Name:     "Inkling 2 Mini ATX 4.1 bpw (12 and 16 GB cards)",
 				Repo:     "jakeatx/Inkling-2-Mini-ATX-12GB-4.1bpw-GGUF",
@@ -272,11 +369,33 @@ func llamampere() Fork {
 				MinRAMGiB:  32,
 				MinDiskGiB: 20,
 			},
+			{
+				ID:       "inkling-small",
+				Name:     "Inkling 2 Mini ATX 3.7 bpw (8 and 10 GB cards)",
+				Repo:     "jakeatx/Inkling-2-Mini-ATX-SmallCard-GGUF",
+				Revision: "a639e9a6250b5331f07e19c08b62029f633fd330",
+				Files: []ModelFile{
+					{"Inkling-2-Mini-ATX-8GB-10GB-3.7bpw.gguf", 12206278464},
+					{inklingMmproj, 639348192},
+				},
+				ModelFileArg:     "Inkling-2-Mini-ATX-8GB-10GB-3.7bpw.gguf",
+				MmprojFileArg:    inklingMmproj,
+				SamplingDefaults: inklingSampling,
+				Notes:            "Inkling 2 Mini with most experts in system RAM and the busiest in a GPU cache. Takes images. Speed depends on the PCIe slot and the RAM.",
+				Presets: []Preset{
+					{Name: "10ink", Label: "10 GB card", MinVRAMMiB: 9500, Headless: true},
+					{Name: "8ink", Label: "8 GB card", MinVRAMMiB: 7500, Headless: true},
+				},
+				// The experts stay in RAM: llamAmpere asks for at least the
+				// model file size free, as for the 12 GB set.
+				MinRAMGiB:  32,
+				MinDiskGiB: 14,
+			},
 		},
 		AnyModel:     true,
 		AnyModelArgs: []string{"--fit", "on", "-fa", "on", "--jinja"},
-		License:      "MIT (llamAmpere); Apache 2.0 (Qwen3.8 27B Swift 1.5 and Inkling 2 Mini files)",
-		Notes:        "Tuned for RTX 30-series (Ampere) cards. Runs its own Qwen3.8 27B and Inkling 2 Mini files with card presets, or a downloaded chat model.",
+		License:      "MIT (llamAmpere and the loop adapter of the looped files); Apache 2.0 (Qwen3.8 27B Swift 1.5 and Inkling 2 Mini files)",
+		Notes:        "Tuned for RTX 30-series (Ampere) cards, 8 to 24 GB. Runs its own Qwen3.8 27B and Inkling 2 Mini files with card presets, or a downloaded chat model.",
 		Needs: Needs{
 			AVX2:      true,
 			CUDA:      true,
