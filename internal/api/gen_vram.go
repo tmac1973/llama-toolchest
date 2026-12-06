@@ -122,10 +122,11 @@ func (s *Server) applyGenVRAM(hw *models.Hardware) {
 	for i := range hw.GPUs {
 		if v := byGPU[hw.GPUs[i].Index]; v != nil {
 			hw.GPUs[i].OtherUsedMiB = max(0, hw.GPUs[i].OtherUsedMiB-v.Using)
-			hw.GPUs[i].ReservedMiB = v.Reserved
+			evictable := 0
 			if evict {
-				hw.GPUs[i].EvictableMiB = v.Evictable
+				evictable = v.Evictable
 			}
+			hw.GPUs[i].SetReservation(v.Reserved, evictable)
 		}
 	}
 }

@@ -42,6 +42,7 @@ The room for LLMs is the card's memory, less what the desktop and other programs
 
 - An LLM load that would crowd out a reservation is refused. The API answers HTTP 507, and *Load* shows an error. Benchmarks and Autotune are refused too.
 - An enabled instance keeps its reservation while it is stopped. With [take turns](taking-turns.md#take-turns) on, this is different: then only running and locked instances count.
+- The reservations of all instances on one GPU add up. With take turns on, that sum can be many times the card: fourteen instances on one 32 GB R9700 reserved 306 GiB in all. Toolchest never counts more than the card has beside the desktop and other programs, so Autoconfigure and the fit labels on Download Models show at most that. Locked instances count first, because a load never stops them.
 - Autoconfigure plans an LLM beside the reservations. With take turns on, *Use the whole GPUs, split evenly* plans it on the whole cards instead. Loading it then stops the backends in its way.
 
 ## Loads that toolchest cannot check { #unchecked }

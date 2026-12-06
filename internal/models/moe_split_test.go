@@ -582,3 +582,49 @@ func TestOverBudgetCards(t *testing.T) {
 		t.Errorf("fits the whole card, but got %+v", got)
 	}
 }
+
+// A card's reservations are limited to what it holds beside other
+// programs. Backends kept running are limited first: a load never takes
+// their memory back, so the evictable part gets only what is left.
+func TestSetReservation(t *testing.T) {
+	for _, tt := range []struct {
+		name                      string
+		reserved, evictable       int
+		wantReserved, wantEvicted int
+	}{
+		{"fits", 14000, 8000, 14000, 8000},
+		{"evict off, over the card", 50000, 0, 31324, 0},
+		{"all evictable, over the card", 306000, 306000, 31324, 31324},
+		{"kept part stays", 320000, 300000, 31324, 11324},
+		{"kept part nearly fills the card", 40000, 10000, 31324, 1324},
+		{"evictable over reserved", 4000, 9000, 4000, 4000},
+	} {
+		g := GPUSpec{VRAMTotalMiB: 32624, OtherUsedMiB: 1300}
+		g.SetReservation(tt.reserved, tt.evictable)
+		if g.ReservedMiB != tt.wantReserved || g.EvictableMiB != tt.wantEvicted {
+			t.Errorf("%s: reserved %d, evictable %d; want %d and %d", tt.name, g.ReservedMiB, g.EvictableMiB, tt.wantReserved, tt.wantEvicted)
+		}
+		whole, _ := WholeCards(Hardware{GPUs: []GPUSpec{g}})
+		if kept := min(tt.reserved-min(tt.evictable, tt.reserved), 31324); whole.GPUs[0].ReservedMiB != kept {
+			t.Errorf("%s: whole card keeps %d reserved, want the kept part %d", tt.name, whole.GPUs[0].ReservedMiB, kept)
+		}
+	}
+}
+
+// The notes name the reservation on each card, not one sum.
+func TestReservationText(t *testing.T) {
+	hw := Hardware{GPUs: []GPUSpec{
+		{Index: 0, VRAMTotalMiB: 32624, ReservedMiB: 10240, EvictableMiB: 10240},
+		{Index: 1, VRAMTotalMiB: 32624, ReservedMiB: 32154, EvictableMiB: 26010},
+		{Index: 2, VRAMTotalMiB: 32624},
+	}}
+	if got, want := reservationText(hw, false), "10.0 GiB on GPU 0 and 31.4 GiB on GPU 1"; got != want {
+		t.Errorf("reserved: %q, want %q", got, want)
+	}
+	if got, want := reservationText(hw, true), "10.0 GiB on GPU 0 and 25.4 GiB on GPU 1"; got != want {
+		t.Errorf("evictable: %q, want %q", got, want)
+	}
+	if got := reservationText(Hardware{GPUs: hw.GPUs[2:]}, false); got != "none" {
+		t.Errorf("nothing reserved: %q", got)
+	}
+}

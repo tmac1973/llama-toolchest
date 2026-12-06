@@ -290,6 +290,30 @@ func TestHardwareMarksEvictableReservations(t *testing.T) {
 	}
 }
 
+// Backends on one card take turns, so with every enabled one counted the
+// sum can be many times the card (asmodean: 306 GiB on a 32 GiB R9700).
+// The planner's view limits it to the card, the kept-running part first.
+func TestHardwareCapsReservationsAtTheCard(t *testing.T) {
+	s := vramServer(t)
+	addInstance(t, s, generation.Instance{ID: "t2v", Port: 8081, Enabled: true, ReservedMiB: 30000})
+	addInstance(t, s, generation.Instance{ID: "ltx", Port: 8082, Enabled: true, ReservedMiB: 30000})
+	addInstance(t, s, generation.Instance{ID: "ace", Port: 8083, Enabled: true, ReservedMiB: 6000, KeepRunning: true})
+
+	card := 32624 - 1300
+	g := s.hardware().GPUs[0]
+	if g.ReservedMiB != card || g.EvictableMiB != 0 {
+		t.Errorf("eviction off: reserved %d, evictable %d; want %d and 0", g.ReservedMiB, g.EvictableMiB, card)
+	}
+	s.cfg.GenEvict, s.cfg.Eviction = true, config.EvictionToolchest
+	g = s.hardware().GPUs[0]
+	if g.ReservedMiB != card || g.EvictableMiB != card-6000 {
+		t.Errorf("eviction on: reserved %d, evictable %d; want %d and %d", g.ReservedMiB, g.EvictableMiB, card, card-6000)
+	}
+	if whole, ok := models.WholeCards(s.hardware()); !ok || whole.GPUs[0].ReservedMiB != 6000 {
+		t.Errorf("whole card keeps %d reserved, want ace's 6000", whole.GPUs[0].ReservedMiB)
+	}
+}
+
 // A job starting a stopped backend has the GPU before the backend runs.
 // An LLM load arriving then (a chat waiting for the model the job just
 // unloaded) waits for the job instead of taking the room it needs.
