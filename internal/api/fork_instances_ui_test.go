@@ -113,7 +113,8 @@ func TestForkInstanceForm(t *testing.T) {
 		return rec
 	}
 	add := get("/api/forks/instances/form")
-	for _, want := range []string{`hx-post="/api/forks/instances"`, `name="id"`, `value="avalon"`, ">avalon-ad2c6e7-rocm</option>", `name="extra_env"`, `id="fork-needs"`} {
+	for _, want := range []string{`hx-post="/api/forks/instances"`, `name="id"`, `value="avalon"`, ">avalon-ad2c6e7-rocm</option>", `name="extra_env"`, `id="fork-needs"`,
+		`value="iq3ks"`, `value="qwen4"`, "Qwen3.8-Flash-Next Avalon IQ3_KS", "Qwen4-35B-A3B Avalon IQ4_K"} {
 		if !strings.Contains(add.Body.String(), want) {
 			t.Errorf("add form lacks %q", want)
 		}
@@ -128,7 +129,7 @@ func TestForkInstanceForm(t *testing.T) {
 		}
 	}
 	// The saved arguments read back the same through the form.
-	form := url.Values{"fork": {"avalon"}, "gpu": {"1"}, "extra_args": {"-c 32768 --alias 'two words'"}, "extra_env": {"A=1\nB=2"}}
+	form := url.Values{"fork": {"avalon"}, "set": {"iq3ks"}, "gpu": {"1"}, "extra_args": {"-c 32768 --alias 'two words'"}, "extra_env": {"A=1\nB=2"}}
 	rec := httptest.NewRecorder()
 	s.handleForkEditInstance(rec, withID(forkForm("PUT", "/", form), "q"))
 	if got, _ := s.forks.Instance("q"); rec.Code != http.StatusOK || len(got.ExtraArgs) != 4 || got.ExtraArgs[3] != "two words" {
@@ -284,6 +285,7 @@ func TestForkAddInstancePresetRefused(t *testing.T) {
 	add := func(id string, form url.Values) int {
 		form.Set("id", id)
 		form.Set("fork", "avalon")
+		form.Set("set", "iq3ks")
 		form.Set("gpu", "1")
 		rec := httptest.NewRecorder()
 		s.handleForkAddInstance(rec, forkForm("POST", "/", form))

@@ -301,10 +301,17 @@ func (d *Downloader) StartToAt(source, modelID, revision, filename, destRoot str
 // published in another repository is saved beside the model that uses it.
 // The download ID starts with "mmproj--".
 func (d *Downloader) StartInto(source, modelID, filename, destDir string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
+	return d.StartIntoAt(source, modelID, "", filename, destDir, expectedBytes, onDone)
+}
+
+// StartIntoAt is StartInto from one revision of the repository (a commit
+// SHA). A pinned draft head published in another repository is saved
+// beside the model that uses it, at the commit the set was tested with.
+func (d *Downloader) StartIntoAt(source, modelID, revision, filename, destDir string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
 	if destDir == "" {
 		return "", errors.New("no destination folder")
 	}
-	return d.startDl(source, modelID, "", filename, expectedBytes, "mmproj--", "", destDir, onDone)
+	return d.startDl(source, modelID, revision, filename, expectedBytes, "mmproj--", "", destDir, onDone)
 }
 
 // FilePath is where StartTo puts a file.

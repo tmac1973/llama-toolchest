@@ -51,6 +51,15 @@ func TestCuratedForksAreComplete(t *testing.T) {
 				}
 				paths[m.Path] = true
 			}
+			for _, side := range set.SideFiles {
+				if side.Bytes <= 0 || side.Path == "" || paths[side.Path] {
+					t.Errorf("%s: side file %q has no size or is listed twice", where, side.Path)
+				}
+				if side.Repo == "" || side.Repo == set.Repo || !shaOK.MatchString(side.Revision) {
+					t.Errorf("%s: side file %q needs its own repo and a full commit SHA", where, side.Path)
+				}
+				paths[side.Path] = true
+			}
 			if !paths[set.ModelFileArg] {
 				t.Errorf("%s: model file %q is not in the files", where, set.ModelFileArg)
 			}
@@ -84,8 +93,8 @@ func avalonSetSpec(t *testing.T) (Fork, SetSpec) {
 
 func TestAvalonModelSet(t *testing.T) {
 	f, set := avalonSetSpec(t)
-	if len(f.Sets) != 1 {
-		t.Errorf("avalon has %d sets, want 1", len(f.Sets))
+	if len(f.Sets) != 2 || f.Sets[0].ID != "iq3ks" {
+		t.Errorf("avalon sets = %d, first %q; want iq3ks then qwen4", len(f.Sets), f.Sets[0].ID)
 	}
 	var total int64
 	shards := 0
@@ -105,6 +114,41 @@ func TestAvalonModelSet(t *testing.T) {
 		if !slices.ContainsFunc(set.Files, func(m ModelFile) bool { return m.Path == want }) {
 			t.Errorf("%s missing from the model files", want)
 		}
+	}
+	q, ok := f.Set("qwen4")
+	if !ok {
+		t.Fatal("avalon has no set qwen4")
+	}
+	if q.Name != "Qwen4-35B-A3B Avalon IQ4_K" || q.Repo != "freriadoc/Qwen4-35B-A3B-Avalon-GGUF" ||
+		q.Revision != "3746551252c0f25284614cb1c70945dd06e45ace" ||
+		q.ModelFileArg != "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf" ||
+		q.DraftFileArg != "mtp-Qwen4-35B-A3B-Q8_0.gguf" || len(q.Files) != 3 {
+		t.Errorf("qwen4 set = %+v", q)
+	}
+	if !slices.Equal(q.Env, []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"}) {
+		t.Errorf("qwen4 env = %v", q.Env)
+	}
+	if !slices.Contains(q.Args, "32768") || !slices.Contains(q.Args, "1024") {
+		t.Errorf("qwen4 args = %v", q.Args)
+	}
+	if len(q.SideFiles) != 1 || q.SideFiles[0].Path != q.DraftFileArg ||
+		q.SideFiles[0].Repo != "ggml-org/Qwen4-35B-A3B-GGUF" ||
+		q.SideFiles[0].Revision != "d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e" ||
+		q.SideFiles[0].Bytes != 2006806176 {
+		t.Fatalf("qwen4 side files = %+v", q.SideFiles)
+	}
+	var qwen4 int64
+	for _, m := range q.Files {
+		qwen4 += m.Bytes
+	}
+	qwen4 += q.SideFiles[0].Bytes
+	if gib := float64(qwen4) / (1 << 30); gib < 38 || gib > 39 {
+		t.Errorf("qwen4 set is %.1f GiB, want about 38.3", gib)
+	}
+	launched := SetModel(q, "/models/qwen4")
+	if !slices.Equal(launched.Env, q.Env) || !strings.HasSuffix(launched.DraftPath, q.DraftFileArg) ||
+		!strings.HasSuffix(launched.Path, q.ModelFileArg) || !slices.Equal(launched.Args, q.Args) {
+		t.Errorf("qwen4 launch = %+v", launched)
 	}
 	if _, ok := Find("nope"); ok {
 		t.Error("Find found an unknown fork")

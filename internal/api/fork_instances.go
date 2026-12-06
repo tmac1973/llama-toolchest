@@ -85,8 +85,8 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 	}
 	inst.ForkID = f.ID
 	// The model field is a set ID, or "model:<id>" for a router chat
-	// model. A fork with one set needs no choice, so API clients that
-	// predate sets keep working.
+	// model. A form without one gets the fork's first set, so API
+	// clients that predate sets keep working.
 	setID := strings.TrimSpace(r.FormValue("set"))
 	inst.SetID, inst.ModelID = "", ""
 	if modelID, ok := strings.CutPrefix(setID, forkRouterModelPrefix); ok {
@@ -98,7 +98,7 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		}
 		inst.ModelID = modelID
 	} else {
-		if setID == "" && len(f.Sets) == 1 {
+		if setID == "" && len(f.Sets) > 0 {
 			setID = f.Sets[0].ID
 		}
 		if _, ok := f.Set(setID); !ok {

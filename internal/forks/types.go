@@ -62,11 +62,14 @@ type SetSpec struct {
 	// folder is named after its repo.
 	Repo     string
 	Revision string
-	// Files is every file an instance needs.
+	// Files is every file an instance needs from Repo.
 	Files []ModelFile
+	// SideFiles are files the set needs from other repositories. Each is
+	// saved into this set's folder, beside Files.
+	SideFiles []SideFile
 	// ModelFileArg is the model file passed as -m, DraftFileArg the draft
 	// model passed as -md and MmprojFileArg the vision projector passed
-	// as --mmproj ("" for none); all are paths in Files.
+	// as --mmproj ("" for none); each is a path in Files or SideFiles.
 	ModelFileArg  string
 	DraftFileArg  string
 	MmprojFileArg string
@@ -171,6 +174,16 @@ type Needs struct {
 type ModelFile struct {
 	Path  string
 	Bytes int64
+}
+
+// SideFile is one file of a set that is published in another repository.
+// It is saved into the set's folder. Path is the name it is saved as,
+// and Repo and Revision are that file's own pin.
+type SideFile struct {
+	Path     string
+	Bytes    int64
+	Repo     string
+	Revision string
 }
 
 // ModelSet is a downloaded curated set, one per fork and set.
