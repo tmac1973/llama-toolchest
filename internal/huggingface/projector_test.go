@@ -128,8 +128,8 @@ func TestFindProjectorRepoSearchesTheBaseModelsQuantizations(t *testing.T) {
 // the GGUF header gives.
 func TestFindProjectorRepoFallsBackToTheHeadersBaseModel(t *testing.T) {
 	f := &projectorFake{
-		repos: map[string]string{"a/M-GGUF": `{"id":"a/M-GGUF","author":"a","siblings":[]}`},
-		trees: map[string]string{"b/M-GGUF": `[{"type":"file","path":"mmproj-M-Q8_0.gguf","size":5}]`},
+		repos:  map[string]string{"a/M-GGUF": `{"id":"a/M-GGUF","author":"a","siblings":[]}`},
+		trees:  map[string]string{"b/M-GGUF": `[{"type":"file","path":"mmproj-M-Q8_0.gguf","size":5}]`},
 		search: `[{"id":"b/M-GGUF","author":"b","siblings":[{"rfilename":"mmproj-M-Q8_0.gguf"}]}]`,
 	}
 	got, err := f.client(t).FindProjectorRepo(context.Background(), "a/M-GGUF", "up/M")
@@ -205,6 +205,49 @@ func TestStartIntoSavesInTheGivenFolder(t *testing.T) {
 		t.Errorf("fetched %q, want the file from its own repository", gotURL)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "models", "a--M-GGUF")); err == nil {
+		t.Error("a folder was made for the source repository")
+	}
+}
+
+// StartIntoAt asks for the pinned revision and still saves the file in
+// the given folder.
+func TestStartIntoAtUsesTheRevision(t *testing.T) {
+	var gotURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("012345678"))
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	d := NewDownloader(dir, filepath.Join(dir, "models"), "")
+	d.RegisterProvider("fake", Provider{
+		URL: func(modelID, filename string) string {
+			t.Errorf("default-branch URL used for %s/%s", modelID, filename)
+			return srv.URL
+		},
+		RevisionURL: func(modelID, revision, filename string) string {
+			gotURL = modelID + "@" + revision + "/" + filename
+			return srv.URL
+		},
+	})
+	dest := filepath.Join(dir, "models", "set")
+	done := make(chan string, 1)
+	if _, err := d.StartIntoAt("fake", "ggml-org/Qwen4-GGUF", "abc123", "mtp.gguf", dest, 9, func(path string, _ int64) {
+		done <- path
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case path := <-done:
+		if path != filepath.Join(dest, "mtp.gguf") {
+			t.Errorf("path = %q", path)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("download did not finish")
+	}
+	if gotURL != "ggml-org/Qwen4-GGUF@abc123/mtp.gguf" {
+		t.Errorf("fetched %q", gotURL)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "models", "ggml-org--Qwen4-GGUF")); err == nil {
 		t.Error("a folder was made for the source repository")
 	}
 }

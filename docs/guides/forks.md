@@ -2,14 +2,14 @@
 
 Some forks of llama.cpp are much faster for one model. llama-toolchest can build a short list of curated forks. Each fork comes with one or more *model sets*: the model files it is made for, pinned to one version. Each one runs as a *fork instance*: its own llama-server, for one of those model sets, on one whole GPU (or two, when the fork can use two). It runs next to the router and the generation backends. Now the list has two forks:
 
-- **Avalon** runs Qwen3.8-Flash-Next on one RDNA3 GPU, with most experts in system RAM, or on two GPUs (see [Avalon on two GPUs](#two-gpus)).
+- **Avalon** runs Qwen3.8-Flash-Next or Qwen4-35B-A3B on RDNA3. Qwen3.8-Flash-Next keeps most experts in system RAM on one GPU, or runs on two GPUs (see [Avalon](#avalon)).
 - **llamAmpere** runs Qwen3.8 27B and Inkling 2 Mini on RTX 30-series (Ampere) GPUs, with card presets. It can also run a chat model you downloaded for the router (see [llamAmpere](#llamampere)).
 
 Forks need ROCm or CUDA, so they are not offered on a Mac.
 
 1. **Turn on** *llama.cpp forks (experimental)* in Settings (`/settings`). With eviction set to llama.cpp, toolchest then decides what to unload (see [Eviction](../gpu/eviction.md#modes)).
 2. **Build** the fork on Builds (`/builds`). It builds the newest code of the fork: Avalon's newest commit, and llamAmpere's newest release. llamAmpere makes its releases on separate branches, so its main branch is older than its releases. You can also pick an older llamAmpere release. The forks change fast, so toolchest does not pin one version. Build again to get the newest fixes.
-3. **Download a model set** on Models (`/models`). A fork that has a downloaded set or an instance has its own tab there; the other curated forks are on the *More forks* tab. Each set has its own row. Avalon has one set, of about 90 GiB. llamAmpere has four, from 11 to 19 GB.
+3. **Download a model set** on Models (`/models`). A fork that has a downloaded set or an instance has its own tab there; the other curated forks are on the *More forks* tab. Each set has its own row and its own Download button. Avalon has two sets: Qwen3.8-Flash-Next (about 90 GiB) and Qwen4-35B-A3B Avalon IQ4_K (about 41 GB). llamAmpere has four, from 11 to 19 GB.
 4. **Add an instance** on Server (`/server`). For a fork's first instance, press **+ Fork** at the end of the tab bar; once the fork has an instance or a downloaded model set, it has its own tab with an *Add instance* button. Choose the fork, the *Model* (one of the fork's model sets), the GPU, and a *Second GPU* if you want the fork to use two. The dialog warns when the machine has too little RAM, no AVX2, or another GPU type. You can still start it.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
@@ -71,6 +71,17 @@ What changes in the answers:
 
 - The presets use *LSA*, a sparse attention: on long prompts the model reads only the parts of the context that look most useful. They also store the KV cache in 4 bits. Both are approximations. In our test, Qwen3.8 27B on llamAmpere found 30 of 30 facts in a 100K-token prompt, the same as stock llama.cpp.
 - The presets end a thinking block 512 tokens before `max_tokens`, so the model always has room to answer.
+
+## Avalon { #avalon }
+
+Avalon has two model sets. Download the one you want on the Models page, then choose it as *Model* when you add the instance.
+
+| Model set | Size | What an instance runs |
+|---|---:|---|
+| Qwen3.8-Flash-Next Avalon IQ3_KS | about 90 GiB | Qwen3.8-Flash-Next, experts in system RAM, 256k context |
+| Qwen4-35B-A3B Avalon IQ4_K | about 41 GB | Avalon's IQ4_K Qwen4-35B-A3B plus the Q8_0 MTP head |
+
+Qwen4-35B-A3B Avalon IQ4_K launches the way Avalon's installer does for that model: 256k context, a 32768 prompt batch, MTP drafting of 2 tokens, and `GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256` so the GPU expert cache takes experts of 256 KiB and up. The MTP head is published in `ggml-org/Qwen4-35B-A3B-GGUF` and is downloaded into the set's folder with the weights. The set wants about 64 GB of RAM: the experts and the embedding table stay in RAM. A machine with less still starts, and the dialog warns.
 
 ## Avalon on two GPUs { #two-gpus }
 

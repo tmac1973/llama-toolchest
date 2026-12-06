@@ -102,7 +102,7 @@ func TestForkInstancesPerFork(t *testing.T) {
 		t.Errorf("another fork's list shows avalon-qwen:\n%s", body)
 	}
 
-	r := forkForm("POST", "/api/forks/instances", url.Values{"id": {"second"}, "fork": {"avalon"}, "gpu": {"0"}})
+	r := forkForm("POST", "/api/forks/instances", url.Values{"id": {"second"}, "fork": {"avalon"}, "set": {"iq3ks"}, "gpu": {"0"}})
 	r.Header.Set("HX-Request", "true")
 	rec := httptest.NewRecorder()
 	s.handleForkAddInstance(rec, r)

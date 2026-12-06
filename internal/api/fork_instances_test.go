@@ -120,7 +120,7 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 	}
 
 	add := func(form url.Values) *httptest.ResponseRecorder {
-		base := url.Values{"id": {"avalon-qwen"}, "fork": {"avalon"}, "gpu": {"1"}}
+		base := url.Values{"id": {"avalon-qwen"}, "fork": {"avalon"}, "set": {"iq3ks"}, "gpu": {"1"}}
 		for k, v := range form {
 			base[k] = v
 		}
@@ -163,7 +163,6 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The generation instance holds 8081, so the fork gets the next port.
-	// Avalon has one set, so a form without a set gets it.
 	if inst.Port != 8082 || !inst.AutoStart || len(inst.ExtraEnv) != 2 || len(inst.ExtraArgs) != 2 || inst.SetID != "iq3ks" {
 		t.Errorf("saved %+v", inst)
 	}
@@ -291,7 +290,7 @@ func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 
 	// Running: no edit, no delete.
 	rec := httptest.NewRecorder()
-	s.handleForkEditInstance(rec, withID(forkForm("PUT", "/", url.Values{"fork": {"avalon"}, "gpu": {"0"}}), inst.ID))
+	s.handleForkEditInstance(rec, withID(forkForm("PUT", "/", url.Values{"fork": {"avalon"}, "set": {"iq3ks"}, "gpu": {"0"}}), inst.ID))
 	if rec.Code != http.StatusConflict {
 		t.Errorf("edit while running: %d", rec.Code)
 	}

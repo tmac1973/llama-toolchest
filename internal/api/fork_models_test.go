@@ -52,11 +52,16 @@ type forkFake struct {
 	mu        sync.Mutex
 	gets      map[string]int
 	revisions map[string]bool
+	urls      []string
 }
 
 func forkServer(t *testing.T) (*Server, *forkFake) {
 	t.Helper()
-	f := testFork()
+	return forkServerFor(t, testFork())
+}
+
+func forkServerFor(t *testing.T, f forks.Fork) (*Server, *forkFake) {
+	t.Helper()
 	old := curatedForks
 	curatedForks = func() []forks.Fork { return []forks.Fork{f} }
 	t.Cleanup(func() { curatedForks = old })
@@ -68,6 +73,9 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 	for _, set := range f.Sets {
 		for _, m := range set.Files {
 			sizes[m.Path] = m.Bytes
+		}
+		for _, side := range set.SideFiles {
+			sizes[side.Path] = side.Bytes
 		}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +92,7 @@ func forkServer(t *testing.T) (*Server, *forkFake) {
 			fake.mu.Lock()
 			fake.gets[file]++
 			fake.revisions[rev] = true
+			fake.urls = append(fake.urls, r.URL.Path)
 			fake.mu.Unlock()
 			w.Write(bytes.Repeat([]byte("x"), int(size)))
 		}
@@ -182,6 +191,72 @@ func TestForkFileGroups(t *testing.T) {
 	real, _ := forks.Find("avalon")
 	if g := forkFileGroups(real.Sets[0]); len(g) != 3 || len(g[0].Files) != 33 {
 		t.Errorf("Avalon groups: %d, first has %d files", len(g), len(g[0].Files))
+	}
+	q, ok := real.Set("qwen4")
+	if !ok {
+		t.Fatal("avalon has no set qwen4")
+	}
+	got := forkDownloadGroups(q)
+	if len(got) != 2 || len(got[0].Files) != 3 || got[0].Repo != "" ||
+		got[1].First != q.DraftFileArg || got[1].Repo != q.SideFiles[0].Repo || got[1].Revision != q.SideFiles[0].Revision {
+		t.Errorf("qwen4 groups = %+v", got)
+	}
+}
+
+// A file published in another repository is fetched from that repo's pin
+// into the set's folder, and the set is not complete without it.
+func TestForkModelDownloadFetchesSideFile(t *testing.T) {
+	f := testFork()
+	const sideRev = "2222222222222222222222222222222222222222"
+	f.Sets[0].SideFiles = []forks.SideFile{{
+		Path: "mtp.gguf", Bytes: 4, Repo: "other/mtp-gguf", Revision: sideRev,
+	}}
+	s, fake := forkServerFor(t, f)
+	dir := s.forkSetDir(f.Sets[0])
+	if err := os.MkdirAll(filepath.Join(dir, "MTP"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range f.Sets[0].Files {
+		path := filepath.Join(dir, filepath.FromSlash(m.Path))
+		if err := os.WriteFile(path, bytes.Repeat([]byte("x"), int(m.Bytes)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	s.handleForkModelDownload(rec, withFork(htmxReq("POST", "/", nil), "avalon"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	testutil.EventuallyMsg(t, func() bool {
+		set, _ := s.forks.ModelSet("avalon", "iq3ks")
+		return set.Complete
+	}, func() string { return "set never completed" })
+	if !forkFileOnDisk(dir, forks.ModelFile{Path: "mtp.gguf", Bytes: 4}) {
+		t.Fatal("side file is not in the set folder")
+	}
+	if _, err := os.Stat(filepath.Join(s.forkModelsDir(), "other--mtp-gguf")); !os.IsNotExist(err) {
+		t.Error("the side file was saved in its own repository folder")
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.gets["mtp.gguf"] != 1 {
+		t.Errorf("side file fetched %d times, want once", fake.gets["mtp.gguf"])
+	}
+	for _, m := range f.Sets[0].Files {
+		if fake.gets[m.Path] != 0 {
+			t.Errorf("%s was fetched again", m.Path)
+		}
+	}
+	want := "/other/mtp-gguf/" + sideRev + "/mtp.gguf"
+	found := false
+	for _, u := range fake.urls {
+		if u == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("urls = %v, want %s", fake.urls, want)
 	}
 }
 

@@ -109,6 +109,10 @@ type forkFileGroup struct {
 	First string // the file the download is started with
 	Files []forks.ModelFile
 	Bytes int64
+	// Repo and Revision, when set, name another repository. The file is
+	// saved into the set's folder. Empty means the set's own repo.
+	Repo     string
+	Revision string
 }
 
 // forkFileGroups splits a set's files into download groups. A shard
@@ -134,6 +138,23 @@ func forkFileGroups(set forks.SetSpec) []forkFileGroup {
 		if m.Path < g.First {
 			g.First = m.Path
 		}
+	}
+	return out
+}
+
+// forkDownloadGroups is forkFileGroups plus one group per file published
+// in another repository. Those are not shards of the set's own GGUF, so
+// each is its own download into the set's folder.
+func forkDownloadGroups(set forks.SetSpec) []forkFileGroup {
+	out := forkFileGroups(set)
+	for _, side := range set.SideFiles {
+		out = append(out, forkFileGroup{
+			First:    side.Path,
+			Files:    []forks.ModelFile{{Path: side.Path, Bytes: side.Bytes}},
+			Bytes:    side.Bytes,
+			Repo:     side.Repo,
+			Revision: side.Revision,
+		})
 	}
 	return out
 }
@@ -191,7 +212,7 @@ func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpe
 	row := forkModelRow{Fork: f, Set: set, Instances: instances}
 	var total, done int64
 	dir := s.forkSetDir(set)
-	for _, g := range forkFileGroups(set) {
+	for _, g := range forkDownloadGroups(set) {
 		total += g.Bytes
 		var onDisk int64
 		for _, m := range g.Files {
@@ -253,8 +274,9 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleForkModelDownload starts, or resumes, downloading a fork's model
-// set from the pinned revision of its repo. Files already in place at
-// their size are kept.
+// set from the pinned revision of its repo. A file published in another
+// repository is fetched from that file's own pin into the set's folder.
+// Files already in place at their size are kept.
 func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request) {
 	store := s.forkStore(w)
 	if store == nil {
@@ -289,7 +311,7 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 
 	var todo []forkFileGroup
 	var missing int64
-	for _, g := range forkFileGroups(spec) {
+	for _, g := range forkDownloadGroups(spec) {
 		need := int64(0)
 		for _, m := range g.Files {
 			if !forkFileOnDisk(dir, m) {
@@ -314,8 +336,15 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		for _, m := range g.Files {
 			s.downloader.ExpectSize(filepath.Join(dir, filepath.FromSlash(m.Path)), m.Bytes)
 		}
-		id, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, spec.Repo, spec.Revision, g.First,
-			s.forkModelsDir(), g.Bytes, func(string, int64) { s.forkFileDone(f.ID, spec.ID) })
+		done := func(string, int64) { s.forkFileDone(f.ID, spec.ID) }
+		var id string
+		var err error
+		if g.Repo != "" {
+			id, err = s.downloader.StartIntoAt(modelsource.SourceHuggingFace, g.Repo, g.Revision, g.First, dir, g.Bytes, done)
+		} else {
+			id, err = s.downloader.StartToAt(modelsource.SourceHuggingFace, spec.Repo, spec.Revision, g.First,
+				s.forkModelsDir(), g.Bytes, done)
+		}
 		if err != nil && id == "" {
 			http.Error(w, fmt.Sprintf("starting %s: %v", g.First, err), http.StatusInternalServerError)
 			return
@@ -354,6 +383,14 @@ func (s *Server) forkFileDone(forkID, setID string) {
 			break
 		}
 	}
+	if complete {
+		for _, side := range spec.SideFiles {
+			if !forkFileOnDisk(set.Dir, forks.ModelFile{Path: side.Path, Bytes: side.Bytes}) {
+				complete = false
+				break
+			}
+		}
+	}
 	if complete == set.Complete {
 		return
 	}
@@ -385,7 +422,7 @@ func (s *Server) handleForkModelDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, g := range forkFileGroups(spec) {
+	for _, g := range forkDownloadGroups(spec) {
 		key := forkDownloadKey(f.ID, spec.ID, g.First)
 		s.cancelRunning(s.forkDownloads.get(key))
 		s.forkDownloads.drop(key)

@@ -32,9 +32,9 @@ func avalon() Fork {
 		Repo:     "https://github.com/freriadoc/Avalon",
 		Backends: []string{"rocm", "cuda"},
 		MaxGPUs:  2,
-		Sets:     []SetSpec{avalonSet()},
-		License:  "MIT (Avalon); Qwen Community License 1.0 (model)",
-		Notes:    "Runs Qwen3.8-Flash-Next on one RDNA3 GPU with the experts in system RAM, or on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
+		Sets:     []SetSpec{avalonSet(), avalonQwen4Set()},
+		License:  "MIT (Avalon); Qwen Community License 1.0 (Qwen3.8-Flash-Next); Apache-2.0 (Qwen4-35B-A3B)",
+		Notes:    "Runs Qwen3.8-Flash-Next or Qwen4-35B-A3B on RDNA3. Qwen3.8-Flash-Next keeps the experts in system RAM on one GPU, or runs on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",
 		Needs: Needs{
 			AVX2:      true,
 			ROCmArchs: []string{"gfx1100", "gfx1101", "gfx1102"},
@@ -43,8 +43,8 @@ func avalon() Fork {
 	}
 }
 
-// avalonSet is Avalon's one model set, Qwen3.8-Flash-Next in quant types
-// only Avalon has.
+// avalonSet is Avalon's Qwen3.8-Flash-Next set, in quant types only
+// Avalon has.
 func avalonSet() SetSpec {
 	return SetSpec{
 		ID:   "iq3ks",
@@ -108,6 +108,55 @@ func avalonSet() SetSpec {
 		MinDiskGiB: 98,
 		// The thinking-mode values on the model card,
 		// https://huggingface.co/Qwen/Qwen3.8-Flash-Next.
+		SamplingDefaults: map[string]any{
+			"temperature": 1.0,
+			"top_p":       0.95,
+			"top_k":       20,
+			"min_p":       0.0,
+		},
+	}
+}
+
+const avalonQwen4ModelFile = "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf"
+const avalonQwen4DraftFile = "mtp-Qwen4-35B-A3B-Q8_0.gguf"
+
+// avalonQwen4Set is Avalon's Qwen4-35B-A3B set. The weights are in
+// Avalon's repository; the MTP head is ggml-org's Q8_0 file (the BF16
+// head aborts at load) and is saved beside them. The launch options and
+// GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB are Avalon's qwen4 installer.
+func avalonQwen4Set() SetSpec {
+	return SetSpec{
+		ID:   "qwen4",
+		Name: "Qwen4-35B-A3B Avalon IQ4_K",
+		Args: []string{
+			"-c", "262144", "-b", "32768", "-ub", "32768",
+			"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
+			"--jinja", "--parallel", "1",
+			"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+			"-ubd", "1024", "-ctkd", "q8_0", "-ctvd", "q8_0",
+		},
+		Env:          []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"},
+		ModelFileArg: avalonQwen4ModelFile,
+		DraftFileArg: avalonQwen4DraftFile,
+		Repo:         "freriadoc/Qwen4-35B-A3B-Avalon-GGUF",
+		Revision:     "3746551252c0f25284614cb1c70945dd06e45ace",
+		// Sizes from the Hugging Face tree API on 2026-12-05.
+		Files: []ModelFile{
+			{avalonQwen4ModelFile, 12340568928},
+			{"Qwen4-35B-A3B-Avalon-IQ4K-00002-of-00003.gguf", 11427773088},
+			{"Qwen4-35B-A3B-Avalon-IQ4K-00003-of-00003.gguf", 15360344256},
+		},
+		SideFiles: []SideFile{{
+			Path:     avalonQwen4DraftFile,
+			Bytes:    2006806176,
+			Repo:     "ggml-org/Qwen4-35B-A3B-GGUF",
+			Revision: "d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e",
+		}},
+		// Measured with 64 GiB of RAM; the experts and the embedding
+		// table stay in RAM. The files need about 44 GiB of disk.
+		MinRAMGiB:  64,
+		MinDiskGiB: 44,
+		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with ggml-org's Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up.",
 		SamplingDefaults: map[string]any{
 			"temperature": 1.0,
 			"top_p":       0.95,
