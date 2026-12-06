@@ -437,8 +437,8 @@ func TestListAndInspect(t *testing.T) {
 		t.Errorf("networks = %v", self.Networks)
 	}
 	wantMounts := []Mount{
-		{Type: "volume", Source: "llama-toolchest-data", Target: "/data"},
-		{Type: "bind", Source: "/home/tim/llm", Target: "/data/models"},
+		{Type: "volume", Source: "llama-toolchest-data", Target: "/data", HostPath: "/home/tim/.local/share/containers/storage/volumes/llama-toolchest-data/_data"},
+		{Type: "bind", Source: "/home/tim/llm", Target: "/data/models", HostPath: "/home/tim/llm"},
 	}
 	if !slices.Equal(self.Mounts, wantMounts) {
 		t.Errorf("mounts = %+v", self.Mounts)

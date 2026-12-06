@@ -71,6 +71,10 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 	if err != nil {
 		return err
 	}
+	secOpts, err := p.securityOpts(Instance{})
+	if err != nil {
+		return err
+	}
 	dir := ConfigDir(p.DataDir, inst.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -95,7 +99,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 		Labels:      map[string]string{LabelCheck: inst.ID},
 		Init:        true,
 		NetworkMode: "none",
-		SecurityOpt: p.securityOpts(Instance{}),
+		SecurityOpt: secOpts,
 		Mounts:      mounts,
 	})
 	if err != nil {

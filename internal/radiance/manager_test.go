@@ -180,8 +180,13 @@ func TestBuildSpec(t *testing.T) {
 	if !slices.Equal(spec.Cmd, []string{"--config", filepath.Join(r.p.DataDir, "radiance/main/radiance.yaml")}) {
 		t.Errorf("cmd %v", spec.Cmd)
 	}
-	if len(spec.SecurityOpt) != 1 || !strings.HasPrefix(spec.SecurityOpt[0], `seccomp={`) || !strings.Contains(spec.SecurityOpt[0], `"io_uring_setup"`) {
-		t.Errorf("security opts %.80v", spec.SecurityOpt)
+	// Podman opens the profile as a file on its host: the data volume's
+	// folder there.
+	if !slices.Equal(spec.SecurityOpt, []string{"seccomp=/host/volumes/llama-toolchest-data/_data/radiance/seccomp-radiance.json"}) {
+		t.Errorf("podman security opts %v", spec.SecurityOpt)
+	}
+	if b, err := os.ReadFile(SeccompPath(r.p.DataDir)); err != nil || !strings.Contains(string(b), `"io_uring_setup"`) {
+		t.Errorf("seccomp profile file: %v", err)
 	}
 	if !strings.Contains(string(config), "host: 0.0.0.0") || !strings.Contains(string(config), "port: 8000") {
 		t.Errorf("config:\n%s", config)
@@ -199,6 +204,10 @@ func TestBuildSpec(t *testing.T) {
 	}
 	if !slices.Contains(spec.SecurityOpt, "label=disable") {
 		t.Errorf("io_uring: %d opts", len(spec.SecurityOpt))
+	}
+	// Docker takes the profile's JSON text.
+	if !strings.HasPrefix(spec.SecurityOpt[0], `seccomp={`) || !strings.Contains(spec.SecurityOpt[0], `"io_uring_setup"`) {
+		t.Errorf("docker security opts %.80v", spec.SecurityOpt)
 	}
 
 	inst.GPUs = []int{0, 5}
