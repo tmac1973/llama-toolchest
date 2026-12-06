@@ -9,7 +9,7 @@ Forks need ROCm or CUDA, so they are not offered on a Mac.
 
 1. **Turn on** *llama.cpp forks (experimental)* in Settings (`/settings`). With eviction set to llama.cpp, toolchest then decides what to unload (see [Eviction](../gpu/eviction.md#modes)). Under that switch, each fork has a switch of its own. Turn off the forks your GPUs can't use, and they disappear from the Server, Models and Builds pages. Turning a fork off stops its running instances but keeps them, and its downloaded model sets, for when you turn it back on.
 2. **Build** the fork on Builds (`/builds`). It builds the newest code of the fork: Avalon's newest commit, and llamAmpere's newest release. llamAmpere makes its releases on separate branches, so its main branch is older than its releases. You can also pick an older llamAmpere release. The forks change fast, so toolchest does not pin one version. Build again to get the newest fixes.
-3. **Download a model set** on Download Models (`/models/browse#forks`), on the *Model sets* tab with the **Forks** badge. It lists the sets of every fork that is switched on, grouped by fork. Each set has its own row and its own Download button. Once a set is downloaded, or partly downloaded, the fork has its own tab on Models (`/models`). Delete a set there. Avalon has two sets: Qwen3.8-Flash-Next (about 90 GiB) and Qwen4-35B-A3B Avalon IQ4_K (about 41 GB). llamAmpere has four, from 11 to 19 GB.
+3. **Download a model set** on Download Models (`/models/browse#forks`), on the *Model sets* tab with the **Forks** badge. It lists the sets of every fork that is switched on, grouped by fork. Each set has its own row and its own Download button. Once a set is downloaded, or partly downloaded, the fork has its own tab on Models (`/models`). Delete a set there. Avalon has two sets: Qwen3.8-Flash-Next (about 90 GiB) and Qwen4-35B-A3B Avalon IQ4_K (about 41 GB). llamAmpere has nine, from 8.5 to 19 GB, for 8 to 24 GB cards.
 4. **Add an instance** on Server (`/server`). For a fork's first instance, press **+ Fork** at the end of the tab bar; once the fork has an instance or a downloaded model set, it has its own tab with an *Add instance* button. Choose the fork, the *Model* (one of the fork's model sets), the GPU, and a *Second GPU* if you want the fork to use two. The dialog warns when the machine has too little RAM, no AVX2, or another GPU type. You can still start it.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
@@ -50,17 +50,25 @@ Some forks also run ordinary GGUF files. For those forks, the *Model* list in th
 
 llamAmpere is tuned for NVIDIA RTX 30-series GPUs (Ampere, `sm_86`): RTX 3060 to 3090 Ti, and the RTX A4000 to A6000. It builds for CUDA only. On another NVIDIA GPU the dialog warns that it may run slower. You can still start it.
 
-It has four model sets. Each set lists the card presets it supports:
+It has nine model sets. Each set lists the card presets it supports:
 
 | Model set | Size | Card presets |
 |---|---:|---|
 | Qwen3.8 27B Swift 1.5 ATX-AI3 (12 and 16 GB cards) | 11.3 GB | `16dense`, `12dense` |
 | Qwen3.8 27B Swift 1.5 ATX-AI4 (24 GB cards) | 14.4 GB | `24dense` |
+| Qwen3.8 27B Swift 1.5 ATX-AI2 (10 GB cards) | 9.1 GB | `10dense` |
+| Qwen3.8 27B Swift 1.5 ATX-AI2-8GB (8 GB cards) | 8.5 GB | `8dense` |
+| Qwen3.8 27B Swift 1.5 ATX-AI4 Looped (24 GB cards) | 14.6 GB | `24dense` |
+| Qwen3.8 27B Swift 1.5 ATX 3.0 bpw Looped (12 and 16 GB cards) | 11.4 GB | `12dense` |
 | Inkling 2 Mini ATX 4.1 bpw (12 and 16 GB cards) | 14.1 GB | `12ink` |
 | Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards) | 18.7 GB | `24ink` |
+| Inkling 2 Mini ATX 3.7 bpw (8 and 10 GB cards) | 12.8 GB | `10ink`, `8ink` |
 
 - The model files only run on llamAmpere. The Qwen3.8 27B files are the *Swift 1.5 Uncensored* fine-tune, not the base model.
-- The Inkling sets take images. The 12 GB Inkling preset keeps most experts in system RAM: the machine needs 32 GB of RAM or more.
+- The Inkling sets take images. The 8, 10 and 12 GB Inkling presets keep most experts in system RAM: the machine needs 32 GB of RAM or more.
+- On 8, 10 and 12 GB cards part of the work runs from system RAM, so the speed depends on the PCIe slot and the RAM. `8dense` always uses the no-display memory margin; close other programs that use the card.
+- The 10 GB Qwen set also downloads the LSA map from the 12 and 16 GB set's repository, because its own repository does not have one.
+- The *Looped* sets run the middle layers (24 to 39) three times for every token. llamAmpere's authors call this a capability, not an upgrade: it is about 40% slower, and they have not measured a quality gain yet. Put `LLAMA_LOOP_PASSES=1` or `2` in *Extra environment* for more speed. The sets start with the context llamAmpere's setup guide uses (131,072 and 180,224 tokens). On a 12 GB card, choose *No display* for the 3.0 bpw looped set: its context is sized for that.
 - A preset serves one request at a time. On a 24 GB card, add `-np 2` to `-np 4` in *Extra arguments* to serve more at once.
 - An instance can use two GPUs. For Qwen3.8 27B, `--split-mode tensor` in *Extra arguments* splits each layer between them.
 - To run a [downloaded chat model](#any-model), llamAmpere starts it with `--fit on -fa on --jinja`.
