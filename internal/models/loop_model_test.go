@@ -93,7 +93,8 @@ func TestRelativeAttentionScratch(t *testing.T) {
 	}
 	for _, p := range measuredMiB {
 		cfg := &ModelConfig{ContextSize: p.ctx, UBatchSize: p.ub, BatchSize: 2048, KVCacheQuant: "q8_0", GPULayers: 999}
-		b := vramBreakdownOn(&cudaCoefficients, m, cfg, 1, 0, 0)
+		// Measured on b12600, before the indexed bias (versionIndexedBias).
+		b := vramBreakdownOn(&cudaCoefficients, m, cfg, 1, 0, 12600)
 		got := (b.Compute + b.IndexerScratch) * 1024
 		if got < p.mib || got > p.mib*1.15 {
 			t.Errorf("ub %d, ctx %d: compute %.0f MiB, measured %.0f", p.ub, p.ctx, got, p.mib)
@@ -229,8 +230,9 @@ func inkling2Mini() *Model {
 // experts to system memory: at llama.cpp's 512 a 64K plan needed the
 // experts of 21 layers there, at 256 it needs few.
 func TestFitPrefersASmallerPromptBatchForRelativeAttention(t *testing.T) {
-	SetVRAMBackend("cuda")
-	defer SetVRAMBackend("")
+	// b12600: the score matrix the smaller prompt batch was chosen for.
+	SetVRAMBuild(Target{Backend: "cuda", Version: 12600})
+	defer SetVRAMBuild(Target{})
 	card := func(i int) GPUSpec { return GPUSpec{Index: i, VRAMTotalMiB: 15352, MarginMiB: WorkingMemoryMiB} }
 	hw := Hardware{GPUs: []GPUSpec{card(0), card(1)}, LogicalCores: 16, RAMTotalMiB: 64 * 1024}
 	for _, tt := range []struct {
@@ -247,4 +249,39 @@ func TestFitPrefersASmallerPromptBatchForRelativeAttention(t *testing.T) {
 			t.Errorf("%s: context %d; the full 1M does not fit two 16 GiB cards", tt.class, c.ContextSize)
 		}
 	}
+}
+
+// From b12801 CUDA and ROCm keep no score matrix (versionIndexedBias).
+// Inkling 2 Mini's compute buffer on v1.1.1, with the estimate's other
+// scratch taken out, needs only a little more: one A4000 with 14 expert
+// layers in system memory, and Swift-Inkling-2-Mini on one R9700.
+func TestRelativeAttentionScratchIndexedBias(t *testing.T) {
+	m := &Model{Arch: "inkling2_loop", NLayers: 24, NEmbd: 2304, NKVHead: 8, RelAttnHeads: 24,
+		KVFullPerTok: 16384, KVSWAPerTok: 81920, SlidingWindow: 1024, AttnLayers: 48, LoopSlots: 24,
+		SizeBytes: 17627940768, TokenEmbdBytes: 492106752, OutputBytes: 492106752}
+	for _, p := range []struct {
+		backend      string
+		ctx, ub      int
+		restMiB, old float64 // measured beyond the other scratch; the score matrix in MiB
+	}{
+		{"rocm", 98304, 256, 407, 4896},
+		{"rocm", 98304, 2048, 1320, 39168},
+		{"cuda", 32768, 2048, 54, 13056},
+	} {
+		SetVRAMBuild(Target{Backend: p.backend, Version: 12974})
+		base, copied := relAttnScratchGiB(m, p.ctx, p.ub, 12974)
+		got := (base + copied) * 1024
+		if got < p.restMiB || got > p.old/4 {
+			t.Errorf("%s ctx %d ub %d: %.0f MiB, want at least the measured %.0f and far below the score matrix's %.0f", p.backend, p.ctx, p.ub, got, p.restMiB, p.old)
+		}
+		if base, copied := relAttnScratchGiB(m, p.ctx, p.ub, 12774); base != 0 || copied*1024 < p.old*0.99 {
+			t.Errorf("%s v1.1.0 (b12774): %.0f MiB, want the score matrix's %.0f", p.backend, (base+copied)*1024, p.old)
+		}
+	}
+	// Vulkan and Metal are not known to take the indexed bias yet.
+	SetVRAMBuild(Target{Backend: "vulkan", Version: 12974})
+	if base, copied := relAttnScratchGiB(m, 98304, 2048, 12974); base != 0 || copied < 30 {
+		t.Errorf("vulkan: %.2f GiB, want the score matrix", base+copied)
+	}
+	SetVRAMBuild(Target{})
 }

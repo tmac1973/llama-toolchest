@@ -40,6 +40,9 @@ func TestLoopLayoutOnThreeCards(t *testing.T) {
 // The loop card holds the most. Measured at 64K and 96K, with about
 // 0.3 GiB of CUDA context per card that the estimate leaves to the margin.
 func TestLoopLayoutLoads(t *testing.T) {
+	// Measured on b12600, with the score matrix (versionIndexedBias).
+	SetVRAMBuild(Target{Version: 12600})
+	defer SetVRAMBuild(Target{})
 	m := inklingMini()
 	for _, tt := range []struct {
 		ctx      int
@@ -125,8 +128,9 @@ func compute2Whole() Hardware {
 // there). The plain split fits more. compute2 runs CUDA, so the test
 // uses CUDA's coefficients.
 func TestPlanFitWithTheLoopCoreOnOneGPU(t *testing.T) {
-	SetVRAMBackend("cuda")
-	defer SetVRAMBackend("")
+	// b12600, as compute2 ran when the 60-96K range was found.
+	SetVRAMBuild(Target{Backend: "cuda", Version: 12600})
+	defer SetVRAMBuild(Target{})
 	m := inklingMini()
 	base := DefaultConfig()
 	base.LoopCoreOneGPU = true
@@ -181,5 +185,29 @@ func TestPlanFitFallsBackWhenTheLoopCoreDoesNotFit(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no note says why: %+v", r.Notes)
+	}
+}
+
+// On v1.1.1 (b12974) compute2 ran the Autotune profile with a 2048
+// micro-batch at 98K on three A4000s and held 7.0, 11.1 and 7.5 GiB after
+// a chat. The score matrix counted for builds before b12801 planned 44-48
+// GiB on every card, so each load logged it as past its room.
+func TestLoopLayoutLoadsIndexedBias(t *testing.T) {
+	SetVRAMBuild(Target{Backend: "cuda", Version: 12974})
+	defer SetVRAMBuild(Target{})
+	cfg := inklingLoopConfig(98304)
+	cfg.UBatchSize = 2048
+	loads, budgets, ok := PlanCardLoads(inklingMini(), cfg, a4000s(3))
+	if !ok {
+		t.Fatal("no per-card loads")
+	}
+	measured := [3]float64{7.01, 11.13, 7.48}
+	for i := range loads {
+		if loads[i] > budgets[i] {
+			t.Errorf("card %d over its budget (%.2f > %.2f GiB)", i, loads[i], budgets[i])
+		}
+		if d := loads[i] - measured[i]; d < -0.5 || d > 1.5 {
+			t.Errorf("card %d: %.2f GiB, measured %.2f", i, loads[i], measured[i])
+		}
 	}
 }
