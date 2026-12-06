@@ -14,6 +14,7 @@ package containerapi
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,11 +83,21 @@ func TestLiveEngine(t *testing.T) {
 		StopTimeout: 5,
 	}
 	if path := os.Getenv("LIVE_SECCOMP"); path != "" {
+		// Docker takes the profile's text; Podman takes a path on its host.
+		ver, err := c.Version(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
 		profile, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		spec.SecurityOpt = append(spec.SecurityOpt, "seccomp="+string(profile))
+		opt := "seccomp=" + string(profile)
+		if ver.Engine == "podman" {
+			abs, _ := filepath.Abs(path)
+			opt = "seccomp=" + abs
+		}
+		spec.SecurityOpt = append(spec.SecurityOpt, opt)
 	}
 	c.Remove(ctx, spec.Name, true)
 	id, err := c.Create(ctx, spec)

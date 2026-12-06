@@ -17,8 +17,9 @@ type MountPlan []containerapi.Mount
 // PlanMounts works out an instance's mounts from toolchest's own mounts
 // (self). It mounts only what Radiance reads, never all of the data
 // folder: a volume that holds more than that is mounted with a subpath,
-// which needs Docker 26 or Podman 5 (supportsSubpath, from the engine's
-// version).
+// which needs Docker 26 (supportsSubpath, from the engine's version). On
+// Podman, whose API ignores the subpath, the folder is bind-mounted from
+// the volume's folder on the host.
 func PlanMounts(self containerapi.SelfInfo, eng containerapi.Version, dataDir, modelsDir, id string) (MountPlan, error) {
 	var plan MountPlan
 	for _, dir := range []string{filepath.Clean(modelsDir), ConfigDir(dataDir, id)} {
@@ -59,8 +60,17 @@ func mountFor(mounts []containerapi.Mount, dir string, eng containerapi.Version)
 	case "bind":
 		out.Source = filepath.Join(best.Source, rel)
 	case "volume":
+		// Podman's Docker-compatible API ignores VolumeOptions.Subpath
+		// and mounts the whole volume, so Podman gets a bind mount of
+		// the folder on its host instead.
+		if eng.Engine == "podman" {
+			if best.HostPath == "" {
+				return containerapi.Mount{}, fmt.Errorf("the host folder of volume %s is not known, so a Radiance container cannot mount %s", best.Source, dir)
+			}
+			return containerapi.Mount{Type: "bind", Source: filepath.Join(best.HostPath, rel), Target: dir, ReadOnly: true}, nil
+		}
 		if !eng.SupportsSubpath {
-			return containerapi.Mount{}, fmt.Errorf("Radiance instances need Docker 26 or Podman 5 or newer (this engine is %s %s)", eng.Engine, eng.Version)
+			return containerapi.Mount{}, fmt.Errorf("Radiance instances need Docker 26 or newer, or Podman (this engine is %s %s)", eng.Engine, eng.Version)
 		}
 		out.Subpath = filepath.ToSlash(filepath.Join(best.Subpath, rel))
 	}

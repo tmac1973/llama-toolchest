@@ -25,6 +25,10 @@ type Mount struct {
 	ReadOnly bool
 	// Subpath, for a volume, mounts only this folder inside it.
 	Subpath string
+	// HostPath is where the mount's files are on the engine's host: the
+	// bind's source, or the volume's folder. Inspect fills it; it is not
+	// sent when creating a container.
+	HostPath string
 }
 
 // CreateSpec is what toolchest sets on a container it creates.
@@ -44,9 +48,9 @@ type CreateSpec struct {
 	// Devices are host device paths, given the same path inside.
 	Devices  []string
 	GroupAdd []string
-	// SecurityOpt entries: "label=disable", or "seccomp=<profile JSON>"
-	// (the profile's text, not a file path: the engine reads no files
-	// for the caller).
+	// SecurityOpt entries: "label=disable", or "seccomp=<profile>".
+	// Docker takes the profile's JSON text; Podman takes the path of a
+	// file on its host, which the Podman service opens.
 	SecurityOpt []string
 	// Annotations are OCI annotations (HostConfig.Annotations, API 1.43).
 	// Podman reads run.oci.keep_original_groups=1 from them: its
@@ -244,7 +248,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (ContainerInfo, error) 
 		if m.Type == "volume" && m.Name != "" {
 			src = m.Name
 		}
-		info.Mounts = append(info.Mounts, Mount{Type: m.Type, Source: src, Target: m.Destination, ReadOnly: !m.RW})
+		info.Mounts = append(info.Mounts, Mount{Type: m.Type, Source: src, Target: m.Destination, ReadOnly: !m.RW, HostPath: m.Source})
 	}
 	return info, nil
 }

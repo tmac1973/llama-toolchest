@@ -172,12 +172,16 @@ func (p Placement) mounts(id string) (MountPlan, error) {
 
 // securityOpts are the containers' security options: the seccomp
 // profile, and labels off when the placement or the instance needs it.
-func (p Placement) securityOpts(inst Instance) []string {
-	opts := []string{seccompOpt}
+func (p Placement) securityOpts(inst Instance) ([]string, error) {
+	seccomp, err := p.seccompOpt()
+	if err != nil {
+		return nil, err
+	}
+	opts := []string{seccomp}
 	if inst.AllowIOURing || p.LabelDisable {
 		opts = append(opts, "label=disable")
 	}
-	return opts
+	return opts, nil
 }
 
 // hostGPUGroups returns the host's render and video GIDs: from
@@ -257,6 +261,10 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 	if err != nil {
 		return containerapi.CreateSpec{}, nil, err
 	}
+	secOpts, err := p.securityOpts(inst)
+	if err != nil {
+		return containerapi.CreateSpec{}, nil, err
+	}
 	spec := containerapi.CreateSpec{
 		Name:  ContainerName(inst.ID),
 		Image: inst.Image,
@@ -274,7 +282,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		Init:             true,
 		NetworkMode:      p.Network,
 		Devices:          []string{"/dev/kfd", "/dev/dri"},
-		SecurityOpt:      p.securityOpts(inst),
+		SecurityOpt:      secOpts,
 		MemlockUnlimited: true,
 		Mounts:           mounts,
 		StopTimeout:      int(stopTimeout.Seconds()),

@@ -49,7 +49,8 @@ func NewFakeEngine(dataDir string) *FakeEngine {
 		VersionInfo: containerapi.Version{Engine: "podman", Version: "6.2.0", APIVersion: "1.44", SupportsSubpath: true},
 		SelfOK:      true,
 		SelfInfo: containerapi.SelfInfo{ID: "self", Name: "llama-toolchest",
-			Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: dataDir}}},
+			Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: dataDir,
+				HostPath: "/host/volumes/llama-toolchest-data/_data"}}},
 		Images: map[string]bool{"radiance:1": true},
 		Ctrs:   map[string]*fakeCtr{},
 	}
