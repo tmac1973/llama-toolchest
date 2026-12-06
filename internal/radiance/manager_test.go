@@ -95,24 +95,32 @@ func TestPlanMounts(t *testing.T) {
 	podman := containerapi.Version{Engine: "podman", Version: "6.2.0", SupportsSubpath: true}
 	t.Run("asmodean", func(t *testing.T) {
 		self := containerapi.SelfInfo{Mounts: []containerapi.Mount{
-			{Type: "volume", Source: "llama-toolchest-data", Target: "/data"},
-			{Type: "bind", Source: "/home/tim/llm", Target: "/data/models"},
+			{Type: "volume", Source: "llama-toolchest-data", Target: "/data", HostPath: "/home/tim/.local/share/containers/storage/volumes/llama-toolchest-data/_data"},
+			{Type: "bind", Source: "/home/tim/llm", Target: "/data/models", HostPath: "/home/tim/llm"},
 		}}
 		got, err := PlanMounts(self, podman, "/data", "/data/models", "main")
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Podman's API ignores a volume subpath: the config folder is a
+		// bind mount of the volume's folder on the host.
 		want := MountPlan{
 			{Type: "bind", Source: "/home/tim/llm", Target: "/data/models", ReadOnly: true},
-			{Type: "volume", Source: "llama-toolchest-data", Target: "/data/radiance/main", ReadOnly: true, Subpath: "radiance/main"},
+			{Type: "bind", Source: "/home/tim/.local/share/containers/storage/volumes/llama-toolchest-data/_data/radiance/main", Target: "/data/radiance/main", ReadOnly: true},
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("got %+v\nwant %+v", got, want)
 		}
 	})
-	t.Run("default", func(t *testing.T) {
+	t.Run("podman volume, host folder unknown", func(t *testing.T) {
 		self := containerapi.SelfInfo{Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: "/data"}}}
-		got, err := PlanMounts(self, podman, "/data", "/data/models", "main")
+		if _, err := PlanMounts(self, podman, "/data", "/data/models", "main"); err == nil || !strings.Contains(err.Error(), "host folder") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("docker default", func(t *testing.T) {
+		self := containerapi.SelfInfo{Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: "/data", HostPath: "/var/lib/docker/volumes/llama-toolchest-data/_data"}}}
+		got, err := PlanMounts(self, containerapi.Version{Engine: "docker", Version: "27.3.1", SupportsSubpath: true}, "/data", "/data/models", "main")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +141,7 @@ func TestPlanMounts(t *testing.T) {
 	t.Run("old engine", func(t *testing.T) {
 		self := containerapi.SelfInfo{Mounts: []containerapi.Mount{{Type: "volume", Source: "v", Target: "/data"}}}
 		_, err := PlanMounts(self, containerapi.Version{Engine: "docker", Version: "24.0.7"}, "/data", "/data/models", "main")
-		if err == nil || !strings.Contains(err.Error(), "Docker 26 or Podman 5") || !strings.Contains(err.Error(), "docker 24.0.7") {
+		if err == nil || !strings.Contains(err.Error(), "Docker 26 or newer, or Podman") || !strings.Contains(err.Error(), "docker 24.0.7") {
 			t.Errorf("err = %v", err)
 		}
 	})
