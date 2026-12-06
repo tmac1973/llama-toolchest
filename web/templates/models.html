@@ -88,6 +88,7 @@
     <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
         <div class="models-panel-head">
             <h4 title="Models for the {{.Label}} fork. Each runs only on this fork, as a fork instance on the Server page.">{{.Label}} model sets</h4>
+            <a href="/models/browse#forks" role="button" class="outline" title="Opens the Download Models tab with the model sets of the forks.">Get {{.Label}} models</a>
         </div>
         <div class="fork-model-sets" hx-get="/api/forks/models?fork={{.ForkID}}" hx-trigger="load" hx-swap="innerHTML">
             Loading...
@@ -100,17 +101,6 @@
         </div>
     </div>
     {{- end}}
-    {{- end}}
-    {{- with .TabBar.MoreForks}}
-    <div role="tabpanel" id="panel-more-forks" aria-labelledby="more-forks" class="engine-panel" hidden>
-        <div class="models-panel-head">
-            <h4 title="Curated llama.cpp forks with no model set and no instance yet.">More forks</h4>
-        </div>
-        <p><small>Download a model set of one of these forks. The fork then gets its own tab here and on the Server page, where you add its instances.</small></p>
-        <div class="fork-model-sets" hx-get="/api/forks/models?fork={{$.TabBar.MoreForkIDs}}" hx-trigger="load" hx-swap="innerHTML">
-            Loading...
-        </div>
-    </div>
     {{- end}}
 </section>
 

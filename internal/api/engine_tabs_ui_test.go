@@ -166,10 +166,15 @@ func TestForkModelsFilter(t *testing.T) {
 	a, b := testFork(), testFork()
 	b.ID, b.Name = "other", "Other fork"
 	curatedForks = func() []forks.Fork { return []forks.Fork{a, b} }
+	for _, id := range []string{a.ID, b.ID} {
+		if err := s.forks.PutModelSet(forks.ModelSet{ForkID: id, SetID: "iq3ks", Dir: s.forkSetDir(testSet()), Complete: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rec := httptest.NewRecorder()
 	s.handleForkModels(rec, htmxReq("GET", "/api/forks/models?fork=other", nil))
 	body := rec.Body.String()
-	if strings.Contains(body, ">"+a.Name+"<") || !strings.Contains(body, ">Other fork<") || !strings.Contains(body, `?fork=other"`) || !strings.Contains(body, `hx-target="closest .fork-model-sets"`) {
+	if strings.Contains(body, "/api/forks/models/"+a.ID+"/") || !strings.Contains(body, `/api/forks/models/other/iq3ks?fork=other"`) || !strings.Contains(body, `hx-target="closest .fork-model-sets"`) {
 		t.Errorf("filtered list:\n%s", body)
 	}
 }

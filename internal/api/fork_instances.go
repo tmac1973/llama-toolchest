@@ -207,7 +207,7 @@ func (s *Server) forkLaunchModel(f forks.Fork, inst forks.Instance) (forks.Model
 	}
 	set, err := s.forks.ModelSet(f.ID, spec.ID)
 	if err != nil || !set.Complete {
-		return forks.Model{}, nil, "", fmt.Errorf("%s is not fully downloaded yet; download it on the Models page", spec.Name)
+		return forks.Model{}, nil, "", fmt.Errorf("%s is not fully downloaded yet; download it on Download Models, on the Model sets (Forks) tab", spec.Name)
 	}
 	return forks.SetModel(spec, set.Dir), &spec, set.Dir, nil
 }

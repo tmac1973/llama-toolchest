@@ -1471,20 +1471,26 @@ func (s *Server) handleBenchmarksPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// browsePageData is the data of the Download Models page.
+type browsePageData struct {
+	pageData
+	DefaultSource string
+	// GenerationEnabled shows the "Model sets" tab, RadianceOn the
+	// Radiance "Starter models" tab, and ForksOn the fork "Model sets"
+	// tab while any fork is switched on.
+	GenerationEnabled bool
+	RadianceOn        bool
+	ForksOn           bool
+}
+
 func (s *Server) handleModelsBrowsePage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgCopy()
-	s.render(w, "models_browse.html", struct {
-		pageData
-		DefaultSource string
-		// GenerationEnabled shows the "Model sets" tab, and
-		// RadianceOn the Radiance "Starter models" tab.
-		GenerationEnabled bool
-		RadianceOn        bool
-	}{
+	s.render(w, "models_browse.html", browsePageData{
 		pageData:          pageData{Title: "Download Models", Nav: "browse"},
 		DefaultSource:     s.defaultModelSource(),
 		GenerationEnabled: cfg.GenerationEnabled,
 		RadianceOn:        s.radianceOn(),
+		ForksOn:           s.forks != nil && len(s.onForks()) > 0,
 	})
 }
 

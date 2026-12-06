@@ -1,65 +1,91 @@
-{{/* The Models page's Fork model sets section: one row per model set
-     of each curated fork. Data: forkModelsData
-     (fork_models.go). While any set is downloading, the hidden poller
-     re-fetches the section every 3 seconds. */}}
+{{/* The fork model set lists. Data: forkModelsData (fork_models.go).
+     With .Download it is the Download Models "Fork models" tab: every set
+     of each fork that is on, grouped by fork, with Download and Resume.
+     Otherwise it is a fork tab of the Models page: the sets on disk, with
+     Delete. While any set is downloading, the hidden poller re-fetches
+     the list every 3 seconds. */}}
 {{define "fork_model_sets"}}
 {{- $downloading := false}}
 {{- range .Rows}}{{if .Downloading}}{{$downloading = true}}{{end}}{{end}}
 {{- if $downloading}}
-<div hidden hx-get="/api/forks/models?fork={{.Filter}}" hx-trigger="every 3s" hx-target="closest .fork-model-sets" hx-swap="innerHTML"></div>
+<div hidden hx-get="/api/forks/models?{{.Query}}" hx-trigger="every 3s" hx-target="closest .fork-model-sets" hx-swap="innerHTML"></div>
 {{- end}}
+{{- if .Download}}
+<article class="dl-card">
+    <div class="rec-head">
+        <div>
+            <strong>Fork models</strong><br>
+            <small class="rec-muted">Model sets for the curated llama.cpp forks. A set runs only on its fork, as a fork instance on the Server page. Each set downloads from the repository version that was tested with the fork. Delete a set on the Models page, on the fork's tab.</small>
+        </div>
+        <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('forks', false)">Hide</button></div>
+    </div>
+    {{- range .Groups}}
+    <p style="margin:1rem 0 0.25rem;"><small><strong><a href="{{.Fork.Repo}}" target="_blank" rel="noopener">{{.Fork.Name}}</a></strong> <span class="rec-muted">· {{.Fork.Notes}}</span></small></p>
+    {{template "fork_model_table" ($.Table .Rows)}}
+    {{- else}}
+    <p><small>No fork is switched on. Turn forks on in <a href="/settings#engines">Settings → Engines</a>.</small></p>
+    {{- end}}
+    {{- if ge .FreeGB 0.0}}
+    <p><small>{{printf "%.0f" .FreeGB}} GB free for downloads.</small></p>
+    {{- end}}
+</article>
+{{- else}}
+{{- if .Rows}}
+{{template "fork_model_table" (.Table .Rows)}}
+{{- else}}
+<p><small>No model set of this fork is downloaded.</small></p>
+{{- end}}
+{{- end}}
+{{end}}
+
+{{/* fork_model_table is the table of some sets. Data: forkTableData. */}}
+{{define "fork_model_table"}}
+{{- $list := .List}}
 <table role="grid">
     <thead>
-        <tr><th>Model</th><th>Fork</th><th>Size</th><th title="The model files are downloaded from this commit of the model's repository. It is the version tested with the fork.">Version</th><th>Status</th><th></th></tr>
+        <tr><th>Model</th><th>Size</th><th title="The model files are downloaded from this commit of the model's repository. It is the version tested with the fork.">Version</th><th>Status</th><th></th></tr>
     </thead>
     <tbody>
     {{- range .Rows}}
         <tr>
             <td><a href="https://huggingface.co/{{.Set.Repo}}/tree/{{.Set.Revision}}" target="_blank" rel="noopener"
                    title="{{with .Set.Notes}}{{.}} {{end}}{{.Fork.License}}">{{.Set.Name}}</a></td>
-            <td><span title="{{.Fork.Notes}}" style="cursor:help;">{{.Fork.Name}}</span></td>
             <td>{{printf "%.1f" .SizeGB}} GB</td>
             <td><code>{{slice .Set.Revision 0 7}}</code></td>
             <td>
-                {{- if .Complete}}Ready
+                {{- if .Complete}}{{if $list.Download}}<span title="Delete it on the Models page, on the fork's tab." style="cursor:help;">Downloaded</span>{{else}}Ready{{end}}
                 {{- else if .Downloading}}
                 <progress value="{{.Percent}}" max="100" style="margin:0;" title="{{printf "%.1f" .DoneGB}} of {{printf "%.1f" .SizeGB}} GB downloaded"></progress>
                 <small>{{.Percent}}%</small>
                 {{- else if .Started}}
-                <span title="{{with .FailedError}}The download failed: {{.}}{{else}}Some files are missing, for example after a restart during the download.{{end}}" style="cursor:help;">Incomplete{{if .FailedError}} (failed){{end}}</span>
+                <span title="{{with .FailedError}}The download failed: {{.}}{{else}}Some files are missing, for example after a restart during the download.{{end}}{{if not $list.Download}} Resume it on Download Models.{{end}}" style="cursor:help;">Incomplete{{if .FailedError}} (failed){{end}}</span>
                 {{- else}}Not downloaded
                 {{- end}}
             </td>
             <td>
-                <span style="display:flex;gap:0.5rem;">
+                {{- if $list.Download}}
                 {{- if and (not .Complete) (not .Downloading)}}
                 <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Download all files of this model set. Downloads continue after a restart."
-                        hx-post="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}/download?fork={{$.Filter}}"
+                        hx-post="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}/download?{{$list.Query}}"
                         hx-target="closest .fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Download not started">{{if .Started}}Resume{{else}}Download{{end}}</button>
                 {{- end}}
-                {{- if or .Complete .Started .Downloading}}
-                {{- if .Instances}}
+                {{- else if .Instances}}
                 <span title="A fork instance uses this model set. Delete the instance on the Server page first." style="display:inline-block;cursor:help;">
                 <button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
                 </span>
                 {{- else}}
                 <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
-                        title="Delete the downloaded files of this model set."
-                        hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}?fork={{$.Filter}}"
+                        title="Delete the downloaded files of this model set.{{if .Downloading}} This stops the download.{{end}}"
+                        hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}?{{$list.Query}}"
                         hx-confirm="Delete {{.Set.Name}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?"
                         hx-target="closest .fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Not deleted">Delete</button>
                 {{- end}}
-                {{- end}}
-                </span>
             </td>
         </tr>
     {{- end}}
     </tbody>
 </table>
-{{- if ge .FreeGB 0.0}}
-<p><small>{{printf "%.0f" .FreeGB}} GB free for downloads.</small></p>
-{{- end}}
 {{end}}

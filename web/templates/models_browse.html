@@ -83,6 +83,13 @@
         Starter models <span class="engine-badge engine-badge-radiance">Radiance</span>
     </button>
     {{- end}}
+    {{- if .ForksOn}}
+    <button type="button" role="tab" id="forks" aria-controls="fork-catalog" aria-selected="false" tabindex="-1"
+            data-error-label="Fork models not loaded"
+            title="Model sets for the curated llama.cpp forks. Each set runs only on its fork.">
+        Model sets <span class="engine-badge engine-badge-fork">Forks</span>
+    </button>
+    {{- end}}
 </div>
 </div>
 
@@ -130,6 +137,9 @@
 {{- if .RadianceOn}}
 <div role="tabpanel" id="radiance-catalog" aria-labelledby="radiance" hidden></div>
 {{- end}}
+{{- if .ForksOn}}
+<div role="tabpanel" id="fork-catalog" aria-labelledby="forks" class="fork-model-sets" hidden></div>
+{{- end}}
 </section>
 {{- if .GenerationEnabled}}
 {{template "gen_set_form_dialog" "catalog"}}
@@ -158,6 +168,7 @@
         speech: '/api/models/speech-presets',
         generation: '/api/gen/models/catalog',
         radiance: '/api/radiance/models/catalog',
+        forks: '/api/forks/models?view=download',
     };
     var root = document.getElementById('dl-tabs');
 

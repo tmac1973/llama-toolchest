@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,11 +214,14 @@ func forkFileOnDisk(dir string, m forks.ModelFile) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() == m.Bytes
 }
 
-// forkModelRow is one set's line in the Models page section.
+// forkModelRow is one set's line in the fork model set lists.
 type forkModelRow struct {
-	Fork        forks.Fork
-	Set         forks.SetSpec
-	SizeGB      float64
+	Fork   forks.Fork
+	Set    forks.SetSpec
+	SizeGB float64
+	// Stored is true when the store has the set: it is downloaded, being
+	// downloaded, or partly downloaded. The Models page lists only these.
+	Stored      bool
 	Complete    bool
 	Downloading bool
 	// Started is true when the set exists but is neither complete nor
@@ -238,6 +242,53 @@ type forkModelsData struct {
 	// separated; empty for all). Its buttons send it again, so their
 	// answer keeps the same forks.
 	Filter string
+	// Download is true for ?view=download, the Download Models tab: every
+	// set of each fork that is on, with Download and Resume. Otherwise it
+	// is the Models page list: the sets in the store, with Delete.
+	Download bool
+}
+
+// Query is the query string the list's buttons and poller send back, so
+// their answer is the same list.
+func (d forkModelsData) Query() string {
+	q := url.Values{}
+	if d.Filter != "" {
+		q.Set("fork", d.Filter)
+	}
+	if d.Download {
+		q.Set("view", "download")
+	}
+	return q.Encode()
+}
+
+// forkTableData feeds the fork_model_table partial: some rows of a list.
+type forkTableData struct {
+	List forkModelsData
+	Rows []forkModelRow
+}
+
+// Table is the data of a table of some of the list's rows.
+func (d forkModelsData) Table(rows []forkModelRow) forkTableData {
+	return forkTableData{List: d, Rows: rows}
+}
+
+// forkModelGroup is one fork's rows.
+type forkModelGroup struct {
+	Fork forks.Fork
+	Rows []forkModelRow
+}
+
+// Groups is Rows by fork, in curated order.
+func (d forkModelsData) Groups() []forkModelGroup {
+	var out []forkModelGroup
+	for _, row := range d.Rows {
+		if n := len(out); n > 0 && out[n-1].Fork.ID == row.Fork.ID {
+			out[n-1].Rows = append(out[n-1].Rows, row)
+			continue
+		}
+		out = append(out, forkModelGroup{Fork: row.Fork, Rows: []forkModelRow{row}})
+	}
+	return out
 }
 
 func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
@@ -285,6 +336,7 @@ func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpe
 	}
 	row.DoneGB, row.SizeGB, row.Percent = setProgress(done, total)
 	if ms, err := store.ModelSet(f.ID, set.ID); err == nil {
+		row.Stored = true
 		row.Complete = ms.Complete
 		row.Started = !ms.Complete && !row.Downloading
 	}
@@ -300,21 +352,27 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := s.forkModelsView(store)
+	data.Download = r.URL.Query().Get("view") == "download"
 	// ?fork=a,b keeps those forks' sets: the Models page shows each fork
 	// on its own tab.
-	if filter := r.URL.Query().Get("fork"); filter != "" {
-		keep := map[string]bool{}
-		for _, id := range strings.Split(filter, ",") {
-			keep[strings.TrimSpace(id)] = true
-		}
-		var rows []forkModelRow
-		for _, row := range data.Rows {
-			if keep[row.Fork.ID] {
-				rows = append(rows, row)
-			}
-		}
-		data.Rows, data.Filter = rows, filter
+	filter := r.URL.Query().Get("fork")
+	keep := map[string]bool{}
+	for _, id := range strings.Split(filter, ",") {
+		keep[strings.TrimSpace(id)] = true
 	}
+	var rows []forkModelRow
+	for _, row := range data.Rows {
+		if filter != "" && !keep[row.Fork.ID] {
+			continue
+		}
+		// The Models page lists only what is on disk; sets are
+		// downloaded on Download Models.
+		if !data.Download && !row.Stored {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	data.Rows, data.Filter = rows, filter
 	if !isHTMX(r) {
 		respondJSON(w, data)
 		return

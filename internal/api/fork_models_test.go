@@ -374,16 +374,104 @@ func TestModelsPageForkSection(t *testing.T) {
 	if strings.Contains(render(), "fork-model-sets") {
 		t.Error("fork section shown with forks off")
 	}
-	// Forks on, none in use: every curated fork is under More forks.
+	// Forks on, none in use: no fork tab, and no More forks tab, since
+	// fork sets are downloaded on Download Models.
 	enableForks(t, s)
 	page := render()
-	if !strings.Contains(page, `role="tab" id="more-forks"`) || !strings.Contains(page, `hx-get="/api/forks/models?fork=`+s.engineTabBarData().MoreForkIDs()+`"`) {
-		t.Errorf("More forks tab missing with forks on:\n%s", page)
+	if strings.Contains(page, `id="more-forks"`) || strings.Contains(page, "fork-model-sets") {
+		t.Errorf("a fork list is on the Models page with no fork in use:\n%s", page)
 	}
-	// A fork with an instance has its own tab and list.
+	// A fork with an instance has its own tab, list and Get button.
 	s.forks.AddInstance(forks.Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", GPU: 0, Port: 1})
 	page = render()
 	if !strings.Contains(page, `role="tab" id="fork-avalon"`) || !strings.Contains(page, `class="fork-model-sets" hx-get="/api/forks/models?fork=avalon"`) {
 		t.Error("the Avalon tab is missing")
+	}
+	if !strings.Contains(page, `href="/models/browse#forks"`) {
+		t.Error("the Avalon tab has no link to Download Models")
+	}
+}
+
+// A fork with only a part-downloaded set has a Models page tab, so the
+// set can be deleted. On the Server page it has none.
+func TestModelsPageForkTabForPartialSet(t *testing.T) {
+	s, _ := forkServer(t)
+	if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: s.forkSetDir(testSet())}); err != nil {
+		t.Fatal(err)
+	}
+	has := func(tabs []engineTab) bool {
+		for _, t := range tabs {
+			if t.ID == forkTabID("avalon") {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(s.modelsTabBar().Tabs) {
+		t.Error("no Models page tab for a fork with a part-downloaded set")
+	}
+	if has(s.engineTabs()) {
+		t.Error("a Server page tab for a fork with no instance and no complete set")
+	}
+}
+
+// The Download Models list has every set with Download and no Delete;
+// the Models page list has only the sets on disk, with Delete and no
+// Download.
+func TestForkModelViews(t *testing.T) {
+	s, _ := forkServer(t)
+	list := func(q string) string {
+		rec := httptest.NewRecorder()
+		s.handleForkModels(rec, htmxReq("GET", "/api/forks/models?"+q, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list %q: %d %s", q, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	name := testSet().Name
+
+	dl := list("view=download")
+	if !strings.Contains(dl, name) || !strings.Contains(dl, ">Download</button>") || !strings.Contains(dl, "/download?view=download") {
+		t.Errorf("download view lacks the set or its Download button:\n%s", dl)
+	}
+	if strings.Contains(dl, "hx-delete") {
+		t.Error("download view has a Delete button")
+	}
+	models := list("fork=avalon")
+	if strings.Contains(models, name) {
+		t.Errorf("Models page list shows a set that is not downloaded:\n%s", models)
+	}
+
+	dir := s.forkSetDir(testSet())
+	if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: dir, Complete: true}); err != nil {
+		t.Fatal(err)
+	}
+	models = list("fork=avalon")
+	if !strings.Contains(models, name) || !strings.Contains(models, `hx-delete="/api/forks/models/avalon/iq3ks?fork=avalon"`) {
+		t.Errorf("Models page list lacks the downloaded set or its Delete button:\n%s", models)
+	}
+	if strings.Contains(models, ">Download</button>") || strings.Contains(models, ">Resume</button>") {
+		t.Error("Models page list has a Download button")
+	}
+	dl = list("view=download")
+	if !strings.Contains(dl, "Downloaded") || strings.Contains(dl, ">Download</button>") {
+		t.Errorf("download view does not show the set as downloaded:\n%s", dl)
+	}
+}
+
+func TestDownloadModelsForkTab(t *testing.T) {
+	s := newTestServer(t)
+	render := func() string {
+		rec := httptest.NewRecorder()
+		s.handleModelsBrowsePage(rec, httptest.NewRequest("GET", "/models/browse", nil))
+		return rec.Body.String()
+	}
+	if strings.Contains(render(), `id="fork-catalog"`) {
+		t.Error("fork tab shown with forks off")
+	}
+	enableForks(t, s)
+	page := render()
+	if !strings.Contains(page, `role="tab" id="forks"`) || !strings.Contains(page, `id="fork-catalog"`) || !strings.Contains(page, "/api/forks/models?view=download") {
+		t.Error("fork tab missing on Download Models with forks on")
 	}
 }
