@@ -2463,7 +2463,9 @@ components:
           default: webm
           description: |
             `webm` has a sound track when the set makes sound; `webp` is an
-            animated WebP, always silent. `avi` (MJPEG with PCM sound) is
+            animated WebP, always silent. A WebM with sound needs `ffmpeg`
+            (with libvpx-vp9 and libopus) where llama-toolchest runs;
+            without it the request is refused with `ffmpeg_missing` (503). `avi` (MJPEG with PCM sound) is
             for kept and continued videos only, and their default: they are
             made by a DGL script, and DGL can only write sound into AVI.
         keep_latent:

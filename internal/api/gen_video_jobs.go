@@ -649,6 +649,10 @@ func (s *Server) cancelVideoJob(id string) bool {
 
 // --- /v1/videos -------------------------------------------------------------
 
+// checkWebMSound is generation.CheckWebMSound; tests replace it, so they
+// do not depend on ffmpeg on the machine.
+var checkWebMSound = generation.CheckWebMSound
+
 // createVideoJob reads, checks and queues a video request, writing the
 // error answer itself when it cannot.
 func (s *Server) createVideoJob(w http.ResponseWriter, r *http.Request) (*videoJob, bool) {
@@ -675,6 +679,15 @@ func (s *Server) createVideoJob(w http.ResponseWriter, r *http.Request) (*videoJ
 	if verr != nil {
 		writeRequestError(w, verr)
 		return nil, false
+	}
+	// sd-server needs ffmpeg for a WebM with sound, and finds out only
+	// after sampling and both decodes (#872).
+	if req.OutputFormat == "webm" && set.MakesSound() {
+		if err := checkWebMSound(r.Context()); err != nil {
+			writeRequestError(w, &requestError{http.StatusServiceUnavailable, "ffmpeg_missing",
+				err.Error() + ". Ask for output_format webp for a silent video"})
+			return nil, false
+		}
 	}
 	id := newGenJobID()
 	var cont *videoContinue

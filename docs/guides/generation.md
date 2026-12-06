@@ -51,6 +51,16 @@ That text model is only published as a 26 GB bf16 file. The set converts it to Q
 
 LTX-2.5 needs stable-diffusion.cpp master-833 or newer. stable-diffusion.cpp does not support two LTX-2.5 features: multishot scenes, and choosing the length from the prompt. Always send `frames` or `seconds`, or the set's default length is used.
 
+A WebM with sound also needs `ffmpeg`; see [the next section](#ffmpeg).
+
+## Videos with sound need ffmpeg { #ffmpeg }
+
+stable-diffusion.cpp's own WebM writer makes silent video. When a clip has sound, sd-server hands the encode to `ffmpeg` instead, with the `libvpx-vp9` and `libopus` encoders. That covers every WebM from the LTX-2.3 and LTX-2.5 sets, and from Wan2.2 S2V on builds that put the speech in the video.
+
+The container images and the Linux packages bring `ffmpeg` with them; the packages recommend it, and `./setup.sh install --host` offers to install it. Without `ffmpeg`, sd-server would only fail when it writes the file, after all the GPU work. So toolchest checks first: a WebM job from one of these sets is refused with `ffmpeg_missing` (HTTP 503), and Measure for one of them does not start. Each message names `ffmpeg`.
+
+To fix it, install `ffmpeg` where llama-toolchest runs (`sudo apt-get install ffmpeg`, `sudo dnf install ffmpeg-free`, or `brew install ffmpeg`), or set `SD_FFMPEG_PATH` to an `ffmpeg` that has both encoders. The check runs for each job, so no restart is needed. In a container, rebuild the image with `./setup.sh rebuild`. Animated WebP and the AVI of kept and continued videos do not need `ffmpeg`.
+
 ## Continuing a video { #continue }
 
 A video model makes a few seconds at a time, so a longer video is a chain of clips. The usual way to chain them is to start each clip from the last frame of the one before. One frame carries the picture but not the motion: in our tests a man walking across the shot stopped at the join, and his voice started over. With the LTX-2.5 set, toolchest can instead continue a clip from its last second.
@@ -104,7 +114,7 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 - **Both inputs are needed:** a `start_image` with the face, and an `audio` track as a WAV, MP3 or FLAC file. A job without one of them is refused.
 - **Length:** with no `frames` or `seconds`, the video is as long as the audio. Audio that is longer than the set's limit is then refused. Send a length to cut it instead.
 - **Frame rate:** the model always makes 16 fps. A different `fps` in a request is replaced, and the custom set form saves 16.
-- **Sound:** sd-server builds from stable-diffusion.cpp 6cd0ef1 (2026-11-22) put the audio in the WebM. Older builds make a silent video; add the track yourself, as the [API page](../api.md#generation-api) shows.
+- **Sound:** sd-server builds from stable-diffusion.cpp 6cd0ef1 (2026-11-22) put the audio in the WebM, which needs [ffmpeg](#ffmpeg). Older builds make a silent video; add the track yourself, as the [API page](../api.md#generation-api) shows.
 - **Measure** sends a test picture and a test tone as long as the test video.
 
 ## Video upscaling { #video-upscaling }

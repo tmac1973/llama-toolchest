@@ -16,6 +16,10 @@ Check its *On* switch, then restart the server.
 
 It probably failed to start; check Server Logs.
 
+## "needs ffmpeg" on a video or Measure { #ffmpeg }
+
+A WebM video with sound (LTX, Wan2.2 S2V) needs `ffmpeg` with `libvpx-vp9` and `libopus`. Install it where llama-toolchest runs, or rebuild the container image with `./setup.sh rebuild`. See [Videos with sound need ffmpeg](guides/generation.md#ffmpeg).
+
 ## Out of VRAM { #out-of-vram }
 
 Run Autoconfigure, or lower GPU Layers or Context Size, use KV Cache Quant, or lower Max loaded models. If a load that fits by the estimate still runs out of memory, raise the [GPU memory margin](gpu/memory-margin.md#oom) of that GPU.

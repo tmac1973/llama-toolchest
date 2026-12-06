@@ -568,6 +568,14 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The test video is a WebM; with sound, sd-server needs ffmpeg and
+	// finds out only after sampling and both decodes (#872).
+	if set.MakesSound() {
+		if err := checkWebMSound(r.Context()); err != nil {
+			http.Error(w, "Cannot measure: "+err.Error()+".", http.StatusConflict)
+			return
+		}
+	}
 	var size generation.VideoSize
 	switch set.Kind {
 	case generation.KindVideo:

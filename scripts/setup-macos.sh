@@ -130,6 +130,19 @@ check_deps() {
         return 1
     fi
 
+    # Optional: ffmpeg writes LTX and Wan2.2 S2V videos with sound (WebM).
+    # Without it those jobs are refused; nothing else needs it.
+    if command -v ffmpeg >/dev/null 2>&1 || [[ -x "$("$brew" --prefix)/bin/ffmpeg" ]]; then
+        ok "ffmpeg (for videos with sound)"
+    else
+        warn "ffmpeg is not installed (optional: LTX and Wan2.2 S2V need it for videos with sound)"
+        if [[ "$install" == true ]] && confirm "Install it with Homebrew (brew install ffmpeg)?"; then
+            HOMEBREW_NO_AUTO_UPDATE=1 "$brew" install ffmpeg || warn "ffmpeg failed to install"
+        else
+            echo "  Install it with:  brew install ffmpeg"
+        fi
+    fi
+
     missing="$(missing_tools | tr '\n' ' ')"
     missing="${missing% }"
     if [[ -z "$missing" ]]; then

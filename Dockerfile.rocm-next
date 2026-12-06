@@ -51,7 +51,7 @@ FROM ${ROCM_BASE_IMAGE}
 # the one on the running image, and offers a full rebuild when the image is
 # older. It sits right after FROM so that raising it also makes every later
 # step build again, even from cache.
-LABEL io.github.tmac1973.llama-toolchest.image-revision="1"
+LABEL io.github.tmac1973.llama-toolchest.image-revision="2"
 
 # Re-declared after FROM: an ARG used by FROM is out of scope in the build
 # stage, and the LABEL below reads it.
@@ -107,10 +107,14 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean
 # Note what is NOT done here: the package lists are left in place. The package
 # install below uses apt-get and needs them to resolve its dependencies, so the
 # cleanup waits until that has run.
+#
+# ffmpeg writes a WebM with sound (LTX, Wan2.2 S2V): sd-server's own WebM
+# writer is silent, so for a clip with audio it runs ffmpeg with libvpx-vp9
+# and libopus. Without it the job fails after the GPU work (issue #872).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && \
     apt-get install -y --no-install-recommends \
-      curl ca-certificates
+      curl ca-certificates ffmpeg
 
 # uv is required by the llama-benchy benchmark integration — the benchmark
 # runner shells out to `uvx llama-benchy`. Install system-wide so the

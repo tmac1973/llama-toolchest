@@ -1865,6 +1865,7 @@ host_install() {
     # After the package step: the package recommends nodejs, so node may
     # only be present from here on.
     host_offer_pnpm
+    host_offer_ffmpeg
 
     # Config skeleton — only matters for user-scope; system installs that
     # want a /etc config can copy from the .yaml.example shipped in the package.
@@ -2132,6 +2133,9 @@ host_deps() {
     echo "  sd-server web UI (optional — for the Built-in web UI build option):"
     host_report_pnpm_dep
     echo ""
+    echo "  Videos with sound (optional — LTX and Wan2.2 S2V as WebM):"
+    host_report_ffmpeg_dep
+    echo ""
     if [[ $rc -eq 0 ]]; then
         ok "All host dependencies satisfied."
     else
@@ -2277,6 +2281,87 @@ host_report_pnpm_dep() {
         *)
             printf "    %-7s %s\n" "pnpm" "missing — the sd-server web UI option will stay off"
             printf "            sudo npm install -g pnpm@%s\n" "$HOST_PNPM_VERSION"
+            ;;
+    esac
+}
+
+# ffmpeg writes a WebM video with sound (LTX, Wan2.2 S2V): sd-server's own
+# WebM writer is silent, so for a clip with audio it runs ffmpeg with the
+# libvpx-vp9 and libopus encoders. Without it toolchest refuses such jobs
+# and their Measure (issue #872); everything else works.
+HOST_FFMPEG_ENCODERS="libvpx-vp9 libopus"
+
+# Echo the distro package that has ffmpeg.
+host_ffmpeg_package() {
+    case "$DISTRO_FAMILY" in
+        fedora) echo ffmpeg-free ;;
+        *)      echo ffmpeg ;;
+    esac
+}
+
+# Echo one word for the ffmpeg on PATH:
+#   ok        ffmpeg with both encoders
+#   missing   no ffmpeg on PATH
+#   encoders  ffmpeg lacks one of HOST_FFMPEG_ENCODERS
+host_ffmpeg_state() {
+    command -v ffmpeg >/dev/null 2>&1 || { echo missing; return 0; }
+    local list enc
+    list="$(ffmpeg -hide_banner -encoders 2>/dev/null | awk '{print $2}')"
+    for enc in $HOST_FFMPEG_ENCODERS; do
+        grep -qx "$enc" <<<"$list" || { echo encoders; return 0; }
+    done
+    echo ok
+}
+
+# Install step: offer to install ffmpeg. The package recommends it, so a
+# package install usually has it already. Never fails the install.
+host_offer_ffmpeg() {
+    case "$(host_ffmpeg_state)" in
+        ok) return 0 ;;
+        encoders)
+            warn "ffmpeg is installed but lacks the libvpx-vp9 or libopus encoder. LTX and Wan2.2 S2V videos with sound (WebM) will be refused."
+            echo ""
+            return 0
+            ;;
+    esac
+    local pkg inst_cmd
+    pkg="$(host_ffmpeg_package)"
+    log "ffmpeg is not installed. LTX and Wan2.2 S2V need it to make a WebM video with sound."
+    case "$DISTRO_FAMILY" in
+        debian) inst_cmd=(apt-get install -y) ;;
+        fedora) inst_cmd=(dnf install -y) ;;
+        arch)   inst_cmd=(pacman -S --needed --noconfirm) ;;
+        *)
+            log "Install ffmpeg (with libvpx-vp9 and libopus) with your package manager."
+            echo ""
+            return 0
+            ;;
+    esac
+    if prompt_confirm "Install ffmpeg now? (optional — only videos with sound need it)"; then
+        if run_sudo "${inst_cmd[@]}" "$pkg" && command -v ffmpeg >/dev/null 2>&1; then
+            ok "ffmpeg installed ($(command -v ffmpeg 2>/dev/null))"
+        else
+            warn "ffmpeg failed to install. Run: $(host_pkg_install_hint "$pkg")"
+        fi
+    else
+        log "To install it later: $(host_pkg_install_hint "$pkg")"
+    fi
+    echo ""
+    return 0
+}
+
+# deps step: report ffmpeg. Reports OK or a hint, never fails the check.
+host_report_ffmpeg_dep() {
+    case "$(host_ffmpeg_state)" in
+        ok)
+            printf "    %-7s %s\n" "ffmpeg" "OK ($(ffmpeg -version 2>/dev/null | awk 'NR==1{print $3}'))"
+            ;;
+        encoders)
+            printf "    %-7s %s\n" "ffmpeg" "lacks libvpx-vp9 or libopus — videos with sound will be refused"
+            ;;
+        *)
+            printf "    %-7s %s\n" "ffmpeg" "missing — LTX and Wan2.2 S2V videos with sound will be refused"
+            printf "            %s\n" "$(host_pkg_install_hint "$(host_ffmpeg_package)")"
             ;;
     esac
 }

@@ -28,7 +28,7 @@ FROM docker.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
 # the one on the running image, and offers a full rebuild when the image is
 # older. It sits right after FROM so that raising it also makes every later
 # step build again, even from cache.
-LABEL io.github.tmac1973.llama-toolchest.image-revision="1"
+LABEL io.github.tmac1973.llama-toolchest.image-revision="2"
 
 ARG INSTALL_PACKAGE=""
 ARG LLAMA_TOOLCHEST_VERSION="latest"
@@ -44,11 +44,15 @@ ARG TARGETARCH=amd64
 # and the configured NVIDIA repo carries a newer cuda13.x NCCL that
 # refuses to co-install with the base's cuda12.x libnccl2. Pin the dev
 # headers to whatever libnccl2 is already on disk so the versions match.
+#
+# ffmpeg writes a WebM with sound (LTX, Wan2.2 S2V): sd-server's own WebM
+# writer is silent, so for a clip with audio it runs ffmpeg with libvpx-vp9
+# and libopus. Without it the job fails after the GPU work (issue #872).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     set -e; \
     apt-get update; \
-    apt-get install -y --no-install-recommends curl ca-certificates libssl-dev; \
+    apt-get install -y --no-install-recommends curl ca-certificates libssl-dev ffmpeg; \
     if ! dpkg -s libnccl-dev >/dev/null 2>&1; then \
         NCCL_VER="$(dpkg-query -W -f='${Version}' libnccl2 2>/dev/null || true)"; \
         if [ -n "$NCCL_VER" ]; then \

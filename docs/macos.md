@@ -18,7 +18,7 @@ Intel Macs are not supported, and there is no release download for them.
 
 ## Install with setup.sh { #install }
 
-You need the Xcode Command Line Tools (the compiler) and [Homebrew](https://brew.sh). The setup script checks both, and offers to install `cmake` and `ninja` with Homebrew when they are missing.
+You need the Xcode Command Line Tools (the compiler) and [Homebrew](https://brew.sh). The setup script checks both, and offers to install `cmake` and `ninja` with Homebrew when they are missing. It also offers `ffmpeg`, which LTX and Wan2.2 S2V need for a [video with sound](guides/generation.md#ffmpeg).
 
 ```bash
 git clone https://github.com/tmac1973/llama-toolchest.git
