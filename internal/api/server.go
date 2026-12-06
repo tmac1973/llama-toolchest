@@ -1476,7 +1476,7 @@ type browsePageData struct {
 	pageData
 	DefaultSource string
 	// GenerationEnabled shows the "Model sets" tab, RadianceOn the
-	// Radiance "Starter models" tab, and ForksOn the fork "Model sets"
+	// Radiance "Models" tab, and ForksOn the fork "Model sets"
 	// tab while any fork is switched on.
 	GenerationEnabled bool
 	RadianceOn        bool

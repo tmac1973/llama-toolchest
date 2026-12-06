@@ -20,6 +20,9 @@ type TaggedModel struct {
 	Gated        bool
 	LastModified time.Time
 	CreatedAt    time.Time
+	// Tags are the repo's tags, Files the paths of its files.
+	Tags  []string
+	Files []string
 }
 
 // Tag search sort orders.
@@ -46,7 +49,7 @@ func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit i
 	q.Set("sort", sort)
 	q.Set("direction", "-1")
 	q.Set("limit", fmt.Sprint(limit))
-	for _, f := range []string{"downloads", "likes", "pipeline_tag", "gated", "lastModified", "createdAt"} {
+	for _, f := range []string{"downloads", "likes", "pipeline_tag", "gated", "lastModified", "createdAt", "tags", "siblings"} {
 		q.Add("expand[]", f)
 	}
 	var raw []struct {
@@ -57,6 +60,10 @@ func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit i
 		Gated        json.RawMessage `json:"gated"`
 		LastModified time.Time       `json:"lastModified"`
 		CreatedAt    time.Time       `json:"createdAt"`
+		Tags         []string        `json:"tags"`
+		Siblings     []struct {
+			Name string `json:"rfilename"`
+		} `json:"siblings"`
 	}
 	if err := c.getJSON(ctx, c.apiURL()+"/models?"+q.Encode(), &raw); err != nil {
 		return nil, err
@@ -65,8 +72,13 @@ func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit i
 	for _, m := range raw {
 		// gated is false, or the kind of approval: "auto" or "manual".
 		gated := len(m.Gated) > 0 && string(m.Gated) != "false" && string(m.Gated) != "null"
+		files := make([]string, 0, len(m.Siblings))
+		for _, f := range m.Siblings {
+			files = append(files, f.Name)
+		}
 		out = append(out, TaggedModel{ID: m.ID, Downloads: m.Downloads, Likes: m.Likes,
-			PipelineTag: m.PipelineTag, Gated: gated, LastModified: m.LastModified, CreatedAt: m.CreatedAt})
+			PipelineTag: m.PipelineTag, Gated: gated, LastModified: m.LastModified, CreatedAt: m.CreatedAt,
+			Tags: m.Tags, Files: files})
 	}
 	return out, nil
 }

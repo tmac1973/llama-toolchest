@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,61 @@ func radianceSearchServer(t *testing.T, list []huggingface.TaggedModel, err erro
 var radianceSearchList = []huggingface.TaggedModel{
 	{ID: "StillDeadcode/qwen4-35b-a3b-iq8r-rtn", PipelineTag: "image-text-to-text", Downloads: 10, LastModified: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)},
 	{ID: "someone/old-model", PipelineTag: "text-generation", LastModified: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)},
-	{ID: "someone/pictures", PipelineTag: "text-to-image", Gated: true, LastModified: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)},
+	{ID: "someone/pictures", PipelineTag: "text-to-image", Gated: true, LastModified: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC),
+		Tags: []string{"radiance", "TP4", "mtp"}, Files: []string{"conf/serve-tp2.yaml", "model-mtp.rad", "x-tp1-mtp.recipe"}},
+}
+
+// A repo states its tp in a tag or a file name; a starter adds its own.
+// "mtp" is not a tp.
+func TestRadianceRepoTPs(t *testing.T) {
+	cases := []struct {
+		m       huggingface.TaggedModel
+		starter []int
+		want    []int
+	}{
+		{huggingface.TaggedModel{Tags: []string{"mtp", "radiance"}, Files: []string{"a-mtp.rad", "stock-mtp-A.jsonl"}}, nil, nil},
+		{huggingface.TaggedModel{Tags: []string{"tp4"}}, nil, []int{4}},
+		{huggingface.TaggedModel{Files: []string{"q-iq8r-tp2.radiance.yaml", "q-iq4r-tp1.radiance.yaml", "tp2.radiance-flashnext.yaml"}}, nil, []int{1, 2}},
+		{huggingface.TaggedModel{Files: []string{"stp3.yaml", "tp0.yaml"}}, []int{2}, []int{2}},
+	}
+	for i, c := range cases {
+		if got := radianceRepoTPs(c.m, c.starter); !slices.Equal(got, c.want) {
+			t.Errorf("case %d: %v, want %v", i, got, c.want)
+		}
+	}
+}
+
+// tp= keeps only the repos that state that tp; a starter repo states
+// its starter's tp.
+func TestRadianceModelSearchTP(t *testing.T) {
+	s, _ := radianceSearchServer(t, radianceSearchList, nil)
+	get := func(tp string) []radianceSearchRow {
+		var rows []radianceSearchRow
+		json.Unmarshal(radianceAPI(s, "GET", "/api/radiance/models/search?tp="+tp, "").Body.Bytes(), &rows)
+		return rows
+	}
+	if rows := get("2"); len(rows) != 2 || rows[0].Starter == "" || !slices.Equal(rows[0].TP, []int{2}) || !slices.Equal(rows[1].TP, []int{1, 2, 4}) {
+		t.Errorf("tp 2: %+v", rows)
+	}
+	if rows := get("1"); len(rows) != 1 || rows[0].Repo != "someone/pictures" {
+		t.Errorf("tp 1: %+v", rows)
+	}
+	if rows := get("8"); len(rows) != 0 {
+		t.Errorf("tp 8: %+v", rows)
+	}
+	if rows := get(""); len(rows) != 3 || len(rows[1].TP) != 0 {
+		t.Errorf("any tp: %+v", rows)
+	}
+	body := radianceHTMX(s, "GET", "/api/radiance/models/search?tp=2", nil).Body.String()
+	for _, want := range []string{"tp 1, 2, 4", "Only repos that state tp 2", "Choose Any tp"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("card lacks %q:\n%s", want, body)
+		}
+	}
+	body = radianceHTMX(s, "GET", "/api/radiance/models/search?tp=8", nil).Body.String()
+	if !strings.Contains(body, "and state tp 8") {
+		t.Errorf("empty: %s", body)
+	}
 }
 
 // Results mark starter repos and repos older than Radiance 2.0, narrow
