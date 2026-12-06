@@ -1,27 +1,48 @@
 {{define "benchmark_form"}}
 <article>
-    <header>Quick Benchmark <small style="color:var(--pico-muted-color);">(creates a 1-cell job using the active build)</small></header>
-    {{if not .Running}}
+    <header>Quick Benchmark <small style="color:var(--pico-muted-color);">(creates a 1-cell job: llama.cpp models use the active build, fork and Radiance models use their instance)</small></header>
+    {{if not (or .Running .Forks .Radiance)}}
     <p>Start the server before running benchmarks.</p>
     {{else}}
     <form hx-post="/api/benchmarks"
           hx-target="#quick-bench-result"
           hx-swap="innerHTML"
-          hx-on::after-request="if(event.detail.successful) this.reset();">
+          hx-on::after-request="if(event.detail.successful){this.reset();quickBenchModelChanged(this);}">
         <div class="grid">
-            <label title="An enabled model to benchmark. It loads when needed.">
+            <label title="The model to benchmark. It loads when needed. A stopped fork or Radiance instance starts for the run and stops again.">
                 Model
-                <select name="model_id" required>
-                    {{range .Models}}
-                    <option value="{{.ID}}">{{.ModelID}} ({{.Quant}}, {{printf "%.1f" (divGB .SizeBytes)}} GiB)</option>
+                <select name="model_id" required onchange="quickBenchModelChanged(this.form)">
+                    {{if .Running}}{{if .Models}}
+                    <optgroup label="llama.cpp models">
+                        {{range .Models}}
+                        <option value="{{.ID}}" data-engine="router">{{.ModelID}} ({{.Quant}}, {{printf "%.1f" (divGB .SizeBytes)}} GiB)</option>
+                        {{end}}
+                    </optgroup>
+                    {{end}}{{end}}
+                    {{if .Forks}}
+                    <optgroup label="Fork instances">
+                        {{range .Forks}}
+                        <option value="{{.ID}}" data-engine="{{.Engine}}">{{.Label}} ({{if .Running}}running{{else}}stopped{{end}})</option>
+                        {{end}}
+                    </optgroup>
+                    {{end}}
+                    {{if .Radiance}}
+                    <optgroup label="Radiance models">
+                        {{range .Radiance}}
+                        <option value="{{.ID}}" data-engine="{{.Engine}}">{{.Label}} ({{if .Running}}running{{else}}stopped{{end}})</option>
+                        {{end}}
+                    </optgroup>
                     {{end}}
                 </select>
+                {{if not .Running}}
+                <small style="color:var(--pico-muted-color);font-size:0.75rem;">Start the server to benchmark llama.cpp models.</small>
+                {{end}}
             </label>
             <label>
                 Preset
                 <select name="preset" onchange="document.getElementById('preset-desc').textContent=this.options[this.selectedIndex].dataset.desc||'';">
                     {{range $i, $p := .Presets}}
-                    <option value="{{$p.Name}}" data-desc="{{$p.Description}}" {{if eq $i 0}}data-initial="true"{{end}}>{{$p.Label}}</option>
+                    <option value="{{$p.Name}}" data-desc="{{$p.Description}}"{{if $p.PromptStyle}} data-style="{{$p.PromptStyle}}"{{end}} {{if eq $i 0}}data-initial="true"{{end}}>{{$p.Label}}</option>
                     {{end}}
                 </select>
                 <small id="preset-desc" style="color:var(--pico-muted-color);font-size:0.75rem;">
@@ -35,6 +56,7 @@
         </div>
         <div id="quick-bench-result" style="margin-top:0.25rem;"></div>
     </form>
+    <script>quickBenchModelChanged(document.querySelector('#benchmark-form form'));</script>
     {{end}}
 </article>
 {{end}}

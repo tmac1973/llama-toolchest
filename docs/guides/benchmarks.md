@@ -42,6 +42,8 @@ The profile is marked *(benchmark)*, with a note naming the job and what the res
 
 A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the chat models of [Radiance instances](radiance.md), next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Radiance doesn't say which of its models make images, so those are listed too; a cell for one fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on a fork or on Radiance in one job, and the results sit side by side in the job's table and in *Compare*.
 
+*Quick Benchmark* lists them too, under the llama.cpp models. A quick run of a fork or Radiance model needs no build and works while the llama.cpp server is stopped. The presets they cannot take are turned off while one is picked.
+
 These cells don't go through the llama.cpp router. The job sends its requests to the toolchest's own `/v1` API, the same way a client does, and that API passes them on to the instance:
 
 ```mermaid
