@@ -301,6 +301,11 @@ type vramCoefficients struct {
 	// Overhead llama.cpp does not itemise: on the first device and on
 	// each further one.
 	overheadFirst, overheadExtra float64
+	// More memory llama.cpp does not itemise, which a load does not show
+	// yet: the backend takes it during the first requests and keeps it.
+	// indexerRuntime is per device of a model with sparse attention;
+	// draftRuntime is once, for a speculative draft context.
+	indexerRuntime, draftRuntime float64
 	// A hybrid model's linear-attention state, per recurrent layer and
 	// conversation, for a record without the state size from its file;
 	// and how many copies a layer split keeps (from versionOneRecurrentCopy
@@ -408,6 +413,15 @@ var rocmCoefficients = vramCoefficients{
 	// the R9700s, which the further cards' figure still covers.
 	overheadFirst: 0.40,
 	overheadExtra: 0.85,
+	// The figures above are from loads. Requests add more, then it stays
+	// flat from a 4K prompt to a 100K one (v1.1.1, one R9700, 128K f16):
+	// a dense 14B and Qwen3.6-35B-A3B stayed within 0.08 GiB of the
+	// estimate after them, but Qwen4-35B-A3B, with sparse attention, held
+	// 0.20-0.22 GiB more at micro-batches of 512 and 1024, and 0.13 more
+	// again with an MTP draft context. With an f16 cache at 160K that was
+	// enough to fail the first chat on a card the estimate said it fit.
+	indexerRuntime: 0.22,
+	draftRuntime:   0.14,
 	// Flat with context: the 27B held 0.60 GiB from 8,192 to 262,144
 	// tokens, at llama.cpp's four conversations (0.0125 a layer, shared by
 	// four). 1.75 GiB split by layer, hence the copies. b12973 kept one
@@ -924,6 +938,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	b.Aux = AuxFilesVRAMGB(cfg) + SpeechGenScratchGiB(cfg)
 	b.CPURAM += ProjectorRAMGB(cfg)
 	b.Overhead = co.overheadFirst + float64(cards-1)*co.overheadExtra
+	if m.IndexerKeyLength > 0 {
+		b.Overhead += float64(cards) * co.indexerRuntime
+	}
+	if IsDraftMode(cfg.SpecType) {
+		b.Overhead += co.draftRuntime
+	}
 	if pipelined {
 		if pipelineOff(m, cfg) {
 			b.Compute -= (masks + specCopies) * (pipelineCopies - 1) / pipelineCopies

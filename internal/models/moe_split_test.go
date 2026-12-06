@@ -1,6 +1,7 @@
 package models
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -626,5 +627,38 @@ func TestReservationText(t *testing.T) {
 	}
 	if got := reservationText(Hardware{GPUs: hw.GPUs[2:]}, false); got != "none" {
 		t.Errorf("nothing reserved: %q", got)
+	}
+}
+
+// On ROCm the backend takes more memory during the first requests than a
+// load shows, and keeps it: a model with sparse attention about 0.22 GiB
+// a card, an MTP draft context 0.14 more. Qwen4-35B-A3B with an f16 cache
+// at 160K loaded on an R9700 the estimate said it fit, then failed the
+// first chat. CUDA's figures already cover what it adds.
+func TestROCmRuntimeOverhead(t *testing.T) {
+	SetVRAMBackend("rocm")
+	defer SetVRAMBackend("")
+	m := qwen4On2R9700()
+	cfg := DefaultConfig()
+	cfg.ContextSize, cfg.GPULayers = 131072, 999
+
+	dense := m
+	dense.IndexerKeyLength = 0
+	for _, cards := range []int{1, 2} {
+		with := VRAMBreakdownForConfigOn(&m, &cfg, cards).Overhead
+		without := VRAMBreakdownForConfigOn(&dense, &cfg, cards).Overhead
+		if got, want := with-without, 0.22*float64(cards); math.Abs(got-want) > 1e-9 {
+			t.Errorf("%d cards: sparse attention adds %.2f GiB of overhead, want %.2f", cards, got, want)
+		}
+	}
+	mtp := cfg
+	mtp.SpecType, mtp.DraftMax = "draft-mtp", 3
+	if got := VRAMBreakdownForConfigOn(&m, &mtp, 1).Overhead - VRAMBreakdownForConfigOn(&m, &cfg, 1).Overhead; math.Abs(got-0.14) > 1e-9 {
+		t.Errorf("an MTP draft context adds %.2f GiB of overhead, want 0.14", got)
+	}
+
+	SetVRAMBackend("cuda")
+	if got := VRAMBreakdownForConfigOn(&m, &mtp, 1).Overhead; got != cudaCoefficients.overheadFirst {
+		t.Errorf("CUDA overhead = %.2f GiB, want its flat %.2f", got, cudaCoefficients.overheadFirst)
 	}
 }
