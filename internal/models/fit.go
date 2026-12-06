@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 )
 
 // ContextClass is the context size a user asks autoconfigure for, in
@@ -69,6 +70,23 @@ type GPUSpec struct {
 	// MarginMiB is the memory kept free on the card (Settings → GPU memory
 	// margin). 0 keeps nothing free; the default is WorkingMemoryMiB.
 	MarginMiB int
+}
+
+// SetReservation sets the card's generation reservations from what the
+// backends on it reserve in all (reserved) and the part a loading model
+// may stop them for (evictable), limited to what the card holds beside
+// other programs. Backends on one card take turns, and with auto-evict
+// on, every enabled one counts, so the sum can be many times the card;
+// more than the card cannot be kept from a model, and only makes
+// messages show memory the card does not have. The part of backends kept
+// running is limited first, because a load never takes it back; the
+// evictable part gets what the card has left after it.
+func (g *GPUSpec) SetReservation(reserved, evictable int) {
+	card := max(0, g.VRAMTotalMiB-g.OtherUsedMiB)
+	evictable = max(0, min(evictable, reserved))
+	kept := min(reserved-evictable, card)
+	g.EvictableMiB = min(evictable, card-kept)
+	g.ReservedMiB = kept + g.EvictableMiB
 }
 
 // KeptFreeMiB is the memory a plan leaves free on the card: its margin.
@@ -258,8 +276,8 @@ func PlanFit(m *Model, base ModelConfig, hw Hardware, class ContextClass) FitRes
 		return shared
 	}
 	w.Notes = append(w.Notes, ProfileNote{Origin: "hardware fit", Reason: fmt.Sprintf(
-		"Beside the %.1f GiB reserved for image and music backends, this model would get less context or run partly from system memory, so these settings use the whole GPUs. Auto-evict is on: loading the model stops those backends, and each starts again for its next job.",
-		EvictableGiB(hw))})
+		"Beside the memory reserved for image and music backends (%s), this model would get less context or run partly from system memory, so these settings use the whole GPUs. Auto-evict is on: loading the model stops those backends, and each starts again for its next job.",
+		reservationText(hw, true))})
 	return w
 }
 
@@ -876,7 +894,7 @@ func finishFit(m *Model, base, cfg ModelConfig, b VRAMBreakdown, budget float64,
 		note("", fmt.Sprintf("macOS lets the GPU use only %.1f GiB of this Mac's memory, so the CPU runs part of the model. Raising that limit (the iogpu.wired_limit_mb setting, see macOS → Memory in the docs) lets the GPU run more of it.", wiredLimitGiB(hw)))
 	}
 	if reserved := reservedGiB(hw); reserved > 0 {
-		note("", fmt.Sprintf("%.1f GiB of GPU memory is reserved for image and music backends. These settings leave it to them.", reserved))
+		note("", fmt.Sprintf("GPU memory is reserved for image and music backends: %s. These settings leave it to them.", reservationText(hw, false)))
 	}
 	if !fits && hw.KeepOnGPU {
 		note("", "This model does not fit on the GPU even at the smallest context. Choose a smaller quantization of it, or run Autoconfigure again without \"Keep the whole model on the GPU\" to put part of it in system memory.")
@@ -1026,6 +1044,29 @@ func otherUsedGiB(hw Hardware) float64 {
 		n += g.OtherUsedMiB
 	}
 	return float64(n) / 1024
+}
+
+// reservationText lists the generation reservations on the cards a plan
+// uses, per GPU: "31.4 GiB on GPU 1 and 10.0 GiB on GPU 0". With
+// evictableOnly, only the part a loading model may take back.
+func reservationText(hw Hardware, evictableOnly bool) string {
+	var parts []string
+	for _, g := range PlanCards(hw) {
+		n := g.ReservedMiB
+		if evictableOnly {
+			n = min(g.EvictableMiB, g.ReservedMiB)
+		}
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%.1f GiB on GPU %d", float64(n)/1024, g.Index))
+		}
+	}
+	switch len(parts) {
+	case 0:
+		return "none"
+	case 1:
+		return parts[0]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
 // reservedGiB is what generation backends reserve on the cards a plan
