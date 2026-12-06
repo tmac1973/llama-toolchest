@@ -81,11 +81,13 @@ Avalon has two model sets. Download the one you want on the Models page, then ch
 | Qwen3.8-Flash-Next Avalon IQ3_KS | about 90 GiB | Qwen3.8-Flash-Next, experts in system RAM, 256k context |
 | Qwen4-35B-A3B Avalon IQ4_K | about 41 GB | Avalon's IQ4_K Qwen4-35B-A3B plus the Q8_0 MTP head |
 
-Qwen4-35B-A3B Avalon IQ4_K launches the way Avalon's installer does for that model: 256k context, a 32768 prompt batch, MTP drafting of 2 tokens, and `GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256` so the GPU expert cache takes experts of 256 KiB and up. The MTP head is published in `ggml-org/Qwen4-35B-A3B-GGUF` and is downloaded into the set's folder with the weights. The set wants about 64 GB of RAM: the experts and the embedding table stay in RAM. A machine with less still starts, and the dialog warns.
+Qwen4-35B-A3B Avalon IQ4_K launches the way Avalon's installer does for that model: 256k context, a 32768 prompt batch, MTP drafting of 2 tokens, and `GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256` so the GPU expert cache takes experts of 256 KiB and up. The MTP head is published in `ggml-org/Qwen4-35B-A3B-GGUF` and is downloaded into the set's folder with the weights. The set was measured with 64 GB of RAM: the experts and the embedding table stay in RAM. The dialog warns below 56 GiB; the instance still starts.
+
+An API request that adds an Avalon instance without a `set` gets the first set, Qwen3.8-Flash-Next.
 
 ## Avalon on two GPUs { #two-gpus }
 
-Avalon can run Qwen3.8-Flash-Next on two GPUs. Choose a *Second GPU* in the instance dialog. The Second GPU field shows only when the machine has two or more GPUs. Avalon then runs the model as a two-stage pipeline:
+Avalon can run Qwen3.8-Flash-Next on two GPUs. This section is about that set. Qwen4-35B-A3B on two GPUs is not tested. Choose a *Second GPU* in the instance dialog. The Second GPU field shows only when the machine has two or more GPUs. Avalon then runs the model as a two-stage pipeline:
 
 - Each GPU gets about half of the 48 layers, with its own part of the KV cache and its own expert cache.
 - While the second GPU finishes one part of the prompt, the first GPU starts the next one. Each GPU copies the experts it needs over its own PCIe link. This makes long prompts much faster.

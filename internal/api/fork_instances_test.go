@@ -154,7 +154,9 @@ func TestForkInstanceSaveValidates(t *testing.T) {
 		}
 	}
 
-	rec := add(url.Values{"extra_env": {"GGML_CUDA_MOE_PIN=0\n\nA=1"}, "extra_args": {"-c 32768"}, "auto_start": {"on"}})
+	// No set: the form gets Avalon's first set, as API clients that
+	// predate sets expect.
+	rec := add(url.Values{"set": {""}, "extra_env": {"GGML_CUDA_MOE_PIN=0\n\nA=1"}, "extra_args": {"-c 32768"}, "auto_start": {"on"}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("valid instance: %d %s", rec.Code, rec.Body)
 	}

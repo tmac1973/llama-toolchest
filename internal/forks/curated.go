@@ -152,9 +152,11 @@ func avalonQwen4Set() SetSpec {
 			Repo:     "ggml-org/Qwen4-35B-A3B-GGUF",
 			Revision: "d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e",
 		}},
-		// Measured with 64 GiB of RAM; the experts and the embedding
-		// table stay in RAM. The files need about 44 GiB of disk.
-		MinRAMGiB:  64,
+		// Measured with 64 GB of RAM; the experts and the embedding
+		// table stay in RAM. A 64 GB host reports about 62 GiB, so warn
+		// below 56 GiB, as Avalon's installer does. The files need about
+		// 44 GiB of disk.
+		MinRAMGiB:  56,
 		MinDiskGiB: 44,
 		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with ggml-org's Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up.",
 		SamplingDefaults: map[string]any{
