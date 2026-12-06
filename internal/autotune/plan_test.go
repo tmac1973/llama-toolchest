@@ -298,6 +298,40 @@ func TestPlanSpecParamsShortMTPDrafts(t *testing.T) {
 	}
 }
 
+// A finalist that keeps the profile's own speculative setting carries no
+// spec_type. The draft-settings stage tunes the profile's setting then:
+// before, it skipped the finalist, and a profile that already drafted
+// with MTP, as Autoconfigure sets one up, never had its draft length
+// measured (Qwen4-35B-A3B on asmodean, 2026-12-05).
+func TestPlanSpecParamsTunesTheProfilesOwnSetting(t *testing.T) {
+	in := baseInput()
+	in.Base.SpecType, in.Base.DraftMax = "draft-mtp", 1
+	in.Base.SpecAssist, in.Base.AssistSizeN, in.Base.AssistSizeM, in.Base.AssistMinHits = "ngram-simple", 18, 48, 1
+	in.Finalists = map[string][]Candidate{StageSpec: {{Values: map[string]string{"batch_size": "2048"}}}}
+	cells, _, _ := PlanStage(StageSpecParams, in)
+	got := values(cells, "spec_type")
+	for _, d := range []string{"2", "3"} {
+		want := "draft-mtp+ngram-simple:assist_size_n=18,draft_max=" + d
+		if !got[want] {
+			t.Errorf("draft length %s of the profile's MTP not measured: %v", d, got)
+		}
+	}
+	if got["draft-mtp+ngram-simple:assist_size_n=18,draft_max=1"] {
+		t.Error("measured the profile's own setting again")
+	}
+	for _, c := range cells {
+		if c["batch_size"] != "2048" {
+			t.Errorf("cell lost the finalist's batch size: %v", c)
+		}
+	}
+
+	// A profile with no speculative decoding has nothing to tune.
+	in.Base.SpecType, in.Base.SpecAssist = "", ""
+	if cells, _, _ := PlanStage(StageSpecParams, in); len(cells) != 0 {
+		t.Errorf("nothing to tune, but %d cells were planned", len(cells))
+	}
+}
+
 func TestWithShortDrafts(t *testing.T) {
 	for _, tc := range []struct{ in, want []string }{
 		{[]string{"6", "3", "9", "12"}, []string{"6", "1", "2", "3", "9", "12"}},

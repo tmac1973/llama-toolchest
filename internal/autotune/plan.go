@@ -568,7 +568,14 @@ func planSpecParams(in PlanInput) []map[string]string {
 	var cells []map[string]string
 	for _, c := range carryForward(in, StageSpec) {
 		spec := c["spec_type"]
-		if spec == "" || spec == "none" {
+		if spec == "" {
+			// The finalist keeps the profile's own setting, so it carries
+			// no value of its own: tune the profile's. Skipping it left a
+			// profile that already drafts, as Autoconfigure sets up, with
+			// its draft length never measured.
+			spec = profileSpecValue(in.Base)
+		}
+		if spec == "none" {
 			continue // nothing to tune
 		}
 		mode, assist, params := splitSpec(spec)
@@ -640,6 +647,33 @@ func planSpecParams(in PlanInput) []map[string]string {
 // above 0, or leaves it to llama.cpp, whose default is above 0.
 func samplesAboveZero(base models.ModelConfig) bool {
 	return base.Temperature == nil || *base.Temperature > 0
+}
+
+// profileSpecValue is base's speculative decoding as a spec value, with
+// the settings the draft-settings stage tunes: the draft length, the
+// assist's own setting, and the draft sampling. The rest are left out,
+// so a cell inherits them from the profile as every other setting does.
+func profileSpecValue(base models.ModelConfig) string {
+	params := map[string]string{}
+	if base.SpecType != "" {
+		if base.DraftMax > 0 {
+			params["draft_max"] = strconv.Itoa(base.DraftMax)
+		}
+		if base.DraftSampling != "" {
+			params["draft_sampling"] = base.DraftSampling
+		}
+	}
+	switch assistParamKey(base.SpecAssist) {
+	case "assist_n_max":
+		if base.AssistNMax > 0 {
+			params["assist_n_max"] = strconv.Itoa(base.AssistNMax)
+		}
+	case "assist_size_n":
+		if base.AssistSizeN > 0 {
+			params["assist_size_n"] = strconv.Itoa(base.AssistSizeN)
+		}
+	}
+	return benchmark.EncodeSpecValue(base.SpecType, base.SpecAssist, params)
 }
 
 // assistParamKey is the setting worth tuning for an n-gram assist: how
