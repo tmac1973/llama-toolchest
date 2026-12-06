@@ -195,7 +195,7 @@ func TestRadianceDownloadPageRender(t *testing.T) {
 		return rec.Body.String()
 	}
 	if !strings.Contains(page(), `role="tab" id="radiance"`) {
-		t.Error("no Radiance Starter models tab with Radiance on")
+		t.Error("no Radiance Models tab with Radiance on")
 	}
 	rec := radianceAPI(s, "GET", "/api/radiance/models/catalog", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "MiniCPM5-2B") || !strings.Contains(rec.Body.String(), "Download (") {
@@ -219,7 +219,7 @@ func TestRadianceDownloadPageRender(t *testing.T) {
 
 	s.cfg.RadianceEnabled = false
 	if strings.Contains(page(), `role="tab" id="radiance"`) {
-		t.Error("Radiance Starter models tab shown with Radiance off")
+		t.Error("Radiance Models tab shown with Radiance off")
 	}
 	if rec := radianceAPI(s, "GET", "/api/radiance/models/catalog", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("catalog with Radiance off: %d", rec.Code)
