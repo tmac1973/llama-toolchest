@@ -92,7 +92,7 @@ func (s *Server) resolveDefaultModel() (t defaultTarget, ok bool) {
 	cfg := s.cfgCopy()
 	if pin := cfg.DefaultModel.Pin; pin != "" {
 		if id, fork := strings.CutPrefix(pin, config.DefaultModelForkPrefix); fork {
-			if exists, _ := s.forkInstanceExists(id); exists && cfg.ForksEnabled {
+			if _, err := s.onForkInstance(id); err == nil {
 				return defaultTarget{Name: id, ID: id, Fork: true, Reason: defaultReasonPinned}, true
 			}
 		} else if m := s.defaultChatModel(pin); m != nil {
@@ -136,8 +136,8 @@ func (s *Server) resolveDefaultModel() (t defaultTarget, ok bool) {
 			}
 		}
 	}
-	if cfg.ForksEnabled && s.forks != nil && s.forkMgr != nil {
-		for _, inst := range s.forks.Instances() {
+	if s.forkMgr != nil {
+		for _, inst := range s.forkInstances() {
 			if s.forkMgr.Status(inst.ID).State == process.StateRunning {
 				consider(defaultTarget{Name: inst.ID, ID: inst.ID, Fork: true, Reason: defaultReasonLoaded}, s.forkUse.lastUse(inst.ID))
 			}

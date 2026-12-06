@@ -235,6 +235,7 @@
                     llama.cpp forks (experimental)
                 </label>
             </form>
+            {{if .ForksEnabled}}{{template "fork_switches" .ForkSwitches}}{{end}}
             <div id="forks-status"></div>
         </article>
         {{if .RadianceSupported}}

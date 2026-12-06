@@ -399,6 +399,14 @@ func (s *Server) forksOn() bool {
 	return s.cfg != nil && s.cfg.ForksEnabled
 }
 
+// forkOn reports whether the fork with this ID is switched on in
+// Settings: forks are on and this fork is not switched off.
+func (s *Server) forkOn(id string) bool {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	return s.cfg != nil && s.cfg.ForkOn(id)
+}
+
 // apiKey returns the API key for /v1, "" when none is set.
 func (s *Server) apiKey() string {
 	s.cfgMu.Lock()
@@ -1335,13 +1343,13 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // projectShown reports whether the Builds page offers p: llama.cpp
-// always, generation backends while they are on, forks while forks are on.
+// always, generation backends while they are on, each fork while it is on.
 func projectShown(p builder.Project, cfg *config.Config) bool {
 	switch {
 	case p.ID == builder.ProjectLlamaCpp:
 		return true
 	case p.IsFork():
-		return cfg.ForksEnabled
+		return cfg.ForkOn(p.ID)
 	default:
 		return cfg.GenerationEnabled
 	}
@@ -1597,6 +1605,8 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 
 		GenerationEnabled bool
 		ForksEnabled      bool
+		// ForkSwitches are the per-fork switches, shown while forks are on.
+		ForkSwitches []forkSwitch
 		// RadianceSupported shows the Radiance card at all; RadianceNote
 		// is the host's limits for Radiance (radianceSupported).
 		RadianceEnabled   bool
@@ -1644,7 +1654,16 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	data.GenPortEnd = data.GenPortStart + data.GenPortCount - 1
 	data.RadianceEnabled = cfg.RadianceEnabled
 	data.RadianceSupported, data.RadianceNote = s.radianceSupported()
+	for _, f := range curatedForks() {
+		data.ForkSwitches = append(data.ForkSwitches, forkSwitch{Fork: f, On: !slices.Contains(cfg.ForksOff, f.ID)})
+	}
 	s.render(w, "settings.html", data)
+}
+
+// forkSwitch is one fork's switch on the Settings page.
+type forkSwitch struct {
+	forks.Fork
+	On bool
 }
 
 // dashboardCardsData feeds the dashboard_cards partial.

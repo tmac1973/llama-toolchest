@@ -442,6 +442,10 @@ func (s *Server) handleTriggerBuild(w http.ResponseWriter, r *http.Request) {
 			featureOff(w, "Forks")
 			return
 		}
+		if !s.forkOn(f.ID) {
+			http.Error(w, fmt.Sprintf("the %s fork is switched off in Settings", f.Name), http.StatusConflict)
+			return
+		}
 		// A fork builds only its latest commit: it moves too fast to pin.
 		if req.GitRef != "" && req.GitRef != "latest" {
 			http.Error(w, fmt.Sprintf("%s builds only its latest commit", f.Name), http.StatusBadRequest)

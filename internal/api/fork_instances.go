@@ -40,6 +40,9 @@ func maskEnvLines(lines []string) []string {
 func (s *Server) forkInstanceViews(store *forks.Store) []forkInstanceView {
 	var out []forkInstanceView
 	for _, inst := range store.Instances() {
+		if !s.forkOn(inst.ForkID) {
+			continue
+		}
 		st := s.forkMgr.Status(inst.ID)
 		inst.ExtraEnv = maskEnvLines(inst.ExtraEnv)
 		out = append(out, forkInstanceView{Instance: inst, State: string(st.State), Error: st.Error})
@@ -82,6 +85,9 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 	f, ok := findFork(r.FormValue("fork"))
 	if !ok {
 		return http.StatusBadRequest, errors.New("choose a fork")
+	}
+	if !s.forkOn(f.ID) {
+		return http.StatusBadRequest, fmt.Errorf("the %s fork is switched off in Settings", f.Name)
 	}
 	inst.ForkID = f.ID
 	// The model field is a set ID, or "model:<id>" for a router chat
@@ -369,9 +375,16 @@ func (s *Server) handleForkDeleteInstance(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// forkInstance reads the {id} instance, writing a 404 when it is unknown.
+// forkInstance reads the {id} instance, writing a 404 when it is unknown
+// or its fork is switched off.
 func (s *Server) forkInstance(w http.ResponseWriter, r *http.Request, store *forks.Store) (forks.Instance, bool) {
-	return urlInstance(w, r, store.Instance)
+	return urlInstance(w, r, func(id string) (forks.Instance, error) {
+		inst, err := store.Instance(id)
+		if err == nil && !s.forkOn(inst.ForkID) {
+			err = fmt.Errorf("fork instance %q: the %s fork is switched off in Settings", id, forkName(inst.ForkID))
+		}
+		return inst, err
+	})
 }
 
 // forkStartResult is a start's answer: the needs the host falls short of
@@ -533,10 +546,7 @@ func (s *Server) forkHostInfo(gpus []int, backend string) forks.HostInfo {
 // goes through here (the button and auto-start). It returns the needs the
 // host falls short of, which do not stop the start.
 func (s *Server) startForkInstance(id string) ([]string, error) {
-	if !s.forksEnabled() {
-		return nil, errors.New("llama.cpp forks are off")
-	}
-	inst, err := s.forks.Instance(id)
+	inst, err := s.onForkInstance(id)
 	if err != nil {
 		return nil, err
 	}
@@ -603,18 +613,42 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	return warnings, nil
 }
 
-// forksSwitched follows the llama.cpp forks switch: off stops every fork
-// instance, on starts the auto-start ones. In the background: a stop can
-// wait for a server to exit, and a start for a long model load.
-func (s *Server) forksSwitched(was, now bool) {
-	switch {
-	case was && !now && s.forkMgr != nil:
+// forkSwitches is which curated forks cfg switches on, by fork ID.
+func forkSwitches(cfg *config.Config) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range curatedForks() {
+		out[f.ID] = cfg.ForkOn(f.ID)
+	}
+	return out
+}
+
+// forksSwitched follows the llama.cpp forks switches, before (was) and
+// after (now) a save, as forkSwitches gives them: a fork switched off has
+// its instances stopped, and a fork switched on has its auto-start ones
+// started. In the background: a stop can wait for a server to exit, and a
+// start for a long model load.
+func (s *Server) forksSwitched(was, now map[string]bool) {
+	var off, on []string
+	for id, wasOn := range was {
+		switch {
+		case wasOn && !now[id]:
+			off = append(off, id)
+		case !wasOn && now[id]:
+			on = append(on, id)
+		}
+	}
+	if len(off) > 0 && s.forkMgr != nil && s.forks != nil {
 		go func() {
 			s.forkSwitchMu.Lock()
 			defer s.forkSwitchMu.Unlock()
-			s.forkMgr.StopAll()
+			for _, inst := range s.forks.Instances() {
+				if slices.Contains(off, inst.ForkID) {
+					_ = s.forkMgr.Stop(inst.ID)
+				}
+			}
 		}()
-	case !was && now:
+	}
+	if len(on) > 0 {
 		go func() {
 			s.forkSwitchMu.Lock()
 			defer s.forkSwitchMu.Unlock()
@@ -622,7 +656,7 @@ func (s *Server) forksSwitched(was, now bool) {
 				s.forkAutoStartFn()
 				return
 			}
-			s.autoStartForkInstances(false)
+			s.autoStartForkInstancesOf(false, on)
 		}()
 	}
 }
@@ -632,12 +666,18 @@ func (s *Server) forksSwitched(was, now bool) {
 // waits until the router is running or has failed, so the router's GPU
 // use is known to the busy-GPU check.
 func (s *Server) autoStartForkInstances(afterRouter bool) {
+	s.autoStartForkInstancesOf(afterRouter, nil)
+}
+
+// autoStartForkInstancesOf is autoStartForkInstances for the instances of
+// the given forks only; nil means every fork that is on.
+func (s *Server) autoStartForkInstancesOf(afterRouter bool, forkIDs []string) {
 	if !s.forksEnabled() {
 		return
 	}
 	var ids []string
-	for _, inst := range s.forks.Instances() {
-		if inst.AutoStart {
+	for _, inst := range s.forkInstances() {
+		if inst.AutoStart && (forkIDs == nil || slices.Contains(forkIDs, inst.ForkID)) {
 			ids = append(ids, inst.ID)
 		}
 	}

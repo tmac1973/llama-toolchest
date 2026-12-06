@@ -387,7 +387,7 @@ func (s *Server) handleTrafficRender(w http.ResponseWriter, r *http.Request) {
 		}
 		base = s.routerBaseURL()
 	case strings.HasPrefix(in.Target, config.DefaultModelForkPrefix):
-		inst, err := s.forks.Instance(strings.TrimPrefix(in.Target, config.DefaultModelForkPrefix))
+		inst, err := s.onForkInstance(strings.TrimPrefix(in.Target, config.DefaultModelForkPrefix))
 		if err != nil {
 			renderError(w, http.StatusNotFound, "That fork instance no longer exists.")
 			return
