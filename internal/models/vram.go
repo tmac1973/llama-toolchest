@@ -350,6 +350,12 @@ type vramCoefficients struct {
 // unfused fallbacks.
 const versionFusedIndexer = 12606
 
+// versionIndexedBias is b12801 (#33063), from which the CUDA and HIP
+// flash attention kernels take Inkling 2's relative-position bias as an
+// index into a compact table instead of a full score matrix
+// (relAttnScratchGiB).
+const versionIndexedBias = 12801
+
 // versionOneRecurrentCopy is b12973, the first build a layer split was
 // seen to keep one copy of the recurrent state on ROCm. When that began
 // is not known; earlier builds keep the copies measured before.
@@ -904,12 +910,13 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// card that runs attention layers. Like the indexer's scratch it is
 	// copied for every graph a pipelined layer split keeps in flight.
 	if m.RelAttnHeads > 0 && m.Kind() == KindChat {
-		rel := float64(cards) * relAttnBytesPerHead * float64(m.RelAttnHeads) * float64(ctx) * float64(ub) / (1024 * 1024 * 1024)
+		base, rel := relAttnScratchGiB(m, ctx, ub, vramBuildVersion)
+		base, rel = base*float64(cards), rel*float64(cards)
 		if pipelined {
 			rel *= pipelineCopies
 			copiedScratch += rel
 		}
-		b.IndexerScratch += rel
+		b.IndexerScratch += base + rel
 	}
 
 	b.SpecKV = SpecKVCacheGB(m, cfg, ctx)
@@ -966,6 +973,38 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 // the estimate. With four graphs in flight the two cards held 2.4-3.9
 // times one card's scratch, under the four copies counted.
 const relAttnBytesPerHead = 8.5
+
+// From b12801 (versionIndexedBias) CUDA and ROCm builds keep no score
+// matrix: on v1.1.1 Inkling 2 Mini's compute buffer grew 0.85 GiB from a
+// 256 to a 2048 micro-batch at 32K on an A4000, where the score matrix
+// would have added 11 GiB, and 1.5 GiB at 98K on an R9700, where it
+// would have added 37. What it still adds, beside the model's other
+// scratch, is about 5.4 bytes per micro-batch token and context position
+// and 0.27 GiB more on the R9700, whatever the head count; CUDA's other
+// terms already covered it. On compute2 the 98K profile with a 2048
+// micro-batch held 25.6 GiB on three A4000s, where the old term planned
+// 136.
+const (
+	relAttnIndexedBaseGiB  = 0.3
+	relAttnIndexedBytesPer = 5.5
+)
+
+// relAttnScratchGiB is the scratch relative-position attention takes on
+// one card that runs attention layers: a part that does not depend on
+// the micro-batch, and one that a pipelined split keeps once for every
+// graph in flight. Builds before versionIndexedBias, and backends whose
+// kernels have not been seen to take the indexed bias, keep a score
+// matrix per head.
+func relAttnScratchGiB(m *Model, ctx, ub, vramBuildVersion int) (base, copied float64) {
+	const gib = 1024 * 1024 * 1024
+	backend, _ := activeVRAMBackend.Load().(string)
+	indexed := (backend == "" || backend == "cuda" || backend == "rocm") &&
+		(vramBuildVersion == 0 || vramBuildVersion >= versionIndexedBias)
+	if indexed {
+		return relAttnIndexedBaseGiB, relAttnIndexedBytesPer * float64(ctx) * float64(ub) / gib
+	}
+	return 0, relAttnBytesPerHead * float64(m.RelAttnHeads) * float64(ctx) * float64(ub) / gib
+}
 
 // pipelineCopiesFit plans a layer split's pipeline copies the way
 // llama.cpp allocates them. Each context reserves its compute buffers
