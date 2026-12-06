@@ -109,6 +109,12 @@ host install:
   to run that for you when Node.js 20+ and npm are already there, and
   `./setup.sh deps --host` reports both. Without pnpm the Builds page leaves
   the web UI option off, and the API still works.
+- **ffmpeg, for videos with sound.** LTX and Wan2.2 S2V write a WebM with
+  sound through `ffmpeg` with the `libvpx-vp9` and `libopus` encoders. The
+  package recommends `ffmpeg` (`ffmpeg-free` on Fedora), `./setup.sh install
+  --host` offers to install it, and `./setup.sh deps --host` reports it.
+  Without it those jobs are refused before they start; see
+  [Videos with sound need ffmpeg](guides/generation.md#ffmpeg).
 
 ## Radiance instances
 

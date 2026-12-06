@@ -560,6 +560,21 @@ container_deps() {
     fi
     echo ""
 
+    # Optional: ffmpeg inside the container, for LTX and Wan2.2 S2V videos
+    # with sound (WebM). Images from image revision 2 on include it.
+    echo "  Videos with sound (optional — LTX and Wan2.2 S2V as WebM):"
+    if container_exists llama-toolchest && $CONTAINER_CMD container inspect -f '{{.State.Running}}' llama-toolchest 2>/dev/null | grep -qx "true"; then
+        if $CONTAINER_CMD exec llama-toolchest sh -c 'command -v ffmpeg' >/dev/null 2>&1; then
+            printf "    %-25s %s\n" "ffmpeg (in container)" "OK"
+        else
+            printf "    %-25s %s\n" "ffmpeg (in container)" "missing — videos with sound will be refused"
+            echo "            ./setup.sh rebuild   # the Dockerfile installs ffmpeg; rebuild to pick it up"
+        fi
+    else
+        printf "    %-25s %s\n" "ffmpeg (in container)" "container not running — cannot verify"
+    fi
+    echo ""
+
     if [[ $rc -eq 0 ]]; then
         ok "All container dependencies satisfied."
     else

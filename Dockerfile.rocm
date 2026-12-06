@@ -28,7 +28,7 @@ FROM registry.fedoraproject.org/fedora:43
 # the one on the running image, and offers a full rebuild when the image is
 # older. It sits right after FROM so that raising it also makes every later
 # step build again, even from cache.
-LABEL io.github.tmac1973.llama-toolchest.image-revision="1"
+LABEL io.github.tmac1973.llama-toolchest.image-revision="2"
 
 ARG INSTALL_PACKAGE=""
 ARG LLAMA_TOOLCHEST_VERSION="latest"
@@ -49,6 +49,10 @@ EOF
 
 # ROCm SDK + curl/openssl for runtime. Build toolchain comes via the
 # llama-toolchest package's Requires.
+# ffmpeg writes a WebM with sound (LTX, Wan2.2 S2V): sd-server's own WebM
+# writer is silent, so for a clip with audio it runs ffmpeg with libvpx-vp9
+# and libopus. Without it the job fails after the GPU work (issue #872).
+# Fedora's ffmpeg is ffmpeg-free; it has both encoders.
 RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --nodocs --setopt=install_weak_deps=False --setopt=keepcache=True \
   --exclude='*sdk*' --exclude='*samples*' --exclude='*-doc*' --exclude='*-docs*' \
@@ -57,7 +61,8 @@ RUN --mount=type=cache,target=/var/cache/dnf \
   rocblas rocblas-devel hipblas hipblas-devel rocwmma-devel rocm-cmake libomp-devel libomp \
   rccl rccl-devel \
   rocminfo \
-  curl ca-certificates openssl-devel
+  curl ca-certificates openssl-devel \
+  ffmpeg-free
 
 # ROCm environment
 ENV ROCM_PATH=/opt/rocm \

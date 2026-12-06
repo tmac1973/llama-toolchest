@@ -1,0 +1,92 @@
+package generation
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+)
+
+// WebMSoundEncoders are the ffmpeg encoders sd-server uses for a WebM with
+// a sound track: stable-diffusion.cpp's own WebM writer is silent VP8, so
+// for a clip with audio it runs ffmpeg with VP9 video and Opus sound
+// (examples/common/media_io.cpp, write_video).
+var WebMSoundEncoders = []string{"libvpx-vp9", "libopus"}
+
+// MakesSound says whether a video set's WebM output has a sound track: an
+// LTX set (it has an audio VAE) or a speech-to-video set (CapAudio; sd.cpp
+// builds from 6cd0ef1 put the speech in the WebM).
+func (m ModelSet) MakesSound() bool {
+	if m.Kind != KindVideo {
+		return false
+	}
+	if slices.ContainsFunc(m.Components, func(c Component) bool { return c.Slot == "audio_vae" }) {
+		return true
+	}
+	return slices.Contains(m.CurrentCapabilities(), CapAudio)
+}
+
+// lookFFmpeg finds the ffmpeg sd-server will run: SD_FFMPEG_PATH when it
+// is set, else ffmpeg on PATH. sd-server looks it up when it writes the
+// file, and inherits toolchest's environment, so the same lookup here
+// finds the same program. A variable for tests.
+var lookFFmpeg = func() (string, error) {
+	name := "ffmpeg"
+	if p := strings.TrimSpace(os.Getenv("SD_FFMPEG_PATH")); p != "" {
+		name = p
+	}
+	return exec.LookPath(name)
+}
+
+// listEncoders runs ffmpeg -encoders. A variable for tests.
+var listEncoders = func(ctx context.Context, path string) ([]byte, error) {
+	return exec.CommandContext(ctx, path, "-hide_banner", "-encoders").Output()
+}
+
+// CheckWebMSound checks that sd-server can write a WebM with sound: ffmpeg
+// is there and has WebMSoundEncoders. Without them sd-server fails only
+// after sampling and both decodes, and the GPU work is lost (issue #872).
+// The check runs each time, so installing ffmpeg needs no restart.
+func CheckWebMSound(ctx context.Context) error {
+	path, err := lookFFmpeg()
+	if err != nil {
+		return fmt.Errorf("a WebM video with sound needs ffmpeg, and it was not found (%v). Install ffmpeg (with the libvpx-vp9 and libopus encoders) where llama-toolchest runs, or set SD_FFMPEG_PATH. Animated WebP and AVI do not need it", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := listEncoders(ctx, path)
+	if err != nil {
+		return fmt.Errorf("a WebM video with sound needs ffmpeg, and %s -encoders failed: %v", path, err)
+	}
+	if missing := missingEncoders(out, WebMSoundEncoders); len(missing) > 0 {
+		return fmt.Errorf("a WebM video with sound needs ffmpeg with the %s encoders; %s does not have %s. Install an ffmpeg that has them, or set SD_FFMPEG_PATH to one",
+			strings.Join(WebMSoundEncoders, " and "), path, strings.Join(missing, " or "))
+	}
+	return nil
+}
+
+// missingEncoders returns the names in want that ffmpeg -encoders output
+// does not list. Each encoder line is the flags, the name, then the
+// description: " V....D libvpx-vp9  libvpx VP9 (codec vp9)".
+func missingEncoders(out []byte, want []string) []string {
+	have := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) >= 2 {
+			have[f[1]] = true
+		}
+	}
+	var missing []string
+	for _, w := range want {
+		if !have[w] {
+			missing = append(missing, w)
+		}
+	}
+	return missing
+}

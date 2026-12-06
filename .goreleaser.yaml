@@ -78,6 +78,9 @@ nfpms:
       - git
     overrides:
       rpm:
+        recommends:
+          - nodejs
+          - /usr/bin/ffmpeg
         dependencies:
           - cmake
           - ninja-build
@@ -103,8 +106,17 @@ nfpms:
     # than required: nothing else needs it, and the web UI also needs pnpm,
     # which no distro packages (npm install -g pnpm). The web UI needs
     # Node 20 or newer.
+    #
+    # ffmpeg (with libvpx-vp9 and libopus) writes a WebM with sound: LTX
+    # and Wan2.2 S2V videos. sd-server's own WebM writer is silent and runs
+    # ffmpeg for a clip with audio. Recommended rather than required:
+    # image, music and silent video sets work without it, and toolchest
+    # refuses a WebM-with-sound job up front when it is missing (#872).
+    # The rpm names the file, as Fedora's package is ffmpeg-free and RPM
+    # Fusion's is ffmpeg.
     recommends:
       - nodejs
+      - ffmpeg
     # No BLAS recommend: the CPU build profile doesn't pass -DGGML_BLAS=ON
     # and GPU builds (cuda/rocm/vulkan/metal) don't use BLAS at all, so
     # pulling in openblas-devel/libopenblas-dev would just waste ~270 MiB

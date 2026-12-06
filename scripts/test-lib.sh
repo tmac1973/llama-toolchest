@@ -1492,6 +1492,65 @@ test_pnpm() (
         grep -q "pnpm    OK (9.15.4)" <<<"$(host_report_pnpm_dep)"
 )
 
+# ffmpeg for WebM videos with sound: which state the host is in, and when
+# the install step offers the distro package. PATH holds only a fake bin
+# directory, so the real ffmpeg on this machine doesn't count.
+test_ffmpeg() (
+    local bin="${TMP_ROOT}/ffmpeg-bin" tools="${TMP_ROOT}/ffmpeg-tools" t
+    CALLS="${TMP_ROOT}/ffmpeg-calls"
+    mkdir -p "$bin" "$tools"
+    for t in cat grep chmod rm awk; do ln -sf "$(command -v "$t")" "${tools}/$t"; done
+    PATH="${bin}:${tools}"
+    # fake_ffmpeg <encoder>... — an ffmpeg whose -encoders lists them.
+    fake_ffmpeg() {
+        { echo '#!/bin/sh'
+          echo 'case "$*" in *-encoders*) echo "Encoders:"; echo " ------"'
+          for t in "$@"; do echo "  echo \" A....D $t   desc\""; done
+          echo ';; *) echo "ffmpeg version 6.1.1 Copyright";; esac'
+        } > "${bin}/ffmpeg"
+        chmod +x "${bin}/ffmpeg"
+    }
+    reset() { rm -f "${bin}"/*; : > "$CALLS"; ANSWER=yes; }
+    prompt_confirm() { echo "asked" >> "$CALLS"; [[ "$ANSWER" == yes ]]; }
+    run_sudo() { echo "sudo $*" >> "$CALLS"; }
+    DISTRO_FAMILY=debian
+
+    reset
+    check_eq "ffmpeg state: missing" "missing" "$(host_ffmpeg_state)"
+    host_offer_ffmpeg >/dev/null
+    check_eq "debian: asks, then installs ffmpeg" \
+        "asked"$'\n'"sudo apt-get install -y ffmpeg" "$(cat "$CALLS")"
+    check_true "deps report names the install command" \
+        grep -q "sudo apt-get install -y ffmpeg" <<<"$(host_report_ffmpeg_dep)"
+
+    reset; DISTRO_FAMILY=fedora
+    host_offer_ffmpeg >/dev/null
+    check_eq "fedora: installs ffmpeg-free" \
+        "asked"$'\n'"sudo dnf install -y ffmpeg-free" "$(cat "$CALLS")"
+    DISTRO_FAMILY=debian
+
+    reset; ANSWER=no
+    host_offer_ffmpeg >/dev/null
+    check_eq "answer no: nothing installed" "asked" "$(cat "$CALLS")"
+
+    reset; DISTRO_FAMILY=suse
+    host_offer_ffmpeg >/dev/null
+    check_eq "unknown package manager: no offer" "" "$(cat "$CALLS")"
+    DISTRO_FAMILY=debian
+
+    reset; fake_ffmpeg libvpx-vp9
+    check_eq "ffmpeg state: no libopus" "encoders" "$(host_ffmpeg_state)"
+    host_offer_ffmpeg >/dev/null 2>&1
+    check_eq "lacking encoders: no offer" "" "$(cat "$CALLS")"
+
+    reset; fake_ffmpeg libvpx libvpx-vp9 libopus
+    check_eq "ffmpeg state: ok" "ok" "$(host_ffmpeg_state)"
+    host_offer_ffmpeg >/dev/null
+    check_eq "ffmpeg there: no offer" "" "$(cat "$CALLS")"
+    check_true "deps report says ffmpeg OK" \
+        grep -q "ffmpeg  OK (6.1.1)" <<<"$(host_report_ffmpeg_dep)"
+)
+
 # The ROCm 10 image list: only the "-full" tags, in Docker Hub's push order,
 # and the release the current build is on marked in the prompt.
 test_rocm_base_tags() (
@@ -1593,6 +1652,7 @@ test_detect_install_mode
 test_secure_custom_ports
 test_migrate_legacy_config_name
 test_pnpm
+test_ffmpeg
 test_rocm_base_tags
 
 passes="$(grep -c '^PASS$' "$RESULTS")"
