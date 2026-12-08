@@ -1676,10 +1676,12 @@ type forkSwitch struct {
 type dashboardCardsData struct {
 	// Available is every chat model the running router serves; empty
 	// when the router is stopped or serves none. Embedding and Reranking
-	// are the same for those kinds, shown in their own sections.
+	// are the same for those kinds, shown in their own sections. Speech
+	// is the text-to-speech-only models, which Available leaves out.
 	Available []availableModelRow
 	Embedding []availableModelRow
 	Reranking []availableModelRow
+	Speech    []availableModelRow
 	// Groups are the other engines' models, one group per engine.
 	Groups []availableModelGroup
 	// Engines is the Engines card: one row per engine.
@@ -1719,7 +1721,7 @@ func (r availableModelRow) CopyButton() copyButtonData {
 
 // ServedCount is how many model names the card lists, all engines.
 func (d dashboardCardsData) ServedCount() int {
-	n := len(d.Available) + len(d.Embedding) + len(d.Reranking)
+	n := len(d.Available) + len(d.Embedding) + len(d.Reranking) + len(d.Speech)
 	for _, g := range d.Groups {
 		n += len(g.Rows)
 	}
@@ -1749,9 +1751,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		data.ChatURL = fmt.Sprintf("%s://%s:%d", u.Scheme, u.Hostname(), cfg.ChatPort())
 	}
 
-	data.Available = s.availableModelRows(models.KindChat)
-	data.Embedding = s.availableModelRows(models.KindEmbedding)
-	data.Reranking = s.availableModelRows(models.KindRerank)
+	data.Available = s.availableModelRows(s.servedModels(models.KindChat))
+	data.Embedding = s.availableModelRows(s.servedModels(models.KindEmbedding))
+	data.Reranking = s.availableModelRows(s.servedModels(models.KindRerank))
+	data.Speech = s.availableModelRows(s.servedSpeechModels())
 	data.Groups = s.otherModelGroups(r.Context())
 	data.Engines = s.engineTabs()
 
@@ -1759,11 +1762,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "dashboard_cards", data)
 }
 
-// availableModelRows is one Available Models row for each served model
-// of the kind.
-func (s *Server) availableModelRows(kind models.ModelKind) []availableModelRow {
+// availableModelRows is one Available Models row for each served model.
+func (s *Server) availableModelRows(served []servedModel) []availableModelRow {
 	var rows []availableModelRow
-	for _, sm := range s.servedModels(kind) {
+	for _, sm := range served {
 		// What this model actually took the last time it loaded,
 		// against what it is estimated to take. Per model, because
 		// the answer depends on the configuration each one runs.
@@ -1799,8 +1801,25 @@ func (s *Server) servedChatModels() []servedModel {
 }
 
 // servedModels is servedChatModels for any kind of model. Only chat
-// models leave out the text-to-speech-only ones.
+// models leave out the text-to-speech-only ones (servedSpeechModels).
 func (s *Server) servedModels(kind models.ModelKind) []servedModel {
+	all := s.routerServedModels(kind)
+	if kind != models.KindChat {
+		return all
+	}
+	return slices.DeleteFunc(all, func(sm servedModel) bool { return !sm.Model.CanChat(sm.Config) })
+}
+
+// servedSpeechModels lists the text-to-speech-only models the running
+// router serves: chat-kind models that make speech and no text. Clients
+// call them at /tts, not /v1/chat/completions.
+func (s *Server) servedSpeechModels() []servedModel {
+	return slices.DeleteFunc(s.routerServedModels(models.KindChat), func(sm servedModel) bool { return sm.Model.CanChat(sm.Config) })
+}
+
+// routerServedModels is every model of the kind the running router
+// serves, in registry order; nil when the router is stopped.
+func (s *Server) routerServedModels(kind models.ModelKind) []servedModel {
 	if s.process.GetStatus().State != process.StateRunning {
 		return nil
 	}
@@ -1827,9 +1846,6 @@ func (s *Server) servedModels(kind models.ModelKind) []servedModel {
 		cfg, err := s.registry.GetConfig(m.ID)
 		if err != nil {
 			cfg = nil
-		}
-		if kind == models.KindChat && !m.CanChat(cfg) {
-			continue // text-to-speech only
 		}
 		out = append(out, servedModel{Model: m, Config: cfg, State: state})
 	}

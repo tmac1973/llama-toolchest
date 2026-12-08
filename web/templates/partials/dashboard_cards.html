@@ -12,7 +12,7 @@
     </header>
     <div class="available-models-scroll">
         {{- if .ServedCount -}}
-        {{- if and .Groups (or .Available .Embedding .Reranking) -}}
+        {{- if and .Groups (or .Available .Embedding .Reranking .Speech) -}}
         <div class="available-models-engine">llama.cpp</div>
         {{- end -}}
         {{- range .Available}}{{template "available_model_row" .}}{{end -}}
@@ -22,6 +22,10 @@
         {{- end -}}
         {{- with .Reranking -}}
         <div class="available-models-kind" title="Models that score how well each document answers a query, at /v1/rerank.">Reranking</div>
+        {{- range .}}{{template "available_model_row" .}}{{end -}}
+        {{- end -}}
+        {{- with .Speech -}}
+        <div class="available-models-kind" title="Text-to-speech models, at /tts.">Speech</div>
         {{- range .}}{{template "available_model_row" .}}{{end -}}
         {{- end -}}
         {{- range .Groups -}}

@@ -203,7 +203,8 @@ func (s *Server) llamaTab() engineTab {
 	}
 	loaded := 0
 	for _, kind := range []models.ModelKind{models.KindChat, models.KindEmbedding, models.KindRerank} {
-		for _, sm := range s.servedModels(kind) {
+		// routerServedModels: text-to-speech-only models count too.
+		for _, sm := range s.routerServedModels(kind) {
 			t.Models++
 			if sm.State == "loaded" {
 				loaded++

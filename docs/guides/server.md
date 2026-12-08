@@ -23,9 +23,9 @@ On the llama.cpp tab. State, the build to run (*Auto* picks the newest), the evi
 ## Available Models { #available-models }
 
 !!! note "Since v2.51.0"
-    Embedding and reranking models show in their own sections.
+    Embedding and reranking models show in their own sections. Since v2.73.0, so do text-to-speech models.
 
-Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding and reranking models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
+Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding, reranking and speech (text-to-speech, called at `/tts`) models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
 
 - **Generation**: each enabled and measured instance, with its kind (image, video, music, upscale). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
 - **Radiance**: the models of each running instance, with the state Radiance reports. Radiance loads and parks its models itself.
