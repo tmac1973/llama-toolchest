@@ -242,12 +242,12 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
-// Every starter is a valid one-model instance on as many GPUs as its tp, notes its
+// Every curated model is a valid one-model instance on as many GPUs as its tp, notes its
 // source, and keeps its file in the <Owner>--<repo> download folder.
-func TestStarters(t *testing.T) {
-	list := Starters()
-	if len(list) != 5 {
-		t.Fatalf("%d starters, want 5", len(list))
+func TestCuratedModels(t *testing.T) {
+	list := CuratedModels()
+	if len(list) != 7 {
+		t.Fatalf("%d curated models, want 7", len(list))
 	}
 	for _, st := range list {
 		gpus := make([]int, max(st.Entry.TP, 1))
@@ -258,8 +258,8 @@ func TestStarters(t *testing.T) {
 		if err := validateInstance(inst); err != nil {
 			t.Errorf("%s: %v", st.ID, err)
 		}
-		if st.Source == "" || st.Entry.Starter != st.ID || st.SizeGiB <= 0 {
-			t.Errorf("%s: source %q, starter %q, size %v", st.ID, st.Source, st.Entry.Starter, st.SizeGiB)
+		if st.Source == "" || st.Entry.Curated != st.ID || st.SizeGiB <= 0 {
+			t.Errorf("%s: source %q, curated model %q, size %v", st.ID, st.Source, st.Entry.Curated, st.SizeGiB)
 		}
 		folder := strings.Replace(st.Repo, "/", "--", 1) + "/"
 		if !strings.HasPrefix(st.Entry.File, folder) || !strings.HasSuffix(st.Entry.File, st.Files[0]) {
@@ -269,11 +269,11 @@ func TestStarters(t *testing.T) {
 			t.Errorf("%s: %v", st.ID, err)
 		}
 	}
-	if _, ok := FindStarter("minicpm5-2b"); !ok {
-		t.Error("FindStarter(minicpm5-2b) not found")
+	if _, ok := FindCurated("minicpm5-2b"); !ok {
+		t.Error("FindCurated(minicpm5-2b) not found")
 	}
 	list[0].Files[0] = "changed"
-	if s, _ := FindStarter(list[0].ID); s.Files[0] == "changed" {
-		t.Error("changing a returned starter changed the list")
+	if s, _ := FindCurated(list[0].ID); s.Files[0] == "changed" {
+		t.Error("changing a returned curated model changed the list")
 	}
 }

@@ -159,14 +159,14 @@
     </div>
     <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.75rem;">
         <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-entry-new')">Add model</button>
-        <select id="radiance-starter" style="margin:0;width:auto;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good entries with the settings upstream uses.">
-            {{- range .Starters}}<option value="{{.ID}}">{{.Title}}{{if not .Downloaded}} (not downloaded){{end}}</option>{{end}}
+        <select id="radiance-curated" style="margin:0;width:auto;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good entries with the settings upstream uses.">
+            {{- range .Curated}}<option value="{{.ID}}">{{.Title}}{{if not .Downloaded}} (not downloaded){{end}}</option>{{end}}
         </select>
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-starter-' + document.getElementById('radiance-starter').value)">Add from starter</button>
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-curated-' + document.getElementById('radiance-curated').value)">Add curated model</button>
     </div>
     <template id="radiance-entry-new">{{template "radiance_entry_row" .BlankRow}}</template>
-    {{- range .Starters}}
-    <template id="radiance-starter-{{.ID}}">{{template "radiance_entry_row" ($.StarterRow .)}}</template>
+    {{- range .Curated}}
+    <template id="radiance-curated-{{.ID}}">{{template "radiance_entry_row" ($.CuratedRow .)}}</template>
     {{- end}}
 
     <details>
@@ -181,7 +181,7 @@
 {{define "radiance_entry_row"}}
 {{- $v := .View}}{{$e := .Entry}}
 <article class="radiance-entry" style="padding:0.5rem 0.75rem;margin:0 0 0.5rem;">
-    <input type="hidden" name="model_starter" value="{{$e.Starter}}">
+    <input type="hidden" name="model_curated" value="{{$e.Curated}}">
     <div class="grid">
         <label title="The model name clients send. It must not be used by any other model, instance or endpoint.">Name
             <input type="text" name="model_name" value="{{$e.Name}}" placeholder="e.g. inkling-2-mini">
@@ -192,8 +192,8 @@
                 <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
             </select>
             <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad"{{if $e.FileKnown}} hidden{{end}}>
-            {{- if and $e.Starter (not $e.FileKnown)}}
-            <span class="radiance-dl" hx-get="/api/radiance/models/status?starter={{$e.Starter}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"><small style="color:var(--pico-del-color);">not downloaded</small></span>
+            {{- if and $e.Curated (not $e.FileKnown)}}
+            <span class="radiance-dl" hx-get="/api/radiance/models/status?curated={{$e.Curated}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"><small style="color:var(--pico-del-color);">not downloaded</small></span>
             {{- end}}
         </label>
     </div>

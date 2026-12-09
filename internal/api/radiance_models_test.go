@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	radStarterRepo = "StillDeadcode/minicpm5-2b-iq8r"
-	radStarterFile = "StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad"
+	radCuratedRepo = "StillDeadcode/minicpm5-2b-iq8r"
+	radCuratedFile = "StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad"
 	radCkptRepo    = "nvidia/rerank-ckpt"
 )
 
@@ -42,13 +42,13 @@ func (f *radDownloadFake) count(file string) int {
 }
 
 // radianceModelServer is radianceServer with a fake Hugging Face: the
-// minicpm5-2b starter's repo, and a checkpoint repo with text files,
+// minicpm5-2b curated model's repo, and a checkpoint repo with text files,
 // recipes and two safetensors shards.
 func radianceModelServer(t *testing.T) (*Server, *radDownloadFake) {
 	t.Helper()
 	s, _, _ := radianceServer(t)
 	files := map[string][]modelsource.RepoFile{
-		radStarterRepo: {{Path: "minicpm5-2b-iq8r.rad", Size: 100}, {Path: "README.md", Size: 5}},
+		radCuratedRepo: {{Path: "minicpm5-2b-iq8r.rad", Size: 100}, {Path: "README.md", Size: 5}},
 		radCkptRepo: {
 			{Path: ".gitattributes", Size: 3}, {Path: "README.md", Size: 5}, {Path: "LICENSE.txt", Size: 4},
 			{Path: "recipes/serve.yaml", Size: 6}, {Path: "tools/convert.py", Size: 7}, {Path: "x.recipe", Size: 2},
@@ -122,24 +122,24 @@ func radianceDownloadState(t *testing.T, s *Server, query string) radianceDownlo
 	return v
 }
 
-// A starter's .rad file lands in <models>/rad/<Owner>--<repo>/, and the
+// A curated model's .rad file lands in <models>/rad/<Owner>--<repo>/, and the
 // LLM scan does not take it as a model.
-func TestRadianceStarterDownloadLandsInRadFolder(t *testing.T) {
+func TestRadianceCuratedDownloadLandsInRadFolder(t *testing.T) {
 	s, fake := radianceModelServer(t)
-	rec := radianceAPI(s, "POST", "/api/radiance/models/download", `{"starter":"minicpm5-2b"}`)
+	rec := radianceAPI(s, "POST", "/api/radiance/models/download", `{"curated":"minicpm5-2b"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
 	testutil.EventuallyMsg(t, func() bool {
-		return radianceDownloadState(t, s, "starter=minicpm5-2b").State == "done"
-	}, func() string { return fmt.Sprintf("%+v", radianceDownloadState(t, s, "starter=minicpm5-2b")) })
+		return radianceDownloadState(t, s, "curated=minicpm5-2b").State == "done"
+	}, func() string { return fmt.Sprintf("%+v", radianceDownloadState(t, s, "curated=minicpm5-2b")) })
 
 	cfg := s.cfgCopy()
-	p := filepath.Join(cfg.ModelsPath(), "rad", filepath.FromSlash(radStarterFile))
+	p := filepath.Join(cfg.ModelsPath(), "rad", filepath.FromSlash(radCuratedFile))
 	if info, err := os.Stat(p); err != nil || info.Size() != 100 {
-		t.Fatalf("starter file: %v %v", info, err)
+		t.Fatalf("curated file: %v %v", info, err)
 	}
-	if fake.count(radStarterRepo+"/README.md") != 0 {
+	if fake.count(radCuratedRepo+"/README.md") != 0 {
 		t.Error("a one-file download fetched the README")
 	}
 	if n := s.registry.ScanModels(); n != 0 {
@@ -148,11 +148,12 @@ func TestRadianceStarterDownloadLandsInRadFolder(t *testing.T) {
 	if len(s.registry.List()) != 0 {
 		t.Errorf("registry lists %d models", len(s.registry.List()))
 	}
-	// Asking again finds it in place and fetches nothing.
+	// Asking again, by the old "starter" key, finds it in place and
+	// fetches nothing.
 	if rec := radianceAPI(s, "POST", "/api/radiance/models/download", `{"starter":"minicpm5-2b"}`); rec.Code != http.StatusOK {
 		t.Fatalf("again: %d %s", rec.Code, rec.Body)
 	}
-	if n := fake.count(radStarterRepo + "/minicpm5-2b-iq8r.rad"); n != 1 {
+	if n := fake.count(radCuratedRepo + "/minicpm5-2b-iq8r.rad"); n != 1 {
 		t.Errorf("the file was fetched %d times", n)
 	}
 }
@@ -210,8 +211,8 @@ func TestRadianceDownloadPageRender(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
-	if body := get("https://huggingface.co/" + radStarterRepo); !strings.Contains(body, "minicpm5-2b-iq8r.rad") || strings.Contains(body, "whole repo") {
-		t.Errorf("starter repo: %s", body)
+	if body := get("https://huggingface.co/" + radCuratedRepo); !strings.Contains(body, "minicpm5-2b-iq8r.rad") || strings.Contains(body, "whole repo") {
+		t.Errorf("curated repo: %s", body)
 	}
 	if body := get(radCkptRepo); !strings.Contains(body, "The whole repo") || !strings.Contains(body, `&#34;whole&#34;:&#34;1&#34;`) {
 		t.Errorf("checkpoint repo: %s", body)
@@ -264,35 +265,35 @@ func TestRadianceModelsListAndDelete(t *testing.T) {
 	}
 }
 
-// A starter row whose file is missing asks for its download state, which
+// A curated model row whose file is missing asks for its download state, which
 // offers Download; saving an instance that uses the file is refused
 // while it downloads, and the done state tells the dialog to pick it.
-func TestRadianceStarterRowDownload(t *testing.T) {
+func TestRadianceCuratedRowDownload(t *testing.T) {
 	s, fake := radianceModelServer(t)
 	rec := httptest.NewRecorder()
 	s.handleRadianceForm(rec, htmxReq("GET", "/api/radiance/instances/form", nil))
-	if !strings.Contains(rec.Body.String(), "/api/radiance/models/status?starter=minicpm5-2b") {
-		t.Errorf("starter row does not ask for its download state: %s", rec.Body)
+	if !strings.Contains(rec.Body.String(), "/api/radiance/models/status?curated=minicpm5-2b") {
+		t.Errorf("curated row does not ask for its download state: %s", rec.Body)
 	}
 	status := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		s.handleRadianceModelStatus(rec, htmxReq("GET", "/api/radiance/models/status?starter=minicpm5-2b", nil))
+		s.handleRadianceModelStatus(rec, htmxReq("GET", "/api/radiance/models/status?curated=minicpm5-2b", nil))
 		return rec
 	}
-	if body := status().Body.String(); !strings.Contains(body, `&#34;starter&#34;:&#34;minicpm5-2b&#34;`) || !strings.Contains(body, "Download (") {
-		t.Errorf("missing starter: %s", body)
+	if body := status().Body.String(); !strings.Contains(body, `&#34;curated&#34;:&#34;minicpm5-2b&#34;`) || !strings.Contains(body, "Download (") {
+		t.Errorf("missing curated model: %s", body)
 	}
 
 	fake.mu.Lock()
-	fake.hold[radStarterRepo+"/minicpm5-2b-iq8r.rad"] = true
+	fake.hold[radCuratedRepo+"/minicpm5-2b-iq8r.rad"] = true
 	fake.mu.Unlock()
 	rec = httptest.NewRecorder()
-	s.handleRadianceModelDownload(rec, htmxReq("POST", "/api/radiance/models/download", url.Values{"starter": {"minicpm5-2b"}}))
+	s.handleRadianceModelDownload(rec, htmxReq("POST", "/api/radiance/models/download", url.Values{"curated": {"minicpm5-2b"}}))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<progress") {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
 
-	inst := `{"id":"main","gpus":[1],"image":"radiance:1","models":[{"name":"minicpm","file":"` + radStarterFile + `","tp":1}]}`
+	inst := `{"id":"main","gpus":[1],"image":"radiance:1","models":[{"name":"minicpm","file":"` + radCuratedFile + `","tp":1}]}`
 	rec = radianceAPI(s, "POST", "/api/radiance/instances", inst)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is still downloading") {
 		t.Errorf("save while downloading: %d %s", rec.Code, rec.Body)
@@ -302,7 +303,7 @@ func TestRadianceStarterRowDownload(t *testing.T) {
 	testutil.EventuallyMsg(t, func() bool { return strings.Contains(status().Body.String(), "Downloaded") },
 		func() string { return status().Body.String() })
 	ev := status().Header().Get("HX-Trigger")
-	if !strings.Contains(ev, "radianceFileReady") || !strings.Contains(ev, radStarterFile) {
+	if !strings.Contains(ev, "radianceFileReady") || !strings.Contains(ev, radCuratedFile) {
 		t.Errorf("HX-Trigger = %q", ev)
 	}
 	if rec := radianceAPI(s, "POST", "/api/radiance/instances", inst); rec.Code != http.StatusCreated {

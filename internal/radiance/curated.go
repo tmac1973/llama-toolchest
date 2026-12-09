@@ -2,10 +2,10 @@ package radiance
 
 import "slices"
 
-// Starter is a known-good model entry: the Hugging Face repo and file to
+// Curated is a known-good model entry: the Hugging Face repo and file to
 // download, and the keys to serve it with, copied from upstream's own
 // configs. Kept by hand; nothing is scraped from upstream's README.
-type Starter struct {
+type Curated struct {
 	ID    string
 	Title string
 	// Repo is the Hugging Face repo, "StillDeadcode/inkling-2-mini-iq4r-v4".
@@ -17,7 +17,7 @@ type Starter struct {
 	// SizeGiB is the download size, shown before a download.
 	SizeGiB float64
 	// MinVRAMGiB is about what one GPU needs to serve it as given; a
-	// starter with Entry.TP above 1 needs it on each of that many GPUs.
+	// curated model with Entry.TP above 1 needs it on each of that many GPUs.
 	MinVRAMGiB int
 	// MinImage is the oldest Radiance release that loads the model,
 	// "2.5.0"; empty when every supported release does.
@@ -29,18 +29,23 @@ type Starter struct {
 	Source string
 }
 
-// upstreamSource is the radiance commit the starter keys were copied
+// upstreamSource is the radiance commit the curated model keys were copied
 // from: deploy/compose/tp1.radiance.yaml and the model cards.
 const upstreamSource = "radiance fe12b49 (2026-11-29): deploy/compose/tp1.radiance.yaml and the model card"
 
-// qwen4Source is where the Qwen4-35B-A3B starter's keys come from: the
+// qwen4Source is where the Qwen4-35B-A3B curated model's keys come from: the
 // release that added the model, and the serve block of its model card.
 const qwen4Source = "radiance e96d7d3 (2.5.0, 2026-12-04) and the model card's serve block"
 
-// starters are the built-in entries. File names and sizes were checked
+// flashNextSource is where the Qwen3.8-Flash-Next entries' keys come
+// from. The entries have not changed upstream since before 2.4.1, so no
+// MinImage.
+const flashNextSource = "radiance d6be929 (2.7.0, 2026-12-08)"
+
+// curatedModels are the built-in entries. File names and sizes were checked
 // against the Hugging Face file lists on 2026-11-29 (Qwen4-35B-A3B on
-// 2026-12-04).
-var starters = []Starter{
+// 2026-12-04, Qwen3.8-Flash-Next on 2026-12-08).
+var curatedModels = []Curated{
 	{
 		ID: "inkling-2-mini", Title: "Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision)",
 		Repo: "StillDeadcode/inkling-2-mini-iq4r-v4", Files: []string{"inkling-2-mini-iq4r-v4.rad"},
@@ -75,6 +80,30 @@ var starters = []Starter{
 		Source: qwen4Source,
 	},
 	{
+		ID: "qwen3.8-flash-next", Title: "Qwen3.8-Flash-Next (IQR-V4, MTP drafter, vision, one GPU, 42 GiB host pool)",
+		Repo: "StillDeadcode/qwen3.8-next-flash-iqr-v4", Files: []string{"qwen3.8-next-flash-iqr-v4.rad"},
+		SizeGiB: 113.3, MinVRAMGiB: 32,
+		Entry: ModelEntry{
+			Name: "qwen3.8-flash-next", File: "StillDeadcode--qwen3.8-next-flash-iqr-v4/qwen3.8-next-flash-iqr-v4.rad",
+			TP: 1, MaxModelLen: 200000,
+			ExtraYAML: "max-num-seqs: 4\nplacement: expert_tiered\nhost-pool-mib: 43000\nkv-cache-dtype: i8\nprefix-cache-mib: 1024\n" +
+				"num-speculative-tokens: 3\nmax-num-batched-tokens: 4096\ncheckpoint-interval: 4096\n",
+		},
+		Source: flashNextSource + ": deploy/compose/tp1.radiance.yaml",
+	},
+	{
+		ID: "qwen3.8-flash-next-tp2", Title: "Qwen3.8-Flash-Next (IQR-V4, MTP drafter, vision, two GPUs, 16 GiB host pool)",
+		Repo: "StillDeadcode/qwen3.8-next-flash-iqr-v4", Files: []string{"qwen3.8-next-flash-iqr-v4.rad"},
+		SizeGiB: 113.3, MinVRAMGiB: 32,
+		Entry: ModelEntry{
+			Name: "qwen3.8-flash-next", File: "StillDeadcode--qwen3.8-next-flash-iqr-v4/qwen3.8-next-flash-iqr-v4.rad",
+			TP: 2, MaxModelLen: 200000,
+			ExtraYAML: "tp-wire: wht6\nmax-num-seqs: 8\nplacement: expert_tiered\nhost-pool-mib: 16384\nkv-cache-dtype: i8\n" +
+				"prefix-cache-mib: 4096\nnum-speculative-tokens: 3\nmax-num-batched-tokens: 2048\n",
+		},
+		Source: flashNextSource + ": deploy/compose/tp2.radiance.yaml",
+	},
+	{
 		ID: "minicpm5-2b", Title: "MiniCPM5-2B (IQ8R, DSpark drafter)",
 		Repo: "StillDeadcode/minicpm5-2b-iq8r", Files: []string{"minicpm5-2b-iq8r.rad"},
 		SizeGiB: 3.0, MinVRAMGiB: 8,
@@ -97,22 +126,22 @@ var starters = []Starter{
 	},
 }
 
-// Starters returns a copy of the built-in starter entries.
-func Starters() []Starter {
-	out := slices.Clone(starters)
+// CuratedModels returns a copy of the built-in curated model entries.
+func CuratedModels() []Curated {
+	out := slices.Clone(curatedModels)
 	for i := range out {
 		out[i].Files = slices.Clone(out[i].Files)
-		out[i].Entry.Starter = out[i].ID
+		out[i].Entry.Curated = out[i].ID
 	}
 	return out
 }
 
-// FindStarter returns the starter with the given ID.
-func FindStarter(id string) (Starter, bool) {
-	for _, s := range Starters() {
+// FindCurated returns the curated model with the given ID.
+func FindCurated(id string) (Curated, bool) {
+	for _, s := range CuratedModels() {
 		if s.ID == id {
 			return s, true
 		}
 	}
-	return Starter{}, false
+	return Curated{}, false
 }

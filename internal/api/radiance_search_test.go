@@ -36,13 +36,13 @@ var radianceSearchList = []huggingface.TaggedModel{
 		Tags: []string{"radiance", "TP4", "mtp"}, Files: []string{"conf/serve-tp2.yaml", "model-mtp.rad", "x-tp1-mtp.recipe"}},
 }
 
-// A repo states its tp in a tag or a file name; a starter adds its own.
+// A repo states its tp in a tag or a file name; a curated model adds its own.
 // "mtp" is not a tp.
 func TestRadianceRepoTPs(t *testing.T) {
 	cases := []struct {
-		m       huggingface.TaggedModel
-		starter []int
-		want    []int
+		m          huggingface.TaggedModel
+		curatedTPs []int
+		want       []int
 	}{
 		{huggingface.TaggedModel{Tags: []string{"mtp", "radiance"}, Files: []string{"a-mtp.rad", "stock-mtp-A.jsonl"}}, nil, nil},
 		{huggingface.TaggedModel{Tags: []string{"tp4"}}, nil, []int{4}},
@@ -50,14 +50,14 @@ func TestRadianceRepoTPs(t *testing.T) {
 		{huggingface.TaggedModel{Files: []string{"stp3.yaml", "tp0.yaml"}}, []int{2}, []int{2}},
 	}
 	for i, c := range cases {
-		if got := radianceRepoTPs(c.m, c.starter); !slices.Equal(got, c.want) {
+		if got := radianceRepoTPs(c.m, c.curatedTPs); !slices.Equal(got, c.want) {
 			t.Errorf("case %d: %v, want %v", i, got, c.want)
 		}
 	}
 }
 
-// tp= keeps only the repos that state that tp; a starter repo states
-// its starter's tp.
+// tp= keeps only the repos that state that tp; a curated model repo states
+// its curated model's tp.
 func TestRadianceModelSearchTP(t *testing.T) {
 	s, _ := radianceSearchServer(t, radianceSearchList, nil)
 	get := func(tp string) []radianceSearchRow {
@@ -65,7 +65,7 @@ func TestRadianceModelSearchTP(t *testing.T) {
 		json.Unmarshal(radianceAPI(s, "GET", "/api/radiance/models/search?tp="+tp, "").Body.Bytes(), &rows)
 		return rows
 	}
-	if rows := get("2"); len(rows) != 2 || rows[0].Starter == "" || !slices.Equal(rows[0].TP, []int{2}) || !slices.Equal(rows[1].TP, []int{1, 2, 4}) {
+	if rows := get("2"); len(rows) != 2 || rows[0].Curated == "" || !slices.Equal(rows[0].TP, []int{2}) || !slices.Equal(rows[1].TP, []int{1, 2, 4}) {
 		t.Errorf("tp 2: %+v", rows)
 	}
 	if rows := get("1"); len(rows) != 1 || rows[0].Repo != "someone/pictures" {
@@ -89,7 +89,7 @@ func TestRadianceModelSearchTP(t *testing.T) {
 	}
 }
 
-// Results mark starter repos and repos older than Radiance 2.0, narrow
+// Results mark curated model repos and repos older than Radiance 2.0, narrow
 // to a kind, and come from the cache on a second ask.
 func TestRadianceModelSearch(t *testing.T) {
 	s, calls := radianceSearchServer(t, radianceSearchList, nil)
@@ -101,10 +101,10 @@ func TestRadianceModelSearch(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 3 || rows[0].Starter != "qwen4-35b-a3b" || rows[0].Kind != "Chat, vision" || rows[0].OldFormat {
+	if len(rows) != 3 || rows[0].Curated != "qwen4-35b-a3b" || rows[0].Kind != "Chat, vision" || rows[0].OldFormat {
 		t.Errorf("first row: %+v", rows)
 	}
-	if !rows[1].OldFormat || rows[1].Starter != "" || !rows[2].Gated || rows[2].OldFormat {
+	if !rows[1].OldFormat || rows[1].Curated != "" || !rows[2].Gated || rows[2].OldFormat {
 		t.Errorf("rows: %+v", rows)
 	}
 
@@ -119,7 +119,7 @@ func TestRadianceModelSearch(t *testing.T) {
 	}
 
 	body := radianceHTMX(s, "GET", "/api/radiance/models/search?q=x&sort=downloads", nil).Body.String()
-	for _, want := range []string{"someone/old-model", "before Radiance 2.0", "Gated", "· starter", "/api/radiance/models/repo?repo=someone/pictures"} {
+	for _, want := range []string{"someone/old-model", "before Radiance 2.0", "Gated", "· curated model", "/api/radiance/models/repo?repo=someone/pictures"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("card lacks %q:\n%s", want, body)
 		}

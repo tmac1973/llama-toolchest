@@ -47,10 +47,10 @@ func TestRadianceEntryRepo(t *testing.T) {
 			t.Errorf("radianceEntryRepo(%q) = %q, want %q", c.e.File, got, c.want)
 		}
 	}
-	if st := radiance.Starters(); len(st) > 0 {
-		e := radiance.ModelEntry{File: "x--y/z.rad", Starter: st[0].ID}
+	if st := radiance.CuratedModels(); len(st) > 0 {
+		e := radiance.ModelEntry{File: "x--y/z.rad", Curated: st[0].ID}
 		if got := radianceEntryRepo(e); got != st[0].Repo {
-			t.Errorf("starter entry repo = %q, want %q", got, st[0].Repo)
+			t.Errorf("curated entry repo = %q, want %q", got, st[0].Repo)
 		}
 	}
 }
