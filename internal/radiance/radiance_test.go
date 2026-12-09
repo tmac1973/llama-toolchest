@@ -246,8 +246,8 @@ func TestSaveConfig(t *testing.T) {
 // source, and keeps its file in the <Owner>--<repo> download folder.
 func TestCuratedModels(t *testing.T) {
 	list := CuratedModels()
-	if len(list) != 7 {
-		t.Fatalf("%d curated models, want 7", len(list))
+	if len(list) != 8 {
+		t.Fatalf("%d curated models, want 8", len(list))
 	}
 	for _, st := range list {
 		gpus := make([]int, max(st.Entry.TP, 1))
@@ -275,5 +275,36 @@ func TestCuratedModels(t *testing.T) {
 	list[0].Files[0] = "changed"
 	if s, _ := FindCurated(list[0].ID); s.Files[0] == "changed" {
 		t.Error("changing a returned curated model changed the list")
+	}
+}
+
+// A curated model's instance settings and kernel order go into the
+// config, under the instance's own YAML, whether the row was added as
+// the curated model or only serves its file; other instances get none.
+func TestWriteConfigCuratedNeeds(t *testing.T) {
+	glm, ok := FindCurated("glm-5.3-flash")
+	if !ok {
+		t.Fatal("no glm-5.3-flash")
+	}
+	inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", Models: []ModelEntry{glm.Entry}}
+	got, err := WriteConfig(inst, "0.0.0.0", 8000, "/m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"load-timeout: 1800s", "kernels: glm,libr4d,libavx,libref", "checkpoint-slots: 400"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("config lacks %q:\n%s", want, got)
+		}
+	}
+	hand := glm.Entry
+	hand.Curated, hand.Name = "", "mine"
+	inst.Models = []ModelEntry{hand}
+	inst.ExtraYAML = "scheduler:\n  load-timeout: 3600s\n"
+	got, _ = WriteConfig(inst, "0.0.0.0", 8000, "/m")
+	if s := string(got); !strings.Contains(s, "load-timeout: 3600s") || !strings.Contains(s, "kernels: glm,") {
+		t.Errorf("a hand-made row with the file, under the instance's YAML:\n%s", s)
+	}
+	if got, _ := WriteConfig(inkling(), "0.0.0.0", 8000, "/m"); strings.Contains(string(got), "kernels") {
+		t.Errorf("an instance without such a model got kernels:\n%s", got)
 	}
 }
