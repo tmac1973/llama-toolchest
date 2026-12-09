@@ -1,7 +1,7 @@
 // Package radiance keeps Radiance instances (#746): Radiance inference
 // servers that toolchest runs in their own containers on whole AMD GPUs.
 // This file and store.go hold the data; config.go turns an instance into
-// Radiance's configuration file; starters.go lists known-good model
+// Radiance's configuration file; curated.go lists known-good model
 // entries.
 package radiance
 
@@ -59,8 +59,9 @@ type ModelEntry struct {
 	MaxModelLen int `json:"max_model_len,omitempty"`
 	// ExtraYAML is YAML merged into the model's entry.
 	ExtraYAML string `json:"extra_yaml,omitempty"`
-	// Starter is the starter entry it came from, "" when hand-made.
-	Starter string `json:"starter,omitempty"`
+	// Curated is the curated model entry it came from, "" when hand-made.
+	// The JSON key is still "starter", the old name, so saved instances load.
+	Curated string `json:"starter,omitempty"`
 }
 
 // ContainerName is the name of an instance's container.

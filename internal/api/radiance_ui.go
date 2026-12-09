@@ -258,10 +258,10 @@ type radianceFormView struct {
 	ImageTag   string
 	OtherImage string
 	// MaxTP is the number of GPUs on this host.
-	MaxTP    int
-	Files    []radiance.ModelFile
-	Entries  []radianceEntryView
-	Starters []radianceStarterView
+	MaxTP   int
+	Files   []radiance.ModelFile
+	Entries []radianceEntryView
+	Curated []radianceCuratedView
 	// Error is a refusal or a failed check, shown at the top.
 	Error string
 	// HostInstall shows the Port field: on a host install each instance
@@ -300,9 +300,9 @@ func (e radianceEntryView) ContextK() string { return contextK(int64(e.MaxModelL
 // FitsK is Fits in whole K tokens, rounded down: what Use puts in.
 func (e radianceEntryView) FitsK() int64 { return e.Fits / 1024 }
 
-// radianceStarterView is a starter with whether its file is there.
-type radianceStarterView struct {
-	radiance.Starter
+// radianceCuratedView is a curated model with whether its file is there.
+type radianceCuratedView struct {
+	radiance.Curated
 	Downloaded bool
 }
 
@@ -359,8 +359,8 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 		fit := s.radianceFits.get(inst, m)
 		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
 	}
-	for _, st := range radiance.Starters() {
-		v.Starters = append(v.Starters, radianceStarterView{Starter: st, Downloaded: v.hasFile(st.Entry.File)})
+	for _, st := range radiance.CuratedModels() {
+		v.Curated = append(v.Curated, radianceCuratedView{Curated: st, Downloaded: v.hasFile(st.Entry.File)})
 	}
 	return v
 }
@@ -386,8 +386,8 @@ func (v radianceFormView) BlankRow() radianceEntryRow {
 	return v.Row(e)
 }
 
-// StarterRow is the row Add from starter adds.
-func (v radianceFormView) StarterRow(st radianceStarterView) radianceEntryRow {
+// CuratedRow is the row Add curated model adds.
+func (v radianceFormView) CuratedRow(st radianceCuratedView) radianceEntryRow {
 	return v.Row(radianceEntryView{ModelEntry: st.Entry, FileKnown: st.Downloaded})
 }
 
@@ -450,7 +450,7 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 			Name:      field("model_name", i),
 			File:      field("model_file", i),
 			ExtraYAML: field("model_yaml", i),
-			Starter:   field("model_starter", i),
+			Curated:   field("model_curated", i),
 		}
 		if m.File == "other" || m.File == "" {
 			m.File = field("model_file_other", i)
@@ -792,7 +792,7 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 	return append(out, s.radianceContextWarnings(inst)...)
 }
 
-// radianceImageTooOld notes each model whose starter needs a newer
+// radianceImageTooOld notes each model whose curated model needs a newer
 // Radiance release than the instance's image. Only a Hub image with a
 // version tag is checked: "latest" and local builds are not.
 func radianceImageTooOld(inst radiance.Instance) []string {
@@ -802,7 +802,7 @@ func radianceImageTooOld(inst radiance.Instance) []string {
 	}
 	var out []string
 	for _, m := range inst.Models {
-		for _, st := range radiance.Starters() {
+		for _, st := range radiance.CuratedModels() {
 			if st.MinImage != "" && m.File == st.Entry.File && newerRelease(tag, st.MinImage) {
 				out = append(out, fmt.Sprintf("%s needs Radiance %s or newer. This instance uses %s.", m.Name, st.MinImage, tag))
 			}

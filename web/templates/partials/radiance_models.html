@@ -17,14 +17,14 @@
     <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
             title="Download {{if .Target.Whole}}every model file of {{.Target.Repo}}{{else}}{{.Target.File}}{{end}} into the rad folder of the models folder.{{if .SizeBytes}} About {{fmtBytes .SizeBytes}}.{{end}}"
             hx-post="/api/radiance/models/download"
-            hx-vals='{{if .Target.Starter}}{{hxVals "starter" .Target.Starter}}{{else if .Target.Whole}}{{hxVals "repo" .Target.Repo "whole" "1" "size" .SizeBytes}}{{else}}{{hxVals "repo" .Target.Repo "file" .Target.File "size" .SizeBytes}}{{end}}'
+            hx-vals='{{if .Target.Curated}}{{hxVals "curated" .Target.Curated}}{{else if .Target.Whole}}{{hxVals "repo" .Target.Repo "whole" "1" "size" .SizeBytes}}{{else}}{{hxVals "repo" .Target.Repo "file" .Target.File "size" .SizeBytes}}{{end}}'
             hx-target="closest .radiance-dl" hx-swap="outerHTML"
             data-error-label="Download not started">{{if eq .State "failed"}}Retry{{else}}Download{{if .SizeBytes}} ({{fmtBytes .SizeBytes}}){{end}}{{end}}</button>
     {{- end}}
 </span>
 {{end}}
 
-{{/* The Download Models page's Radiance card. Data: the starters with
+{{/* The Download Models page's Radiance card. Data: the curated models with
      their download state (handleRadianceModelCatalog). */}}
 {{define "radiance_catalog"}}
 <article class="dl-card">
@@ -35,8 +35,8 @@
         </div>
         <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('radiance', false)">Hide</button></div>
     </div>
-    <p style="margin-bottom:0.25rem;"><small><strong>Starters</strong> <span class="rec-muted">· known-good models with the settings upstream uses</span></small></p>
-    {{- range .Starters}}
+    <p style="margin-bottom:0.25rem;"><small><strong>Curated models</strong> <span class="rec-muted">· known-good models with the settings upstream uses</span></small></p>
+    {{- range .Curated}}
     <div class="rec-card">
         <div class="rec-card-main">
             <span>{{.Title}}</span>
@@ -94,7 +94,7 @@
 {{- range $i, $r := .Rows}}{{with $r}}
 <div class="rec-card">
     <div class="rec-card-main">
-        <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Starter}} <small class="rec-muted" title="A starter downloads from this repo, with the settings upstream uses.">· starter</small>{{end}}</span>
+        <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Curated}} <small class="rec-muted" title="A curated model downloads from this repo, with the settings upstream uses.">· curated model</small>{{end}}</span>
         <small class="rec-muted">{{.Kind}}{{with .TPLabel}} · <span title="The tp that the repo states in its tags or file names.">{{.}}</span>{{end}} · {{.Downloads}} downloads · {{.Likes}} likes{{with .Updated}} · updated {{.}}{{end}}</small>
         {{- if .OldFormat}}<small class="rec-muted" title="Radiance 2.x refuses some files made for 1.x.">Last changed before Radiance 2.0. It may not load.</small>{{end}}
         {{- if .Gated}}<small class="rec-muted" title="Accept the terms on the repo page first, and set a Hugging Face token in Settings.">Gated: accept its terms on Hugging Face first.</small>{{end}}

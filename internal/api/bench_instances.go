@@ -131,12 +131,12 @@ func radianceEntry(inst radiance.Instance, model string) (radiance.ModelEntry, b
 }
 
 // radianceEntryRepo is the Hugging Face repo of a Radiance model entry:
-// its starter's repo, else the repo its download folder is named after
+// its curated model's repo, else the repo its download folder is named after
 // ("<Owner>--<repo>/...", as models.SafeModelID writes it). Owner
 // names hold no "--", so the first one is the separator.
 func radianceEntryRepo(e radiance.ModelEntry) string {
-	if e.Starter != "" {
-		if st, ok := radiance.FindStarter(e.Starter); ok && st.Repo != "" {
+	if e.Curated != "" {
+		if st, ok := radiance.FindCurated(e.Curated); ok && st.Repo != "" {
 			return st.Repo
 		}
 	}

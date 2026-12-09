@@ -112,7 +112,7 @@ func radianceForm(tag string, gpus ...string) url.Values {
 		"id": {"main"}, "gpu": gpus, "image_tag": {tag}, "image_other": {""},
 		"model_name": {"inkling", "minicpm"}, "model_file": {"o--r/inkling.rad", "o--r/minicpm.rad"},
 		"model_file_other": {"", ""}, "model_tp": {"1", "1"}, "model_context_k": {"64", ""},
-		"model_yaml": {"", ""}, "model_starter": {"", ""},
+		"model_yaml": {"", ""}, "model_curated": {"", ""},
 	}
 }
 
@@ -189,14 +189,14 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 
 	// The Add dialog: both GPUs busy, the Hub tags with the newest
-	// chosen, Other image, the starters.
+	// chosen, Other image, the curated models.
 	form := radianceHTMX(s, "GET", "/api/radiance/instances/form", nil).Body.String()
 	for _, want := range []string{
 		`value="0" class="radiance-gpu" onchange="radianceLimitTP()" disabled`,
 		`title="In use by main (Radiance)."`,
 		`<option value="2.5.0" selected>2.5.0 (2026-11-29)</option>`,
 		`<option value="other">Other image…</option>`,
-		`id="radiance-starter-inkling-2-mini"`,
+		`id="radiance-curated-inkling-2-mini"`,
 		`Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision) (not downloaded)`,
 		`o--r/inkling.rad (3 B)`,
 	} {
@@ -473,10 +473,10 @@ func TestRadianceWarnings(t *testing.T) {
 	}
 }
 
-// A starter that needs a newer release than the image is noted; latest
+// A curated model that needs a newer release than the image is noted; latest
 // and local builds are not checked.
 func TestRadianceImageTooOld(t *testing.T) {
-	st, _ := radiance.FindStarter("qwen4-35b-a3b")
+	st, _ := radiance.FindCurated("qwen4-35b-a3b")
 	for _, c := range []struct {
 		image string
 		warn  bool
@@ -493,7 +493,7 @@ func TestRadianceImageTooOld(t *testing.T) {
 			t.Errorf("%s: %q", c.image, got)
 		}
 	}
-	other, _ := radiance.FindStarter("minicpm5-2b")
+	other, _ := radiance.FindCurated("minicpm5-2b")
 	if got := radianceImageTooOld(radiance.Instance{Image: "stilldeadcode/radiance:2.0.0", Models: []radiance.ModelEntry{other.Entry}}); len(got) > 0 {
 		t.Errorf("minicpm5-2b on 2.0.0: %q", got)
 	}

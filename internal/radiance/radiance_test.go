@@ -242,12 +242,12 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
-// Every starter is a valid one-model instance on as many GPUs as its tp, notes its
+// Every curated model is a valid one-model instance on as many GPUs as its tp, notes its
 // source, and keeps its file in the <Owner>--<repo> download folder.
-func TestStarters(t *testing.T) {
-	list := Starters()
-	if len(list) != 5 {
-		t.Fatalf("%d starters, want 5", len(list))
+func TestCuratedModels(t *testing.T) {
+	list := CuratedModels()
+	if len(list) != 8 {
+		t.Fatalf("%d curated models, want 8", len(list))
 	}
 	for _, st := range list {
 		gpus := make([]int, max(st.Entry.TP, 1))
@@ -258,8 +258,8 @@ func TestStarters(t *testing.T) {
 		if err := validateInstance(inst); err != nil {
 			t.Errorf("%s: %v", st.ID, err)
 		}
-		if st.Source == "" || st.Entry.Starter != st.ID || st.SizeGiB <= 0 {
-			t.Errorf("%s: source %q, starter %q, size %v", st.ID, st.Source, st.Entry.Starter, st.SizeGiB)
+		if st.Source == "" || st.Entry.Curated != st.ID || st.SizeGiB <= 0 {
+			t.Errorf("%s: source %q, curated model %q, size %v", st.ID, st.Source, st.Entry.Curated, st.SizeGiB)
 		}
 		folder := strings.Replace(st.Repo, "/", "--", 1) + "/"
 		if !strings.HasPrefix(st.Entry.File, folder) || !strings.HasSuffix(st.Entry.File, st.Files[0]) {
@@ -269,11 +269,42 @@ func TestStarters(t *testing.T) {
 			t.Errorf("%s: %v", st.ID, err)
 		}
 	}
-	if _, ok := FindStarter("minicpm5-2b"); !ok {
-		t.Error("FindStarter(minicpm5-2b) not found")
+	if _, ok := FindCurated("minicpm5-2b"); !ok {
+		t.Error("FindCurated(minicpm5-2b) not found")
 	}
 	list[0].Files[0] = "changed"
-	if s, _ := FindStarter(list[0].ID); s.Files[0] == "changed" {
-		t.Error("changing a returned starter changed the list")
+	if s, _ := FindCurated(list[0].ID); s.Files[0] == "changed" {
+		t.Error("changing a returned curated model changed the list")
+	}
+}
+
+// A curated model's instance settings and kernel order go into the
+// config, under the instance's own YAML, whether the row was added as
+// the curated model or only serves its file; other instances get none.
+func TestWriteConfigCuratedNeeds(t *testing.T) {
+	glm, ok := FindCurated("glm-5.3-flash")
+	if !ok {
+		t.Fatal("no glm-5.3-flash")
+	}
+	inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", Models: []ModelEntry{glm.Entry}}
+	got, err := WriteConfig(inst, "0.0.0.0", 8000, "/m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"load-timeout: 1800s", "kernels: glm,libr4d,libavx,libref", "checkpoint-slots: 400"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("config lacks %q:\n%s", want, got)
+		}
+	}
+	hand := glm.Entry
+	hand.Curated, hand.Name = "", "mine"
+	inst.Models = []ModelEntry{hand}
+	inst.ExtraYAML = "scheduler:\n  load-timeout: 3600s\n"
+	got, _ = WriteConfig(inst, "0.0.0.0", 8000, "/m")
+	if s := string(got); !strings.Contains(s, "load-timeout: 3600s") || !strings.Contains(s, "kernels: glm,") {
+		t.Errorf("a hand-made row with the file, under the instance's YAML:\n%s", s)
+	}
+	if got, _ := WriteConfig(inkling(), "0.0.0.0", 8000, "/m"); strings.Contains(string(got), "kernels") {
+		t.Errorf("an instance without such a model got kernels:\n%s", got)
 	}
 }

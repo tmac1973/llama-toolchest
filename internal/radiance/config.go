@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"go.yaml.in/yaml/v3"
@@ -48,6 +49,8 @@ func ConfigPath(dataDir, id string) string {
 //   - cards: 0 to len(GPUs)-1, since Radiance numbers the GPUs it is
 //     given from 0;
 //   - memory.gpu-headroom-mib and scheduler.load-timeout defaults;
+//   - the InstanceYAML of each curated model the instance serves, and
+//     its Kernels as server.kernels (see curatedNeeds);
 //   - the instance YAML merged in at the top level (it wins over the
 //     defaults; it may not set server or cards, see validateInstance);
 //   - one entry per model under models: its file under
@@ -62,16 +65,28 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 		"memory":    map[string]any{"gpu-headroom-mib": defaultGPUHeadroomMiB},
 		"scheduler": map[string]any{"load-timeout": defaultLoadTimeout},
 	}
+	needs, kernels := curatedNeeds(inst)
+	for _, text := range needs {
+		need, err := parseYAMLMap(text)
+		if err != nil {
+			return nil, fmt.Errorf("curated model YAML: %w", err)
+		}
+		mergeMaps(cfg, need)
+	}
 	top, err := parseYAMLMap(inst.ExtraYAML)
 	if err != nil {
 		return nil, fmt.Errorf("instance YAML: %w", err)
 	}
 	mergeMaps(cfg, top)
-	cfg["server"] = map[string]any{
+	server := map[string]any{
 		"host":        bind,
 		"port":        port,
 		"api-key-env": APIKeyEnv,
 	}
+	if kernels != "" {
+		server["kernels"] = kernels
+	}
+	cfg["server"] = server
 	cards := make([]int, len(inst.GPUs))
 	for i := range cards {
 		cards[i] = i
@@ -105,6 +120,28 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// curatedNeeds is what the instance's curated models need beyond their
+// entries: each one's InstanceYAML, in model order, and the first
+// Kernels set. A model counts when it was added as the curated model or
+// serves its file.
+func curatedNeeds(inst Instance) (yamls []string, kernels string) {
+	for _, m := range inst.Models {
+		for _, c := range curatedModels {
+			if c.ID != m.Curated && c.Entry.File != m.File {
+				continue
+			}
+			if c.InstanceYAML != "" && !slices.Contains(yamls, c.InstanceYAML) {
+				yamls = append(yamls, c.InstanceYAML)
+			}
+			if kernels == "" {
+				kernels = c.Kernels
+			}
+			break
+		}
+	}
+	return yamls, kernels
 }
 
 // SaveConfig writes an instance's config file. It holds no secret (the

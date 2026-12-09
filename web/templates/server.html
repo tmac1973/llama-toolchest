@@ -637,7 +637,7 @@ function radianceAddEntry(templateID) {
     if (!tpl) return;
     var entries = document.getElementById('radiance-entries');
     entries.appendChild(tpl.content.cloneNode(true));
-    // A starter row asks for its download state.
+    // A curated model row asks for its download state.
     if (window.htmx) htmx.process(entries.lastElementChild);
     radianceLimitTP();
     var form = document.getElementById('radiance-edit-form');
@@ -659,7 +659,7 @@ function radianceOptionAt(values, file) {
     var other = values.indexOf('other');
     return other >= 0 ? other : values.length;
 }
-// A starter row's download is done: every file select offers the file,
+// A curated model row's download is done: every file select offers the file,
 // and the row picks it.
 document.body.addEventListener('radianceFileReady', function(e) {
     var row = e.target.closest && e.target.closest('.radiance-entry');
