@@ -77,6 +77,10 @@ type SetSpec struct {
 	// NAME=value lines.
 	Args []string
 	Env  []string
+	// DraftVocab reports that the draft head has no vocabulary of its
+	// own. Launch adds --spec-draft-vocab from the fork build's copy of
+	// Avalon's data/draft-vocab lists. The list is AVALON_DRAFT_VOCAB.
+	DraftVocab bool
 	// SamplingDefaults are added to a chat request that does not set
 	// them, as the router's sampling defaults are.
 	SamplingDefaults map[string]any

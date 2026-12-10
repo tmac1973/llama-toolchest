@@ -118,12 +118,14 @@ func avalonSet() SetSpec {
 }
 
 const avalonQwen4ModelFile = "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf"
-const avalonQwen4DraftFile = "mtp-Qwen4-35B-A3B-Q8_0.gguf"
+const avalonQwen4DraftFile = "MTP/mtp-Qwen4-35B-A3B-shared-Q8_0.gguf"
 
-// avalonQwen4Set is Avalon's Qwen4-35B-A3B set. The weights are in
-// Avalon's repository; the MTP head is ggml-org's Q8_0 file (the BF16
-// head aborts at load) and is saved beside them. The launch options and
-// GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB are Avalon's qwen4 installer.
+// avalonQwen4Set is Avalon's Qwen4-35B-A3B set. The weights and the
+// shared Q8_0 MTP head are in Avalon's repository. The head has no
+// embeddings and no LM head: Avalon borrows the main model's embeddings
+// and builds the draft LM head at load from --spec-draft-vocab. The
+// launch options and GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB are Avalon's
+// qwen4 installer.
 func avalonQwen4Set() SetSpec {
 	return SetSpec{
 		ID:   "qwen4",
@@ -138,27 +140,24 @@ func avalonQwen4Set() SetSpec {
 		Env:          []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"},
 		ModelFileArg: avalonQwen4ModelFile,
 		DraftFileArg: avalonQwen4DraftFile,
+		DraftVocab:   true,
 		Repo:         "freriadoc/Qwen4-35B-A3B-Avalon-GGUF",
-		Revision:     "3746551252c0f25284614cb1c70945dd06e45ace",
-		// Sizes from the Hugging Face tree API on 2026-12-05.
+		Revision:     "60ea254ef35e4ef918cbcec35a08240c65facf30",
+		// Sizes from the Hugging Face tree API on 2026-12-09. The three
+		// weight shards are the same sizes as the 2026-12-05 pin.
 		Files: []ModelFile{
 			{avalonQwen4ModelFile, 12340568928},
 			{"Qwen4-35B-A3B-Avalon-IQ4K-00002-of-00003.gguf", 11427773088},
 			{"Qwen4-35B-A3B-Avalon-IQ4K-00003-of-00003.gguf", 15360344256},
+			{avalonQwen4DraftFile, 926117632},
 		},
-		SideFiles: []SideFile{{
-			Path:     avalonQwen4DraftFile,
-			Bytes:    2006806176,
-			Repo:     "ggml-org/Qwen4-35B-A3B-GGUF",
-			Revision: "d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e",
-		}},
 		// Measured with 64 GB of RAM; the experts and the embedding
 		// table stay in RAM. A 64 GB host reports about 62 GiB, so warn
-		// below 56 GiB, as Avalon's installer does. The files need about
-		// 44 GiB of disk.
+		// below 56 GiB, as Avalon's installer does. The files are about
+		// 37 GiB; the installer still asks for 44 GiB free.
 		MinRAMGiB:  56,
 		MinDiskGiB: 44,
-		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with ggml-org's Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up.",
+		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with its shared Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up.",
 		SamplingDefaults: map[string]any{
 			"temperature": 1.0,
 			"top_p":       0.95,

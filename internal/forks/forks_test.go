@@ -120,30 +120,27 @@ func TestAvalonModelSet(t *testing.T) {
 		t.Fatal("avalon has no set qwen4")
 	}
 	if q.Name != "Qwen4-35B-A3B Avalon IQ4_K" || q.Repo != "freriadoc/Qwen4-35B-A3B-Avalon-GGUF" ||
-		q.Revision != "3746551252c0f25284614cb1c70945dd06e45ace" ||
+		q.Revision != "60ea254ef35e4ef918cbcec35a08240c65facf30" ||
 		q.ModelFileArg != "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf" ||
-		q.DraftFileArg != "mtp-Qwen4-35B-A3B-Q8_0.gguf" || len(q.Files) != 3 {
+		q.DraftFileArg != "MTP/mtp-Qwen4-35B-A3B-shared-Q8_0.gguf" || len(q.Files) != 4 ||
+		!q.DraftVocab || set.DraftVocab {
 		t.Errorf("qwen4 set = %+v", q)
 	}
 	if !slices.Equal(q.Env, []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"}) {
 		t.Errorf("qwen4 env = %v", q.Env)
 	}
-	if !slices.Contains(q.Args, "32768") || !slices.Contains(q.Args, "1024") {
+	if !slices.Contains(q.Args, "32768") || !slices.Contains(q.Args, "1024") || slices.Contains(q.Args, "--spec-draft-vocab") {
 		t.Errorf("qwen4 args = %v", q.Args)
 	}
-	if len(q.SideFiles) != 1 || q.SideFiles[0].Path != q.DraftFileArg ||
-		q.SideFiles[0].Repo != "ggml-org/Qwen4-35B-A3B-GGUF" ||
-		q.SideFiles[0].Revision != "d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e" ||
-		q.SideFiles[0].Bytes != 2006806176 {
+	if len(q.SideFiles) != 0 {
 		t.Fatalf("qwen4 side files = %+v", q.SideFiles)
 	}
 	var qwen4 int64
 	for _, m := range q.Files {
 		qwen4 += m.Bytes
 	}
-	qwen4 += q.SideFiles[0].Bytes
-	if gib := float64(qwen4) / (1 << 30); gib < 38 || gib > 39 {
-		t.Errorf("qwen4 set is %.1f GiB, want about 38.3", gib)
+	if gib := float64(qwen4) / (1 << 30); gib < 37 || gib > 38 {
+		t.Errorf("qwen4 set is %.1f GiB, want about 37.3", gib)
 	}
 	launched := SetModel(q, "/models/qwen4")
 	if !slices.Equal(launched.Env, q.Env) || !strings.HasSuffix(launched.DraftPath, q.DraftFileArg) ||
