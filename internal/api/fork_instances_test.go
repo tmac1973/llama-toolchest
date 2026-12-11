@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -492,4 +493,209 @@ func TestForkSwitchedOffAlone(t *testing.T) {
 	if _, ok := s.forkForModel("av"); !ok {
 		t.Error("no requests to the instance after its fork was switched on")
 	}
+}
+
+// pinnedLocale sets every locale variable AVALON_DRAFT_VOCAB=auto reads,
+// so the test does not follow the machine's language.
+func pinnedLocale(lang string) []string {
+	return []string{
+		"AVALON_DRAFT_VOCAB=",
+		"LANGUAGE=", "LC_ALL=", "LC_MESSAGES=", "LANG=" + lang,
+		"LC_CTYPE=", "LC_TIME=", "LC_NUMERIC=", "LC_MONETARY=",
+	}
+}
+
+// Qwen4 passes --spec-draft-vocab from the build's copy of Avalon's
+// lists. Qwen3.8 does not. Extra arguments come last, so their path
+// replaces the list. full passes no list.
+func TestQwen4LaunchPassesDraftVocab(t *testing.T) {
+	s, port := forkInstanceServer(t)
+	dir := s.cfg.DataDir
+	vocabDir := filepath.Join(dir, "draft-vocab")
+	if err := os.MkdirAll(vocabDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	enfr := filepath.Join(vocabDir, "en-fr.bin")
+	latin := filepath.Join(vocabDir, "latin.bin")
+	if err := os.WriteFile(enfr, []byte("enfr"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(latin, []byte("latin"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setDir := filepath.Join(dir, "models", "qwen4")
+	if err := os.MkdirAll(setDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.forks.PutModelSet(forks.ModelSet{ForkID: "avalon", SetID: "qwen4", Dir: setDir, Complete: true}); err != nil {
+		t.Fatal(err)
+	}
+	argsFile := filepath.Join(dir, "launch-args.txt")
+	// Rename into place so a reader never sees the previous launch's
+	// arguments, or a file that is still being written.
+	partial := argsFile + ".part"
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %q\nmv %q %q\nexec sleep 300\n", partial, partial, argsFile)
+	if err := os.WriteFile(filepath.Join(dir, "llama-server"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	start := func(id string, inst forks.Instance) []string {
+		t.Helper()
+		if err := os.Remove(argsFile); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		inst.ID, inst.ForkID, inst.GPU, inst.Port = id, "avalon", 0, port
+		if err := s.forks.AddInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.startForkInstance(id); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		testutil.Eventually(t, func() bool {
+			info, err := os.Stat(argsFile)
+			return err == nil && info.Size() > 0
+		}, "launch args not written")
+		raw, err := os.ReadFile(argsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.forkMgr.Stop(id); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, func() bool { return !s.forkMgr.IsActive(id) }, "still running")
+		return strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	}
+	vocabPath := func(args []string) string {
+		var last string
+		for i, a := range args {
+			if a == "--spec-draft-vocab" && i+1 < len(args) {
+				last = args[i+1]
+			}
+		}
+		return last
+	}
+
+	got := start("q4", forks.Instance{SetID: "qwen4", ExtraEnv: []string{"AVALON_DRAFT_VOCAB=en-fr"}})
+	if vocabPath(got) != enfr {
+		t.Errorf("vocab = %q, want %s\nargs %q", vocabPath(got), enfr, got)
+	}
+	if !slices.Contains(got, filepath.Join(setDir, "MTP", "mtp-Qwen4-35B-A3B-shared-Q8_0.gguf")) {
+		t.Errorf("draft path missing: %q", got)
+	}
+
+	got = start("q4de", forks.Instance{SetID: "qwen4", ExtraEnv: pinnedLocale("de_DE.UTF-8")})
+	if vocabPath(got) != latin {
+		t.Errorf("German auto vocab = %q, want %s", vocabPath(got), latin)
+	}
+
+	got = start("q38", forks.Instance{SetID: "iq3ks", ExtraEnv: []string{"AVALON_DRAFT_VOCAB=en-fr"}})
+	if slices.Contains(got, "--spec-draft-vocab") {
+		t.Errorf("Qwen3.8 got a draft vocabulary: %q", got)
+	}
+
+	got = start("q4args", forks.Instance{
+		SetID: "qwen4", ExtraEnv: []string{"AVALON_DRAFT_VOCAB=en-fr"},
+		ExtraArgs: []string{"--spec-draft-vocab", "/custom/en.bin"},
+	})
+	if vocabPath(got) != "/custom/en.bin" {
+		t.Errorf("extra arguments did not replace the list: %q", got)
+	}
+
+	got = start("q4full", forks.Instance{SetID: "qwen4", ExtraEnv: []string{"AVALON_DRAFT_VOCAB=full"}})
+	if slices.Contains(got, "--spec-draft-vocab") {
+		t.Errorf("full passed a list: %q", got)
+	}
+
+	if err := s.forks.AddInstance(forks.Instance{
+		ID: "bad", ForkID: "avalon", SetID: "qwen4", GPU: 0, Port: port,
+		ExtraEnv: []string{"AVALON_DRAFT_VOCAB=english"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.startForkInstance("bad"); err == nil || !strings.Contains(err.Error(), "AVALON_DRAFT_VOCAB=english") {
+		t.Errorf("unknown vocabulary: %v", err)
+	}
+	if s.forkMgr.IsActive("bad") {
+		t.Error("started with an unknown vocabulary")
+	}
+}
+
+// A build from before toolchest copied the lists uses the Avalon
+// checkout when that build has the flag, and skips it when the build is
+// older than the flag.
+func TestDraftVocabCheckoutFollowsTheBuild(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	s, _ := forkInstanceServer(t)
+	repo := filepath.Join(s.cfg.DataDir, "avalon")
+	base, child := gitCommitPair(t, repo)
+	list := filepath.Join(repo, "data", "draft-vocab", "en-fr.bin")
+	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte("enfr"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { avalonDraftVocabAncestor = avalonDraftVocabCommit })
+	avalonDraftVocabAncestor = base
+	build := &builder.BuildResult{ID: "avalon-x", BinaryPath: filepath.Join(s.cfg.DataDir, "llama-server"), GitSHA: child}
+	if path, old := s.draftVocabFile(build, "en-fr"); path != list || old {
+		t.Errorf("checkout vocab = %q old=%v, want %s", path, old, list)
+	}
+	build.GitSHA = base
+	avalonDraftVocabAncestor = child
+	if path, old := s.draftVocabFile(build, "en-fr"); path != "" || !old {
+		t.Errorf("older build = %q old=%v, want no file and old", path, old)
+	}
+}
+
+func TestGitIsAncestor(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	base, child := gitCommitPair(t, dir)
+	if !gitIsAncestor(dir, base, child) || !gitIsAncestor(dir, base, base) {
+		t.Error("base is an ancestor of itself and of the next commit")
+	}
+	if gitIsAncestor(dir, child, base) || gitIsAncestor(dir, base, "") || gitIsAncestor(dir, "no-such", child) {
+		t.Error("a later commit, an empty sha, or an unknown commit counted as an ancestor")
+	}
+}
+
+// gitCommitPair makes two commits in dir and returns their SHAs. dir may
+// be new or empty.
+func gitCommitPair(t *testing.T, dir string) (base, child string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f")
+	git("commit", "-q", "-m", "base")
+	base = git("rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f")
+	git("commit", "-q", "-m", "child")
+	child = git("rev-parse", "HEAD")
+	return base, child
 }

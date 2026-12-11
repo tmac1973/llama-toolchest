@@ -79,11 +79,23 @@ func TestCopyExtrasMissing(t *testing.T) {
 	}
 }
 
-// Only the sd project keeps extra files.
+// sd.cpp keeps its recipe files, and Avalon keeps its draft vocabulary
+// lists. The other projects keep nothing.
 func TestProjectExtras(t *testing.T) {
 	for _, p := range projects() {
-		if (len(p.Extras) > 0) != (p.ID == ProjectSDCpp) {
-			t.Errorf("%s has extras %v", p.ID, p.Extras)
+		switch p.ID {
+		case ProjectSDCpp:
+			if len(p.Extras) != 1 || p.Extras[0].Dst != "recipes" {
+				t.Errorf("%s extras = %+v", p.ID, p.Extras)
+			}
+		case "avalon":
+			if len(p.Extras) != 1 || p.Extras[0].Dst != "draft-vocab" || p.Extras[0].Glob != "*.bin" {
+				t.Errorf("avalon extras = %+v", p.Extras)
+			}
+		default:
+			if len(p.Extras) != 0 {
+				t.Errorf("%s has extras %v", p.ID, p.Extras)
+			}
 		}
 	}
 }

@@ -214,6 +214,61 @@ func forkFileOnDisk(dir string, m forks.ModelFile) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() == m.Bytes
 }
 
+// forkCatalogPresence counts catalog files that are on disk at their
+// listed size, and names the first one that is not.
+func forkCatalogPresence(dir string, spec forks.SetSpec) (present int, missing string) {
+	check := func(m forks.ModelFile) {
+		if forkFileOnDisk(dir, m) {
+			present++
+			return
+		}
+		if missing == "" {
+			missing = m.Path
+		}
+	}
+	for _, m := range spec.Files {
+		check(m)
+	}
+	for _, side := range spec.SideFiles {
+		check(forks.ModelFile{Path: side.Path, Bytes: side.Bytes})
+	}
+	return present, missing
+}
+
+// reconcileForkSet clears Complete when a set recorded as downloaded is
+// missing a file the catalog now lists, and at least one of its files is
+// already on disk. Resume then fetches only the missing file. An empty
+// folder is left as it is: nothing was downloaded there.
+func (s *Server) reconcileForkSet(ms forks.ModelSet, spec forks.SetSpec) forks.ModelSet {
+	if !ms.Complete || s.forks == nil {
+		return ms
+	}
+	present, missing := forkCatalogPresence(ms.Dir, spec)
+	if present == 0 || missing == "" {
+		return ms
+	}
+	s.forkSetMu.Lock()
+	defer s.forkSetMu.Unlock()
+	cur, err := s.forks.ModelSet(ms.ForkID, ms.SetID)
+	if err != nil {
+		return ms
+	}
+	if !cur.Complete {
+		return cur
+	}
+	present, missing = forkCatalogPresence(cur.Dir, spec)
+	if present == 0 || missing == "" {
+		return cur
+	}
+	cur.Complete = false
+	if err := s.forks.PutModelSet(cur); err != nil {
+		slog.Error("failed to record a fork model set", "fork", cur.ForkID, "set", cur.SetID, "error", err)
+		return ms
+	}
+	slog.Info("fork model set is missing a file", "fork", cur.ForkID, "set", cur.SetID, "file", missing)
+	return cur
+}
+
 // forkModelRow is one set's line in the fork model set lists.
 type forkModelRow struct {
 	Fork   forks.Fork
@@ -336,6 +391,7 @@ func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpe
 	}
 	row.DoneGB, row.SizeGB, row.Percent = setProgress(done, total)
 	if ms, err := store.ModelSet(f.ID, set.ID); err == nil {
+		ms = s.reconcileForkSet(ms, set)
 		row.Stored = true
 		row.Complete = ms.Complete
 		row.Started = !ms.Complete && !row.Downloading

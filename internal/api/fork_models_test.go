@@ -198,8 +198,56 @@ func TestForkFileGroups(t *testing.T) {
 	}
 	got := forkDownloadGroups(q)
 	if len(got) != 2 || len(got[0].Files) != 3 || got[0].Repo != "" ||
-		got[1].First != q.DraftFileArg || got[1].Repo != q.SideFiles[0].Repo || got[1].Revision != q.SideFiles[0].Revision {
+		got[1].First != q.DraftFileArg || len(got[1].Files) != 1 || got[1].Repo != "" || got[1].Revision != "" {
 		t.Errorf("qwen4 groups = %+v", got)
+	}
+}
+
+// A set recorded complete before a file was added to the catalog is
+// marked incomplete so Resume fetches only that file. An empty folder
+// and a set that already has every file stay as they are.
+func TestReconcileForkSetMissingCatalogFile(t *testing.T) {
+	s, _ := forkInstanceServer(t)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "MTP"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.gguf"), []byte("aaaa"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := forks.SetSpec{Files: []forks.ModelFile{
+		{Path: "a.gguf", Bytes: 4},
+		{Path: "MTP/draft.gguf", Bytes: 4},
+	}}
+	ms := forks.ModelSet{ForkID: "avalon", SetID: "qwen4", Dir: dir, Complete: true}
+	if err := s.forks.PutModelSet(ms); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.reconcileForkSet(ms, spec); got.Complete {
+		t.Fatal("set stayed complete with a catalog file missing")
+	}
+	if stored, err := s.forks.ModelSet("avalon", "qwen4"); err != nil || stored.Complete {
+		t.Fatalf("stored = %+v %v", stored, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "MTP", "draft.gguf"), []byte("dddd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ms.Complete = true
+	if err := s.forks.PutModelSet(ms); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.reconcileForkSet(ms, spec); !got.Complete {
+		t.Fatal("complete set with every file was cleared")
+	}
+
+	empty := t.TempDir()
+	ms = forks.ModelSet{ForkID: "avalon", SetID: "iq3ks", Dir: empty, Complete: true}
+	if err := s.forks.PutModelSet(ms); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.reconcileForkSet(ms, spec); !got.Complete {
+		t.Fatal("empty folder was marked incomplete")
 	}
 }
 

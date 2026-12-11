@@ -180,6 +180,17 @@ func forkProject(llama Project, f forks.Fork) Project {
 		p.listRefs = forkListReleases
 		p.LatestNotesURL = f.Repo + "/releases"
 	}
+	if f.ID == "avalon" {
+		// The shared MTP heads take a vocabulary list from the source
+		// tree. The checkout moves on the next build, so each build
+		// keeps its own copy. An older commit has no lists; that build
+		// still succeeds.
+		p.Extras = []ExtraFiles{{
+			Src:  filepath.Join("data", "draft-vocab"),
+			Dst:  "draft-vocab",
+			Glob: "*.bin",
+		}}
+	}
 	return p
 }
 

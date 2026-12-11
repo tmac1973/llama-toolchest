@@ -206,7 +206,11 @@ func (s *Server) forkLaunchModel(f forks.Fork, inst forks.Instance) (forks.Model
 		return forks.Model{}, nil, "", fmt.Errorf("instance %s uses model set %q, which %s does not have", inst.ID, inst.SetID, f.Name)
 	}
 	set, err := s.forks.ModelSet(f.ID, spec.ID)
-	if err != nil || !set.Complete {
+	if err != nil {
+		return forks.Model{}, nil, "", fmt.Errorf("%s is not fully downloaded yet; download it on Download Models, on the Model sets (Forks) tab", spec.Name)
+	}
+	set = s.reconcileForkSet(set, spec)
+	if !set.Complete {
 		return forks.Model{}, nil, "", fmt.Errorf("%s is not fully downloaded yet; download it on Download Models, on the Model sets (Forks) tab", spec.Name)
 	}
 	return forks.SetModel(spec, set.Dir), &spec, set.Dir, nil
@@ -594,6 +598,9 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	for _, line := range forks.Env(model, inst, backend, devices) {
 		name, value, _ := strings.Cut(line, "=")
 		env = builder.SetEnv(env, name, value)
+	}
+	if err := s.applyDraftVocab(&model, spec, inst, build); err != nil {
+		return nil, err
 	}
 	cfg := process.SupervisorConfig{
 		Name:          forkKey(inst.ID),
