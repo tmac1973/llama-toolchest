@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.73.0](https://github.com/tmac1973/llama-toolchest/compare/v2.72.1...v2.73.0) (2026-12-11)
+
+
+### Features
+
+* **forks:** launch Avalon Qwen4 with its shared MTP head ([#889](https://github.com/tmac1973/llama-toolchest/issues/889)) ([3164a3f](https://github.com/tmac1973/llama-toolchest/commit/3164a3fb940ec105337b0c55abacd2b3f39c02ed))
+* **radiance:** curated models, with Qwen3.8-Flash-Next and GLM-5.3-Flash ([#888](https://github.com/tmac1973/llama-toolchest/issues/888)) ([5b33373](https://github.com/tmac1973/llama-toolchest/commit/5b33373349fbca62cedda2bb09b2176cabe7f26e))
+* **server:** list text-to-speech models in Available Models and count them under llama.cpp ([#886](https://github.com/tmac1973/llama-toolchest/issues/886)) ([eac7e94](https://github.com/tmac1973/llama-toolchest/commit/eac7e94eed140cf58f7bb5ff6a4bfc48dd134dae))
+
 ## [2.72.1](https://github.com/tmac1973/llama-toolchest/compare/v2.72.0...v2.72.1) (2026-12-06)
 
 
