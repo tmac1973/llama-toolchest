@@ -368,8 +368,12 @@ func (s *Server) forwardToInstance(w http.ResponseWriter, r *http.Request, inst 
 
 // forwardImage sends an image request to an sd-server instance at path.
 // The synchronous routes and image jobs share it; the caller closes the
-// response body.
+// response body. An edit with a mask also gets its picture as init_image
+// (withInpaintImage).
 func forwardImage(ctx context.Context, inst generation.Instance, path, contentType, accept string, body []byte) (*http.Response, error) {
+	if path == "/v1/images/edits" {
+		body = withInpaintImage(contentType, body)
+	}
 	url := inst.BaseURL() + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
