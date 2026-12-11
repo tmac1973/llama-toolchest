@@ -66,6 +66,9 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          # The runner image caches an older 1.27.x; without this, setup-go
+          # uses it and misses Go security releases.
+          check-latest: true
           cache: true
 
       - name: Run GoReleaser
