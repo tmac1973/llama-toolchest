@@ -152,3 +152,23 @@ func TestGenJobStopsIdleRadiance(t *testing.T) {
 		t.Errorf("the instance is %s, want stopped", st)
 	}
 }
+
+// The check before a load (neverFits) refuses a model that a Radiance
+// instance is in the way of only while contention may not stop it, so a
+// real load reaches makeRoomForLLM.
+func TestNeverFitsLeavesStoppableRadiance(t *testing.T) {
+	s, clock, big := contentionServer(t, 30)
+	if _, err := s.registry.GetConfig(big.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.add(time.Minute)
+	var fitErr *genLLMFitError
+	if _, err := s.neverFits(big); !errors.As(err, &fitErr) {
+		t.Fatalf("1 minute idle: err = %v, want the reservation refusal", err)
+	}
+	clock.add(2 * time.Minute)
+	if _, err := s.neverFits(big); err != nil {
+		t.Fatalf("3 minutes idle: %v", err)
+	}
+}
