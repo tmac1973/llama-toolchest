@@ -76,6 +76,30 @@ The dialog also warns, without stopping you, when Radiance has no tuned kernels 
 
 When you save, toolchest pulls the image if it does not have it yet (the dialog shows the progress), then runs `radiance --check` on the new config in a short-lived container. If Radiance refuses the config, the dialog stays open with Radiance's own message, and nothing is saved.
 
+### Settings from the model card { #card-settings }
+
+A model you downloaded from a search result or a repo has no settings of its own. When you pick its file in a model row, toolchest reads the serve settings its publisher wrote, and shows them under the file:
+
+1. A YAML block in the model card with a `models:` entry, as in a Radiance config file. When the block has several entries, toolchest takes the one whose `model` is your file.
+2. Otherwise, a `radiance --model … --tp …` command line in the card. Its flags have the same names as the config keys, so `--max-model-len 65536` becomes `max-model-len: 65536`.
+3. Otherwise, a Radiance config file in the repo, such as `model-tp1.radiance.yaml`.
+
+This is plain parsing. Nothing is guessed, and no language model reads the card. In a sample of the 300 repos tagged `radiance` in December 2026, about three in four had settings toolchest could read this way.
+
+**Use these** puts the settings in the row: `tp`, the context, and the other model keys as the row's Extra YAML, which it replaces. It fills in the name only when the row has none. Nothing changes until you press it, and saving still runs `radiance --check`.
+
+Some keys are left out, and **What the publisher wrote** lists them with the reason:
+
+- keys toolchest sets itself, such as `model`, `host` and `port` (these are not listed);
+- `memory` and `scheduler` keys such as `gpu-headroom-mib` and `load-timeout`. They apply to the whole instance, so add them to the Instance YAML if you want them;
+- keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine;
+- test and debug keys (`diagnose`, `debug-…`, `kld-…`);
+- keys that Radiance 2.4.1 does not list. A newer Radiance may take them: add them to the Extra YAML yourself if your image does.
+
+When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has, and when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
+
+Model cards and repo files are cached for a day. Curated models already have their settings, so their rows do not read the card.
+
 ### Context { #context }
 
 A model's **Context** is the longest prompt and reply together, entered in K tokens: `256` is 256K, 262,144 tokens. Decimals work, so `195.3125` is the 200,000 tokens of the Qwen3.8-27B curated model. Radiance's `max-model-len` gets the number of tokens. Leave it empty for the model's trained context, Radiance's default.
@@ -109,7 +133,7 @@ Radiance loads its own `.rad` files, and for some models a checkpoint folder: a 
 On the **Download Models** page, the **Models** tab (Radiance badge) opens a card with:
 
 - the curated models, each with its size, the VRAM it needs on each GPU, and a **Download** button;
-- **Community models**: a search of the Hugging Face repos tagged `radiance`, newest first when the card opens. Type part of a name, pick a kind (chat, image, video, audio or embedding), a tp or another order, and press **Search**. Each result shows its kind, the tp it states, downloads, likes and when it last changed. The Hub has no field for tp, so toolchest reads it from tags such as `tp2` and from file names such as `model-tp2.radiance.yaml`; a curated model's repo states the curated model's tp. Most repos state no tp, and the tp filter hides them, so choose **Any tp** to see every repo. **Files** lists its `.rad` files with **Download**, as the box below does. A curated model's repo is marked **curated model**. A repo last changed before Radiance 2.0 (2026-11-14) gets a note: Radiance 2.x refuses some files made for 1.x, and Hugging Face does not say which format a repo holds. Search results come with files only, not settings, so you set `tp`, the context and any Extra YAML yourself when you add one to an instance; the model card on Hugging Face usually gives them. Results are kept for five minutes;
+- **Community models**: a search of the Hugging Face repos tagged `radiance`, newest first when the card opens. Type part of a name, pick a kind (chat, image, video, audio or embedding), a tp or another order, and press **Search**. Each result shows its kind, the tp it states, downloads, likes and when it last changed. The Hub has no field for tp, so toolchest reads it from tags such as `tp2` and from file names such as `model-tp2.radiance.yaml`; a curated model's repo states the curated model's tp. Most repos state no tp, and the tp filter hides them, so choose **Any tp** to see every repo. **Files** lists its `.rad` files with **Download**, as the box below does. A curated model's repo is marked **curated model**. A repo last changed before Radiance 2.0 (2026-11-14) gets a note: Radiance 2.x refuses some files made for 1.x, and Hugging Face does not say which format a repo holds. Search results come with files only, not settings. When you pick a downloaded file in the instance dialog, toolchest reads its settings from the model card instead: see [Settings from the model card](#card-settings). Results are kept for five minutes;
 - a box for any Hugging Face repo. **List files** shows its `.rad` files, each with **Download**. A checkpoint repo also gets **The whole repo**, which downloads every file except the README, license, `.gitattributes`, recipes and the `recipes`, `tools` and `data` folders.
 
 Downloads use the same downloader as GGUF files: they resume after an interruption and show in the downloads list. A gated repo needs a Hugging Face token in Settings, as for other models.

@@ -191,12 +191,15 @@
                 {{- range $v.Files}}<option value="{{.Path}}"{{if eq .Path $e.File}} selected{{end}}>{{.Path}} ({{fmtBytes .SizeBytes}})</option>{{end}}
                 <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
             </select>
-            <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad"{{if $e.FileKnown}} hidden{{end}}>
+            <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad" onchange="radianceReadCard(this)"{{if $e.FileKnown}} hidden{{end}}>
             {{- if and $e.Curated (not $e.FileKnown)}}
             <span class="radiance-dl" hx-get="/api/radiance/models/status?curated={{$e.Curated}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"><small style="color:var(--pico-del-color);">not downloaded</small></span>
             {{- end}}
         </label>
     </div>
+    {{- if not $e.Curated}}
+    <div class="radiance-card" hx-get="/api/radiance/models/card" hx-trigger="load, radianceFile" hx-include="closest .radiance-entry" hx-target="this" hx-swap="innerHTML"></div>
+    {{- end}}
     <div class="grid">
         <label title="How many of the instance's GPUs the model is split over (tensor parallel).">TP
             <select name="model_tp" class="radiance-tp">
@@ -221,6 +224,41 @@
     </details>
     <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.75rem;" onclick="radianceRemoveEntry(this)">Remove</button>
 </article>
+{{end}}
+
+{{define "radiance_card_settings"}}
+{{- /* A model row's serve settings from its model card or repo (#894). */}}
+<p style="margin:0 0 0.5rem;"><small>
+    {{- if .Found}}Settings from {{.Source}}:{{else}}The model card has no serve settings.{{end}}
+    TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}.
+    {{- if .Usable}}
+    <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
+            data-name="{{.Name}}" data-tp="{{.TP}}" data-context="{{.ContextK}}" data-yaml="{{.ExtraYAML}}"
+            title="Put these settings in this row. The name is set only when the row has none. Extra YAML is replaced."
+            onclick="radianceUseCard(this)">Use these</button>
+    {{- end}}
+</small></p>
+{{- if .TooManyGPUs}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">
+    {{- if .TPEstimated}}By its file size the model needs about {{.TP}} GPUs, but this machine has {{.MaxTP}}.
+    {{- else}}The card uses TP {{.TP}}, but this machine has {{.MaxTP}} GPU{{if ne .MaxTP 1}}s{{end}}. The model may not fit on fewer GPUs.{{end}}</small></p>
+{{- end}}
+{{- if .Image}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">The card serves the model with the image {{.Image}}, not the stock Radiance image. The model or its settings may need that image.</small></p>
+{{- end}}
+{{- if or .Quote .SkippedLines}}
+<details style="margin:0 0 0.5rem;">
+    <summary style="font-size:0.85rem;">What the publisher wrote</summary>
+    {{- with .Quote}}<pre style="font-size:0.75rem;white-space:pre-wrap;">{{.}}</pre>{{end}}
+    {{- with .SkippedLines}}
+    <small>Not used:</small>
+    <ul style="margin:0;">{{range .}}<li><small>{{.}}</small></li>{{end}}</ul>
+    {{- end}}
+</details>
+{{- end}}
+{{- with .Err}}
+<p style="margin:0 0 0.5rem;"><small>The model card of {{$.Repo}} could not be read: {{.}}</small></p>
+{{- end}}
 {{end}}
 
 {{define "radiance_save"}}

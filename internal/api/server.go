@@ -136,6 +136,9 @@ type Server struct {
 	// uploadStores holds the Upload model store, by models directory.
 	uploadStores       syncmap.Map[string, *modelupload.Store]
 	radianceSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
+	// radianceCardFake replaces the reads of model cards and repo files
+	// for a Radiance model's serve settings in tests.
+	radianceCardFake func(ctx context.Context, url string) ([]byte, error)
 
 	// forks holds the curated forks' model sets and fork instances.
 	forks *forks.Store
@@ -1139,6 +1142,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/", s.handleRadianceModels)
 			r.Delete("/", s.handleRadianceModelDelete)
 			r.Get("/catalog", s.handleRadianceModelCatalog)
+			r.Get("/card", s.handleRadianceModelCard)
 			r.Get("/repo", s.handleRadianceRepoFiles)
 			r.Get("/search", s.handleRadianceModelSearch)
 			r.Get("/status", s.handleRadianceModelStatus)

@@ -1,0 +1,374 @@
+package radiance
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"go.yaml.in/yaml/v3"
+)
+
+// Where serve settings come from (CardSettings.Source).
+const (
+	SourceCardYAML    = "the model card's YAML block"
+	SourceCardCommand = "the model card's radiance command"
+	SourceRepoFile    = "the repo file "
+)
+
+// CardSettings are the serve settings for one model file, read in code
+// from what its publisher wrote: a YAML block or a radiance command line
+// in the model card, or a serve config file in the repo. Nothing is
+// guessed: a key the source does not set stays unset.
+type CardSettings struct {
+	// Source says where they were read (Source* constants; a repo file
+	// adds its name).
+	Source string
+	// Quote is the block, command or file as the publisher wrote it.
+	Quote string
+	// Name is the model name the source serves it as; "" when that is
+	// not a valid model name.
+	Name string
+	// TP and MaxModelLen are 0 when the source does not set them.
+	TP          int
+	MaxModelLen int
+	// ExtraYAML are the source's other model keys, as YAML for the
+	// entry's Extra YAML; "" when there are none.
+	ExtraYAML string
+	// Skipped are the keys that are not applied, with why. Keys
+	// llama-toolchest sets itself (model, host, port...) are not listed.
+	Skipped []SkippedKey
+	// Image is a container image the source serves the model with that
+	// is not the stock Radiance image (a fork or a plugin build); "" when
+	// none is named.
+	Image string
+}
+
+// SkippedKey is a key of the source that is not applied.
+type SkippedKey struct {
+	Key, Value, Why string
+}
+
+// Empty reports whether the settings set nothing.
+func (c CardSettings) Empty() bool {
+	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == ""
+}
+
+var (
+	codeFence = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
+	// imageRef finds a container image whose name has "radiance" in it,
+	// with a tag: stilldeadcode/radiance:2.4.1, ghcr.io/x/radiance-exl3:1.
+	imageRef   = regexp.MustCompile(`(?:^|[\s"'=])((?:[a-z0-9.-]+(?::[0-9]+)?/)?[a-z0-9._-]+/[a-z0-9._-]*radiance[a-z0-9._-]*):[A-Za-z0-9._-]+`)
+	lineJoin   = regexp.MustCompile(`\\\r?\n`)
+	modelFlag  = regexp.MustCompile(`(^|\s)--model[\s=]`)
+	serveFlags = regexp.MustCompile(`(^|\s)--(tp|max-model-len)[\s=]`)
+)
+
+// stockImage is the Radiance image llama-toolchest runs.
+const stockImage = "stilldeadcode/radiance"
+
+// FromCard reads the serve settings for file (a model entry's File, or
+// any path ending in the model's file name) from a model card: its first
+// YAML block with a models: map, else its radiance command line. ok is
+// false when the card has neither.
+func FromCard(card, file string) (CardSettings, bool) {
+	blocks := codeFence.FindAllStringSubmatch(card, -1)
+	for _, b := range blocks {
+		if c, ok := fromConfigYAML(b[1], file); ok {
+			c.Source = SourceCardYAML
+			c.Image = otherImage(card)
+			return c, true
+		}
+	}
+	var cmds []string
+	for _, b := range blocks {
+		cmds = append(cmds, commandLines(b[1])...)
+	}
+	if c, ok := fromCommands(cmds, file); ok {
+		c.Source = SourceCardCommand
+		c.Image = otherImage(card)
+		return c, true
+	}
+	return CardSettings{}, false
+}
+
+// FromConfigFile reads the serve settings for file from a Radiance
+// config file in the model's repo, named name.
+func FromConfigFile(name, text, file string) (CardSettings, bool) {
+	c, ok := fromConfigYAML(text, file)
+	if ok {
+		c.Source = SourceRepoFile + name
+	}
+	return c, ok
+}
+
+// fromConfigYAML reads a Radiance config: the entry under models: whose
+// model is file (else the first by name), with defaults: under it.
+// Keys of other levels are listed as skipped.
+func fromConfigYAML(text, file string) (CardSettings, bool) {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		return CardSettings{}, false
+	}
+	modelsMap, ok := doc["models"].(map[string]any)
+	if !ok || len(modelsMap) == 0 {
+		return CardSettings{}, false
+	}
+	names := make([]string, 0, len(modelsMap))
+	for n, e := range modelsMap {
+		if _, ok := e.(map[string]any); ok {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return CardSettings{}, false
+	}
+	sort.Strings(names)
+	pick := names[0]
+	for _, n := range names {
+		if m, _ := modelsMap[n].(map[string]any)["model"].(string); sameFile(m, file) {
+			pick = n
+			break
+		}
+	}
+	keys := map[string]any{}
+	if d, ok := doc["defaults"].(map[string]any); ok {
+		for k, v := range d {
+			keys[k] = v
+		}
+	}
+	for k, v := range modelsMap[pick].(map[string]any) {
+		keys[k] = v
+	}
+	c := settingsFrom(pick, keys)
+	c.Quote = strings.TrimSpace(text)
+	for _, level := range []string{levelMemory, levelScheduler} {
+		if m, ok := doc[level].(map[string]any); ok {
+			for _, k := range sortedKeys(m) {
+				c.Skipped = append(c.Skipped, SkippedKey{Key: level + "." + k, Value: scalarText(m[k]), Why: whyInstance})
+			}
+		}
+	}
+	return c, true
+}
+
+// commandLines finds the radiance command lines in a code block: lines,
+// with their backslash continuations joined, that have a --model flag
+// and a --tp or --max-model-len flag.
+func commandLines(block string) []string {
+	joined := lineJoin.ReplaceAllString(block, " ")
+	var out []string
+	for _, line := range strings.Split(joined, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		if modelFlag.MatchString(line) && serveFlags.MatchString(line) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// fromCommands reads the command whose --model is file, else the first.
+func fromCommands(cmds []string, file string) (CardSettings, bool) {
+	if len(cmds) == 0 {
+		return CardSettings{}, false
+	}
+	pick := cmds[0]
+	for _, c := range cmds {
+		if sameFile(commandFlags(c).get("model"), file) {
+			pick = c
+			break
+		}
+	}
+	flags := commandFlags(pick)
+	keys := map[string]any{}
+	for _, f := range flags {
+		if cliOnlyFlags[f.name] {
+			continue
+		}
+		keys[f.name] = flagValue(f.value)
+	}
+	c := settingsFrom(flags.get("served-model-name"), keys)
+	c.Quote = pick
+	return c, true
+}
+
+type flag struct{ name, value string }
+
+type flagList []flag
+
+func (l flagList) get(name string) string {
+	for _, f := range l {
+		if f.name == name {
+			return f.value
+		}
+	}
+	return ""
+}
+
+// commandFlags reads the --flags of a command line, in order: --k v,
+// --k=v, or --k alone (true). A trailing comment ends the line.
+func commandFlags(line string) flagList {
+	toks := shellFields(line)
+	for i, t := range toks {
+		if strings.HasPrefix(t, "#") {
+			toks = toks[:i]
+			break
+		}
+	}
+	var out flagList
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if !strings.HasPrefix(t, "--") || len(t) == 2 {
+			continue
+		}
+		name, value, hasValue := strings.Cut(t[2:], "=")
+		if !hasValue {
+			if i+1 < len(toks) && !strings.HasPrefix(toks[i+1], "-") {
+				value = toks[i+1]
+				i++
+			} else {
+				value = "true"
+			}
+		}
+		out = append(out, flag{name: name, value: value})
+	}
+	return out
+}
+
+// shellFields splits a command line as a shell would for plain words and
+// single or double quotes; nothing is expanded.
+func shellFields(line string) []string {
+	var out []string
+	var cur strings.Builder
+	in := false
+	var quote rune
+	for _, r := range line {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, in = r, true
+		case r == ' ' || r == '\t':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+				in = false
+			}
+		default:
+			cur.WriteRune(r)
+			in = true
+		}
+	}
+	if in {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// flagValue types a flag's value as YAML would: 8 is a number, true a
+// bool, i8 a string.
+func flagValue(v string) any {
+	var out any
+	if err := yaml.Unmarshal([]byte(v), &out); err != nil {
+		return v
+	}
+	switch out.(type) {
+	case int, float64, bool, string:
+		return out
+	}
+	return v
+}
+
+// settingsFrom sorts a model's keys into the settings: tp and
+// max-model-len into their fields, the other model keys into ExtraYAML,
+// the rest into Skipped.
+func settingsFrom(name string, keys map[string]any) CardSettings {
+	var c CardSettings
+	if endpoints.ValidModelName(name) {
+		c.Name = name
+	}
+	extra := map[string]any{}
+	for _, k := range sortedKeys(keys) {
+		v := keys[k]
+		if why := placeKey(k); why == whyToolchest {
+			continue
+		} else if why != "" {
+			c.Skipped = append(c.Skipped, SkippedKey{Key: k, Value: scalarText(v), Why: why})
+			continue
+		}
+		switch k {
+		case "tp":
+			if n, ok := v.(int); ok && n > 0 {
+				c.TP = n
+				continue
+			}
+		case "max-model-len":
+			if n, ok := v.(int); ok && n >= 0 {
+				c.MaxModelLen = n
+				continue
+			}
+		}
+		extra[k] = v
+	}
+	if len(extra) > 0 {
+		if b, err := yaml.Marshal(extra); err == nil {
+			c.ExtraYAML = string(b)
+		}
+	}
+	return c
+}
+
+// otherImage finds a Radiance image named in text that is not the
+// stock one.
+func otherImage(text string) string {
+	for _, m := range imageRef.FindAllStringSubmatch(text, -1) {
+		if img := strings.TrimPrefix(m[1], "docker.io/"); img != stockImage {
+			return img
+		}
+	}
+	return ""
+}
+
+// sameFile reports whether a source's model path names file: the same
+// base name.
+func sameFile(p, file string) bool {
+	if p == "" || file == "" {
+		return false
+	}
+	return path.Base(strings.TrimSuffix(p, "/")) == path.Base(strings.TrimSuffix(file, "/"))
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// scalarText is a value as one short line of text.
+func scalarText(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case nil:
+		return ""
+	case map[string]any, []any:
+		b, err := yaml.Marshal(v)
+		if err != nil {
+			return fmt.Sprint(v)
+		}
+		return strings.Join(strings.Fields(strings.ReplaceAll(string(b), "\n", ", ")), " ")
+	}
+	return fmt.Sprint(v)
+}

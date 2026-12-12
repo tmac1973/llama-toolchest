@@ -651,6 +651,39 @@ function radianceRemoveEntry(btn) {
 function radianceFileChanged(sel) {
     var other = sel.parentElement.querySelector('input[name="model_file_other"]');
     if (other) other.hidden = sel.value !== 'other';
+    radianceReadCard(sel);
+}
+// radianceReadCard reads the serve settings of the row's file again.
+function radianceReadCard(el) {
+    var card = el.closest('.radiance-entry').querySelector('.radiance-card');
+    if (card && window.htmx) htmx.trigger(card, 'radianceFile');
+}
+// radianceUseCard puts a model card's serve settings in its row: the name
+// only when the row has none, the TP (at most the GPUs there are), the
+// context and the Extra YAML.
+function radianceUseCard(btn) {
+    var row = btn.closest('.radiance-entry');
+    var d = btn.dataset;
+    var name = row.querySelector('input[name="model_name"]');
+    if (name && !name.value.trim() && d.name) name.value = d.name;
+    var tp = row.querySelector('select[name="model_tp"]');
+    if (tp && d.tp) {
+        var want = parseInt(d.tp, 10), pick = '';
+        Array.prototype.forEach.call(tp.options, function(o) {
+            if (parseInt(o.value, 10) <= want) pick = o.value;
+        });
+        if (pick) tp.value = pick;
+    }
+    var ctx = row.querySelector('input[name="model_context_k"]');
+    if (ctx && d.context) ctx.value = d.context;
+    var yaml = row.querySelector('textarea[name="model_yaml"]');
+    if (yaml && d.yaml) {
+        yaml.value = d.yaml;
+        yaml.closest('details').open = true;
+    }
+    [name, tp, ctx, yaml].forEach(function(el) {
+        if (el) el.dispatchEvent(new Event('change', {bubbles: true}));
+    });
 }
 // radianceOptionAt is where a file's option goes in a file select with
 // these option values: before "Other…", or -1 when it is there already.

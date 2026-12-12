@@ -1,0 +1,544 @@
+usage: radiance --config FILE [--check]
+
+  --config FILE   the YAML file naming every model this process serves (docs/MULTIMODEL.md)
+  --check         read and validate the file, print what it configures, serve nothing
+
+The file's levels, and the keys each takes:
+
+server:
+  log: info|debug|trace                the log level
+  download-dir: DIR                    where a repo id is fetched to; default
+                                       $XDG_CACHE_HOME/radiance/hf, else ~/.cache/radiance/hf
+  radiance-home: DIRS                  where kernels/, architectures/ and quantizers/ live; several
+                                       homes separated by ':' are searched in order, the first winning
+  kernels: LIST                        the kernel libraries to use, separated by ',' or ':', first wins; unnamed ones are not loaded. Default: every library found
+  host: ADDR                           listen address
+  port: N                              listen port
+  api-key: KEY                         require `Authorization: Bearer KEY` or `X-Api-Key: KEY` on every request but /health,
+                                       /v1/health, /ping and the dashboard page
+  api-key-env: NAME                    read the API key from the named environment variable; keeps it off the
+                                       command line, where every process on the machine can read it
+  allow-host: NAME                     a Host name the keyless loopback-only routes (/diagnostics,
+                                       /admin/control-vector, the LoRA and session admin) accept besides
+                                       localhost; repeatable
+  trusted-proxy: CIDR                  a network whose sockets may name the client behind them via
+                                       X-Forwarded-For, for the log; vouching changes attribution,
+                                       never access; repeatable
+  http-threads: N                      HTTP workers kept while idle (default: one per core, at least 4)
+  read-timeout: S                      seconds a client may go silent while sending a request (default 30)
+  write-timeout: S                     seconds one write to a client may block (default 600)
+  keep-alive-timeout: S                seconds an idle connection is held open between requests (default 5)
+  max-body-mib: N                      the largest request body; images and video arrive base64 inside it
+                                       (default 512)
+  retry-after: S                       the Retry-After a 429 carries, in seconds (default 1)
+  no-cors: true|false                  send no CORS headers, so a page on another origin cannot read the API
+  debug-accept-reference-kernels: true|false serve even when ops resolve only to a reference library. NOT a production configuration: the reference
+                                       implementation is an oracle and a last resort, and falling back
+                                       to it is orders of magnitude of speed with nothing to say so.
+  proceed-with-incompatible-configuration: true|false start on a machine configuration radiance refuses (amdgpu CWSR off where cards serve).
+                                       UNSUPPORTED: all guarantees are off, and the log and the startup
+                                       report say so.
+  live: true|false                     the live view: cards, throughput, draft acceptance, the expert plane.
+                                       Redirected it prints one greppable key=value line instead
+
+cards: all | [N, ...]                  the cards models may use
+
+memory:
+  host-mib: N                          pinned host RAM the process may hold
+  queue-reserve: N                     hardware queues each card keeps ready for its next
+                                       stream, 1 to 24 (8). Each costs about 41 MiB of the
+                                       card; lower it to give a model claiming a whole card
+                                       the room, and do not lower it on a fleet that parks
+  disk-tier: DIR                       the prefix-cache disk tier and park files
+  pinned-numa-node: N                  prefer this NUMA node for pinned host memory
+                                       (default: the node nearest each card)
+  gpu-memory-mib: N                    VRAM claimed on every card; the rest is left unclaimed.
+                                       Not with --gpu-headroom-mib
+  gpu-headroom-mib: N                  VRAM left unclaimed on every card (default 96).
+                                       Not with --gpu-memory-mib
+  host-headroom-mib: N                 host RAM to leave free for the system when radiance
+                                       pins its host memory at startup (default 4096)
+
+scheduler:
+  load-timeout: DURATION               how long a request waits for its model (default 120s)
+  drain-timeout: DURATION              how long a model being evicted may finish requests (30s)
+  swap-hold: DURATION                  a busy model is kept until idle before a swap, up to this long
+                                       into the waiting model's wait (below load-timeout; 0: quantum alone)
+  keepalive: DURATION                  SSE comment interval while a request waits (10s)
+  stuck-exit: DURATION                 a device stuck this long ends the process (60s; 0 never)
+  warm-up: true|false                  fill free VRAM, then host RAM, with models at start (true)
+  max-in-flight: N                     live concurrency cap (<= max-num-seqs; tunable via admin API)
+
+defaults:                              any model key, merged under every model
+
+models:
+  NAME:                                the model id requests name
+    aliases: [NAME, ...]               more ids for this model
+    pool: [ID, ...]                    no model file: a virtual id. A request naming it
+                                       goes to whichever listed model is resident;
+                                       when none is, the list is a preference order
+                                       for what to load. Takes only aliases: beside it
+    priority: N                        higher keeps VRAM and takes flex from lower
+    pin: true|false                    never leaves VRAM
+    cards: all | [N, ...]              the cards this model may be placed on (all)
+    ttl: DURATION                      park after this long without requests
+    flex: {kv: {min-tokens, max-tokens, weight}, experts: {min-mib, max-mib}}
+    park: {vram: none|statics|MIB, ram: required|allowed|never, restore: auto|full|live}
+    model: PATH                        the .rad container, a checkpoint served as it stands, or a
+                                       Hugging Face repo id (owner/name), fetched before startup
+    model-revision: REV                the hub revision -- a branch, tag, full commit sha or refs/pr/N --
+                                       a repo id is fetched at; default the repo's moving main branch
+    tp: N                              tensor-parallel ranks
+    tp-wire: MODE                      cross-rank all-reduce payload: exact (default) or wht6, a
+                                       lossy wire: rotated 6-bit at 2 ranks, tiered int8 at 3
+                                       and 4, none at 8
+    tp-wire-min-kb: N                  smallest all-reduce, in KiB, the lossy wire is used for
+    tp-attn-split: MODE                heads (default) | rows -- how a prefill-sized step's
+                                       attention splits over the ranks: rows gives each rank all
+                                       heads of its rows, a faster prefill for the projections at
+                                       full width on every card; not bit-identical to heads
+    weight-prefetch: MODE              on (default) | off -- read a GEMM's weight into the cache
+                                       beside the collective before it; off for an engine that
+                                       shares its cards with another server
+    p2p: MODE                          how the collectives reach the other cards: auto (default)
+                                       asks the driver, on requires peer access and stops without
+                                       it, off exchanges through pinned host memory
+    max-num-batched-tokens: N          the largest token count one step may carry
+    busy-prefill-chunk: MODE           a prefill chunk's share of a step that has other work: auto
+                                       (default) leaves decode rows and new requests their room,
+                                       off takes the whole step, N holds the chunk to N tokens
+    prefill-interleave: N              decode-only steps after each prefill chunk while other
+                                       sequences decode, at most 64; auto fits them in a quarter
+                                       of the chunk step's time, auto:SHARE in SHARE of it (0-4];
+                                       0 lets every step carry a chunk; served default auto:1
+                                       (0 under --deterministic, KL mode, generators)
+    mixed-step-target-ms: N            soft duration target in milliseconds for a mixed prefill/decode
+                                       step. The scheduler learns an aggregate prefill cap from
+                                       completed mixed steps; 0 (default) is off
+    long-prefill-token-threshold: N    cap a long prefill's chunk at N tokens when other
+                                       requests exist; adaptive floor budget/eligible; 0 (default) off
+    prefill-room-gate: MODE            on: a fresh prefill starts only when its whole prompt plus one
+                                       decode position fits beside every runner; off (the default)
+                                       admits a prompt when its first chunk fits
+    preempt-wait-ms: N                 how long a preempted prefill may wait for the whole-
+                                       recompute gate before reclaiming cache blocks and
+                                       preempting the lowest-priority running request; 0
+                                       (default 5000) falls back on the next step
+    max-num-seqs: N                    the largest number of sequences one step may carry
+    max-model-len: N                   context bound; 0 takes the model's training context
+    rope-scaling: SPEC                 yarn:FACTOR[:ORIG]: static YaRN over the container's own rotary
+                                       keys, no reconvert (docs/YARN.md); none: off
+    kv-cache-dtype: T                  bf16 (default) | i8 | i6r | i4r | fp8 -- i8 halves what a
+                                       token of context costs: K and V as int8 with one scale each per
+                                       token and head. i4r halves i8's: K and V rotated (Hadamard) to
+                                       int4, one scale each; i6r the same at int6 (3/4 of i8's);
+                                       Qwen3.8-Flash-Next only. fp8 (E4M3): GLM-5.3's latent cache;
+                                       DeepSeek-V4.1's compressed latent and index keys, exact
+    state-cache-dtype: T               f32 (default) | f16 -- the recurrent state cache (delta net):
+                                       f16 halves the state pool, its checkpoints and its traffic,
+                                       and is lossy; the qwen35 plugins serve it
+    kv-resident: N                     stream the sparse attention group's KV from host memory,
+                                       keeping N tokens of it in a VRAM ring (0, the default, is
+                                       off). Raised to 32768 and to what one decode step selects;
+                                       a ring that covers the context (sequences x
+                                       --max-model-len) streams nothing
+    kv-host-tokens: N                  with --kv-resident: the tokens all sequences together keep in
+                                       the streamed group's host mirror (0, the default, is
+                                       --max-num-seqs x --max-model-len). At least --max-model-len
+                                       plus one step; a full mirror evicts the prefix cache, then
+                                       preempts
+    host-pool-mib: N                   pinned host tier for weights, in all: the ranks of a model
+                                       pin equal shares of it (N / --tp each)
+    embedding-placement: WHERE         ram (default) | vram: where the token embedding lives. ram
+                                       pins it in host memory beside --host-pool-mib, read over the
+                                       link in place; by default a model whose output head reads the
+                                       table, or a host without the memory, keeps it on the card
+    vision-tower-placement: WHERE      vram (default) | ram: where the encoder towers live (the
+                                       vision tower; the audio encoder too). ram pins them in host
+                                       memory beside --host-pool-mib, read over the link once an
+                                       image, and gives their VRAM to the KV cache
+    ngram-placement: WHERE             auto (default) | vram | ram | disk: where an n-gram
+                                       embedding table lives (Qwen3.8-Flash-Next: 47.7 GiB).
+                                       vram puts all of it on every card; ram copies it into
+                                       host memory at load, pinned for the cards to read
+                                       (locked, where only a host kernel reads it); disk reads
+                                       its rows from the container on the host. auto takes the
+                                       first of the three that holds it. ram=DIR makes the
+                                       pinned copy a file in DIR (a tmpfs) mapped shared, so
+                                       two engines on separate cards hold one table: the
+                                       first fills it, the last to exit deletes it
+    weights-disk-tier: true|false      read weights that fit neither VRAM nor the host pool from the
+                                       container on disk (O_DIRECT) -- the file tier, units on
+                                       Tier::SSD; a routed expert is read a layer at
+                                       a time, so a step is paced by the drive
+    prefix-cache-mib: N                copy finished conversations' KV to host memory, up to N MiB,
+                                       so their VRAM can go to experts and a return restores
+                                       instead of re-prefilling. A full tier drops its least
+                                       recently used entries. 0 is off. Off while a KV group
+                                       streams (--kv-resident)
+    prefix-cache-ttl: S                seconds a cached conversation no request uses is kept, in VRAM
+                                       or host memory (default 3600). 0 keeps it until the memory
+                                       is wanted
+    lora: ADAPTER                      NAME=PATH: serve a LoRA adapter beside the base model
+                                       (repeatable). A text model takes a PEFT directory and
+                                       serves it as model NAME; an image or video generator takes
+                                       a .safetensors file (kohya, ComfyUI, PEFT, LyCORIS) that
+                                       a request names in `loras`. The base stays as it is
+    lora-dir: DIR                      image and video generators: a request may name any
+                                       NAME.safetensors under DIR in `loras`, opened when first
+                                       asked for
+    max-loras: N                       adapter slots resident at once (default: the number of
+                                       --lora, 2 with --lora-dir alone). A text model's slot holds
+                                       one adapter, a generator's one request's combination
+    max-lora-rank: R                   the rank each slot is sized for (default 16 for a text
+                                       model, 64 for a generator); a text model's larger adapter is
+                                       refused, a generator's larger combination truncated
+    lora-target-modules: LIST          comma-separated HF module leaf names adapters may
+                                       target (q_proj,k_proj,...). Default: what the --lora
+                                       adapters target. Needed with --max-loras and no --lora
+    placement: MODE                    all_vram | layer_offload | expert_tiered | auto
+    control-vector: MODE               off | on | disabled: load the control-vector file found
+                                       for this model and start requests off (off) or on (on).
+                                       disabled -- the default, also with no flag at all -- loads
+                                       nothing: no projection op is declared, and a request that
+                                       asks for the vector is refused
+    control-vector-slots: N            hold N control vectors (1..64; 0, the default: one, found
+                                       at startup), uploaded, re-tuned and deleted while serving
+                                       (/admin/control-vectors); a request's `control_vector` names
+                                       one. A file found at startup fills the slot `default`.
+                                       Implies --control-vector off. Uploads are not kept across
+                                       a restart or an unload
+    control-vector-variant: NAME       list MODEL:NAME, a name of this model whose
+                                       requests run with the control vector on; the model's
+                                       own name keeps --control-vector's default. Needs
+                                       --control-vector off or on
+    deterministic: true|false          pin placement to the plan the loader made, so the resident
+                                       set cannot change under the heat engine. The sampler is
+                                       already order-independent and needs no pinning; note that
+                                       this does NOT make the engine bit-reproducible across
+                                       batch positions -- see spec §19
+    checkpoint-interval: N             linear-attention state checkpoint interval, in tokens
+    prefill-span: N                    checkpoint intervals one step may carry of a prefill alone
+                                       in its step, from the prompt's second interval on (default
+                                       1); needs --max-num-batched-tokens of N intervals. Prompts
+                                       prefilling side by side with nothing decoding take such
+                                       steps one at a time, the fewest tokens left first. Every
+                                       other step is planned at the budget less the extra
+                                       intervals, and the checkpoints inside a span are not
+                                       written
+    prefill-span-pass: MODE            piece (default) | step -- the routed (MoE) block's pass of a
+                                       spanned step: a pass an interval, or one pass over the
+                                       whole step where the model runs such a step serially
+                                       (Flash-Next at one or two ranks). Each expert's weight is
+                                       then read once for all the step's rows; the arena grows by
+                                       the expert planes' extra rows and the output differs from
+                                       piece passes at tie level. Needs --prefill-span above 1
+    prefill-tail-snapshot: MODE        on (default): a prompt's last chunk ends where the
+                                       next turn's linear-state snapshot goes (prefix resume
+                                       nearest), leaving its last tokens a step of their own (a
+                                       lone spanned prefill on a model that snapshots inside a step
+                                       takes it inside the chunk, no step more); off: the last chunk
+                                       runs to the prompt's end, one step fewer, and a next turn
+                                       resumes up to an interval earlier
+    prefill-span-first: MODE           off (default) | on -- whether a lone prefill may span from
+                                       its first token; on: the first interval rides the span (its
+                                       rows read QSA's selection, the same keys as the dense pass
+                                       below the exactness bound, summed in another order)
+    prefill-span-min: N                the shortest prompt, in tokens, a prefill spans for: auto
+                                       (default) is 8 intervals where routed experts are read from
+                                       host memory and 0 elsewhere; 0 spans every lone prefill
+    checkpoint-slots: N                linear-state or sliding-window snapshots the server holds in
+                                       total, in pinned host memory. Default `auto`: what
+                                       --checkpoint-policy keeps for a --max-model-len session, plus
+                                       one, for each of --max-num-seqs, within an eighth of host
+                                       memory. N fixes the total; 0 keeps none
+    no-prefix-cache: true|false        disable prefix caching
+    checkpoint-draft-window: true|false keep a block drafter's own sliding-window KV in the checkpoint
+                                       slots of a model with linear state (no effect elsewhere), so
+                                       a prefix hit restores it rather than re-prefilling for it.
+                                       One drafter window more pinned host memory per slot (fewer
+                                       auto slots). Needs the prefix cache
+    prefix-resume: MODE                where a prefix hit resumes: exact (default) only where
+                                       an idle server's cold prefill of the prompt starts a
+                                       chunk, so the hit answers bit-identically to a cold run;
+                                       nearest at the deepest snapshot, up to a chunk less to
+                                       re-prefill
+    checkpoint-policy: NAME            which snapshots a session retains: geometric-backoff (default), tip-only, keep-all
+    num-speculative-tokens: N          speculative window; 0 disables. Default `auto`: the drafter's
+                                       own operating point, which the plugin states. A container
+                                       with no draft head is unaffected -- auto resolves to 0.
+    spec-ngram: K                      speculate by prompt lookup alone: up to K drafts a step
+                                       copied from what followed the latest earlier occurrence of
+                                       the sequence's last n tokens (no weights, no draft pass).
+                                       Sets the window to K; a draft head the container carries is
+                                       not loaded. A proposal is verified only when its record
+                                       says it pays at the measured step cost. 0 (default) off
+    spec-ngram-min: N                  shortest pattern prompt lookup matches (default 2)
+    spec-ngram-max: N                  longest pattern prompt lookup matches, tried first
+                                       (default 4, at most 15)
+    draft-window: MODE                 fixed | adaptive: how many drafts each sequence carries. fixed drafts
+                                       --num-speculative-tokens every step; adaptive makes that
+                                       the ceiling and follows each sequence's acceptance and the
+                                       measured step cost (a draft head, or prompt lookup alone). Default fixed
+    draft-short-from: N                a block drafter that also serves a shorter block runs it
+                                       from N decoding sequences on (0 never): the long block pays
+                                       at one sequence, the short one at many. auto (the default):
+                                       never for a chain, from 2 for a tree drafter
+    draft-max-lanes: K                 a block drafter drafts only while at most K sequences decode;
+                                       above K the scheduler runs the plain target step for all of
+                                       them (the drafter's context pass still runs, so drafting
+                                       resumes at once when load falls back to K). Steps gated off
+                                       are counted in radiance:draft_gated_steps_total. 0 (default)
+                                       never gates
+    draft-depth0: MODE                 off (default) | on -- under --draft-window adaptive the window
+                                       may also choose depth 0: no query pass and no verify row, the
+                                       plain step (a block drafter's context pass still runs), where
+                                       the measured plain step emits more tokens a millisecond than
+                                       the drafting depth. The output is the same
+    draft-probe: N                     with --draft-depth0 on, a step at the drafting depth every N
+                                       cycles at depth 0 keeps its estimate measured (default 16,
+                                       2 to 4096)
+    draft-probe-backoff: N             with --draft-depth0 on, each probe that leaves depth 0 in place
+                                       doubles the probe interval, up to N doublings; a move starts it
+                                       over. 0 (default) keeps the interval, at most 8
+    draft-hybrid: MODE                 off (default) | on -- beside a chain draft head (serial or
+                                       block, not a tree), a sequence whose prompt lookup matches at
+                                       least --draft-hybrid-match tokens back verifies the lookup's
+                                       proposal instead of the head's, and its next step is planned
+                                       after the commit. The output is the same
+    draft-hybrid-match: N              the lookup match --draft-hybrid needs, in tokens (default 8,
+                                       1 to 256)
+    dspark-walk: MODE                  off (default) | on -- DeepSeek-V4.1's DSpark drafter walks its
+                                       Markov tables over the whole vocabulary, as the reference
+                                       implementation does, instead of re-ranking the draft head's top
+                                       candidates. The trunk verifies, so the output is the same
+    draft-min-accept: X                a block drafter stops drafting for a sequence whose smoothed
+                                       tokens per verify step (1 + accepted drafts) falls below X,
+                                       and resumes above X + 0.4. A plain step gives 1 token, so X
+                                       is a value above 1 at which a draft step pays for its extra
+                                       cost; that depends on the model and the load, so measure it.
+                                       While stopped, one block is proposed after 128 generated
+                                       tokens (doubling after each failed try, up to 1024) to
+                                       measure again; the context pass keeps running. Counted in
+                                       radiance:draft_acc_gated_steps_total. 0 (default) never gates
+    draft-coupling: MODE               off (default) | on -- a linear MTP drafter or DFlash2's walk
+                                       samples each proposal from its own shortlist and the sampler
+                                       couples the target's draw to it: more accepted drafts on sampled
+                                       requests, the same output law, other tokens than off for a fixed
+                                       seed
+    draft-verify: MODE                 token (default, alias rowwise) | block | traversal -- how a coupled draft chain is
+                                       verified: token decides each row on its own (maximal coupling);
+                                       block decides the whole chain at once (Block Verification, arXiv
+                                       2403.10444; switches --draft-coupling on); traversal decides a
+                                       root-to-leaf path bottom-up (Traversal Verification, arXiv
+                                       2505.12398; needs --draft-coupling on). The same output law in
+                                       every mode, more drafts accepted per step in block and traversal
+    draft-depth: MODE                  fixed (default) | adaptive -- a coupled serial chain stops within
+                                       the step once the product of the head's probabilities along it falls
+                                       below --draft-depth-stop, and the next verify carries only the drafts
+                                       made (1 .. --draft-depth-max). Same output law (the rule reads the
+                                       draft's own laws only); switches --draft-coupling on (an explicit
+                                       off is refused) and needs --draft-window fixed (both choose the
+                                       depth, so they are not served together)
+    draft-depth-max: N                 --draft-depth adaptive: the deepest chain (default 0 =
+                                       num-speculative-tokens)
+    draft-depth-min: N                 --draft-depth adaptive: rounds that always run (default 1)
+    draft-depth-stop: P                --draft-depth adaptive: the chain goes on while its confidence
+                                       is at least P (default 0.85)
+    draft-depth-lag: K                 --draft-depth adaptive: rounds the decision trails the chain,
+                                       0 or 1 (default 1: the host decides while the next round runs)
+    draft-depth-stat: S                --draft-depth adaptive: top (default, each round's largest
+                                       probability) | path (the probability of the token it drew)
+    draft-depth-load: MODE             off (default) | on -- --draft-depth adaptive with several sequences
+                                       in a step: draft round j only for the rows whose expected accepted
+                                       drafts pay their verify
+                                       rows, the kernel tile they open and the round, at the measured
+                                       throughput; fewer sequences than --draft-depth-load-from keep the
+                                       stop rule. Same output law
+    draft-depth-load-from: N           --draft-depth-load: the fewest drafting sequences of a step the
+                                       load-aware rule decides (default 5)
+    draft-depth-load-min: N            --draft-depth-load: rounds a load-aware step always runs (default 2)
+    draft-depth-load-late: MODE        on (default) | off -- --draft-depth-load: choose each row's verified
+                                       drafts again when the next verify is issued, from the laws read by then
+    draft-depth-load-calib: MODE       --draft-depth-load: online (default; acceptance by confidence,
+                                       throughput and row/round/tile prices follow the running server) |
+                                       static (the built-in or given tables only)
+    draft-depth-load-tok-ms: LIST      --draft-depth-load: tokens a millisecond by drafting sequences
+                                       1..8, comma-separated (a short list repeats its last; default built in)
+    draft-depth-load-row-ms: LIST      --draft-depth-load: a verify row's milliseconds, by drafting
+                                       sequences 1..8
+    draft-depth-load-round-ms: LIST    --draft-depth-load: a draft round's milliseconds, by drafting
+                                       sequences 1..8
+    draft-depth-load-jump-ms: LIST     --draft-depth-load: what a verify of more than 16, 32, 48, 64
+                                       rows costs on top, in milliseconds (four numbers)
+    draft-suffix: MODE                 off (default) | on -- SuffixDecoding as a step selector on a serial head's chain: when the
+                                       sequence's last --draft-suffix-min-match tokens occurred earlier in
+                                       its own prompt ++ output, a host-built step verifies the earlier
+                                       continuation (a chain, up to --draft-suffix-max rows) instead of the
+                                       head's draft. Lossless; works beside the fixed chain, --draft-verify
+                                       traversal and --draft-depth adaptive, not --draft-verify block
+    draft-suffix-min-match: L          shortest suffix match that selects a suffix step (default 6)
+    draft-suffix-max: N                most rows of a suffix step (default 7; the verify window becomes
+                                       max(--num-speculative-tokens, N), the head still drafts its own)
+    draft-suffix-min-score: D          cut the suffix chain where its path score (the product of the
+                                       follower frequencies along it, SuffixDecoding's D) falls under D
+                                       (default 0.3)
+    draft-model: PATH                  NOT IMPLEMENTED -- merge the drafter at convert time
+    mm-max-patches: N                  patches one encoder pass carries, and so the largest image (a patch is 16x16
+                                       pixels). Default `auto`: 16384 when the container carries a vision tower (0 in a build
+                                       without a media decoder, which would refuse every media part). 0 serves text
+                                       only and keeps the tower off the card
+    image-gen-max-pixels: N            an image generator's largest image, in pixels (1048576: 1024 x 1024).
+                                       Default: the model's. Its per-image buffers, and the activation
+                                       arena with them, are sized for it; larger requests are refused
+    image-gen-max-refs: N              the reference pictures an image generator takes a request. Default: the
+                                       model's; its conditioning buffers are sized for them
+    generation-config: PATH            a generation_config.json whose sampler settings become the default
+                                       for requests that send none. Without it a <model>.generation.json
+                                       beside the container is used, then the container's own
+                                       `generation.*` metadata, then the built-in defaults
+    override-chat-template: PATH       a Jinja chat template file, used in place of the one the container carries
+    temp: F                            default temperature for requests that do not set one
+    top-k: N                           default top_k for requests that do not set one; 0 is the 1024 most
+                                       likely tokens, the sampler's candidate width
+    top-p: F                           default top_p for requests that do not set one
+    min-p: F                           default min_p (0 = off) for requests that do not set one.
+                                       These four override whatever the container or its generation
+                                       config asked for; unset, they are resolved from it
+    reasoning-effort: S                default `reasoning_effort` for chat requests that do not set one.
+                                       The value goes to the model's chat template verbatim, so the legal
+                                       set is the template's: Qwen3.8 takes xhigh|medium|low and defaults
+                                       to xhigh, which on a short task can spend the whole token budget
+                                       inside <think> and answer nothing. "none" turns thinking off, or is
+                                       passed as the level where the template has one by that name
+    reasoning-effort-map: MAP          FROM=TO[,FROM=TO...]: a `reasoning_effort` a request sends, replaced before
+                                       the chat template sees it -- high=xhigh lets a client that always sends
+                                       OpenAI's top level reach Qwen3.8's. TO is checked against the template at
+                                       startup; none and minimal turn thinking off, or are passed where the
+                                       template has levels by those names. Repeatable
+    thinking-token-budget: N           default `thinking_token_budget` for chat requests that do not set one: at
+                                       N reasoning tokens the reasoning block is closed and the answer follows,
+                                       so a client's max_tokens is not spent on reasoning alone. Unset is no
+                                       limit. Needs a reasoning block that ends in one token, as </think> is
+    typical-p: F                       default typical_p, (0, 1]. This flag and the eleven below set the default
+                                       for requests that do not name the field; a request that names it wins
+    presence-penalty: F                default presence_penalty, [-2, 2]
+    frequency-penalty: F               default frequency_penalty, [-2, 2]
+    repetition-penalty: F              default repetition_penalty, > 0
+    repeat-last-n: N                   default repeat_last_n, the tokens those penalties look back over; -1 is all
+    dry-multiplier: F                  default dry_multiplier; 0 is DRY off
+    dry-base: F                        default dry_base, >= 1
+    dry-allowed-length: N              default dry_allowed_length, >= 1
+    dry-penalty-last-n: N              default dry_penalty_last_n; -1 is the whole context
+    dry-sequence-breakers: JSON        default dry_sequence_breakers, a JSON array of at most 16 strings
+    xtc-probability: F                 default xtc_probability, [0, 1]
+    xtc-threshold: F                   default xtc_threshold, [0, 1]
+    default-max-tokens: N              max_tokens for requests that do not set one: N, or `auto` (default),
+                                       whatever the context leaves after the prompt
+    max-tokens-cap: N                  the most any request may generate. A larger max_tokens is cut to it rather
+                                       than refused, and the reply ends with finish_reason "length". 0 is none
+                                       (default)
+    max-n: N                           the largest `n` a request may ask for (default: the larger of 8 and
+                                       --max-num-seqs)
+    max-queued-requests: N             requests admitted and unfinished at once, past which the answer is 429
+                                       (default 8 x --max-num-seqs)
+    max-stop-strings: N                stop strings one request may send (default 64)
+    max-stop-bytes: N                  bytes in one stop string (default 4096)
+    chat-template-kwargs: JSON         variables handed to the chat template on every chat request: a JSON object,
+                                       or @FILE to read one. Repeatable, a later key replacing an earlier one.
+                                       A key the request's own chat_template_kwargs names is the request's, and a
+                                       request that says anything about thinking replaces enable_thinking and
+                                       reasoning_effort here
+    reasoning-format: MODE             auto (default): a reasoning block comes back as reasoning_content.
+                                       none: it stays inline in content
+    image-min-pixels: N                an image is resized to at least N pixels (default: the container's)
+    image-max-pixels: N                and to at most N; one encoder pass (--mm-max-patches) still bounds it
+    video-min-pixels: N                a video's sampled frames together resize to at least N pixels
+    video-max-pixels: N                and to at most N
+    video-fps: F                       frames sampled per second of video
+    video-min-frames: N                the fewest frames sampled from a video
+    video-max-frames: N                the most frames sampled from a video
+    video-max-frame-tokens: N          the most prompt tokens one video frame may become; 0 is no cap (a token
+                                       budget processor -- Gemma 4's -- takes 70, 140, 280, 560 or 1120)
+    image-tokens: N                    a token-budget processor's image budget (Gemma 4: 70, 140, 280, 560, 1120,
+                                       which a request's `image_tokens` overrides; GLM-5.3: the most tokens an
+                                       image becomes, at most --mm-max-patches / 4; default the container's)
+    max-source-pixels: N               the largest image or video frame the decoder accepts, before any resize
+                                       (default 67108864). The media flags above default to what the container
+                                       states, and do nothing for a model that takes no media
+    kld-record: DIR                    instead of serving, run --kld-corpus through prefill and write this
+                                       model's log-probabilities at every scored position to DIR: the
+                                       reference a quantised model is measured against
+    kld-ref: DIR                       instead of serving, score this model against the reference in DIR:
+                                       mean, median, 99/99.9/99.99th percentile KL divergence and top-1
+                                       agreement, over the positions and tokens DIR was recorded at
+    kld-corpus: FILE                   JSONL, one {"prompt", "score_from"?, "source"?} a line; --kld-record only
+    calib-corpus: FILE                 instead of serving, run a JSONL corpus ({"prompt"} a line) through
+                                       prefill once, every token, and record the calibration statistics
+                                       the model keeps (each linear's input Gram, GPTQ's Hessian)
+    calib-dir: DIR                     where --calib-corpus writes the statistics; beside --kld-record, the
+                                       reference's run records them over the KL corpus too
+    calib-layers: RANGE                LO:HI, record layers LO..HI-1 only (default every layer), for a model
+                                       whose statistics do not fit in memory in one run
+    kld-top: N                         --kld-record keeps each position's N most likely tokens exactly and the
+                                       mass of the rest, not the whole vocabulary (a corpus too large for
+                                       full rows); 0 (default) keeps the whole vocabulary
+    kld-out: FILE                      the --kld-ref report as JSON, and every position's numbers in FILE.rows
+    kld-lora: NAME                     run --kld-record / --kld-ref through the --lora adapter NAME
+    kld-lora-sources: PREFIX           --kld-lora only for documents whose source starts with PREFIX; the
+                                       rest run as the base, in the same steps (a mixed batch)
+    diagnose: DIR                      instead of serving, run a fixed workload on this engine and write
+                                       diagnose.json and diagnose.md to DIR: decode by prompt category,
+                                       a concurrency sweep, a prefill sweep with decode at each depth and
+                                       a prompt arriving into running streams -- step times, tokens a
+                                       step, draft acceptance, TTFT, emission intervals, jitter. Prompts
+                                       are salted so the prefix cache serves none of them
+    diagnose-tokens: N                 tokens a --diagnose decode stream generates (default 256)
+    diagnose-runs: N                   measured runs of every --diagnose point, after one unmeasured (default 3)
+    diagnose-concurrency: LIST         stream counts of the concurrency sweep, comma-separated (default
+                                       1,2,4,8; counts above --max-num-seqs are skipped and reported)
+    diagnose-prefill: LIST             prompt lengths of the prefill sweep in tokens, comma-separated
+                                       (default 1024,4096,16384,65536; lengths the context cannot hold
+                                       are skipped and reported)
+    diagnose-corpus: FILE              JSONL of category prompts, one {"category", "messages" or "prompt",
+                                       "max_tokens"?} a line; default: a built-in set of code, reasoning,
+                                       prose, json, file_edit and summarization prompts
+    diagnose-baseline: FILE            an earlier diagnose.json of the same workload: compare every request's
+                                       tokens with it and fail the run on any difference (parity)
+    debug-graph: true|false            print the entire declared graph and exit-quality detail
+    debug-selection: true|false        print the selection table
+    debug-placement: true|false        print the placement plan
+    debug-draft-oracle: FILE           a verify-path test, not a drafter: with --spec-ngram, prompt
+                                       lookup proposes from the token ids in FILE (a plain greedy
+                                       run's continuation of the one prompt the test sends), 30% of
+                                       the drafts corrupted; the text must stay the plain run's
+    profile-ops: true|false            per-op device timing (see the caveat it prints)
+    expert-stats: FILE                 count the routed experts every layer selects, apart for prefill, decode,
+                                       mixed steps and draft-head passes, and write the counts to FILE as
+                                       JSON every 30 s and at shutdown. From the routing histograms the core
+                                       already copies back: no device work, no synchronisation
+    expert-split: LIST                 the routed experts a layer each rank holds, comma-separated in
+                                       rank order, even counts summing to the model's (deepseek41,
+                                       glm5next). A rank given few enough to hold them all in VRAM
+                                       streams none over its link. Empty (default): the even split
+    weight-sidecar: FILE               a second container whose entries replace the model container's
+                                       of the same name and logical shape, in another encoding
+                                       (rad-sidecar writes one). Empty (default): none
+    expert-profile: FILE               rank the expert plane by this radiance-expert-stats JSON's `decode`
+                                       counts instead of the container's activation profile, which is
+                                       prefill-heavy: decode-hot experts differ. The planner keeps the
+                                       hottest resident; --expert-pin-top makes a chosen slice unmovable
+    expert-pin-top: F                  pin the hottest fraction F of the routed experts (0 < F <= 1) by
+                                       --expert-profile's share: heat never demotes them, so the decode-hot
+                                       set stays resident while the rest streams. 0 is off
+    draft-expert-placement: PLACEMENT  where a draft head's (MTP/DSpark) routed experts live.
+                                       `host` pins them in the host pool before any strategy runs, read in
+                                       place like a pooled expert: the drafter's experts fit beside a trunk
+                                       that already fills the card, instead of the strategy having to make
+                                       room on the card. `auto` (the default) leaves them to the strategy
+
+groups:
+  NAME: {together: [A, B, ...]}        loaded and parked together
+  NAME: {exclusive: [A, B, ...]}       never resident at the same time
+
+Durations are 250ms, 30s, 30m or 2h. Top-level keys starting with x- are ignored.
