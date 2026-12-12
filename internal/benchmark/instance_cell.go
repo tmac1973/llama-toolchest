@@ -103,6 +103,7 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 		HFToken:    q.env.HFToken(),
 		HFHome:     q.env.HFCacheDir(),
 		Sampling:   sampling,
+		Speech:     info.Speech,
 		ServerLog:  func() []string { return q.env.InstanceLog(t) },
 	}, func(*BenchmarkRun) []CardMemory {
 		return CardsOnGPUs(q.env.CurrentMetrics(), info.Engine.GPUs)

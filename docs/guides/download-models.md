@@ -17,7 +17,7 @@ Many vision models need a separate **mmproj** (projector) file from the same rep
 
 Some publishers put the projector in a different repo. mradermacher's imatrix repos (`X-i1-GGUF`) have none; the static repo (`X-GGUF`) has it. For such a model, Configure finds the projector on Hugging Face and offers to download it into the model's folder. See [Projector (mmproj)](model-config.md#projector-mmproj).
 
-Audio models use a projector file too. Toolchest reads from it what the model can do and shows badges: *vision* reads images, *audio* understands speech (transcription, live voice with `/v1/realtime`), *speech* speaks (`/tts`). A model that only speaks, such as Qwen3-TTS, cannot chat, so the agent configs leave it out. VoxCPM2 and Fish S2 Pro keep the chat template of the text model they are built on, so llama-server reports them as chat models. Toolchest knows their audio generators and treats them as speech-only too. The audio routes need llama.cpp v0.8.0 or newer.
+Audio models use a projector file too. Toolchest reads from it what the model can do and shows badges: *vision* reads images, *audio* understands speech (transcription, live voice with `/v1/realtime`), *speech* speaks (`/tts`). A model that only speaks, such as Qwen3-TTS, cannot chat, so the agent configs leave it out. VoxCPM2 and Fish S2 Pro keep the chat template of the text model they are built on, so llama-server reports them as chat models. Toolchest knows their audio generators and treats them as speech-only too. Autoconfigure checks that a speech-only model loads with a short speech request, not a chat request. The audio routes need llama.cpp v0.8.0 or newer.
 
 ## Speech models { #speech-models }
 

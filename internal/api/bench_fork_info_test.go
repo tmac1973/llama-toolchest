@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,39 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
+
+// writeQwenTTSProjector writes a Qwen3-TTS speech projector, including
+// the generator type that marks the model speech-only even when the
+// weights carry a chat template.
+func writeQwenTTSProjector(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	str := func(s string) {
+		binary.Write(&buf, binary.LittleEndian, uint64(len(s)))
+		buf.WriteString(s)
+	}
+	buf.WriteString("GGUF")
+	binary.Write(&buf, binary.LittleEndian, uint32(3))
+	binary.Write(&buf, binary.LittleEndian, uint64(0))
+	binary.Write(&buf, binary.LittleEndian, uint64(4))
+	str("general.architecture")
+	binary.Write(&buf, binary.LittleEndian, uint32(8))
+	str("clip")
+	str("clip.has_gen_audio_encoder")
+	binary.Write(&buf, binary.LittleEndian, uint32(7))
+	buf.WriteByte(1)
+	str("clip.gen.audio.projector_type")
+	binary.Write(&buf, binary.LittleEndian, uint32(8))
+	str("qwen3tts_gen")
+	str("clip.has_audio_encoder")
+	binary.Write(&buf, binary.LittleEndian, uint32(7))
+	buf.WriteByte(1)
+	path := filepath.Join(t.TempDir(), "mmproj.gguf")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 // addNewerForkBuild records a second Avalon build, ranked above the one
 // forkInstanceServer made, with its own binary.
@@ -52,12 +87,40 @@ func TestForkBenchInfo(t *testing.T) {
 	if info.Build.ID != "avalon-ad2c6e7-rocm" {
 		t.Errorf("running build = %q, want the one whose binary runs", info.Build.ID)
 	}
+	if info.Speech {
+		t.Error("a curated chat set was marked as speech-only")
+	}
 
 	inst, _ := s.forks.Instance("qwen-next")
 	s.forkMgr.Stop("qwen-next")
 	testutil.Eventually(t, func() bool { return !s.forkMgr.IsActive("qwen-next") }, "instance did not stop")
 	if b := s.forkRunningBuild("avalon", inst); b == nil || b.ID != "avalon-newer-rocm" {
 		t.Errorf("stopped instance build = %+v, want the newest", b)
+	}
+}
+
+// A fork pointed at a speech-only router model is measured with a
+// speech request, even when that model keeps a chat template.
+func TestForkBenchInfoSpeechOnly(t *testing.T) {
+	s, _ := forkInstanceServer(t)
+	if err := s.registry.Add(&models.Model{
+		ID: "tts", ModelID: "moonbox-dev/Qwen3-TTS", Filename: "q.gguf",
+		FilePath: "/m/q.gguf", HasChatTemplate: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.registry.SetConfig("tts", &models.ModelConfig{Enabled: true, MmprojPath: writeQwenTTSProjector(t)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.forks.AddInstance(forks.Instance{ID: "tts-fork", ForkID: "llamampere", ModelID: "tts", GPU: 0, Port: 1}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.forkBenchInfo("tts-fork")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Speech {
+		t.Error("speech-only router model was not marked")
 	}
 }
 

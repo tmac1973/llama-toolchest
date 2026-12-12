@@ -28,6 +28,14 @@ type RunConfig struct {
 	// /v1 API: the router steps (unload all, load) are skipped, and the
 	// warmup waits for the instance's first answer.
 	Instance bool
+	// Speech is set for a model that only speaks. Warmup and the
+	// measured requests then go to /v1/audio/speech. llama-server refuses
+	// /v1/chat/completions for those models (HTTP 501), including the
+	// ones that keep a chat template and answer chat with noise
+	// (VoxCPM2, Fish S2 Pro). A model that also chats keeps the chat
+	// requests. The speech check does not record tokens per second: the
+	// answer is audio, not timings.
+	Speech bool
 	// APIKey is sent as a bearer token with every request and given to
 	// llama-benchy. Empty sends none, as the router needs none.
 	APIKey   string
@@ -155,6 +163,13 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 		send("error", run.Error, 0)
 	}
 
+	// llama-benchy only speaks chat. Refusing before the load keeps a
+	// speech model from being started for a preset that cannot measure it.
+	if cfg.Speech && cfg.Preset.EffectiveSource() == PresetSourceBenchy {
+		fail("this model only speaks, and llama-benchy sends chat requests")
+		return
+	}
+
 	if cfg.Instance {
 		// The job started the instance; the warmup below waits for its
 		// first answer, which also loads a cold Radiance model.
@@ -173,11 +188,19 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 	}
 
 	// Step 2: Warmup — retry with backoff since model may still be initializing
-	send("warmup", "Warming up — sending test request to initialize GPU kernels...", 10)
+	if cfg.Speech {
+		send("warmup", "Warming up — sending a short speech request...", 10)
+	} else {
+		send("warmup", "Warming up — sending test request to initialize GPU kernels...", 10)
+	}
 	var warmupErr error
 	noRetry := false
 	for attempt := 1; attempt <= 5; attempt++ {
-		warmupErr = r.sendCompletion(ctx, cfg.RouterURL, cfg.RouterName, 64, 16, cfg.APIKey)
+		if cfg.Speech {
+			warmupErr = r.sendSpeech(ctx, cfg.RouterURL, cfg.RouterName, cfg.APIKey)
+		} else {
+			warmupErr = r.sendCompletion(ctx, cfg.RouterURL, cfg.RouterName, 64, 16, cfg.APIKey)
+		}
 		if warmupErr == nil {
 			break
 		}
@@ -268,6 +291,10 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 		return
 
 	case PresetSourceInternal, "":
+		if cfg.Speech {
+			r.runSpeechChecks(ctx, cfg, &run, send, fail)
+			return
+		}
 		// fallthrough to internal API loop below
 	case PresetSourceCapability:
 		// Capability presets run llama-perplexity directly against the
@@ -566,6 +593,99 @@ func buildPromptFor(nonce string, targetTokens int, repetition int, style Prompt
 // cache isolation (warmup).
 func buildPrompt(targetTokens int, repetition int) string {
 	return buildPromptFor("", targetTokens, repetition, PromptStyleAnalyze)
+}
+
+// speechCheckInput is the line a speech-only load check speaks. It stays
+// short: the check only needs the model to answer, and a long line makes
+// a long recording. Voice, language and speed stay out. A model that
+// cannot change its pace answers 400 for any speed other than 1, and a
+// model that does not use a field can reject it.
+const speechCheckInput = "Hello."
+
+// sendSpeech posts one short /v1/audio/speech request. Success is a
+// non-empty audio body. The endpoint does not return chat timings, so
+// the caller records no tokens per second.
+func (r *Runner) sendSpeech(ctx context.Context, routerURL, model, apiKey string) error {
+	payload, err := json.Marshal(map[string]string{
+		"model": model,
+		"input": speechCheckInput,
+	})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, benchRequestTimeout,
+		fmt.Errorf("%w (%s)", errBenchTimedOut, benchRequestTimeout))
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, routerURL+"/v1/audio/speech", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return benchRequestErr(ctx, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, routerclient.ErrorSnippet(body))
+	}
+	n, err := io.Copy(io.Discard, resp.Body)
+	if err != nil {
+		return benchRequestErr(ctx, err)
+	}
+	if n == 0 {
+		return errors.New("speech response was empty")
+	}
+	return nil
+}
+
+// runSpeechChecks asks the model to speak once per repetition. Prompt
+// sizes are ignored: a speech answer is audio, so sweeping prompt length
+// would not produce a tokens-per-second figure, and the autoconfigure
+// load check only needs one successful answer. Results stay empty on
+// purpose, rather than recording zeros as if they were a measurement.
+func (r *Runner) runSpeechChecks(ctx context.Context, cfg RunConfig, run *BenchmarkRun, send func(stage, detail string, pct int), fail func(headline string)) {
+	reps := cfg.Preset.Repetitions
+	var lastErr, hung error
+	succeeded := 0
+	for rep := 1; rep <= reps; rep++ {
+		if ctx.Err() != nil {
+			run.Status = StatusFailed
+			run.Error = "cancelled"
+			send("error", "Cancelled", 0)
+			return
+		}
+		pct := 15 + (rep*70)/reps
+		send("benchmark", fmt.Sprintf("Speech check (rep %d/%d)", rep, reps), pct)
+		err := r.sendSpeech(ctx, cfg.RouterURL, cfg.RouterName, cfg.APIKey)
+		if err != nil {
+			lastErr = err
+			slog.Warn("benchmark speech check failed", "rep", rep, "error", err)
+			if errors.Is(err, errBenchStalled) || errors.Is(err, errBenchTimedOut) {
+				hung = err
+				break
+			}
+			continue
+		}
+		succeeded++
+	}
+	if hung != nil {
+		fail(fmt.Sprintf("%v; the remaining tests were not run", hung))
+		return
+	}
+	if succeeded == 0 && lastErr != nil {
+		fail(fmt.Sprintf("all tests failed: %v", lastErr))
+		return
+	}
+	run.Status = StatusCompleted
+	send("done", "Speech check complete", 100)
 }
 
 // sendCompletion sends a chat completion and returns the timings.

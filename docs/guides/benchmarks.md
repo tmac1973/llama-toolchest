@@ -16,6 +16,8 @@ A **job** runs every combination of the chosen models, builds and presets. Each 
 
 Prompt sizes are approximate; the real count (`prompt_tokens`) is usually 10–25% lower. Results show **PP t/s** (prompt reading speed), **TG t/s** (generation speed) and **TTFT** (time to first token).
 
+A model that only speaks is not scored in tokens per second. A speed preset checks it with a short speech request and records that it answered. llama-benchy presets are not run for it, because llama-benchy sends chat requests.
+
 `benchy-concurrency` asks how much a server gets done when several people use it at once. Its PP, TG and TTFT figures are for one request at a time, like the other presets. It also fills a **Peak gen t/s** column in the job's table and in *Compare*: the highest total generation speed over all the requests running together, with the number of requests it was reached at. "344 · c8" means 344 tokens per second in total with 8 requests at once. A llama.cpp model with one slot answers the requests one after another, so its peak stays close to its single-request speed. Engines built for many users, such as Radiance, can go far higher. The run's detail lists every level.
 
 ## Parameters, sweeps and profiles { #parameters-sweeps-and-profiles }
