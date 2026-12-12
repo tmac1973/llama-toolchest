@@ -1,16 +1,23 @@
 package api
 
-// Masked edits (#891). sd-server's /v1/images/edits puts every image[]
-// into ref_images and the mask into mask_image, but never sets
+// Masked edits (#891). sd-server's /v1/images/edits puts every
+// image[] into ref_images and the mask into mask_image, but never sets
 // init_image. Since stable-diffusion.cpp's Diffusion Graph Language
-// rewrite (November 2026) a mask without an init_image is
-// refused with "mask_image requires init_image", so an edit with a mask
-// fails on every image model. withInpaintImage gives sd-server the
-// first picture as init_image too, through the prompt's
-// <sd_cpp_extra_args> block, which sd-server reads after the mask.
+// rewrite (November 2026) a mask without an init_image is refused with
+// "mask_image requires init_image", so an edit with a mask fails on
+// every image model.
+//
+// The edit route can take init_image only inside the prompt's
+// <sd_cpp_extra_args> block, and sd-server reads that block with a
+// std::regex that recurses once per character: a picture as base64
+// there overflows its stack and sd-server crashes (SIGSEGV). So a
+// masked edit goes to sd-server's /sdapi/v1/img2img route instead, which
+// takes the picture, the mask and the strength as JSON fields, and its
+// answer is given back in the OpenAI shape.
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,7 +25,12 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net/http"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/generation"
 )
 
 // inpaintStrength is the strength a masked edit gets when the request
@@ -27,78 +39,164 @@ import (
 // so much of the old pixels under the mask that the edit barely shows.
 const inpaintStrength = 1.0
 
-// withInpaintImage returns an edit form that sends a mask with its first
-// image also given as init_image (and inpaintStrength as strength) in
-// the prompt's <sd_cpp_extra_args> block. Keys the block already has
-// are kept. A form with no mask, no image or no prompt, or whose block
-// is not a JSON object, comes back unchanged: sd-server then gives its
-// own answer. So does a form that cannot be read or written again. The
-// form keeps its boundary, so the content type stays the same.
-func withInpaintImage(contentType string, body []byte) []byte {
+// img2imgPath is sd-server's route for an edit that starts from a picture.
+const img2imgPath = "/sdapi/v1/img2img"
+
+// img2imgRequest returns the /sdapi/v1/img2img JSON for an edit form
+// with a mask: the first picture as init_images, every picture as
+// extra_images (the edit route's ref_images), the mask, and
+// inpaintStrength as denoising_strength. n and size become batch_size,
+// width and height. A strength or init_image the caller set in the
+// prompt's <sd_cpp_extra_args> block is used instead of ours, because
+// the img2img route reads that block before its own fields. The prompt,
+// with its block, is sent as it came. It is false for a form with no
+// mask, no image or no prompt, or one that cannot be read: that form
+// goes to the edit route unchanged, and sd-server gives its own answer.
+func img2imgRequest(contentType string, body []byte) ([]byte, bool) {
 	if !isMultipartType(contentType) {
-		return body
+		return nil, false
 	}
 	_, params, _ := mime.ParseMediaType(contentType)
-	boundary := params["boundary"]
-	parts, err := readRawParts(body, boundary)
+	parts, err := readRawParts(body, params["boundary"])
 	if err != nil {
-		return body
+		return nil, false
 	}
-	hasMask, prompt := false, -1
-	var image, legacy []byte
-	for i, p := range parts {
+	var mask []byte
+	var images [][]byte
+	var legacy []byte
+	fields := map[string]string{}
+	for _, p := range parts {
 		switch name, file := p.formName(), p.fileName() != ""; {
 		case name == "mask" && file:
-			hasMask = true
-		case name == "image[]" && file && image == nil:
-			image = p.data
+			mask = p.data
+		case name == "image[]" && file:
+			images = append(images, p.data)
 		case name == "image" && file && legacy == nil:
 			legacy = p.data
-		case name == "prompt" && !file && prompt < 0:
-			prompt = i
+		case !file:
+			if _, seen := fields[name]; !seen {
+				fields[name] = string(p.data)
+			}
 		}
 	}
-	if image == nil {
-		image = legacy // as sd-server: image only when there is no image[]
+	if len(images) == 0 && legacy != nil {
+		images = [][]byte{legacy} // as sd-server: image only when there is no image[]
 	}
-	if !hasMask || image == nil || prompt < 0 {
-		return body
+	prompt := fields["prompt"]
+	if mask == nil || len(images) == 0 || prompt == "" {
+		return nil, false
 	}
-	text, ok := addExtraArgs(string(parts[prompt].data), map[string]any{
-		"init_image": base64.StdEncoding.EncodeToString(image),
-		"strength":   inpaintStrength,
-	})
-	if !ok {
-		return body
+
+	caller := callerExtraArgs(prompt)
+	encoded := make([]string, len(images))
+	for i, img := range images {
+		encoded[i] = base64.StdEncoding.EncodeToString(img)
 	}
-	parts[prompt].data = []byte(text)
-	out, err := writeRawParts(parts, boundary)
+	req := map[string]any{
+		"prompt":             prompt,
+		"mask":               base64.StdEncoding.EncodeToString(mask),
+		"extra_images":       encoded,
+		"denoising_strength": inpaintStrength,
+	}
+	if _, own := caller["init_image"]; !own {
+		req["init_images"] = encoded[:1]
+	}
+	if s, ok := caller["strength"].(float64); ok {
+		req["denoising_strength"] = s
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(fields["n"])); err == nil {
+		req["batch_size"] = n
+	}
+	if w, h, ok := strings.Cut(fields["size"], "x"); ok {
+		wi, errW := strconv.Atoi(strings.TrimSpace(w))
+		hi, errH := strconv.Atoi(strings.TrimSpace(h))
+		if errW == nil && errH == nil {
+			req["width"], req["height"] = wi, hi
+		}
+	}
+	js, err := json.Marshal(req)
 	if err != nil {
-		return body
+		return nil, false
 	}
-	return out
+	return js, true
 }
 
-// writeRawParts writes parts as a multipart form with boundary.
-func writeRawParts(parts []rawPart, boundary string) ([]byte, error) {
-	var out bytes.Buffer
-	w := multipart.NewWriter(&out)
-	if err := w.SetBoundary(boundary); err != nil {
+// callerExtraArgs is the JSON object in the prompt's first
+// <sd_cpp_extra_args> block, or nil when there is none or it is not an
+// object (sd-server then refuses the block itself).
+func callerExtraArgs(prompt string) map[string]any {
+	const open, end = "<sd_cpp_extra_args>", "</sd_cpp_extra_args>"
+	m := extraArgsRE.FindString(prompt)
+	if m == "" {
+		return nil
+	}
+	var args map[string]any
+	if json.Unmarshal([]byte(m[len(open):len(m)-len(end)]), &args) != nil {
+		return nil
+	}
+	return args
+}
+
+// forwardImg2Img sends a masked edit, as img2img JSON, to an sd-server
+// instance and returns its answer in the shape of /v1/images/edits. An
+// error answer comes back as sd-server wrote it.
+func forwardImg2Img(ctx context.Context, inst generation.Instance, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.BaseURL()+img2imgPath, bytes.NewReader(body))
+	if err != nil {
 		return nil, err
 	}
-	for _, p := range parts {
-		pw, err := w.CreatePart(p.header)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := pw.Write(p.data); err != nil {
-			return nil, err
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := genHTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("backend %s: %w", inst.ID, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("backend %s: reading the answer: %w", inst.ID, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		if raw, err = openAIFromImg2Img(raw); err != nil {
+			return nil, fmt.Errorf("backend %s: %w", inst.ID, err)
 		}
 	}
-	if err := w.Close(); err != nil {
-		return nil, err
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("Content-Length", strconv.Itoa(len(raw)))
+	return &http.Response{
+		StatusCode:    resp.StatusCode,
+		Header:        header,
+		Body:          io.NopCloser(bytes.NewReader(raw)),
+		ContentLength: int64(len(raw)),
+	}, nil
+}
+
+// openAIFromImg2Img turns an /sdapi/v1/img2img answer ({"images":
+// [base64 PNG, ...]}) into the /v1/images/edits shape ({"data":
+// [{"b64_json": ...}]}). The img2img route always makes PNG.
+func openAIFromImg2Img(raw []byte) ([]byte, error) {
+	var in struct {
+		Images []string `json:"images"`
 	}
-	return out.Bytes(), nil
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("reading the answer: %w", err)
+	}
+	if len(in.Images) == 0 {
+		return nil, errors.New("the answer has no images")
+	}
+	type item struct {
+		B64JSON string `json:"b64_json"`
+	}
+	out := struct {
+		Created      int64  `json:"created"`
+		Data         []item `json:"data"`
+		OutputFormat string `json:"output_format"`
+	}{Created: time.Now().Unix(), OutputFormat: "png"}
+	for _, img := range in.Images {
+		out.Data = append(out.Data, item{B64JSON: img})
+	}
+	return json.Marshal(out)
 }
 
 // rawPart is one part of a multipart form, read without decoding.
@@ -137,35 +235,4 @@ func readRawParts(body []byte, boundary string) ([]rawPart, error) {
 		}
 		parts = append(parts, rawPart{header: part.Header, data: data})
 	}
-}
-
-// addExtraArgs adds keys to the first <sd_cpp_extra_args> block of
-// prompt, or appends a new block when there is none. A key the block
-// already has keeps its value. It is false when the block is not a JSON
-// object. sd-server reads only the first block, and only when it is on
-// one line, so the block is written compact.
-func addExtraArgs(prompt string, keys map[string]any) (string, bool) {
-	const open, end = "<sd_cpp_extra_args>", "</sd_cpp_extra_args>"
-	args := map[string]any{}
-	loc := extraArgsRE.FindStringIndex(prompt)
-	if loc != nil {
-		inner := prompt[loc[0]+len(open) : loc[1]-len(end)]
-		if err := json.Unmarshal([]byte(inner), &args); err != nil || args == nil {
-			return prompt, false
-		}
-	}
-	for k, v := range keys {
-		if _, ok := args[k]; !ok {
-			args[k] = v
-		}
-	}
-	js, err := json.Marshal(args)
-	if err != nil {
-		return prompt, false
-	}
-	block := open + string(js) + end
-	if loc == nil {
-		return strings.TrimRight(prompt, " ") + block, true
-	}
-	return prompt[:loc[0]] + block + prompt[loc[1]:], true
 }

@@ -58,6 +58,10 @@ func newFakeBackend(t *testing.T, delay time.Duration) *fakeBackend {
 		time.Sleep(fb.delay)
 		fb.active.Add(-1)
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == img2imgPath {
+			w.Write([]byte(`{"images":["aW1n"],"parameters":{},"info":"{}"}`))
+			return
+		}
 		w.Write([]byte(`{"data":[{"b64_json":"aW1n"}]}`))
 	}))
 	t.Cleanup(fb.srv.Close)
