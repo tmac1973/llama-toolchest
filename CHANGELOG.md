@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.74.0](https://github.com/tmac1973/llama-toolchest/compare/v2.73.0...v2.74.0) (2026-12-12)
+
+
+### Features
+
+* **radiance:** idle stop, wake on request and a lock for whole-GPU instances ([#898](https://github.com/tmac1973/llama-toolchest/issues/898)) ([677ca0b](https://github.com/tmac1973/llama-toolchest/commit/677ca0bad1727b9c1f57728154ee05aa5b9beefa)), closes [#895](https://github.com/tmac1973/llama-toolchest/issues/895)
+* **radiance:** read a model's serve settings from its model card ([#897](https://github.com/tmac1973/llama-toolchest/issues/897)) ([26f84cf](https://github.com/tmac1973/llama-toolchest/commit/26f84cf3facc40ccba71adfef0d6ba76edafda7e)), closes [#894](https://github.com/tmac1973/llama-toolchest/issues/894)
+* **radiance:** stop idle Radiance and fork instances to make room ([#900](https://github.com/tmac1973/llama-toolchest/issues/900)) ([298ab63](https://github.com/tmac1973/llama-toolchest/commit/298ab63fa765d2edcde8ad2003b4b75937891753)), closes [#895](https://github.com/tmac1973/llama-toolchest/issues/895)
+
+
+### Bug Fixes
+
+* **benchmark:** check speech-only models with a speech request ([#896](https://github.com/tmac1973/llama-toolchest/issues/896)) ([bb1d78c](https://github.com/tmac1973/llama-toolchest/commit/bb1d78c86b266d93c42d0cf91edd5d2fc84ecd72))
+* **images:** send masked edits to sd-server's img2img route ([#899](https://github.com/tmac1973/llama-toolchest/issues/899)) ([0b6d725](https://github.com/tmac1973/llama-toolchest/commit/0b6d725c644ce2bce81a4917b0e2c5e403639e81))
+* **images:** send the picture as init_image with a masked edit ([#892](https://github.com/tmac1973/llama-toolchest/issues/892)) ([477ed55](https://github.com/tmac1973/llama-toolchest/commit/477ed551a0b994d2990adb8dc5779cb503024484)), closes [#891](https://github.com/tmac1973/llama-toolchest/issues/891)
+
 ## [2.73.0](https://github.com/tmac1973/llama-toolchest/compare/v2.72.1...v2.73.0) (2026-12-11)
 
 
