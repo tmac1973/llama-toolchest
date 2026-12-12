@@ -178,7 +178,7 @@ Radiance takes nearly all of a GPU's memory once it loads a model, so a starting
 - fork instances and other Radiance instances refuse to start on them;
 - the instance itself refuses to start while anything else holds one of its GPUs, and says what. Router models that are loaded there but idle are the exception: the start unloads them first. A later request for one of them loads it again where it fits; one whose plan needs that GPU is refused until the instance stops. A model that is answering a request still blocks the start.
 
-Auto-evict never stops a Radiance instance to make room. Stop it to free its GPUs, or give it an [idle stop](#idle-stop) so it frees them when nobody uses it.
+An instance without an [idle stop](#idle-stop) is never stopped to make room: stop it yourself to free its GPUs. One with an idle stop can also be stopped early when something else needs its GPUs; see [Stopped to make room](#make-room).
 
 ### Idle stop and lock { #idle-stop }
 
@@ -188,9 +188,17 @@ The next request for one of its models starts it again. Toolchest first makes ro
 
 An instance you stop with the Stop button stays stopped: requests get the "not running" answer until you start it again. This is kept in memory only, so after toolchest restarts, a request can wake it.
 
-*Lock* (in the row's menu) keeps an instance from being stopped for idleness. Its GPUs stay reserved while it is stopped, as a locked [generation instance's](../gpu/taking-turns.md#lock) reservation does, and the GPU map shows them striped. Locking a stopped instance is refused when something else holds one of its GPUs now. *Unlock* frees them again.
+*Lock* (in the row's menu) keeps an instance from being stopped for idleness or [to make room](#make-room). Its GPUs stay reserved while it is stopped, as a locked [generation instance's](../gpu/taking-turns.md#lock) reservation does, and the GPU map shows them striped. Locking a stopped instance is refused when something else holds one of its GPUs now. *Unlock* frees them again.
 
 Radiance video jobs at `/v1/videos` run inside the container after the request that made them returns. Each poll of the job counts as a use, but a job nobody polls for longer than the idle time is lost when the instance stops. Give instances that make long videos a longer idle time, or lock them.
+
+### Stopped to make room { #make-room }
+
+An instance with an idle stop does not always wait for its full idle time. With eviction set to [llama-toolchest](../gpu/eviction.md#toolchest), an LLM load that is short of room on one of its GPUs can stop it, and with [taking turns](../gpu/taking-turns.md#take-turns) on, so can a generation job for a backend on one of its GPUs. Whole-GPU instances go last: toolchest first unloads idle LLMs and stops the generation backends in the way, and stops an instance only if that is not enough. When several could go, the one idle the longest goes first.
+
+To be stopped this way an instance must have an idle stop set, must not be locked, must have no request in flight, and must have had no request for at least two minutes. A Radiance reload can take half an hour, so an instance that has just answered is left alone, and the load or the job is refused instead. An instance stopped to make room wakes on its next request, like one stopped for idleness.
+
+This only happens when the LLM's plan needs memory on the instance's GPU. On a machine with more GPUs, the planner usually places the model on the free ones instead, and nothing is stopped.
 
 ### Requests and model lists { #routing }
 

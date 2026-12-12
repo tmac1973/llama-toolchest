@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -368,4 +369,74 @@ func idleStopFromForm(raw string) (int, error) {
 		return 0, fmt.Errorf("idle stop %q is not a number of minutes", raw)
 	}
 	return n, nil
+}
+
+// contentionMinIdle is how long an instance must have had no request
+// before an LLM load or a generation job may stop it. A Radiance reload
+// takes 10 to 30 minutes, so an instance that answered a moment ago is
+// left alone.
+const contentionMinIdle = 2 * time.Minute
+
+// contentionStoppable reports whether an LLM load or a generation job
+// may stop wi to make room (#895): it has idle stop set (so the next
+// request wakes it), is not locked, runs, has no request in flight, and
+// has had none for contentionMinIdle.
+func (s *Server) contentionStoppable(wi wholeInst) bool {
+	st := wi.status()
+	if wi.idleStopMin <= 0 || wi.locked || st.State != process.StateRunning || s.wholeUse.busy(wi.key) {
+		return false
+	}
+	return s.wholeUse.idleFor(wi.key, st.StartedAt) >= contentionMinIdle
+}
+
+// stopWholeUntil stops the Radiance and fork instances on gpu that
+// contention may stop (contentionStoppable), the longest idle first,
+// until fits() reports there is room, waiting after each for the card to
+// show its memory free. Whole-GPU instances go last: callers try idle
+// LLMs and generation backends first. It returns how many it stopped.
+func (s *Server) stopWholeUntil(gpu int, reason string, fits func() bool) int {
+	type candidate struct {
+		wi   wholeInst
+		idle time.Duration
+	}
+	var cands []candidate
+	for _, wi := range s.wholeInstances() {
+		if !slices.Contains(wi.gpus, gpu) || !s.contentionStoppable(wi) {
+			continue
+		}
+		cands = append(cands, candidate{wi, s.wholeUse.idleFor(wi.key, wi.status().StartedAt)})
+	}
+	slices.SortStableFunc(cands, func(a, b candidate) int { return int(b.idle - a.idle) })
+	stopped := 0
+	for _, c := range cands {
+		if fits() {
+			break
+		}
+		before := s.gpuUsedMiB(gpu)
+		stoppedAt := time.Now()
+		if !s.contentionStop(c.wi, reason) {
+			continue
+		}
+		s.waitGPUFreed(gpu, stoppedAt, before, 0, before)
+		stopped++
+	}
+	return stopped
+}
+
+// contentionStop stops wi for reason, unless a request reached it after
+// it was picked. The gate keeps a request from being sent to it while it
+// stops; that request then wakes it again.
+func (s *Server) contentionStop(wi wholeInst, reason string) bool {
+	g := s.wholeUse.gate(wi.key)
+	g.Lock()
+	defer g.Unlock()
+	if !s.contentionStoppable(wi) {
+		return false
+	}
+	if err := wi.stop(); err != nil {
+		slog.Warn("could not stop an instance to make room", "instance", wi.name(), "error", err)
+		return false
+	}
+	slog.Info("stopped an idle instance to make room", "instance", wi.name(), "for", reason)
+	return true
 }

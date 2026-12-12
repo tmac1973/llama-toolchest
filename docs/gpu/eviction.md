@@ -71,7 +71,7 @@ flowchart TD
 
 Toolchest plans with the estimate of each model, the [GPU memory margin](memory-margin.md) of each GPU, and the [generation reservations](reservations.md). It unloads only on the GPUs that are short, so models on other GPUs stay loaded.
 
-If the generation reservations are still in the way, toolchest refuses the load with HTTP 507. With [take turns](taking-turns.md#take-turns) on, it stops idle backends instead.
+If the generation reservations are still in the way, toolchest refuses the load with HTTP 507. With [take turns](taking-turns.md#take-turns) on, it stops idle backends instead. A Radiance or fork instance in the way goes last, and only if it has an idle stop, is not locked and has been idle for two minutes ([Stopped to make room](../guides/radiance.md#make-room)).
 
 When nothing more can unload, toolchest still sends the load. Then llama-server decides if the model fits.
 
