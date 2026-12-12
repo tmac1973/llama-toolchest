@@ -223,6 +223,9 @@ type InstanceInfo struct {
 	HFRepoID string
 	// ServedName is the model name requests send.
 	ServedName string
+	// Speech is set when the instance runs a router model that only
+	// speaks. The cell then checks it with a speech request.
+	Speech bool
 }
 
 // ModelInfo bundles registry data for a single model so the JobRunner
@@ -245,6 +248,9 @@ type ModelInfo struct {
 	// from its chat template. The recall workload needs it; nothing else
 	// does.
 	Reasoning ReasoningControl
+	// Speech is set when the model only speaks. The cell then checks it
+	// with a speech request instead of a chat completion.
+	Speech bool
 }
 
 // JobQueue serializes job execution: only one job runs at a time. Submit
@@ -725,6 +731,7 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		HFHome:     q.env.HFCacheDir(),
 		Sampling:   samplingForCell(bp, cellOv),
 		Reasoning:  modelInfo.Reasoning,
+		Speech:     modelInfo.Speech,
 		Memory:     q.env.MeasuredMemory,
 		ServerLog:  q.env.RecentServerLog,
 	}, func(final *BenchmarkRun) []CardMemory {

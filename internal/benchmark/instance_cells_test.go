@@ -27,6 +27,8 @@ type fakeInstances struct {
 	events []string
 	// gpus are each instance's GPUs.
 	gpus map[string][]int
+	// speech marks the instance as a model that only speaks.
+	speech bool
 }
 
 func (f *fakeEnv) ResolveInstance(t Target) (InstanceInfo, error) {
@@ -40,6 +42,7 @@ func (f *fakeEnv) ResolveInstance(t Target) (InstanceInfo, error) {
 		DisplayName: "model · " + t.Instance,
 		HFRepoID:    "org/repo",
 		ServedName:  cmp.Or(t.Model, t.Instance),
+		Speech:      f.inst.speech,
 	}
 	if t.Kind == TargetFork {
 		info.Build = BuildSnapshot{ID: "avalon-b1", Profile: "rocm"}

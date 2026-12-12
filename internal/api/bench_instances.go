@@ -56,11 +56,31 @@ func (s *Server) forkBenchInfo(id string) (benchmark.InstanceInfo, error) {
 		DisplayName: modelName + " · " + inst.ID,
 		HFRepoID:    repo,
 		ServedName:  inst.ID,
+		Speech:      s.forkModelSpeaksOnly(inst.ModelID),
 	}
 	if b := s.forkRunningBuild(f.ID, inst); b != nil {
 		info.Build = builderResolver(s.builder)(b.ID)
 	}
 	return info, nil
+}
+
+// forkModelSpeaksOnly reports whether the instance's router model only
+// speaks. A curated set is not a registry model, so it stays false.
+// A missing model or config stays false too: the cell then uses chat,
+// which is what it did before speech models could be named here.
+func (s *Server) forkModelSpeaksOnly(modelID string) bool {
+	if modelID == "" || s.registry == nil {
+		return false
+	}
+	m, err := s.registry.Get(modelID)
+	if err != nil || m == nil {
+		return false
+	}
+	cfg, err := s.registry.GetConfig(m.ID)
+	if err != nil {
+		return false
+	}
+	return m.Speaks(cfg) && !m.CanChat(cfg)
 }
 
 // forkInstanceModel is the display name and Hugging Face repo of what a

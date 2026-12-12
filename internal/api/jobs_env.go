@@ -597,6 +597,7 @@ func (e *jobEnv) modelInfoBundle(m *models.Model) (benchmark.ModelInfo, error) {
 		DisplayName: models.ShortModelName(m.ModelID),
 		RouterName:  e.s.registry.RouterName(m.ID),
 		Reasoning:   reasoningControl(m, cfg),
+		Speech:      m.Speaks(cfg) && !m.CanChat(cfg),
 		Config:      benchmark.SnapshotFromConfig(*cfg, profile, edited),
 		SavedConfig: *cfg,
 	}, nil

@@ -534,9 +534,10 @@ type TimingSample struct {
 }
 
 // PresetSourceInternal drives the in-process API benchmark loop in
-// runner.go (real chat completions through the router). PresetSourceBenchy
-// shells out to `uvx llama-benchy` against the same router. Empty defaults
-// to internal so older preset definitions stay valid.
+// runner.go (real chat completions through the router, or a short speech
+// request when the model only speaks). PresetSourceBenchy shells out to
+// `uvx llama-benchy` against the same router. Empty defaults to internal
+// so older preset definitions stay valid.
 const (
 	PresetSourceInternal   = "internal"
 	PresetSourceBenchy     = "benchy"
