@@ -59,6 +59,9 @@ type forkRow struct {
 	// runs; WebUINote says why there is no link then.
 	WebUIURL  string
 	WebUINote string
+	// Wakes is set while the instance is stopped and a request would
+	// start it (idle stop on, not stopped with the Stop button).
+	Wakes bool
 }
 
 // Active reports whether the instance is starting or running.
@@ -79,6 +82,7 @@ func (s *Server) forkRows(store *forks.Store) []forkRow {
 		}
 		row := forkRow{Instance: inst, ForkName: inst.ForkID,
 			Status: s.forkMgr.Status(inst.ID), Warnings: s.forkNotes.get(inst.ID)}
+		row.Wakes = !row.Active() && s.wakeable(s.forkWhole(inst))
 		for _, g := range inst.GPUs() {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
@@ -334,15 +338,15 @@ func (s *Server) handleForkPreset(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "fork_preset_field", data)
 }
 
-// forkReservationAllocations adds the running fork instances to the GPU
-// map, each as its whole GPUs, striped as reserved.
+// forkReservationAllocations adds the fork instances that hold their
+// GPUs (running, starting or locked) to the GPU map, each as its whole GPUs, striped as reserved.
 func (s *Server) forkReservationAllocations(firstColor int) []models.GPUAllocation {
 	if !s.forksEnabled() {
 		return nil
 	}
 	var out []models.GPUAllocation
 	for _, inst := range s.forks.Instances() {
-		if !s.forkMgr.IsActive(inst.ID) {
+		if !s.forkHolds(inst) {
 			continue
 		}
 		if a, ok := s.wholeGPUAllocation(forkKey(inst.ID), wholeGPUName(inst.ID, "fork"), inst.GPUs(), firstColor+len(out)); ok {

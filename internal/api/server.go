@@ -159,6 +159,12 @@ type Server struct {
 	forkProxy forkProxies
 	// forkUse keeps when each fork instance last took a chat request.
 	forkUse forkUse
+	// wholeUse counts the requests in flight to Radiance and fork
+	// instances, for idle stop and wake (whole_gpu_idle.go).
+	wholeUse wholeUse
+	// testWakeHold replaces wakeHold, how long a request waits for an
+	// instance it woke, when set.
+	testWakeHold time.Duration
 	// endpoints holds the external endpoints and the model names routed
 	// to them.
 	endpoints *endpoints.Store
@@ -584,6 +590,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	go s.watchOtherVRAM()
 	s.openGenJobs()
 	go s.watchGenJobs()
+	go s.watchIdleStop()
 	s.env = newJobEnv(s)
 	s.jobs = benchmark.NewJobQueue(s.bench, s.env)
 	s.downloader.SetOnComplete(s.onDownloadComplete)

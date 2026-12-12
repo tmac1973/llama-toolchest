@@ -225,6 +225,13 @@ type Instance struct {
 	// ExtraEnv is NAME=value lines for this instance only.
 	ExtraEnv  []string `json:"extra_env,omitempty"`
 	AutoStart bool     `json:"auto_start,omitempty"`
+	// IdleStopMin stops the instance after this many minutes with no
+	// requests; 0 never does. A request wakes an instance stopped so.
+	IdleStopMin int `json:"idle_stop_min,omitempty"`
+	// Locked keeps the instance from idle stop, and reserves its GPUs
+	// even while it is stopped. Only the lock and unlock actions change
+	// it.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // GPUs returns every GPU of the instance, the first one first.

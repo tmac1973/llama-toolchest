@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -80,16 +79,17 @@ func bodyModel(body []byte) string {
 func (s *Server) serveFork(w http.ResponseWriter, r *http.Request, inst forks.Instance, body []byte, x *trafficExchange) {
 	target := forkKey(inst.ID)
 	x.request(target, body)
-	switch st := s.forkMgr.Status(inst.ID); st.State {
-	case process.StateRunning:
-	case process.StateStarting:
+	// A stopped instance with idle stop on is woken, and a starting one
+	// waited for, up to wakeHold (enterWhole).
+	end, notReady, loading := s.enterWhole(r.Context(), s.forkWhole(inst))
+	defer end()
+	switch {
+	case loading:
 		w.Header().Set("Retry-After", "30")
-		writeProxyError(w, http.StatusServiceUnavailable, "model_loading",
-			fmt.Sprintf("Fork instance %s is loading. Try again in a few minutes.", inst.ID))
+		writeProxyError(w, http.StatusServiceUnavailable, "model_loading", notReady)
 		return
-	default:
-		writeProxyError(w, http.StatusServiceUnavailable, "model_not_running",
-			fmt.Sprintf("Fork instance %s is not running. Start it on the Server page.", inst.ID))
+	case notReady != "":
+		writeProxyError(w, http.StatusServiceUnavailable, "model_not_running", notReady)
 		return
 	}
 	if isChatPath(r.URL.Path) {

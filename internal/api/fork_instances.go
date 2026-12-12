@@ -169,6 +169,11 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		return http.StatusBadRequest, err
 	}
 	inst.AutoStart = r.FormValue("auto_start") == "on" || r.FormValue("auto_start") == "true"
+	idle, err := idleStopFromForm(r.FormValue("idle_stop_min"))
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	inst.IdleStopMin = idle
 	return 0, nil
 }
 
@@ -422,12 +427,41 @@ func (s *Server) handleForkInstanceAction(w http.ResponseWriter, r *http.Request
 		}
 		res.Warnings = warnings
 		s.forkNotes.set(inst.ID, warnings)
+		s.wholeUse.setUserStopped(forkKey(inst.ID), false)
 	case "stop":
+		// A request does not wake an instance stopped here.
+		s.wholeUse.setUserStopped(forkKey(inst.ID), true)
 		if err := s.forkMgr.Stop(inst.ID); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		s.forkNotes.set(inst.ID, nil)
+	case "lock":
+		// Its GPUs now stay reserved while it is stopped, so a stopped
+		// instance has to find them free.
+		if !s.forkMgr.IsActive(inst.ID) {
+			var held []string
+			for _, gpu := range inst.GPUs() {
+				if busy := s.gpuOccupants(gpu, inst.ID, "", false); len(busy) > 0 {
+					held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
+				}
+			}
+			if len(held) > 0 {
+				http.Error(w, strings.Join(held, " ")+" A locked instance keeps its GPUs whole; unload or stop them first.", http.StatusConflict)
+				return
+			}
+		}
+		inst.Locked = true
+		if err := store.UpdateInstance(inst); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	case "unlock":
+		inst.Locked = false
+		if err := store.UpdateInstance(inst); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	default:
 		http.Error(w, "unknown action", http.StatusNotFound)
 		return
@@ -489,31 +523,49 @@ func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string, skipIdleLL
 			}
 		}
 	}
-	if s.genEnabled() && s.genMgr != nil {
-		// A stopped instance holds its GPU only when its reservation
-		// counts while stopped: always with auto-evict off, and with it on
-		// only when the instance is locked (kept running). With auto-evict
-		// on, an unlocked one reserves only while it runs, and the fork's
-		// whole-GPU reservation then keeps it from starting.
-		evict := s.genEvictOn()
-		for _, inst := range s.gen.Instances() {
-			if inst.GPU != gpu {
-				continue
-			}
-			holds := inst.Enabled && (!evict || inst.KeepRunning)
-			if holds || s.genMgr.IsActive(inst.ID) {
-				out = append(out, inst.Name+" (generation)")
-			}
-		}
-	}
+	out = append(out, s.genOccupants(gpu)...)
 	if s.forks != nil {
 		for _, inst := range s.forks.Instances() {
-			if inst.ID != skipFork && slices.Contains(inst.GPUs(), gpu) && s.forkMgr.IsActive(inst.ID) {
+			if inst.ID != skipFork && slices.Contains(inst.GPUs(), gpu) && s.forkHolds(inst) {
 				out = append(out, inst.ID+" (fork)")
 			}
 		}
 	}
 	return append(out, s.radianceGPUOccupants(gpu, skipRadiance)...)
+}
+
+// genOccupants names the generation instances that hold gpu. A stopped
+// instance holds its GPU only when its reservation counts while stopped:
+// always with auto-evict off, and with it on only when the instance is
+// locked (kept running). With auto-evict on, an unlocked one reserves
+// only while it runs, and a whole-GPU reservation then keeps it from
+// starting.
+func (s *Server) genOccupants(gpu int) []string {
+	if !s.genEnabled() || s.genMgr == nil {
+		return nil
+	}
+	var out []string
+	evict := s.genEvictOn()
+	for _, inst := range s.gen.Instances() {
+		if inst.GPU != gpu {
+			continue
+		}
+		holds := inst.Enabled && (!evict || inst.KeepRunning)
+		if holds || s.genMgr.IsActive(inst.ID) {
+			out = append(out, inst.Name+" (generation)")
+		}
+	}
+	return out
+}
+
+// forkHolds reports whether a fork instance holds its GPUs: while it
+// starts or runs, and while it is locked, stopped or not, as long as its
+// fork is on.
+func (s *Server) forkHolds(inst forks.Instance) bool {
+	if s.forkMgr != nil && s.forkMgr.IsActive(inst.ID) {
+		return true
+	}
+	return inst.Locked && s.forkOn(inst.ForkID)
 }
 
 // forkHostInfo describes this host for a fork's needs: RAM, AVX2 and the
@@ -697,15 +749,16 @@ func (s *Server) autoStartForkInstancesOf(afterRouter bool, forkIDs []string) {
 	})
 }
 
-// forkVRAM adds the fork instances that are starting or running to the
-// per-GPU reservations: each one reserves each of its GPUs whole, and is
-// never stopped to make room. exclude is left out.
+// forkVRAM adds the fork instances that hold their GPUs (forkHolds:
+// starting, running or locked) to the per-GPU reservations: each one
+// reserves each of its GPUs whole, and is never stopped to make room.
+// exclude is left out.
 func (s *Server) forkVRAM(out map[int]*genVRAM, exclude string) {
 	if !s.forksEnabled() || s.forkMgr == nil {
 		return
 	}
 	for _, inst := range s.forks.Instances() {
-		if inst.ID == exclude || !s.forkMgr.IsActive(inst.ID) {
+		if inst.ID == exclude || !s.forkHolds(inst) {
 			continue
 		}
 		// The process's memory is one number for all its GPUs; on two it

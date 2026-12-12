@@ -172,19 +172,31 @@ Each request answers `409` with the reason when Radiance is switched off, when n
 
 ### Whole GPUs { #whole-gpus }
 
-Radiance takes nearly all of a GPU's memory once it loads a model, so a starting or running instance holds each of its GPUs whole, the way a fork instance does. While it runs:
+Radiance takes nearly all of a GPU's memory once it loads a model, so a starting or running instance holds each of its GPUs whole, the way a fork instance does. A [locked](#idle-stop) instance holds them while it is stopped too. While it holds them:
 
 - the router does not plan models on those GPUs, and generation instances do not fit there;
 - fork instances and other Radiance instances refuse to start on them;
 - the instance itself refuses to start while anything else holds one of its GPUs, and says what. Router models that are loaded there but idle are the exception: the start unloads them first. A later request for one of them loads it again where it fits; one whose plan needs that GPU is refused until the instance stops. A model that is answering a request still blocks the start.
 
-Auto-evict never stops a Radiance instance to make room. Stop it to free its GPUs.
+Auto-evict never stops a Radiance instance to make room. Stop it to free its GPUs, or give it an [idle stop](#idle-stop) so it frees them when nobody uses it.
+
+### Idle stop and lock { #idle-stop }
+
+A Radiance instance can hold its GPUs for hours with nobody sending it anything. Set *Idle stop (minutes)* in the instance dialog and toolchest stops the container once that many minutes pass with no request. The GPUs are then free for LLMs, generation backends and fork instances. Leave the field empty to keep the instance running. The clock starts when the instance is ready, not when the container starts, so a long load does not count as idle time. A request that is still streaming keeps the instance up however long it takes.
+
+The next request for one of its models starts it again. Toolchest first makes room the way a start does: it unloads idle LLMs on the instance's GPUs. With [taking turns](../gpu/taking-turns.md#take-turns) on, it also stops the generation backends there that are not locked, after any job they are running finishes. If something busy or locked is still in the way, the request gets a `503` that names it. The request waits up to two minutes for the instance. A Radiance load usually takes longer than that, so the client most often gets a `503` with `Retry-After: 30` and "is loading", and the retry goes through once the model is up. Clients that retry on `503` handle this on their own.
+
+An instance you stop with the Stop button stays stopped: requests get the "not running" answer until you start it again. This is kept in memory only, so after toolchest restarts, a request can wake it.
+
+*Lock* (in the row's menu) keeps an instance from being stopped for idleness. Its GPUs stay reserved while it is stopped, as a locked [generation instance's](../gpu/taking-turns.md#lock) reservation does, and the GPU map shows them striped. Locking a stopped instance is refused when something else holds one of its GPUs now. *Unlock* frees them again.
+
+Radiance video jobs at `/v1/videos` run inside the container after the request that made them returns. Each poll of the job counts as a use, but a job nobody polls for longer than the idle time is lost when the instance stops. Give instances that make long videos a longer idle time, or lock them.
 
 ### Requests and model lists { #routing }
 
 A request that names one of an instance's models goes straight to that instance, past the router, with the instance's own API key in place of the client's. Model names are checked when you save: a name that already belongs to a downloaded model, a fork or generation instance, an external endpoint or another Radiance instance is refused. External endpoints are checked first, then Radiance instances. The same goes for the media routes: image generation and edits, multipart forms such as audio transcription, video jobs at `/v1/videos` and realtime sessions at `/v1/realtime` (see [How requests are routed](endpoints.md#routing)).
 
-While an instance starts, its models answer `503` with "is loading" and a `Retry-After` header. A stopped instance's models answer `503` and say to start it. This holds on every route, media routes included.
+While an instance starts, a request for its models waits up to two minutes, then answers `503` with "is loading" and a `Retry-After` header. A stopped instance with [idle stop](#idle-stop) is started by the request; a stopped instance without it answers `503` and says to start it. This holds on every route, media routes included.
 
 The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
 
