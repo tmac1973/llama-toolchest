@@ -33,6 +33,13 @@ type Instance struct {
 	// Radiance can use io_uring.
 	AllowIOURing bool `json:"allow_io_uring,omitempty"`
 	AutoStart    bool `json:"auto_start,omitempty"`
+	// IdleStopMin stops the instance after this many minutes with no
+	// requests; 0 never does. A request wakes an instance stopped so.
+	IdleStopMin int `json:"idle_stop_min,omitempty"`
+	// Locked keeps the instance from idle stop, and reserves its GPUs
+	// even while it is stopped. Only the lock and unlock actions change
+	// it.
+	Locked bool `json:"locked,omitempty"`
 	// APIKey is the key Radiance requires, made when the instance is
 	// added; it reaches the container through its environment and is
 	// never shown.

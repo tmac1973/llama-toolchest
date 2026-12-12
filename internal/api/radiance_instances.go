@@ -98,40 +98,47 @@ func (s *Server) radianceActive(id string) bool {
 	return s.radianceMgr != nil && s.radianceMgr.IsActive(id)
 }
 
-// radianceGPUOccupants names the active Radiance instances on a GPU,
-// leaving out skip.
+// radianceHolds reports whether an instance holds its GPUs: while it
+// starts or runs, and while it is locked, stopped or not.
+func (s *Server) radianceHolds(inst radiance.Instance) bool {
+	return inst.Locked || s.radianceActive(inst.ID)
+}
+
+// radianceGPUOccupants names the Radiance instances that hold a GPU
+// (radianceHolds), leaving out skip.
 func (s *Server) radianceGPUOccupants(gpu int, skip string) []string {
 	if s.radiance == nil {
 		return nil
 	}
 	var out []string
 	for _, inst := range s.radiance.Instances() {
-		if inst.ID != skip && slices.Contains(inst.GPUs, gpu) && s.radianceActive(inst.ID) {
+		if inst.ID != skip && slices.Contains(inst.GPUs, gpu) && s.radianceHolds(inst) {
 			out = append(out, inst.ID+" (Radiance)")
 		}
 	}
 	return out
 }
 
-// radianceVRAM adds the active Radiance instances to the per-GPU
-// reservations: each one reserves each of its GPUs whole, as a fork
+// radianceVRAM adds the Radiance instances that hold their GPUs
+// (radianceHolds: active or locked) to the per-GPU reservations: each one reserves each of its GPUs whole, as a fork
 // instance does, so the router and generation instances leave them
 // alone. Radiance takes nearly all of a GPU's memory once it loads a
-// model; Using is what the GPU shows used, since the container's own
-// process is not visible from here.
+// model; Using is what the GPU shows used while the instance is active,
+// since the container's own process is not visible from here.
 func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 	if !s.radianceEnabled() {
 		return
 	}
 	readings := s.gpuReadings()
 	for _, inst := range s.radiance.Instances() {
-		if inst.ID == exclude || !s.radianceActive(inst.ID) {
+		if inst.ID == exclude || !s.radianceHolds(inst) {
 			continue
 		}
+		active := s.radianceActive(inst.ID)
 		for _, gpu := range inst.GPUs {
 			using := 0
 			for _, g := range readings {
-				if g.Index == gpu {
+				if g.Index == gpu && active {
 					using = g.VRAMUsedMiB
 				}
 			}
@@ -617,6 +624,8 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 		// No port in the body keeps the instance's own.
 		var old radiance.Instance
 		if old, err = s.radiance.Instance(inst.ID); err == nil {
+			// Only the lock and unlock actions change the lock.
+			inst.Locked = old.Locked
 			raw := portText(inst.Port)
 			inst.Port = old.Port
 			err = s.radiancePort(&inst, raw)
@@ -662,8 +671,8 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRadianceInstanceAction starts, stops, restarts or rolls back an
-// instance. A start answers 202 once its checks pass; the pull and the
+// handleRadianceInstanceAction starts, stops, restarts, locks, unlocks
+// or rolls back an instance. A start answers 202 once its checks pass; the pull and the
 // container start go on in the background, and the status says how they
 // went. Roll back swaps the image with the one before it, and replaces a
 // running container.
@@ -690,9 +699,33 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 			writeRadianceError(w, r, err)
 			return
 		}
+		s.wholeUse.setUserStopped(radianceKey(id), false)
 		code = http.StatusAccepted
 	case "stop":
+		// A request does not wake an instance stopped here.
+		s.wholeUse.setUserStopped(radianceKey(id), true)
 		if err := s.radianceMgr.Stop(id); err != nil {
+			writeRadianceError(w, r, err)
+			return
+		}
+	case "lock":
+		// Its GPUs now stay reserved while it is stopped, so a stopped
+		// instance has to find them free. A running one holds them
+		// already.
+		if !s.radianceActive(id) {
+			if err := s.checkRadianceGPUs(inst, false); err != nil {
+				writeRadianceError(w, r, err)
+				return
+			}
+		}
+		inst.Locked = true
+		if _, err := s.radiance.Update(inst); err != nil {
+			writeRadianceError(w, r, err)
+			return
+		}
+	case "unlock":
+		inst.Locked = false
+		if _, err := s.radiance.Update(inst); err != nil {
 			writeRadianceError(w, r, err)
 			return
 		}

@@ -181,6 +181,9 @@ func validateInstance(inst Instance) error {
 	if inst.Port < 0 || inst.Port > 65535 {
 		return fmt.Errorf("port %d is not a port number", inst.Port)
 	}
+	if inst.IdleStopMin < 0 {
+		return errors.New("idle stop must be 0 (off) or more minutes")
+	}
 	if strings.TrimSpace(inst.Image) == "" {
 		return errors.New("choose an image")
 	}

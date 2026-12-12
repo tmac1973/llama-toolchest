@@ -62,6 +62,9 @@ type radianceRow struct {
 	FleetErr   string
 	// Models are the instance's entries with their context and fit.
 	Models []radianceModelView
+	// Wakes is set while the instance is stopped and a request would
+	// start it (idle stop on, not stopped with the Stop button).
+	Wakes bool
 }
 
 // radianceModelView is one model entry in the instance table.
@@ -132,6 +135,7 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	for _, inst := range s.radiance.Instances() {
 		row := radianceRow{Instance: inst, Status: s.radianceStatus(inst.ID)}
 		row.APIKey = ""
+		row.Wakes = !row.Active() && s.wakeable(s.radianceWhole(inst))
 		for _, g := range inst.GPUs {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
@@ -426,6 +430,11 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 		AutoStart:    r.FormValue("auto_start") == "on",
 		ExtraYAML:    strings.TrimSpace(r.FormValue("extra_yaml")),
 	}
+	idle, err := idleStopFromForm(r.FormValue("idle_stop_min"))
+	if err != nil {
+		return inst, err
+	}
+	inst.IdleStopMin = idle
 	for _, g := range r.Form["gpu"] {
 		n, err := strconv.Atoi(g)
 		if err != nil {
@@ -534,6 +543,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		}
 		inst.APIKey = old.APIKey
 		inst.Port = old.Port
+		inst.Locked = old.Locked
 		inst.PrevImage = old.PrevImage
 		if inst.Image != old.Image {
 			inst.PrevImage = old.Image
@@ -852,15 +862,15 @@ func (s *Server) handleRadianceInstanceLogs(w http.ResponseWriter, r *http.Reque
 	streamInstanceLogs(w, r, s.radianceMgr)
 }
 
-// radianceReservationAllocations adds the active Radiance instances to
-// the GPU map, each as its whole GPUs, striped as reserved.
+// radianceReservationAllocations adds the Radiance instances that hold
+// their GPUs (active or locked) to the GPU map, each as its whole GPUs, striped as reserved.
 func (s *Server) radianceReservationAllocations(firstColor int) []models.GPUAllocation {
 	if !s.radianceEnabled() {
 		return nil
 	}
 	var out []models.GPUAllocation
 	for _, inst := range s.radiance.Instances() {
-		if !s.radianceActive(inst.ID) {
+		if !s.radianceHolds(inst) {
 			continue
 		}
 		if a, ok := s.wholeGPUAllocation(radianceKey(inst.ID), wholeGPUName(inst.ID, "Radiance"), inst.GPUs, firstColor+len(out)); ok {

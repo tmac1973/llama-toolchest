@@ -81,6 +81,8 @@ sequenceDiagram
 
 *Lock* an instance on the Server page, so that it never stops this way. Its reservation always counts, also while it is stopped.
 
+Radiance and fork instances have a *Lock* too. Taking turns never stops them, but [idle stop](../guides/radiance.md#idle-stop) can, and a request that wakes one stops the unlocked generation backends on its GPUs. A locked Radiance or fork instance is never stopped for idleness, and keeps its GPUs reserved while it is stopped.
+
 ## Keep the prompt cache { #prompt-cache }
 
 *Keep the LLM's prompt cache* saves conversations to disk before toolchest unloads an LLM. It restores them when toolchest loads the LLM again. Without it, the LLM must read each conversation again.
@@ -93,6 +95,8 @@ sequenceDiagram
 ## What never stops backends { #never }
 
 Benchmarks and Autotune never stop backends. Stop the backend first.
+
+A request that wakes an idle-stopped Radiance or fork instance does stop them, with take turns on: see [Idle stop and lock](../guides/radiance.md#idle-stop).
 
 The test load of Autoconfigure is different. With take turns on, it stops the backends in its way.
 

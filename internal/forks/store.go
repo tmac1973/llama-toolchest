@@ -181,6 +181,9 @@ func validateInstance(inst Instance) error {
 	if !instanceIDPattern.MatchString(inst.ID) {
 		return fmt.Errorf("instance name %q %w", inst.ID, ErrBadID)
 	}
+	if inst.IdleStopMin < 0 {
+		return errors.New("idle stop must be 0 (off) or more minutes")
+	}
 	f, ok := Find(inst.ForkID)
 	if !ok {
 		return fmt.Errorf("unknown fork %q", inst.ForkID)

@@ -69,10 +69,14 @@ func (s *Server) serveUpstreamStream(w http.ResponseWriter, r *http.Request, u u
 }
 
 // proxyUpstream forwards r to u with u's key in place of the client's,
+// after a Radiance instance is ready (readyRadiance, which may wake it),
 // and passes each answer through modify (when not nil). A WebSocket
 // upgrade passes through too: the reverse proxy joins the two
 // connections once the upstream answers 101.
 func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstream, modify func(*http.Response) error) {
+	if u.Kind == upstreamRadiance {
+		defer s.readyRadiance(r.Context(), &u)()
+	}
 	if u.NotReady != "" {
 		if u.Loading {
 			w.Header().Set("Retry-After", "30")

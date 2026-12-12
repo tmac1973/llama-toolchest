@@ -63,6 +63,8 @@ func newTestServer(t *testing.T) *Server {
 		forkMgr:           forks.NewManager(),
 		genQueue:          generation.NewQueue(),
 		defaultState:      loadDefaultModelState(filepath.Join(dir, "default-model.json")),
+		// A request for a starting instance answers "loading" quickly.
+		testWakeHold: 100 * time.Millisecond,
 	}
 	s.pages = s.parseTemplates()
 	return s
