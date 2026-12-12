@@ -34,7 +34,7 @@
     {{- range .Rows}}
         {{- $id := .ID}}{{$active := .Active}}{{$label := .ImageLabel}}
         <tr data-engine="radiance" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}">
-            <td>{{.ID}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .AllowIOURing}} <small title="SELinux labels are off for this container, so Radiance can use io_uring.">io_uring</small>{{end}}{{if .Locked}} <small title="Locked: idle stop never stops it, and its GPUs stay reserved also while it is stopped.">locked</small>{{else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use its GPUs. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}</td>
+            <td>{{.ID}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .AllowIOURing}} <small title="SELinux labels are off for this container, so Radiance can use io_uring.">io_uring</small>{{end}}{{if .Locked}} <small title="Locked: never stopped for idleness or to make room, and its GPUs stay reserved also while it is stopped.">locked</small>{{else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use its GPUs. An LLM load or a generation job can stop it after 2 idle minutes. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}</td>
             <td>{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
             <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}{{template "copy_button" $m.CopyButton}}<code>{{$m.Name}}</code> <small title="The context set for the model.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
                 {{- if $m.TooLong}} <small style="color:var(--pico-del-color);" title="Radiance cannot give the cache this much context with these settings: the model does not start, or refuses longer prompts. Edit the instance and press Use in the model's row.{{if $m.FitsAbout}} An estimate from one failed start: if the model still does not start, that start gives the exact figure.{{end}}">only {{if $m.FitsAbout}}about {{end}}{{$m.FitsShort}} fits</small>
@@ -65,9 +65,9 @@
                 {{- end}}
                         <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="openRadianceLog(this.dataset.id)">Logs</button></li>
                 {{- if .Locked}}
-                        <li><button type="button" class="menu-item" hx-post="/api/radiance/instances/{{$id}}/unlock" hx-target="#radiance-instances" title="Unlock: idle stop can stop this instance. Its GPUs are free while it is stopped." data-error-label="Not unlocked">Unlock</button></li>
+                        <li><button type="button" class="menu-item" hx-post="/api/radiance/instances/{{$id}}/unlock" hx-target="#radiance-instances" title="Unlock: idle stop, LLM loads and generation jobs can stop this instance. Its GPUs are free while it is stopped." data-error-label="Not unlocked">Unlock</button></li>
                 {{- else}}
-                        <li><button type="button" class="menu-item" hx-post="/api/radiance/instances/{{$id}}/lock" hx-target="#radiance-instances" title="Lock: idle stop never stops this instance, and its GPUs stay reserved also while it is stopped. Refused if something else uses its GPUs now." data-error-label="Not locked">Lock</button></li>
+                        <li><button type="button" class="menu-item" hx-post="/api/radiance/instances/{{$id}}/lock" hx-target="#radiance-instances" title="Lock: never stopped for idleness or to make room, and its GPUs stay reserved also while it is stopped. Refused if something else uses its GPUs now." data-error-label="Not locked">Lock</button></li>
                 {{- end}}
                         <li><button type="button" class="menu-item" hx-get="/api/radiance/instances/form?id={{$id}}" hx-target="#radiance-form" hx-swap="innerHTML" hx-on::after-request="if (event.detail.successful) { document.getElementById('radiance-form-title').textContent = 'Edit Radiance instance'; document.getElementById('radiance-form-dialog').showModal(); }" data-error-label="Form not loaded">Edit</button></li>
                 {{- with .PrevImage}}
@@ -158,7 +158,7 @@
         <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
         Start with llama-toolchest
     </label>
-    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPUs. A request starts it again, which takes as long as a normal start. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
+    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPUs. A request starts it again, which takes as long as a normal start. An LLM load or a generation job that needs its GPUs can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
         <input type="number" name="idle_stop_min" min="0" step="1" placeholder="off" value="{{if .Inst.IdleStopMin}}{{.Inst.IdleStopMin}}{{end}}" style="max-width:10rem;">
     </label>
 

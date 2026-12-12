@@ -249,6 +249,12 @@ func (s *Server) makeRoomForLLM(ctx context.Context, m *models.Model) (release f
 	}
 	err = s.reservationFitError(hw, need, !replacing)
 	if !s.genEvictOn() || s.genQueue == nil {
+		// No taking turns: generation backends stay, but in toolchest
+		// memory mode idle Radiance and fork instances with idle stop may
+		// still go (stopWholeUntil).
+		if err != nil && s.toolchestMemory() && s.stopWholeForLLM(m, short) > 0 {
+			err = s.checkLLMFitsReservations(m)
+		}
 		return noop, err
 	}
 	var gpus []int
@@ -267,6 +273,8 @@ func (s *Server) makeRoomForLLM(ctx context.Context, m *models.Model) (release f
 			return !slices.Contains(s.reservationShortGPUs(hw, need), gpu)
 		})
 	}
+	// Whole-GPU instances go last, after the backends.
+	s.stopWholeForLLM(m, gpus)
 	// Checked again whether or not anything was stopped: the hold waited
 	// for a job that was starting its backend, which may have failed to
 	// start, and then there is room with nothing to stop.
@@ -275,6 +283,20 @@ func (s *Server) makeRoomForLLM(ctx context.Context, m *models.Model) (release f
 		return noop, err
 	}
 	return release, nil
+}
+
+// stopWholeForLLM stops idle Radiance and fork instances on gpus while m
+// is still short of room there (stopWholeUntil), and returns how many it
+// stopped.
+func (s *Server) stopWholeForLLM(m *models.Model, gpus []int) int {
+	stopped := 0
+	for _, gpu := range gpus {
+		stopped += s.stopWholeUntil(gpu, "loading "+m.PublicName(), func() bool {
+			hw, need, _ := s.llmReservationNeed(m)
+			return !slices.Contains(s.reservationShortGPUs(hw, need), gpu)
+		})
+	}
+	return stopped
 }
 
 // makeRoomForConfig is makeRoomForLLM for a benchmark cell, m under cfg
@@ -459,7 +481,8 @@ func (s *Server) startGenFromUI(ctx context.Context, inst generation.Instance) e
 	return nil
 }
 
-// makeRoomForGen frees inst's GPU until inst's reservation fits.
+// makeRoomForGen frees inst's GPU until inst's reservation fits: other
+// backends first, then LLMs, then idle Radiance and fork instances.
 func (s *Server) makeRoomForGen(ctx context.Context, inst generation.Instance) error {
 	err := s.genFitCheck(inst, inst.ReservedMiB)
 	if err == nil {
@@ -478,6 +501,11 @@ func (s *Server) makeRoomForGen(ctx context.Context, inst generation.Instance) e
 		if err = s.genFitCheck(inst, inst.ReservedMiB); err == nil {
 			return nil
 		}
+	}
+	// Whole-GPU instances go last: idle Radiance and fork instances with
+	// idle stop (stopWholeUntil).
+	if s.stopWholeUntil(inst.GPU, "starting "+inst.Name, fits) > 0 {
+		err = s.genFitCheck(inst, inst.ReservedMiB)
 	}
 	return err
 }

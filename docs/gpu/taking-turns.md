@@ -81,7 +81,7 @@ sequenceDiagram
 
 *Lock* an instance on the Server page, so that it never stops this way. Its reservation always counts, also while it is stopped.
 
-Radiance and fork instances have a *Lock* too. Taking turns never stops them, but [idle stop](../guides/radiance.md#idle-stop) can, and a request that wakes one stops the unlocked generation backends on its GPUs. A locked Radiance or fork instance is never stopped for idleness, and keeps its GPUs reserved while it is stopped.
+Radiance and fork instances have a *Lock* too. Only instances with an [idle stop](../guides/radiance.md#idle-stop) take turns: a job or an LLM load can stop one that has been idle for at least two minutes, after the backends and LLMs in the way ([Stopped to make room](../guides/radiance.md#make-room)). A request that wakes one stops the unlocked generation backends on its GPUs. A locked Radiance or fork instance is never stopped, and keeps its GPUs reserved while it is stopped.
 
 ## Keep the prompt cache { #prompt-cache }
 
