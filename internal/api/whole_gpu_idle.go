@@ -389,6 +389,17 @@ func (s *Server) contentionStoppable(wi wholeInst) bool {
 	return s.wholeUse.idleFor(wi.key, st.StartedAt) >= contentionMinIdle
 }
 
+// contentionStoppableOn reports whether gpu has a Radiance or fork
+// instance that contention may stop (contentionStoppable).
+func (s *Server) contentionStoppableOn(gpu int) bool {
+	for _, wi := range s.wholeInstances() {
+		if slices.Contains(wi.gpus, gpu) && s.contentionStoppable(wi) {
+			return true
+		}
+	}
+	return false
+}
+
 // stopWholeUntil stops the Radiance and fork instances on gpu that
 // contention may stop (contentionStoppable), the longest idle first,
 // until fits() reports there is room, waiting after each for the card to

@@ -347,6 +347,12 @@ func (s *Server) neverFits(m *models.Model) (busyBlocked bool, err error) {
 		if stay[g.Index] <= budget {
 			continue
 		}
+		// A Radiance or fork instance that contention may stop holds the
+		// whole card: makeRoomForLLM stops it, last, so the load is not
+		// refused here.
+		if s.contentionStoppableOn(g.Index) {
+			continue
+		}
 		if g.ReservedMiB <= 0 {
 			if len(busy[g.Index]) > 0 {
 				busyBlocked = true
