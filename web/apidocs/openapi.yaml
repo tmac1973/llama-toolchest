@@ -2536,7 +2536,7 @@ components:
                   type: integer
                 pass:
                   type: integer
-                  description: The window being upscaled, from 1. Left out before the first window starts.
+                  description: The window being upscaled, from 1. Left out before the first window starts, and on older stable-diffusion.cpp builds (master-1132, for one), which report no passes.
                 passes:
                   type: integer
                   description: How many windows the clip makes, from its frame count and the window size. Each window is one sampling pass.
