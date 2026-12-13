@@ -161,7 +161,7 @@ ffmpeg -i in.mp4 -c:v mjpeg -q:v 3 -c:a pcm_s16le out.avi
 
 The result comes back as `webm` (the default; it has no sound) or `avi` (MJPEG with the clip's sound). When the result has no sound but the clip had some, the job says `audio_dropped`: webm output, or a WebM clip with Opus or Vorbis sound.
 
-While the job runs, its `progress` says which window is being upscaled: `pass` of `passes`. Each window is one pass, and the count comes from the clip's frames and the window size. `completed` and `total` count the steps of the current stage only, so they start again at each stage and each window. To draw one progress bar that only goes up, use `pass` and `passes`.
+While the job runs, its `progress` says which window is being upscaled: `pass` of `passes`. Each window is one pass, and the count comes from the clip's frames and the window size. `completed` and `total` count the steps of the current stage only, so they start again at each stage and each window. To draw one progress bar that only goes up, use `pass` and `passes`. Older stable-diffusion.cpp builds (master-1132, for one) report the whole script as one `executing` stage with no pass, so `pass` is left out there; `passes` is still given.
 
 ### Limits { #video-upscaling-limits }
 
