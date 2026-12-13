@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/videofile"
 )
 
 // WebMSoundEncoders are the ffmpeg encoders sd-server uses for a WebM with
@@ -89,4 +92,65 @@ func missingEncoders(out []byte, want []string) []string {
 		}
 	}
 	return missing
+}
+
+// webmAudioOK are the audio codecs the WebM format allows.
+var webmAudioOK = []string{"A_OPUS", "A_VORBIS"}
+
+// runFFmpeg runs ffmpeg with args and returns what it wrote to stderr. A
+// variable for tests.
+var runFFmpeg = func(ctx context.Context, path string, args ...string) ([]byte, error) {
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stderr.Bytes(), err
+}
+
+// FixWebMSound makes the sound of the WebM file at path Opus when it is
+// another codec, and reports whether it changed the file. Some sd-server
+// builds (master-1163, examples/common/media_io.cpp) write a WebM video
+// with its sound as PCM16, which WebM does not allow: browsers may play
+// it silent, and ffmpeg will not copy that sound into another WebM. Newer
+// builds encode the sound with ffmpeg as Opus, and their files are left
+// as they are. The video is copied, not encoded again. The sound becomes
+// Opus at 128 kbit/s, as Haruspex encodes it.
+func FixWebMSound(ctx context.Context, path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return false, err
+	}
+	codec, err := videofile.WebMAudioCodec(f, st.Size())
+	f.Close()
+	if err != nil {
+		return false, fmt.Errorf("reading the WebM's sound track: %w", err)
+	}
+	if codec == "" || slices.Contains(webmAudioOK, codec) {
+		return false, nil
+	}
+	bin, err := lookFFmpeg()
+	if err != nil {
+		return false, fmt.Errorf("the WebM's sound is %s, which WebM does not allow, and ffmpeg was not found to make it Opus: %w", codec, err)
+	}
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".opus.webm")
+	defer os.Remove(tmp)
+	out, err := runFFmpeg(ctx, bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-i", path, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "libopus", "-b:a", "128k",
+		"-f", "webm", tmp)
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 500 {
+			msg = msg[len(msg)-500:]
+		}
+		return false, fmt.Errorf("ffmpeg could not make the WebM's %s sound Opus: %v: %s", codec, err, msg)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return false, err
+	}
+	return true, nil
 }

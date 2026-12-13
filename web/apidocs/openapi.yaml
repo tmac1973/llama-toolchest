@@ -1027,8 +1027,9 @@ paths:
         Answers at once with a job ID. Check the job until it has finished,
         then download the video from `video.url`. The clip is checked
         before any GPU work: AVI (RGB or MJPEG, PCM or float audio), WebM
-        with independent VP8 frames (as toolchest's video jobs write) or
-        animated WebP. MP4 is refused.
+        with independent VP8 frames (as toolchest's video jobs write on
+        builds that write VP8) or animated WebP. MP4 is refused. A WebM's
+        Opus or Vorbis sound cannot be read, so the result has no sound.
       requestBody:
         $ref: "#/components/requestBodies/VUpscaleRequest"
       responses:
@@ -2465,7 +2466,9 @@ components:
             `webm` has a sound track when the set makes sound; `webp` is an
             animated WebP, always silent. A WebM with sound needs `ffmpeg`
             (with libvpx-vp9 and libopus) where llama-toolchest runs;
-            without it the request is refused with `ffmpeg_missing` (503). `avi` (MJPEG with PCM sound) is
+            without it the request is refused with `ffmpeg_missing` (503).
+            The WebM's sound is Opus: when sd-server writes PCM into it,
+            toolchest converts the sound. `avi` (MJPEG with PCM sound) is
             for kept and continued videos only, and their default: they are
             made by a DGL script, and DGL can only write sound into AVI.
         keep_latent:
@@ -2515,7 +2518,11 @@ components:
               description: Left out once the job has finished.
             progress:
               type: object
-              description: While sd-server runs the upscale. It runs as one step, so `stage` is mostly `executing`, and `completed`/`total` are often left out.
+              description: |
+                While sd-server runs the upscale. `completed`/`total` count
+                the steps of the current stage only, so they start again at
+                each stage and each window. `pass` of `passes` only goes up:
+                use it for a progress bar.
               properties:
                 stage:
                   type: string
@@ -2527,6 +2534,12 @@ components:
                   type: integer
                 elapsed_ms:
                   type: integer
+                pass:
+                  type: integer
+                  description: The window being upscaled, from 1. Left out before the first window starts.
+                passes:
+                  type: integer
+                  description: How many windows the clip makes, from its frame count and the window size. Each window is one sampling pass.
             cancel_requested:
               type: boolean
               description: True after a DELETE.
@@ -2562,7 +2575,7 @@ components:
                   type: boolean
             audio_dropped:
               type: boolean
-              description: True when the clip had sound and the output is webm, which has none.
+              description: True when the clip had sound and the result has none. The output is webm, or the clip is a WebM with Opus or Vorbis sound, which stable-diffusion.cpp cannot read.
             video:
               type: object
               description: Only on `succeeded` jobs.

@@ -32,7 +32,7 @@ func TestProbeFixtures(t *testing.T) {
 		{file: "still-64x48.webp", want: Info{Format: "webp", Width: 64, Height: 48, Frames: 1}},
 		{file: "vp8-key-64x48-9f.webm", want: Info{Format: "webm", Width: 64, Height: 48, Frames: 9, FPSNum: 16, FPSDen: 1}},
 		{file: "vp8-key-pcm.mkv", want: Info{Format: "webm", Width: 64, Height: 48, Frames: 9, FPSNum: 16, FPSDen: 1, HasAudio: true}},
-		{file: "vp8-key-opus.webm", err: ErrCodec, msg: "must be PCM16"},
+		{file: "vp8-key-opus.webm", want: Info{Format: "webm", Width: 64, Height: 48, Frames: 9, FPSNum: 16, FPSDen: 1, HasAudio: true, SkipAudio: true}},
 		{file: "vp8-interframe.webm", err: ErrCodec, msg: "independent VP8 frames"},
 		{file: "vp9.webm", err: ErrCodec, msg: "V_VP9"},
 		{file: "tiny.mp4", err: ErrMP4, msg: "MP4 is not supported"},
@@ -188,4 +188,30 @@ func fixtures(tb testing.TB) []string {
 		}
 	}
 	return out
+}
+
+func TestWebMAudioCodec(t *testing.T) {
+	tests := []struct{ file, want string }{
+		{"vp8-key-pcm.mkv", "A_PCM/INT/LIT"},
+		{"vp8-key-opus.webm", "A_OPUS"},
+		{"vp8-key-64x48-9f.webm", ""},
+		{"vp9.webm", ""}, // any video codec
+	}
+	for _, tt := range tests {
+		b, err := os.ReadFile(filepath.Join("testdata", tt.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := WebMAudioCodec(bytes.NewReader(b), int64(len(b)))
+		if err != nil || got != tt.want {
+			t.Errorf("%s: got %q, %v; want %q", tt.file, got, err, tt.want)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join("testdata", "vp8-key-pcm.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WebMAudioCodec(bytes.NewReader(b[:20]), 20); err == nil {
+		t.Error("a cut header: no error")
+	}
 }

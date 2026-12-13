@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -131,6 +132,37 @@ func TestVideoJobSucceeds(t *testing.T) {
 	}
 	if lv := inst.LastVideo; lv.Frames != 33 || lv.Width != 832 || lv.Height != 480 || lv.Inputs != "text" || lv.At.IsZero() {
 		t.Errorf("instance's last video = %+v", lv)
+	}
+}
+
+// TestVideoJobWebMSoundOpus checks that a WebM job runs the sound fix on
+// the saved file and reports the new size (issue #902), and that a fix
+// that fails keeps sd-server's file.
+func TestVideoJobWebMSoundOpus(t *testing.T) {
+	old := fixWebMSound
+	t.Cleanup(func() { fixWebMSound = old })
+	for _, fails := range []bool{false, true} {
+		var ran string
+		fixWebMSound = func(_ context.Context, path string) (bool, error) {
+			ran = path
+			if fails {
+				return false, errors.New("no libopus")
+			}
+			return true, os.WriteFile(path, []byte("OPUS WEBM!"), 0o644)
+		}
+		s := videoServer(t, newFakeVidServer(t, 1, "completed"))
+		j := waitVideoJob(t, s, createVideoJobID(t, s, videoReq("/v1/videos/jobs", `{"prompt":"a calm sea"}`)))
+		if j.Status != jobSucceeded || j.Video == nil || ran != j.path {
+			t.Fatalf("fails %v: job %+v, fix ran on %q", fails, j, ran)
+		}
+		want := "OPUS WEBM!"
+		if fails {
+			want = "WEBMDATA"
+		}
+		rec := serve(s, httptest.NewRequest("GET", j.Video.URL, nil))
+		if rec.Body.String() != want || j.Video.Bytes != int64(len(want)) {
+			t.Errorf("fails %v: download %q, bytes %d; want %q", fails, rec.Body, j.Video.Bytes, want)
+		}
 	}
 }
 

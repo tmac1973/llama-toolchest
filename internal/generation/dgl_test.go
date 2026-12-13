@@ -24,16 +24,19 @@ func TestRenderVUpscaleGolden(t *testing.T) {
 		format string
 		window int
 		fps    int
+		mute   bool
 	}{
-		{"relayvsr-webm", dglTestSet("relayvsr", 2), "webm", 16, 0},
-		{"relayvsr-avi", dglTestSet("relayvsr", 4), "avi", 8, 0},
-		{"seedvr2-webm", dglTestSet("seedvr2", 2), "webm", 1, 24},
-		{"seedvr2-avi-x3", dglTestSet("seedvr2", 3), "avi", 5, 0},
+		{"relayvsr-webm", dglTestSet("relayvsr", 2), "webm", 16, 0, false},
+		{"relayvsr-avi", dglTestSet("relayvsr", 4), "avi", 8, 0, false},
+		{"seedvr2-webm", dglTestSet("seedvr2", 2), "webm", 1, 24, false},
+		{"seedvr2-avi-x3", dglTestSet("seedvr2", 3), "avi", 5, 0, false},
+		{"relayvsr-avi-noaudio", dglTestSet("relayvsr", 2), "avi", 16, 0, true},
+		{"seedvr2-avi-noaudio", dglTestSet("seedvr2", 2), "avi", 1, 24, true},
 	}
 	for _, c := range cases {
 		got, err := RenderVUpscale(c.set, VUpscaleJob{
 			InputPath: "input/job1.webm", OutputPath: "output/job1." + c.format,
-			OutputFormat: c.format, Seed: 42, WindowSize: c.window, FPS: c.fps,
+			OutputFormat: c.format, Seed: 42, WindowSize: c.window, FPS: c.fps, NoAudio: c.mute,
 		})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -94,6 +97,32 @@ func TestWindowSizes(t *testing.T) {
 	for _, n := range []int{2, 16, 32} {
 		if err := WindowSizeOK("relayvsr", n); err != nil {
 			t.Errorf("relayvsr %d: %v", n, err)
+		}
+	}
+}
+
+// TestVUpscalePasses checks the window count against
+// video::split_windows: RelayVSR windows of 16 share one frame (0-15,
+// 15-30, …), SeedVR2 windows share none.
+func TestVUpscalePasses(t *testing.T) {
+	cases := []struct {
+		script                string
+		frames, window, wants int
+	}{
+		{"relayvsr", 49, 16, 4}, // 0-15, 15-30, 30-45, 45-48
+		{"relayvsr", 46, 16, 3}, // 0-15, 15-30, 30-45
+		{"relayvsr", 16, 16, 1},
+		{"relayvsr", 10, 16, 1},
+		{"relayvsr", 3, 2, 2}, // 0-1, 1-2
+		{"seedvr2", 81, 1, 81},
+		{"seedvr2", 81, 5, 17},
+		{"seedvr2", 5, 5, 1},
+		{"relayvsr", 0, 16, 0},
+		{"relayvsr", 10, 1, 0},
+	}
+	for _, c := range cases {
+		if got := VUpscalePasses(c.script, c.frames, c.window); got != c.wants {
+			t.Errorf("%s %d frames, window %d: %d passes, want %d", c.script, c.frames, c.window, got, c.wants)
 		}
 	}
 }

@@ -50,6 +50,10 @@ type Info struct {
 	FPSNum   int    `json:"fps_num"` // 0 when the file gives no rate
 	FPSDen   int    `json:"fps_den"`
 	HasAudio bool   `json:"has_audio"`
+	// SkipAudio is true when the clip has sound that video::load cannot
+	// read (Opus or Vorbis in a WebM): load it with audio = false. sd.cpp
+	// reads WebM sound only as PCM16.
+	SkipAudio bool `json:"skip_audio,omitempty"`
 }
 
 // DecodedBytes is what video::load holds for the clip's frames:

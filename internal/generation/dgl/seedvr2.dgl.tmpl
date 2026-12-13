@@ -57,14 +57,14 @@ fn upscale_window(frames, dit, vae, embedding, factor, rng) {
 fn main() {
     dit = load_dit(dit_path)
     vae = load_vae(vae_path)
-    clip = video::load(input_path{{if .FPS}}, fps_num = {{.FPS}}{{end}})
+    clip = video::load(input_path{{if .NoAudio}}, audio = false{{end}}{{if .FPS}}, fps_num = {{.FPS}}{{end}})
     rng = make_rng("cuda", seed = seed)
     embedding = seedvr2::positive_embedding(dit)
     windows = video::split_windows(clip.video.frames, size = window_size)
     upscaled = map(windows, process = upscale_window, dit = dit, vae = vae, embedding = embedding, factor = factor, rng = rng)
     pixels = video::join_windows(upscaled)
 {{- if eq .OutputFormat "avi"}}
-    video::save(output_path, {frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}, audio = clip.audio)
+    video::save(output_path, {frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}{{if not .NoAudio}}, audio = clip.audio{{end}})
 {{- else}}
     media::save(output_path, video::encode({frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}, format = "webm"))
 {{- end}}

@@ -1,11 +1,16 @@
 package generation
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/videofile"
 )
 
 const encodersOut = `Encoders:
@@ -84,5 +89,85 @@ func TestCatalogLTXSetsMakeSound(t *testing.T) {
 		if !set.MakesSound() {
 			t.Errorf("%s: MakesSound = false", id)
 		}
+	}
+}
+
+// copyClip copies a videofile test clip to dir as name.
+func copyClip(t *testing.T, clip, dir, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "videofile", "testdata", clip))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestFixWebMSoundLeavesGoodFiles(t *testing.T) {
+	old := runFFmpeg
+	t.Cleanup(func() { runFFmpeg = old })
+	runFFmpeg = func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("ffmpeg ran")
+		return nil, nil
+	}
+	dir := t.TempDir()
+	for _, clip := range []string{"vp8-key-opus.webm", "vp8-key-64x48-9f.webm"} {
+		changed, err := FixWebMSound(context.Background(), copyClip(t, clip, dir, clip))
+		if changed || err != nil {
+			t.Errorf("%s: changed %v, %v", clip, changed, err)
+		}
+	}
+}
+
+func TestFixWebMSoundFailure(t *testing.T) {
+	stubFFmpeg(t, "/usr/bin/ffmpeg", nil, "", nil)
+	old := runFFmpeg
+	t.Cleanup(func() { runFFmpeg = old })
+	runFFmpeg = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Unknown encoder 'libopus'\n"), errors.New("exit status 1")
+	}
+	p := copyClip(t, "vp8-key-pcm.mkv", t.TempDir(), "clip.webm")
+	before, _ := os.ReadFile(p)
+	changed, err := FixWebMSound(context.Background(), p)
+	if changed || err == nil || !strings.Contains(err.Error(), "Unknown encoder") {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	after, _ := os.ReadFile(p)
+	if !bytes.Equal(before, after) {
+		t.Error("the file changed")
+	}
+}
+
+// TestFixWebMSoundFFmpeg runs the real ffmpeg, when it is installed with
+// libopus, on a VP8 clip with PCM16 sound.
+func TestFixWebMSoundFFmpeg(t *testing.T) {
+	if err := CheckWebMSound(context.Background()); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	p := copyClip(t, "vp8-key-pcm.mkv", dir, "clip.webm")
+	changed, err := FixWebMSound(context.Background(), p)
+	if !changed || err != nil {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if codec, err := videofile.WebMAudioCodec(bytes.NewReader(b), int64(len(b))); codec != "A_OPUS" || err != nil {
+		t.Errorf("sound is %q, %v; want A_OPUS", codec, err)
+	}
+	info, err := videofile.Probe(bytes.NewReader(b), int64(len(b)))
+	if err != nil && !errors.Is(err, videofile.ErrCodec) {
+		t.Fatal(err)
+	}
+	if err == nil && info.Frames != 9 {
+		t.Errorf("%d frames, want 9", info.Frames)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) > 0 {
+		t.Errorf("temporary files left: %v", left)
 	}
 }

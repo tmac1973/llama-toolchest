@@ -2,6 +2,8 @@ package videofile
 
 import (
 	"encoding/binary"
+	"errors"
+	"io"
 	"math"
 )
 
@@ -195,13 +197,43 @@ func (w *webmProbe) track(n uint64) *webmTrack {
 }
 
 func probeWebM(s *src) (Info, error) {
-	w := &webmProbe{ebml: ebml{s}, scale: 1_000_000, blocks: map[uint64]*webmTrack{}}
-	id, data, size, err := w.element(0)
+	w, err := parseWebM(s)
 	if err != nil {
 		return Info{}, err
 	}
+	return w.info()
+}
+
+// WebMAudioCodec returns the Matroska codec ID of a WebM or Matroska
+// file's first audio track ("A_OPUS", "A_PCM/INT/LIT", …), or "" when it
+// has none. Unlike Probe it takes any video codec. size is the file's
+// length.
+func WebMAudioCodec(r io.ReaderAt, size int64) (string, error) {
+	s := &src{r: r, size: size}
+	w, err := parseWebM(s)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", codecErr("the WebM file is truncated or damaged")
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, t := range w.tracks {
+		if t.typ == 2 {
+			return t.codec, nil
+		}
+	}
+	return "", nil
+}
+
+// parseWebM reads a WebM or Matroska file's tracks and counts its blocks.
+func parseWebM(s *src) (*webmProbe, error) {
+	w := &webmProbe{ebml: ebml{s}, scale: 1_000_000, blocks: map[uint64]*webmTrack{}}
+	id, data, size, err := w.element(0)
+	if err != nil {
+		return nil, err
+	}
 	if id != idEBML || size < 0 {
-		return Info{}, codecErr("the WebM file has a damaged header")
+		return nil, codecErr("the WebM file has a damaged header")
 	}
 	doc := ""
 	if err := w.children(data, data+size, func(id uint64, d, n int64) error {
@@ -210,27 +242,27 @@ func probeWebM(s *src) (Info, error) {
 		}
 		return err
 	}); err != nil {
-		return Info{}, err
+		return nil, err
 	}
 	if doc != "webm" && doc != "matroska" {
-		return Info{}, ErrUnknownFormat
+		return nil, ErrUnknownFormat
 	}
 	pos := data + size
 	id, data, size, err = w.element(pos)
 	if err != nil {
-		return Info{}, err
+		return nil, err
 	}
 	if id != idSegment {
-		return Info{}, codecErr("the WebM file has no segment")
+		return nil, codecErr("the WebM file has no segment")
 	}
 	end := data + size
 	if size < 0 || end > s.size {
 		end = s.size
 	}
 	if err := w.segment(data, end); err != nil {
-		return Info{}, err
+		return nil, err
 	}
-	return w.info()
+	return w, nil
 }
 
 func (w *webmProbe) segment(start, end int64) error {
@@ -439,9 +471,12 @@ func (w *webmProbe) info() (Info, error) {
 	if video.width < 1 || video.width > 16384 || video.height < 1 || video.height > 16384 {
 		return Info{}, codecErr("the WebM video size %d×%d is not supported", video.width, video.height)
 	}
-	if audio != nil && (audio.codec != "A_PCM/INT/LIT" || audio.bitDepth != 16 || audio.channels < 1 || audio.channels > 32 ||
+	// Opus and Vorbis are the sound WebM allows, and what ffmpeg writes;
+	// video::load cannot read them, so the clip loads without its sound.
+	skip := audio != nil && (audio.codec == "A_OPUS" || audio.codec == "A_VORBIS")
+	if audio != nil && !skip && (audio.codec != "A_PCM/INT/LIT" || audio.bitDepth != 16 || audio.channels < 1 || audio.channels > 32 ||
 		audio.freq < 1000 || audio.freq > 384000 || audio.freq != math.Floor(audio.freq) || audio.delay != 0) {
-		return Info{}, codecErr("the WebM audio is %s; WebM audio must be PCM16 (or send the clip with no audio)", printable(audio.codec))
+		return Info{}, codecErr("the WebM audio is %s; WebM audio must be PCM16, Opus or Vorbis (or send the clip with no audio)", printable(audio.codec))
 	}
 	vb := w.blocks[video.number]
 	if vb == nil || vb.blocks == 0 {
@@ -450,12 +485,12 @@ func (w *webmProbe) info() (Info, error) {
 	if vb.notKey || vb.laced {
 		return Info{}, codecErr("the WebM video must use independent VP8 frames (every frame a keyframe, no lacing), as written by stable-diffusion.cpp")
 	}
-	if audio != nil {
+	if audio != nil && !skip {
 		if ab := w.blocks[audio.number]; ab != nil && ab.laced {
 			return Info{}, codecErr("the WebM audio uses laced blocks, which are not supported")
 		}
 	}
-	info := Info{Format: "webm", Width: int(video.width), Height: int(video.height), Frames: vb.blocks, HasAudio: audio != nil}
+	info := Info{Format: "webm", Width: int(video.width), Height: int(video.height), Frames: vb.blocks, HasAudio: audio != nil, SkipAudio: skip}
 	switch {
 	case video.defDur > 0:
 		info.FPSNum, info.FPSDen = rate(1e9 / float64(video.defDur))
