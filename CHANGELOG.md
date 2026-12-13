@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.74.1](https://github.com/tmac1973/llama-toolchest/compare/v2.74.0...v2.74.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **video:** steady upscale progress and Opus sound in WebM videos ([#903](https://github.com/tmac1973/llama-toolchest/issues/903)) ([61e772c](https://github.com/tmac1973/llama-toolchest/commit/61e772c06e98d563ccd33ad48d9b4a91416a8bcc)), closes [#902](https://github.com/tmac1973/llama-toolchest/issues/902)
+
 ## [2.74.0](https://github.com/tmac1973/llama-toolchest/compare/v2.73.0...v2.74.0) (2026-12-12)
 
 
