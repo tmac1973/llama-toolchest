@@ -579,6 +579,10 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 		finish(jobFailed, "saving: "+err.Error(), nil, "")
 		return
 	}
+	size := int64(len(res.Data))
+	if format == "webm" {
+		size = s.makeWebMSoundOpus(ctx, inst, id, path, size)
+	}
 	// sd-server does not say what size it made; it rounds the request up.
 	width, height := vid.Width, vid.Height
 	if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil {
@@ -587,9 +591,31 @@ func (s *Server) runVideoJob(ctx context.Context, id string, inst generation.Ins
 	s.recordLastVideo(inst, res.Frames, width, height, videoInputs(vid), now)
 	finish(jobSucceeded, "", &videoJobVideo{
 		URL: "/v1/videos/jobs/" + id + "/video", MimeType: res.MimeType, Format: format,
-		Frames: res.Frames, FPS: res.FPS, Width: width, Height: height, Bytes: int64(len(res.Data)),
+		Frames: res.Frames, FPS: res.FPS, Width: width, Height: height, Bytes: size,
 	}, path)
 	s.recordGenTiming(inst, genUnitVideo, 1, now)
+}
+
+// fixWebMSound is generation.FixWebMSound; tests replace it.
+var fixWebMSound = generation.FixWebMSound
+
+// makeWebMSoundOpus makes a finished WebM's PCM sound Opus (issue #902) and
+// returns the file's size. When that fails the job keeps the file as
+// sd-server wrote it: the video is still good, and the GPU work is done.
+func (s *Server) makeWebMSoundOpus(ctx context.Context, inst generation.Instance, id, path string, size int64) int64 {
+	changed, err := fixWebMSound(ctx, path)
+	if err != nil {
+		slog.Warn("could not make a WebM video's sound Opus; the video keeps the sound sd-server wrote", "instance", inst.ID, "job", id, "error", err)
+		return size
+	}
+	if !changed {
+		return size
+	}
+	slog.Info("made a WebM video's sound Opus", "instance", inst.ID, "job", id)
+	if st, err := os.Stat(path); err == nil {
+		return st.Size()
+	}
+	return size
 }
 
 // recordLastVideo notes a finished video and how long it took on its

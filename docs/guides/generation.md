@@ -59,6 +59,8 @@ stable-diffusion.cpp's own WebM writer makes silent video. When a clip has sound
 
 The container images and the Linux packages bring `ffmpeg` with them; the packages recommend it, and `./setup.sh install --host` offers to install it. Without `ffmpeg`, sd-server would only fail when it writes the file, after all the GPU work. So toolchest checks first: a WebM job from one of these sets is refused with `ffmpeg_missing` (HTTP 503), and Measure for one of them does not start. Each message names `ffmpeg`.
 
+Some sd-server builds (stable-diffusion.cpp master-1163, for one) write the sound of a WebM as PCM, which the WebM format does not allow. A browser may then play the video with no sound, and `ffmpeg` refuses to copy that sound into another WebM. When toolchest gets such a file, it makes the sound Opus (128 kbit/s) with `ffmpeg` and copies the video as it is. If that fails, the job keeps the file as sd-server wrote it, and the server log says why.
+
 To fix it, install `ffmpeg` where llama-toolchest runs (`sudo apt-get install ffmpeg`, `sudo dnf install ffmpeg-free`, or `brew install ffmpeg`), or set `SD_FFMPEG_PATH` to an `ffmpeg` that has both encoders. The check runs for each job, so no restart is needed. In a container, rebuild the image with `./setup.sh rebuild`. Animated WebP and the AVI of kept and continued videos do not need `ffmpeg`.
 
 ## Continuing a video { #continue }
@@ -148,16 +150,18 @@ Toolchest sends its own two scripts to sd-server with each job. You do not need 
 The upscaler reads what stable-diffusion.cpp reads, and toolchest checks a clip before it gives it to the GPU:
 
 - **AVI** with 24-bit RGB or MJPEG video, and PCM or 32-bit float audio (or none).
-- **WebM** with VP8 video where every frame is a keyframe, and PCM16 audio or none. This is what toolchest's own video jobs write, so their videos can go straight into the upscaler.
+- **WebM** with VP8 video where every frame is a keyframe, and PCM16, Opus or Vorbis audio, or none. stable-diffusion.cpp cannot read Opus or Vorbis, so a clip with that sound is upscaled without it. Video jobs on builds that write VP8 make this kind of WebM, so their videos can go straight into the upscaler. Newer builds write VP9 when the video has sound; send those clips as AVI.
 - **WebP**, animated (all frames the same length) or still.
 
-MP4 is not accepted, and neither are VP9, ordinary VP8 WebM with in-between frames, or AAC and Opus audio. The error says what was wrong. To convert a clip on the client, MJPEG AVI is the simplest target:
+MP4 is not accepted, and neither are VP9, ordinary VP8 WebM with in-between frames, or AAC audio. The error says what was wrong. To convert a clip on the client, MJPEG AVI is the simplest target:
 
 ```bash
 ffmpeg -i in.mp4 -c:v mjpeg -q:v 3 -c:a pcm_s16le out.avi
 ```
 
-The result comes back as `webm` (the default; it has no sound) or `avi` (MJPEG with the clip's sound). When a clip with sound is sent for webm output, the job says `audio_dropped`.
+The result comes back as `webm` (the default; it has no sound) or `avi` (MJPEG with the clip's sound). When the result has no sound but the clip had some, the job says `audio_dropped`: webm output, or a WebM clip with Opus or Vorbis sound.
+
+While the job runs, its `progress` says which window is being upscaled: `pass` of `passes`. Each window is one pass, and the count comes from the clip's frames and the window size. `completed` and `total` count the steps of the current stage only, so they start again at each stage and each window. To draw one progress bar that only goes up, use `pass` and `passes`.
 
 ### Limits { #video-upscaling-limits }
 

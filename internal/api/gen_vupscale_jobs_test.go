@@ -191,6 +191,24 @@ func TestVUpscaleJobJSONAudioDropped(t *testing.T) {
 	}
 }
 
+// TestVUpscaleJobOpusWebM checks that a WebM with Opus sound, as toolchest
+// now saves LTX videos (issue #902), is upscaled without its sound:
+// video::load cannot read Opus.
+func TestVUpscaleJobOpusWebM(t *testing.T) {
+	f := newFakeDGL(t)
+	s := vupscaleServer(t, f)
+	clip := base64.StdEncoding.EncodeToString(fixture(t, "vp8-key-opus.webm"))
+	id := createVUpscaleJobID(t, s, jsonVUpscaleReq(map[string]any{"model": "vup", "video": clip, "output_format": "avi"}))
+	j := waitVUpscaleJob(t, s, id)
+	if j.Status != jobSucceeded || !j.AudioDropped || !j.Input.HasAudio {
+		t.Errorf("job = %+v", j)
+	}
+	src := f.sources[len(f.sources)-1]
+	if !strings.Contains(src, "video::load(input_path, audio = false") || strings.Contains(src, "audio = clip.audio") {
+		t.Errorf("the script loads or saves the sound:\n%s", src)
+	}
+}
+
 func TestVUpscaleJobRefusals(t *testing.T) {
 	f := newFakeDGL(t)
 	s := vupscaleServer(t, f)
@@ -376,5 +394,38 @@ func TestVUpscaleV1Models(t *testing.T) {
 	}
 	if rec := serve(s, httptest.NewRequest("GET", "/v1/models?kind=upscale", nil)); strings.Contains(rec.Body.String(), `"vup"`) {
 		t.Error("?kind=upscale lists the video upscaler")
+	}
+}
+
+// TestVUpscaleProgressPasses checks that the job's progress carries the
+// window being upscaled and the window count (issue #902): the stage
+// counts start again each window, the pass only goes up.
+func TestVUpscaleProgressPasses(t *testing.T) {
+	one, four := 1, 4
+	passes := generation.VUpscalePasses("relayvsr", 49, 16)
+	if passes != 4 {
+		t.Fatalf("passes %d, want 4", passes)
+	}
+	reports := []dglProgress{
+		{Stage: "loading"},
+		{Stage: "sampling", Completed: &one, Total: &one, Pass: 1},
+		{Stage: "decoding", Completed: &one, Total: &four, Pass: 1},
+		{Stage: "sampling", Completed: &one, Total: &one, Pass: 2},
+		{Stage: "decoding", Completed: &one, Total: &four, Pass: 4},
+		{Stage: "executing", Pass: 5}, // more than the count: held at 4
+	}
+	want := []int{0, 1, 1, 2, 4, 4}
+	for i, p := range reports {
+		got := vupscaleProgress(p, passes)
+		if got.Pass != want[i] || got.Passes != 4 || got.Stage != p.Stage || got.Completed != p.Completed {
+			t.Errorf("report %d: %+v", i, got)
+		}
+	}
+	if got := vupscaleProgress(dglProgress{Pass: 3}, 0); got.Pass != 3 || got.Passes != 0 {
+		t.Errorf("count not known: %+v", got)
+	}
+	b, _ := json.Marshal(vupscaleProgress(dglProgress{Stage: "sampling", Pass: 2}, 4))
+	if !strings.Contains(string(b), `"pass":2,"passes":4`) {
+		t.Errorf("JSON %s", b)
 	}
 }

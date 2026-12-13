@@ -81,13 +81,33 @@ type vupscaleJobVideo struct {
 	Bytes    int64  `json:"bytes"`
 }
 
-// vupscaleJobProgress is a running job's progress.
+// vupscaleJobProgress is a running job's progress. Completed and Total
+// count the work of the stage that runs, so they start again at every
+// stage of every window. Pass of Passes is the window being upscaled
+// (one sampling pass each): it only goes up, so a client draws its bar
+// from it (issue #902).
 type vupscaleJobProgress struct {
 	Stage     string `json:"stage,omitempty"`
 	Detail    string `json:"detail,omitempty"`
 	Completed *int   `json:"completed,omitempty"`
 	Total     *int   `json:"total,omitempty"`
 	ElapsedMS int64  `json:"elapsed_ms"`
+	Pass      int    `json:"pass,omitempty"`
+	Passes    int    `json:"passes,omitempty"`
+}
+
+// vupscaleProgress turns the script's progress into the job's. sd.cpp
+// numbers each sampling call as a pass and puts the latest in every
+// report, also in the stages between calls; it is 0 before the first.
+// The pass never goes past passes, the count worked out from the clip's
+// frames, in case the clip's frame count was not exact.
+func vupscaleProgress(p dglProgress, passes int) *vupscaleJobProgress {
+	vp := &vupscaleJobProgress{Stage: p.Stage, Detail: p.Detail, Completed: p.Completed, Total: p.Total, ElapsedMS: p.ElapsedMS, Passes: passes}
+	vp.Pass = p.Pass
+	if passes > 0 {
+		vp.Pass = min(vp.Pass, passes)
+	}
+	return vp
 }
 
 // vupscaleJob is one video upscale request.
@@ -97,8 +117,9 @@ type vupscaleJob struct {
 	CancelRequested bool                 `json:"cancel_requested,omitempty"`
 	Request         vupscaleJobRequest   `json:"request"`
 	Input           vupscaleJobInput     `json:"input"`
-	// AudioDropped is true when the clip had sound and the output is webm,
-	// which has none.
+	// AudioDropped is true when the clip had sound and the output has
+	// none: webm output, or a WebM clip whose Opus or Vorbis sound sd.cpp
+	// cannot read.
 	AudioDropped bool              `json:"audio_dropped,omitempty"`
 	Video        *vupscaleJobVideo `json:"video,omitempty"`
 
@@ -481,6 +502,7 @@ func (s *Server) createVUpscaleJob(w http.ResponseWriter, r *http.Request) (*vup
 	script := generation.VUpscaleJob{
 		InputPath: "input/" + filepath.Base(clip), OutputPath: "output/" + id + "." + req.OutputFormat,
 		OutputFormat: req.OutputFormat, Seed: req.Seed, WindowSize: req.WindowSize,
+		NoAudio: info.SkipAudio,
 	}
 	if info.FPSNum == 0 {
 		// video::load needs a rate for a clip without one (a still WebP).
@@ -551,7 +573,7 @@ func (s *Server) submitVUpscaleJob(id string, inst generation.Instance, req vups
 			ID: id, InstanceID: inst.ID, Status: jobQueued, Phase: imagePhaseQueued,
 			Submitted: ticket.Info().Submitted, cancel: cancel, ticket: ticket,
 		},
-		Request: req, Input: input, AudioDropped: input.HasAudio && req.OutputFormat == "webm",
+		Request: req, Input: input, AudioDropped: input.HasAudio && (req.OutputFormat == "webm" || script.NoAudio),
 		script: script, input: clip, output: output,
 	}
 	if started := ticket.Info().Started; !started.IsZero() {
@@ -625,10 +647,9 @@ func (s *Server) runVUpscaleJob(ctx context.Context, id string, inst generation.
 		finish(jobFailed, err.Error(), nil, "")
 		return
 	}
+	passes := generation.VUpscalePasses(set.Recipe, input.Frames, script.WindowSize)
 	res, err := runDGLJob(ctx, inst.BaseURL(), source, func(p dglProgress) {
-		s.genVUpscaleJobs.update(id, func(j *vupscaleJob) {
-			j.Progress = &vupscaleJobProgress{Stage: p.Stage, Detail: p.Detail, Completed: p.Completed, Total: p.Total, ElapsedMS: p.ElapsedMS}
-		})
+		s.genVUpscaleJobs.update(id, func(j *vupscaleJob) { j.Progress = vupscaleProgress(p, passes) })
 	})
 	if err != nil {
 		switch {

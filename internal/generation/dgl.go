@@ -32,6 +32,10 @@ type VUpscaleJob struct {
 	// clip with no rate of its own (a still WebP), which video::load
 	// cannot read without one.
 	FPS int
+	// NoAudio loads the clip without its sound (video::load audio =
+	// false): sd.cpp cannot read the sound of a WebM with Opus or Vorbis.
+	// An AVI output then has no sound either.
+	NoAudio bool
 }
 
 // DefaultWindowSize is the window a script uses when a job gives none:
@@ -60,6 +64,26 @@ func WindowSizeOK(script string, n int) error {
 		return fmt.Errorf("unknown video upscaler script %q", script)
 	}
 	return nil
+}
+
+// VUpscalePasses is how many sampling passes a video upscale job runs: one
+// per window. video::split_windows makes one window when the clip fits in
+// one, else steps window-overlap frames at a time until a window reaches
+// the last frame (src/dgl/ops/video_windows.cpp). RelayVSR's windows share
+// one frame; SeedVR2's share none. 0 when frames is not known.
+func VUpscalePasses(script string, frames, window int) int {
+	overlap := 1
+	if script == "seedvr2" {
+		overlap = 0
+	}
+	if frames < 1 || window <= overlap {
+		return 0
+	}
+	if window >= frames {
+		return 1
+	}
+	step := window - overlap
+	return 1 + (frames-window+step-1)/step
 }
 
 // dglString quotes s as a DGL string. It refuses what the quoting cannot
@@ -106,7 +130,8 @@ func RenderVUpscale(set ModelSet, job VUpscaleJob) (string, error) {
 		Seed                    int64
 		WindowSize, Scale, FPS  int
 		OutputFormat            string
-	}{Seed: job.Seed, WindowSize: job.WindowSize, Scale: set.UpscaleScale(), FPS: job.FPS, OutputFormat: job.OutputFormat}
+		NoAudio                 bool
+	}{Seed: job.Seed, WindowSize: job.WindowSize, Scale: set.UpscaleScale(), FPS: job.FPS, OutputFormat: job.OutputFormat, NoAudio: job.NoAudio}
 	for _, f := range []struct {
 		dst   *string
 		value string

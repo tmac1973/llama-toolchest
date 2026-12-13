@@ -40,14 +40,14 @@ fn upscale_window(frames, dit, flash, rng, window_size, sampler) {
 fn main() {
     dit = load_dit(dit_path)
     flash = load_vae(vae_path)
-    clip = video::load(input_path{{if .FPS}}, fps_num = {{.FPS}}{{end}})
+    clip = video::load(input_path{{if .NoAudio}}, audio = false{{end}}{{if .FPS}}, fps_num = {{.FPS}}{{end}})
     frames = clip.video.frames
     rng = make_rng("cuda", seed = seed)
     windows = video::split_windows(frames, size = window_size, overlap = 1)
     enhanced = map(windows, process = upscale_window, dit = dit, flash = flash, rng = rng, window_size = window_size, sampler = sampler)
     pixels = video::join_windows(enhanced, overlap = 1)
 {{- if eq .OutputFormat "avi"}}
-    video::save(output_path, {frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}, audio = clip.audio)
+    video::save(output_path, {frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}{{if not .NoAudio}}, audio = clip.audio{{end}})
 {{- else}}
     media::save(output_path, video::encode({frames = pixels, fps_num = clip.video.fps_num, fps_den = clip.video.fps_den}, format = "webm"))
 {{- end}}
