@@ -37,7 +37,7 @@ const genStartTimeout = 5 * time.Minute
 // still reports the model as loaded.
 const llmUnloadTimeout = time.Minute
 
-// genEvictOn reports whether LLMs and backends take turns on a GPU.
+// genEvictOn reports whether LLMs and generation backends take turns on a GPU.
 func (s *Server) genEvictOn() bool {
 	if s.gen == nil || s.genMgr == nil {
 		return false

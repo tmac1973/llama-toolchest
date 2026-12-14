@@ -40,9 +40,12 @@
                 <input type="radio" name="eviction" value="toolchest"
                        {{if eq .Checked "toolchest"}}checked{{end}}>
                 llama-toolchest
-                <br><small>Toolchest manages both LLMs and generation models,
-                loading and unloading them on demand. Backends stop for an LLM
-                only with <em>LLMs and backends can take turns</em> on.</small>
+                {{if .GenerationEnabled}}<br><small>Toolchest manages both LLMs
+                and generation models, loading and unloading them on demand.
+                Generation backends stop for an LLM only with <em>LLMs and
+                generation backends can take turns</em> on.</small>
+                {{else}}<br><small>Toolchest loads and unloads LLMs on demand
+                to fit VRAM.</small>{{end}}
             </label>
         </fieldset>
     </form>
@@ -56,12 +59,12 @@
         {{if and .GenerationEnabled (eq .Checked "toolchest")}}
         <div class="eviction-turns">
             <input type="hidden" name="gen_evict_touched" value="1">
-            <label title="Off: the reservations always count, and an LLM that does not fit is refused. On: LLMs and idle backends stop each other to fit. Locked backends never stop.">
+            <label title="Off: the reservations always count, and an LLM that does not fit is refused. On: LLMs and idle generation backends stop each other to fit. Locked backends never stop.">
                 <input type="checkbox" role="switch" name="gen_evict"
                        {{if .GenEvict}}checked{{end}}>
-                LLMs and backends can take turns on a GPU
+                LLMs and generation backends can take turns on a GPU
                 <br><small>When both do not fit, the newest request gets the
-                GPU. A chat request stops idle backends. A job unloads idle
+                GPU. A chat request stops idle generation backends. A job unloads idle
                 LLMs and loads them again after the job. Locked instances
                 never stop. Each turn reloads a model, so expect a wait of
                 seconds to a minute.</small>
