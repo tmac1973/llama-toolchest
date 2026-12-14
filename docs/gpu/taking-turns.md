@@ -36,7 +36,7 @@ Each enabled instance keeps its reservation, also while it is stopped.
 
 ## Taking turns { #take-turns }
 
-With generation backends on and llama-toolchest in effect, the Eviction card has one more switch: *LLMs and backends can take turns on a GPU*. With it on, the newest request gets the GPU. Chat and jobs on one GPU swap it each time, with a reload of seconds to a minute.
+With generation backends on and llama-toolchest in effect, the Eviction card has one more switch: *LLMs and generation backends can take turns on a GPU*. With it on, the newest request gets the GPU. Chat and jobs on one GPU swap it each time, with a reload of seconds to a minute. The switch does not affect Radiance or fork instances: their own idle stop decides whether they stop to make room ([Stopped to make room](../guides/radiance.md#make-room)).
 
 Only running instances count, and locked instances. A stopped instance that is not locked has no reservation.
 

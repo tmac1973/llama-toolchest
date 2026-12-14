@@ -103,8 +103,8 @@
     <p class="help-more"><a href="{{docsURL "gpu/eviction#modes"}}" target="_blank" rel="noopener">More in the docs</a>: a diagram of each mode, and the rules for small models.</p>
     <h3 id="eviction-reservations">Why generation models need reservations</h3>
     <p>A generation backend takes its memory only when a job starts, so toolchest keeps that room free for it. <a class="help-more" href="{{docsURL "gpu/reservations#what"}}" target="_blank" rel="noopener">More in the docs</a></p>
-    <h3 id="eviction-turns">LLMs and backends taking turns</h3>
-    <p>With <em>LLMs and backends can take turns on a GPU</em> on, the newest request gets the GPU: chat stops idle backends, and a job unloads idle LLMs. <a class="help-more" href="{{docsURL "gpu/taking-turns#take-turns"}}" target="_blank" rel="noopener">More in the docs</a></p>
+    <h3 id="eviction-turns">LLMs and generation backends taking turns</h3>
+    <p>With <em>LLMs and generation backends can take turns on a GPU</em> on, the newest request gets the GPU: chat stops idle generation backends, and a job unloads idle LLMs. <a class="help-more" href="{{docsURL "gpu/taking-turns#take-turns"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="vram-margin">GPU memory margin</h2>
     <p>The margin is VRAM reserved on each GPU for llama.cpp's working memory in real chats. The default is 1 GiB. You can set less, down to 0, but then a model can load and run out of memory in its first long chat. Set one value for every GPU, or a larger one for a GPU that runs the desktop. If a load runs out of memory, raise the margin of that GPU by 0.5 to 1 GiB.</p>
