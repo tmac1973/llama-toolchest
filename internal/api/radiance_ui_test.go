@@ -199,6 +199,11 @@ func TestRadianceTableWithFleet(t *testing.T) {
 		`id="radiance-curated-inkling-2-mini"`,
 		`Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision) (not downloaded)`,
 		`o--r/inkling.rad (3 B)`,
+		// The curated picker has its own Add; the empty row is apart.
+		`<label for="radiance-curated"`,
+		`.value)">Add</button>`,
+		`onclick="radianceAddEntry('radiance-entry-new')">Add other model</button>`,
+		`One instance can serve several models.`,
 	} {
 		if !strings.Contains(form, want) {
 			t.Errorf("form lacks %q", want)

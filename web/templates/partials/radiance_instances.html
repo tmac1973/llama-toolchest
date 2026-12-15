@@ -163,15 +163,19 @@
     </label>
 
     <h6 style="margin:1rem 0 0.25rem;">Models</h6>
+    <p style="margin:0 0 0.5rem;"><small>One instance can serve several models. Each name shows in the model list. Radiance loads a model when a request names it, and parks the others when it needs room. <a href="{{docsURL "guides/radiance#several-models"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
     <div id="radiance-entries">
         {{- range .Entries}}{{template "radiance_entry_row" ($.Row .)}}{{end}}
     </div>
-    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.75rem;">
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-entry-new')">Add model</button>
-        <select id="radiance-curated" style="margin:0;width:auto;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good entries with the settings upstream uses.">
+    <label for="radiance-curated" style="margin:0 0 0.25rem;font-size:0.8rem;" title="Known-good models with the settings upstream uses.">Curated model</label>
+    <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.5rem;">
+        <select id="radiance-curated" style="margin:0;flex:1;min-width:0;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good models with the settings upstream uses.">
             {{- range .Curated}}<option value="{{.ID}}">{{.Title}}{{if not .Downloaded}} (not downloaded){{end}}</option>{{end}}
         </select>
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" onclick="radianceAddEntry('radiance-curated-' + document.getElementById('radiance-curated').value)">Add curated model</button>
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds the curated model chosen at the left, with its settings." onclick="radianceAddEntry('radiance-curated-' + document.getElementById('radiance-curated').value)">Add</button>
+    </div>
+    <div style="margin-bottom:0.75rem;">
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds an empty row. Pick any .rad file or checkpoint folder you downloaded, and set its name, TP and context." onclick="radianceAddEntry('radiance-entry-new')">Add other model</button>
     </div>
     <template id="radiance-entry-new">{{template "radiance_entry_row" .BlankRow}}</template>
     {{- range .Curated}}
