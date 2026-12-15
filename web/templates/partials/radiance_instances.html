@@ -96,7 +96,7 @@
                     </tr></thead>
                     <tbody>
                     {{- range .Fleet}}
-                        <tr><td>{{.ID}}</td><td>{{.State}}{{with .Doing}} <small>({{.}})</small>{{end}}</td><td>{{if .ChargeBytes}}{{printf "%.1f" .VRAMGiB}} GiB{{else}}–{{end}}</td><td>{{.InFlight}}</td><td>{{.Waiting}}</td></tr>
+                        <tr><td>{{.ID}}</td><td>{{.State}}{{with .DoingNote}} <small>({{.}})</small>{{end}}</td><td>{{if .ChargeBytes}}{{printf "%.1f" .VRAMGiB}} GiB{{else}}–{{end}}</td><td>{{.InFlight}}</td><td>{{.Waiting}}</td></tr>
                     {{- end}}
                     </tbody>
                 </table>

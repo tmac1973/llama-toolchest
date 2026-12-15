@@ -46,7 +46,9 @@ func newFakeRadiance(t *testing.T) *fakeRadiance {
 		switch r.URL.Path {
 		case "/admin/fleet":
 			fmt.Fprint(w, `{"models":[{"id":"inkling","state":"resident","in_flight":2,"waiting":1,"charge_bytes_per_card":32212254720},
-				{"id":"minicpm","state":"cold","in_flight":0,"waiting":0}]}`)
+				{"id":"minicpm","state":"cold","in_flight":0,"waiting":0},
+				{"id":"qwen","state":"loading","doing":"loading","in_flight":0,"waiting":0},
+				{"id":"glm","state":"parked","doing":"restoring","in_flight":0,"waiting":0}]}`)
 		case "/v1/models":
 			fmt.Fprint(w, `{"data":[{"id":"inkling","state":"resident"},{"id":"minicpm","state":"cold"}]}`)
 		case "/metrics":
@@ -175,6 +177,10 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 	if strings.Contains(body, "remote-key") || strings.Contains(body, ">Delete<") {
 		t.Errorf("table shows the key or Delete while running:\n%s", body)
+	}
+	// A loading model says so once; another task shows next to its state.
+	if !strings.Contains(body, "<td>loading</td>") || strings.Contains(body, "(loading)") || !strings.Contains(body, "parked <small>(restoring)</small>") {
+		t.Errorf("fleet states:\n%s", body)
 	}
 	// The GPU map shows it as whole GPUs.
 	if got := s.radianceReservationAllocations(0); len(got) != 1 || len(got[0].GPUs) != 2 || !got[0].Reserved {

@@ -113,6 +113,15 @@ type radianceFleetModel struct {
 // VRAMGiB is ChargeBytes in GiB.
 func (m radianceFleetModel) VRAMGiB() float64 { return models.BytesToGiB(m.ChargeBytes) }
 
+// DoingNote is Doing when it says more than State. While a model loads,
+// Radiance reports "loading" in both, and the table showed it twice.
+func (m radianceFleetModel) DoingNote() string {
+	if strings.EqualFold(m.Doing, m.State) {
+		return ""
+	}
+	return m.Doing
+}
+
 func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	v := radianceSectionView{InContainer: s.inContainer()}
 	if s.radiance == nil {
