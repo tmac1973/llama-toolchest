@@ -80,7 +80,23 @@ When you save, toolchest pulls the image if it does not have it yet (the dialog 
 
 One instance can serve several models, curated ones and ones you downloaded yourself, side by side. Each row's name shows in `/v1/models` and on the Available Models page, and the proxy sends a request for that name to the instance. Clients pick a model with the `model` field, as for any other model.
 
-Radiance decides what is on the GPUs, not toolchest. It loads a model when a request names it, and parks or unloads other models when it needs the room. The table under a running instance shows each model as resident, parked or cold. A request for a cold model waits for its load, which can take minutes; it often gets a `503` with `Retry-After` first (see [Idle stop and lock](#idle-stop)).
+Radiance decides what is on the GPUs, not toolchest. When the instance starts, Radiance warms up: it loads every model in turn, fills free VRAM first and then host RAM. When the next model does not fit next to the ones already loaded, Radiance parks one of them to make room. So two models that cannot share the GPUs both load once at start, and the one loaded last stays resident. The one parked first waits for a request.
+
+Parking is quick. Radiance drops the weights it can read from the `.rad` file again, and copies the rest to host RAM. When a request names a parked model, Radiance parks the resident model and restores the parked one. A restore is faster than a load from cold.
+
+The table under a running instance shows each model as resident, parked or cold. A request for a cold model waits for its load, which can take minutes; it often gets a `503` with `Retry-After` first (see [Idle stop and lock](#idle-stop)).
+
+You can steer this with Radiance's own settings:
+
+| Setting | Where | What it does |
+|---|---|---|
+| `scheduler.warm-up: false` | Instance YAML | Loads nothing at start. The first request for a model loads it. |
+| `priority: N` | the model's Extra YAML | A model with a higher number keeps its VRAM before a model with a lower number. |
+| `pin: true` | the model's Extra YAML | The model never leaves VRAM. Do not pin models that cannot share the GPUs. |
+| `ttl: 30m` | the model's Extra YAML | Parks the model after this long with no requests. |
+| `park: ram`, `disk` or `unload` | the model's Extra YAML | Where a parked model goes. |
+
+These are the names in Radiance 2.9.0. `radiance --help` lists them for your image.
 
 toolchest sets no limit on how many models an instance has. Each model must fit on its own `tp` GPUs. The host RAM warning adds up the `host-pool-mib` of every model, and saving runs `radiance --check` on the whole config.
 
