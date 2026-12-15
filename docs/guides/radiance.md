@@ -78,11 +78,13 @@ When you save, toolchest pulls the image if it does not have it yet (the dialog 
 
 ### Several models in one instance { #several-models }
 
-One instance can serve several models, curated ones and ones you downloaded yourself, side by side. Each row's name shows in `/v1/models` and on the Available Models page, and the proxy sends a request for that name to the instance. Clients pick a model with the `model` field, as for any other model.
+One instance can serve several models, curated ones and ones you downloaded yourself, side by side. Each row's name shows in `/v1/models` and in the Available Models card on the Server page, and the proxy sends a request for that name to the instance. Clients pick a model with the `model` field, as for any other model.
 
 Radiance decides what is on the GPUs, not toolchest. When the instance starts, Radiance warms up: it loads every model in turn, fills free VRAM first and then host RAM. When the next model does not fit next to the ones already loaded, Radiance parks one of them to make room. So two models that cannot share the GPUs both load once at start, and the one loaded last stays resident. The one parked first waits for a request.
 
 Parking is quick. Radiance drops the weights it can read from the `.rad` file again, and copies the rest to host RAM. When a request names a parked model, Radiance parks the resident model and restores the parked one. A restore is faster than a load from cold.
+
+To load a model before anyone asks for it, press its load icon in the Available Models card. The icon shows for a parked or cold model of a running instance. Radiance parks another model of the instance if it needs the room, and the card shows the model as loading until it is ready.
 
 The table under a running instance shows each model as resident, parked or cold. A request for a cold model waits for its load, which can take minutes; it often gets a `503` with `Retry-After` first (see [Idle stop and lock](#idle-stop)).
 
@@ -189,6 +191,7 @@ Scripts can manage instances through a small JSON API:
 | `PUT /api/radiance/instances/<id>` | Replaces an instance. A running one keeps its old settings until it restarts. |
 | `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
+| `POST /api/radiance/instances/<id>/load?model=<name>` | Asks a running instance to load one of its models now. Answers `202` at once; the load goes on in the background, and Radiance parks another model if it needs the room. |
 | `POST /api/radiance/instances/<id>/update` | Moves it to the newest Radiance image on Docker Hub: pulls the image, checks the config, saves, and restarts a running instance. Answers when the check is done (the pull can take minutes), with the instance, or `409` when it already has the newest image. |
 | `POST /api/radiance/instances/<id>/rollback` | Goes back to the image before the last change. |
 

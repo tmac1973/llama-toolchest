@@ -537,3 +537,51 @@ func TestRadianceImageInfo(t *testing.T) {
 		}
 	}
 }
+
+// A parked or cold model of a running instance gets a load button on the
+// Available Models card. It posts to the instance's load action, which
+// asks Radiance to load the model and answers at once.
+func TestRadianceLoadFromCard(t *testing.T) {
+	s, _, fake := radianceUIServer(t)
+	inst := radiance.Instance{ID: "main", GPUs: []int{0, 1}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 2}, {Name: "minicpm", File: "o--r/minicpm.rad", TP: 1}}}
+	if _, err := s.radiance.Add(inst); err != nil {
+		t.Fatal(err)
+	}
+	// A stopped instance's model cannot be loaded from the card.
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/load?model=minicpm", nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is not running") {
+		t.Errorf("load on a stopped instance: %d %s", rec.Code, rec.Body)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil); rec.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	waitRadianceState(t, s, "main", process.StateRunning)
+	t.Cleanup(func() { s.radianceMgr.Stop("main") })
+
+	rows := map[string]availableModelRow{}
+	for _, g := range s.otherModelGroups(context.Background()) {
+		for _, r := range g.Rows {
+			rows[r.PublicName] = r
+		}
+	}
+	if r := rows["inkling"]; r.State != "loaded" || !r.NoLoad || r.LoadURL != "" {
+		t.Errorf("resident row = %+v", r)
+	}
+	if r := rows["minicpm"]; r.State != "" || r.NoLoad || r.LoadURL != "/api/radiance/instances/main/load?model=minicpm" {
+		t.Errorf("cold row = %+v", r)
+	}
+
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/load?model=nope", nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `no model "nope"`) {
+		t.Errorf("load of an unknown model: %d %s", rec.Code, rec.Body)
+	}
+	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/load?model=minicpm", nil); rec.Code != http.StatusAccepted {
+		t.Fatalf("load: %d %s", rec.Code, rec.Body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !fake.saw("POST /admin/models/minicpm/load") {
+		if time.Now().After(deadline) {
+			t.Fatal("Radiance was not asked to load minicpm")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

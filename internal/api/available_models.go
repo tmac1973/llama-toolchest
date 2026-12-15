@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
@@ -34,6 +35,13 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
 		if m.Kind == upstreamRadiance {
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
+			// A parked or cold model of a running instance can be
+			// loaded now, instead of on its first request.
+			if row.State == "" && s.radianceStatus(m.Radiance.ID).State == process.StateRunning {
+				row.NoLoad = false
+				row.LoadURL = "/api/radiance/instances/" + url.PathEscape(m.Radiance.ID) + "/load?model=" + url.QueryEscape(m.Name)
+				row.LoadTitle = "Load now. Radiance parks another model of this instance if it needs the room."
+			}
 			rad.Rows = append(rad.Rows, row)
 		} else {
 			row.Tooltip = "External endpoint " + m.Endpoint.ID + "."
