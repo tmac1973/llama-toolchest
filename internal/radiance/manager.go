@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -698,6 +699,29 @@ func (m *Manager) Do(ctx context.Context, inst Instance, p Placement, method, pa
 	}
 	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
 	return m.http.Do(req)
+}
+
+// LoadModel asks a running instance to load one of its models now, with
+// Radiance's POST /admin/models/<name>/load. Radiance parks other models
+// if it needs the room, and answers when the model is resident, which can
+// take many minutes: ctx bounds the wait, not the short client timeout.
+func (m *Manager) LoadModel(ctx context.Context, inst Instance, p Placement, name string) error {
+	path := "/admin/models/" + url.PathEscape(name) + "/load"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL(inst, p)+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
+	resp, err := (&http.Client{Transport: m.http.Transport}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return fmt.Errorf("radiance answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 // BaseURL is where toolchest reaches the instance's server: the

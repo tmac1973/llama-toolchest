@@ -72,7 +72,11 @@
     {{- if or .State .NoLoad -}}
     <span class="action-icon-placeholder">&nbsp;</span>
     {{- else -}}
+    {{- if .LoadURL -}}
+    <button type="button" class="action-icon" title="{{.LoadTitle}}" hx-post="{{.LoadURL}}" hx-swap="none" data-error-label="Load failed" hx-on::after-request="htmx.trigger('#dashboard-cards', 'load')">{{template "icon_play"}}</button>
+    {{- else -}}
     <button type="button" class="action-icon" title="Load into VRAM" hx-put="/api/models/{{.ID}}/activate" hx-swap="none" data-error-label="Load failed" hx-on::after-request="htmx.trigger('#dashboard-cards', 'load')">{{template "icon_play"}}</button>
+    {{- end -}}
     {{- end -}}
     {{template "copy_button" .CopyButton}}<code>{{.PublicName}}</code>
     {{- with .Kind}} <small class="available-model-kind">{{.}}</small>{{end -}}

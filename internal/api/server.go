@@ -1716,6 +1716,11 @@ type availableModelRow struct {
 	// NoLoad leaves out the load button: the engine loads the model
 	// itself (another engine than llama.cpp).
 	NoLoad bool
+	// LoadURL is where the load button posts for a model of another
+	// engine. Empty: the llama.cpp router's activate route.
+	LoadURL string
+	// LoadTitle is the load button's tooltip. Empty: "Load into VRAM".
+	LoadTitle string
 }
 
 // copyButtonData feeds the copy_button template: the button's tooltip
