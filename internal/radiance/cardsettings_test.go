@@ -136,3 +136,44 @@ func TestShellFields(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Path keys that name a repo file point to its copy beside the model;
+// the others stay skipped.
+func TestUseRepoFiles(t *testing.T) {
+	text := "models:\n  m:\n    model: /models/m.rad\n    tp: 4\n    kv-cache-dtype: i8\n" +
+		"    override-chat-template: /models/t.jinja\n    expert-profile: /opt/x/profiles/p.json\n" +
+		"    generation-config: /home/me/gen.json\n"
+	c, ok := FromConfigFile("configs/a.yaml", text, "o--r/m.rad")
+	if !ok {
+		t.Fatal("not read")
+	}
+	c.UseRepoFiles([]string{"m.rad", "t.jinja", "profiles/p.json", "other/p.json", "README.md"}, "/data/models/rad/o--r")
+	if want := []string{"profiles/p.json", "t.jinja"}; strings.Join(c.Files, ",") != strings.Join(want, ",") {
+		t.Errorf("Files = %v, want %v", c.Files, want)
+	}
+	for _, want := range []string{"override-chat-template: /data/models/rad/o--r/t.jinja", "expert-profile: /data/models/rad/o--r/profiles/p.json", "kv-cache-dtype: i8"} {
+		if !strings.Contains(c.ExtraYAML, want) {
+			t.Errorf("ExtraYAML lacks %q:\n%s", want, c.ExtraYAML)
+		}
+	}
+	if len(c.Skipped) != 1 || c.Skipped[0].Key != "generation-config" {
+		t.Errorf("Skipped = %+v", c.Skipped)
+	}
+}
+
+func TestRepoFileFor(t *testing.T) {
+	files := []string{"t.jinja", "a/p.json", "b/p.json", "c/q.json", "../x.json"}
+	for p, want := range map[string]string{
+		"/models/t.jinja":  "t.jinja",
+		"/srv/a/p.json":    "a/p.json",
+		"/models/p.json":   "", // two files have the name
+		"/models/q.json":   "c/q.json",
+		"/models/none.txt": "",
+		"/models/x.json":   "",
+		"/models/":         "",
+	} {
+		if got := repoFileFor(p, files); got != want {
+			t.Errorf("repoFileFor(%q) = %q, want %q", p, got, want)
+		}
+	}
+}

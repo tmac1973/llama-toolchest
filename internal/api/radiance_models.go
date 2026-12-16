@@ -117,9 +117,13 @@ func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]m
 	if err != nil {
 		return nil, err
 	}
+	var companions []string
+	if !t.Whole() {
+		companions = s.radianceCompanions(ctx, t.Repo, t.File)
+	}
 	var out []modelsource.RepoFile
 	for _, f := range files {
-		if (t.Whole() && radianceRepoFileWanted(f.Path)) || f.Path == t.File {
+		if (t.Whole() && radianceRepoFileWanted(f.Path)) || f.Path == t.File || slices.Contains(companions, f.Path) {
 			out = append(out, f)
 		}
 	}
@@ -130,6 +134,22 @@ func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]m
 		return nil, fmt.Errorf("%s has no file %s", t.Repo, t.File)
 	}
 	return out, nil
+}
+
+// radianceCompanions lists the repo files that the publisher's serve
+// settings for file name, such as a chat template or an expert profile
+// (see radianceCardSettings). A download of the file fetches them too,
+// and an Update of it checks them. None when the settings cannot be
+// read: the model file still downloads.
+func (s *Server) radianceCompanions(ctx context.Context, repo, file string) []string {
+	c, found, err := s.radianceCardSettings(ctx, repo, file)
+	if err != nil || !found {
+		if err != nil {
+			slog.Debug("radiance serve settings not read; no companion files", "repo", repo, "error", err)
+		}
+		return nil
+	}
+	return slices.DeleteFunc(c.Files, func(f string) bool { return f == file })
 }
 
 // radianceFileInPlace reports whether a downloaded file is there at its

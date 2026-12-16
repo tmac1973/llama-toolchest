@@ -239,13 +239,24 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 	s.hfRepoCache.Set(t.Repo+"@main", repo)
 	s.forgetRadianceCard(t.Repo, repo)
 
+	// A file's check covers the files its serve settings name too, read
+	// from the card just dropped from the cache.
+	var companions []string
+	if !t.Whole() {
+		companions = s.radianceCompanions(ctx, t.Repo, t.File)
+	}
+
 	root := s.radModelsDir()
 	var changed, toHash, toGit []updateFile
 	var total int64
 	inRepo := make(map[string]bool, len(repo))
 	for _, f := range repo {
 		inRepo[f.Path] = true
-		if t.Whole() && !radianceRepoFileWanted(f.Path) || !t.Whole() && f.Path != t.File {
+		wanted := f.Path == t.File || slices.Contains(companions, f.Path)
+		if t.Whole() {
+			wanted = radianceRepoFileWanted(f.Path)
+		}
+		if !wanted {
 			continue
 		}
 		local := huggingface.FilePath(root, t.Repo, f.Path)

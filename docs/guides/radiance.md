@@ -118,9 +118,19 @@ Some keys are left out, and **What the publisher wrote** lists them with the rea
 
 - keys toolchest sets itself, such as `model`, `host` and `port` (these are not listed);
 - `memory` and `scheduler` keys such as `gpu-headroom-mib` and `load-timeout`. They apply to the whole instance, so add them to the Instance YAML if you want them;
-- keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine;
+- keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine. The exception is a path that names a file of the model's repo: see [Files the settings name](#companion-files);
 - test and debug keys (`diagnose`, `debug-…`, `kld-…`);
 - keys that Radiance 2.4.1 does not list. A newer Radiance may take them: add them to the Extra YAML yourself if your image does.
+
+#### Files the settings name { #companion-files }
+
+Some publishers ship files that their settings point to, next to the `.rad` file: a chat template for `override-chat-template`, or an expert profile for `expert-profile`. Their settings give the path the file had on their own machine, often `/models/<file>`. When such a path names a file in the repo, matched by its path in the repo or, failing that, by a unique file name, toolchest treats it as part of the model:
+
+- downloading the `.rad` file downloads those files too, into the same folder;
+- the settings point to that copy, so **Use these** puts a path in the Extra YAML that the instance can read;
+- the line under the file lists them, and names any that are not on the disk yet, for example for a model downloaded before toolchest did this. **Update** on the model's row downloads them, and later checks them for changes like the model itself.
+
+The files come from the settings the line shows. A file that only another preset of the repo names is not downloaded.
 
 When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has, and when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
 
@@ -170,7 +180,7 @@ The **Models** page has a **Radiance models** section. It lists each `.rad` file
 
 Publishers often change a Radiance repo after you have downloaded it: a new config preset, a fixed tokenizer, rebuilt weights. **Update** on a row of the **Radiance models** section compares the files on disk with the repo as it is now, and lists what is new or changed. Nothing downloads until you click **Download update**, and then only those files.
 
-For a checkpoint folder, the check covers every file a whole-repo download takes, so a file the repo has added since shows as new. For a `.rad` file it covers that file alone. Weights and other files kept in Git LFS are compared by SHA-256; a file downloaded before toolchest kept checksums is read once to work one out, about a minute per 20 GB. Small files kept in plain Git, such as YAML configs, are compared by their Git hash, so a config edited without a change in size is still found. Files the repo has removed are named, and the copies on disk stay.
+For a checkpoint folder, the check covers every file a whole-repo download takes, so a file the repo has added since shows as new. For a `.rad` file it covers that file and the [files its settings name](#companion-files), such as a chat template; one that is not on the disk yet shows as new. Weights and other files kept in Git LFS are compared by SHA-256; a file downloaded before toolchest kept checksums is read once to work one out, about a minute per 20 GB. Small files kept in plain Git, such as YAML configs, are compared by their Git hash, so a config edited without a change in size is still found. Files the repo has removed are named, and the copies on disk stay.
 
 Each changed file downloads beside the old one and takes its place only when it is complete, so a failed download leaves the old file in use. A running instance keeps the files it has open until it starts again.
 

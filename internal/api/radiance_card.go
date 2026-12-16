@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"os"
 	"fmt"
 	"log/slog"
 	"math"
@@ -11,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
@@ -42,6 +45,10 @@ type radianceCardView struct {
 	MaxTP int
 	// Err is a failed read of the card.
 	Err string
+	// FilesMissing are the Files that are not on the disk yet: a model
+	// downloaded before toolchest fetched them, or a file the publisher
+	// added since.
+	FilesMissing []string
 }
 
 // ContextK is the context for the row's field, in K tokens.
@@ -77,13 +84,37 @@ func (s *Server) radianceCardGet(ctx context.Context, url string) ([]byte, error
 	if s.radianceCardFake != nil {
 		return s.radianceCardFake(ctx, url)
 	}
+	if s.presets == nil {
+		return nil, errors.New("no model card reader")
+	}
 	return s.presets.CachedGet(ctx, url, true)
 }
 
 // radianceCardSettings reads the serve settings for file from its repo:
 // the model card first, then the repo's Radiance config files. found is
 // false when neither has any.
+//
+// Path keys that name a file of the repo (a chat template, an expert
+// profile) are set to that file's copy beside the model, and listed in
+// Files: a download of the model fetches them too (radianceCompanions).
 func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
+	c, found, err = s.radianceCardSource(ctx, repo, file)
+	if !found {
+		return c, found, err
+	}
+	if files, err := s.repoFiles(ctx, repo, "main"); err == nil {
+		paths := make([]string, 0, len(files))
+		for _, f := range files {
+			paths = append(paths, f.Path)
+		}
+		c.UseRepoFiles(paths, filepath.Join(s.radModelsDir(), models.SafeModelID(repo)))
+	}
+	return c, true, nil
+}
+
+// radianceCardSource reads the serve settings for file as the publisher
+// wrote them, from the model card or a config file of the repo.
+func (s *Server) radianceCardSource(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
 	base := strings.TrimRight(s.hfSiteBase(), "/") + "/" + repo + "/raw/main/"
 	card, cardErr := s.radianceCardGet(ctx, base+"README.md")
 	if cardErr == nil {
@@ -186,6 +217,11 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 		v.Err = err.Error()
 	}
 	v.CardSettings, v.Found = c, found
+	for _, f := range c.Files {
+		if _, err := os.Stat(huggingface.FilePath(s.radModelsDir(), repo, f)); err != nil {
+			v.FilesMissing = append(v.FilesMissing, f)
+		}
+	}
 	if v.TP == 0 {
 		var vram []int
 		for _, g := range gpus {
