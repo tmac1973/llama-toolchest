@@ -199,8 +199,7 @@ func (f *Fetcher) CachedGet(ctx context.Context, url string, withAuth bool) ([]b
 	if f.CacheDir == "" {
 		return f.get(ctx, url, withAuth)
 	}
-	sum := sha256.Sum256([]byte(url))
-	path := filepath.Join(f.CacheDir, hex.EncodeToString(sum[:8])+".cache")
+	path := f.cachePath(url)
 	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < docsCacheTTL {
 		if body, err := os.ReadFile(path); err == nil {
 			return body, nil
@@ -216,6 +215,23 @@ func (f *Fetcher) CachedGet(ctx context.Context, url string, withAuth bool) ([]b
 		slog.Warn("failed to write the docs cache", "path", path, "error", err)
 	}
 	return body, nil
+}
+
+// Forget drops url from the cache, so the next CachedGet of it fetches
+// it again. For a file known to have changed, such as one an update of a
+// model replaced.
+func (f *Fetcher) Forget(url string) {
+	if f.CacheDir == "" {
+		return
+	}
+	if err := os.Remove(f.cachePath(url)); err != nil && !os.IsNotExist(err) {
+		slog.Debug("cache entry not removed", "url", url, "error", err)
+	}
+}
+
+func (f *Fetcher) cachePath(url string) string {
+	sum := sha256.Sum256([]byte(url))
+	return filepath.Join(f.CacheDir, hex.EncodeToString(sum[:8])+".cache")
 }
 
 // repoName returns the repo part of an "org/repo" HF ID.

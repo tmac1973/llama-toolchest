@@ -7,7 +7,14 @@
 // like huggingface.ModelFile keep working and mean exactly this type.
 package modelsource
 
-import "context"
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+)
 
 // SearchResult is one model repository returned by a search.
 type SearchResult struct {
@@ -111,4 +118,29 @@ type RepoFile struct {
 	// (HuggingFace has one only for files stored with Git LFS, which
 	// every model file is).
 	SHA256 string
+	// GitOID is the Git blob SHA-1 of a file kept in plain Git, not in
+	// Git LFS (HuggingFace only): small text files such as configs.
+	// GitBlobSHA1 works out the same hash of a file on disk.
+	GitOID string
+}
+
+// GitBlobSHA1 returns the Git blob SHA-1 of the file at path: the hash
+// Git gives a file's content, which HuggingFace lists as the oid of a
+// file not kept in Git LFS (RepoFile.GitOID).
+func GitBlobSHA1(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", info.Size())
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

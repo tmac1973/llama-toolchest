@@ -507,6 +507,11 @@ type radianceModelRow struct {
 	Running []string
 	// Downloading is a download of it in progress.
 	Downloading *radianceDLView
+	// CanUpdate: it was downloaded from a Hugging Face repo, so its
+	// files can be compared with the repo's (radiance_update.go).
+	CanUpdate bool
+	// Update is its update check, nil when there is none.
+	Update *radianceUpdateView
 }
 
 // radianceModelsView lists the models on disk and the downloads not yet
@@ -545,6 +550,17 @@ func (s *Server) radianceModelsView() []radianceModelRow {
 					rows[i].Running = append(rows[i].Running, inst.ID)
 				}
 			}
+		}
+	}
+	for i := range rows {
+		_, rows[i].CanUpdate = radianceUpdateTargetOf(rows[i].Path)
+		if u := s.modelUpdateFor(radianceUpdateKey(rows[i].Path)); u != nil {
+			v := radianceUpdateViewOf(rows[i].Path, u, rows[i].Running)
+			if v.State == "started" && rows[i].Downloading == nil {
+				// Neither running nor failed: the new files are in place.
+				v.State = "done"
+			}
+			rows[i].Update = &v
 		}
 	}
 	slices.SortFunc(rows, func(a, b radianceModelRow) int { return strings.Compare(a.Path, b.Path) })
@@ -637,6 +653,7 @@ func (s *Server) handleRadianceModelDelete(w http.ResponseWriter, r *http.Reques
 	if dir := filepath.Dir(p); dir != root {
 		os.Remove(dir)
 	}
+	s.dropRadianceUpdate(rel)
 	slog.Info("radiance model deleted", "path", rel)
 	if !isHTMX(r) {
 		w.WriteHeader(http.StatusNoContent)

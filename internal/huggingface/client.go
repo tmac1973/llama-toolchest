@@ -246,9 +246,11 @@ func (c *Client) RepoFilesAt(ctx context.Context, modelID, rev string) ([]models
 		}
 		f := modelsource.RepoFile{Path: t.Path, Size: t.Size}
 		// A plain git file's oid is a git blob SHA-1, not a SHA-256 of
-		// the content, so only the LFS one is usable.
+		// the content: it is kept apart, as GitOID.
 		if t.LFS != nil {
 			f.SHA256 = t.LFS.OID
+		} else {
+			f.GitOID = t.OID
 		}
 		out = append(out, f)
 	}

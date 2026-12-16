@@ -131,9 +131,11 @@
 
 {{/* The Models page's Radiance models section. Data: []radianceModelRow. */}}
 {{define "radiance_models"}}
-{{- $downloading := false}}
-{{- range .}}{{if .Downloading}}{{$downloading = true}}{{end}}{{end}}
-{{- if $downloading}}
+{{- $downloading := false}}{{$checking := false}}
+{{- range .}}{{if .Downloading}}{{$downloading = true}}{{end}}{{with .Update}}{{if eq .State "checking"}}{{$checking = true}}{{end}}{{end}}{{end}}
+{{- if $checking}}
+<div hidden hx-get="/api/radiance/models" hx-trigger="every 1s" hx-target="#radiance-models" hx-swap="innerHTML"></div>
+{{- else if $downloading}}
 <div hidden hx-get="/api/radiance/models" hx-trigger="every 3s" hx-target="#radiance-models" hx-swap="innerHTML"></div>
 {{- end}}
 {{- if .}}
@@ -147,7 +149,14 @@
             <td><code>{{.Path}}</code>{{if .IsDir}} <small class="rec-muted" title="A checkpoint folder: Radiance loads the whole folder.">folder</small>{{end}}</td>
             <td>{{with .Downloading}}{{template "radiance_download" .}}{{else}}{{fmtBytes .SizeBytes}}{{end}}</td>
             <td>{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
-            <td>
+            <td style="white-space:nowrap;">
+                {{- if and .CanUpdate (not .Downloading)}}
+                <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
+                        title="Checks if the Hugging Face repo has new or changed files for this model. Nothing downloads until you confirm."
+                        hx-post="/api/radiance/models/update/check?path={{.Path}}"
+                        hx-target="#radiance-models" hx-swap="innerHTML"
+                        data-error-label="Not checked">Update</button>
+                {{- end}}
                 {{- if .Running}}
                 <span title="Instance {{index .Running 0}} uses this model. Stop it on the Server page first." style="display:inline-block;cursor:help;">
                 <button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
@@ -162,10 +171,61 @@
                 {{- end}}
             </td>
         </tr>
+        {{- with .Update}}
+        <tr><td colspan="4">{{template "radiance_update" .}}</td></tr>
+        {{- end}}
     {{- end}}
     </tbody>
 </table>
 {{- else}}
 <p><small>No Radiance models yet. <a href="/models/browse#radiance">Get Radiance models</a>.</small></p>
 {{- end}}
+{{end}}
+
+{{/* An Update check of one Radiance model: its progress, what it found,
+     and the message once the download has started. Data:
+     radianceUpdateView (internal/api/radiance_update.go). */}}
+{{define "radiance_update"}}
+<div class="radiance-update">
+    <strong>Update</strong> <small class="rec-muted">— <a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a></small>
+    {{- if eq .State "checking"}}
+        {{- if .Hashing}}
+        <p aria-busy="true" title="This file has no saved checksum yet, so toolchest reads it once to calculate one. Later checks are quick.">Reading {{.Hashing}} to compare it with the repo…</p>
+        <progress value="{{printf "%.0f" .Pct}}" max="100"></progress>
+        {{- else}}
+        <p aria-busy="true">Comparing the files on disk with the repo…</p>
+        {{- end}}
+    {{- else if eq .State "failed"}}
+        <p><mark>{{.Err}}</mark></p>
+    {{- else if eq .State "started"}}
+        <p>Downloading the update. The Size column shows the progress. Each changed file replaces the old one when its download is complete.</p>
+    {{- else if eq .State "done"}}
+        <p>The update is downloaded. The new files are in place.</p>
+    {{- else if .Changed}}
+        <p>The repo has {{len .Changed}} new or changed {{if eq (len .Changed) 1}}file{{else}}files{{end}}, {{sizeText .Bytes}} to download:</p>
+        <ul>
+            {{- range .Changed}}<li><code>{{.Path}}</code> <small>({{if eq .Role "new"}}new{{else}}changed{{end}}, {{sizeText .Size}})</small></li>{{end}}
+        </ul>
+    {{- else}}
+        <p>This model is up to date: every file matches the repo.</p>
+    {{- end}}
+    {{- if and .Changed (or (eq .State "ready") (eq .State "started") (eq .State "done"))}}
+        {{- if .Running}}<p><small>Instance {{index .Running 0}} runs this model. It keeps the old files until you start it again.</small></p>{{end}}
+        {{- if .Configs}}<p><small>A config file changed. The settings of an instance do not change by themselves. To use the new settings, edit the instance and click <em>Use these</em> again.</small></p>{{end}}
+    {{- end}}
+    {{- if .Missing}}
+    <p><small title="These files are no longer in the repo. The copies on disk stay.">Not in the repo any more: {{range $i, $p := .Missing}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</small></p>
+    {{- end}}
+    <div role="group" style="width:auto;">
+        {{- if and (eq .State "ready") .Changed}}
+        <button type="button" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
+                hx-post="/api/radiance/models/update?path={{.Rel}}"
+                hx-target="#radiance-models" hx-swap="innerHTML"
+                data-error-label="Update not started">Download update</button>
+        {{- end}}
+        <button type="button" class="secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
+                hx-delete="/api/radiance/models/update?path={{.Rel}}"
+                hx-target="#radiance-models" hx-swap="innerHTML">{{if eq .State "checking"}}Cancel{{else}}Close{{end}}</button>
+    </div>
+</div>
 {{end}}
