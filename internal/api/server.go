@@ -1154,6 +1154,10 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/search", s.handleRadianceModelSearch)
 			r.Get("/status", s.handleRadianceModelStatus)
 			r.Post("/download", s.handleRadianceModelDownload)
+			r.Post("/update/check", s.handleRadianceUpdateCheck)
+			r.Get("/update", s.handleRadianceUpdateStatus)
+			r.Post("/update", s.handleRadianceUpdateApply)
+			r.Delete("/update", s.handleRadianceUpdateDismiss)
 		})
 		r.Route("/endpoints", func(r chi.Router) {
 			r.Get("/", s.handleEndpointsCard)

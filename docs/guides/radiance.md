@@ -124,7 +124,7 @@ Some keys are left out, and **What the publisher wrote** lists them with the rea
 
 When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has, and when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
 
-Model cards and repo files are cached for a day. Curated models already have their settings, so their rows do not read the card.
+Model cards and repo files are cached for a day. An [Update check](#model-update) of the model reads them again, so the dialog then shows what the publisher has changed since. Curated models already have their settings, so their rows do not read the card.
 
 ### Context { #context }
 
@@ -166,6 +166,16 @@ Downloads use the same downloader as GGUF files: they resume after an interrupti
 
 The **Models** page has a **Radiance models** section. It lists each `.rad` file and checkpoint folder with its size and the instances that use it. **Delete** removes the file or folder, and the repo folder once it is empty. It is refused while an instance that uses the model is running or starting.
 
+### Update a downloaded model { #model-update }
+
+Publishers often change a Radiance repo after you have downloaded it: a new config preset, a fixed tokenizer, rebuilt weights. **Update** on a row of the **Radiance models** section compares the files on disk with the repo as it is now, and lists what is new or changed. Nothing downloads until you click **Download update**, and then only those files.
+
+For a checkpoint folder, the check covers every file a whole-repo download takes, so a file the repo has added since shows as new. For a `.rad` file it covers that file alone. Weights and other files kept in Git LFS are compared by SHA-256; a file downloaded before toolchest kept checksums is read once to work one out, about a minute per 20 GB. Small files kept in plain Git, such as YAML configs, are compared by their Git hash, so a config edited without a change in size is still found. Files the repo has removed are named, and the copies on disk stay.
+
+Each changed file downloads beside the old one and takes its place only when it is complete, so a failed download leaves the old file in use. A running instance keeps the files it has open until it starts again.
+
+An update changes files, not an instance's settings. When a publisher changes the settings in a config file, edit the instance and click **Use these** again to take them; see [Settings from the model card](#card-settings).
+
 The JSON API for models:
 
 | Request | What it does |
@@ -175,6 +185,10 @@ The JSON API for models:
 | `GET /api/radiance/models/search?q=<name>&kind=<kind>&tp=<n>&sort=<order>` | Searches Hugging Face for repos tagged `radiance`. All parameters are optional. `kind` is `chat`, `image`, `video`, `audio` or `embedding`; `tp` keeps only repos that state that tp; `sort` is `downloads` (the default), `likes` or `lastModified`. Answers a list of `repo`, `kind`, `downloads`, `likes`, `gated`, `last_modified`, `old_format` (last changed before Radiance 2.0), `tp` (the tp values the repo states; empty when none) and `curated` (the ID of the curated model that uses the repo, if any). |
 | `GET /api/radiance/models/status?repo=<Owner/name>&file=<file>` | A download's state: `missing`, `downloading` (with `percent`), `failed` (with `error`) or `done`. Leave `file` out for a whole repo, or ask with `curated=<id>`. |
 | `DELETE /api/radiance/models?path=<path>` | Deletes a model, with the path relative to `<models>/rad/`. |
+| `POST /api/radiance/models/update/check?path=<path>` | Starts comparing a model's files with its repo; `path` is relative to `<models>/rad/`. Answers the check's state. |
+| `GET /api/radiance/models/update?path=<path>` | The check's state: `checking`, `ready` (with `changed`, each with `path`, `size_bytes` and `new`, and `missing`), `failed` (with `error`) or `started`. |
+| `POST /api/radiance/models/update?path=<path>` | Downloads the files the check found new or changed. |
+| `DELETE /api/radiance/models/update?path=<path>` | Stops a check, or forgets its result. |
 
 ### Updates and roll back { #updates }
 

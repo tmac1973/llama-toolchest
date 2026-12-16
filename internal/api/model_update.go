@@ -311,6 +311,28 @@ func (s *Server) checkModelUpdate(ctx context.Context, u *modelUpdate, m *models
 	u.mu.Lock()
 	u.total = total
 	u.mu.Unlock()
+	differ, err := s.changedByHash(ctx, u, toHash)
+	if err != nil {
+		if ctx.Err() == nil {
+			u.fail(err.Error())
+		}
+		return
+	}
+	changed = append(changed, differ...)
+
+	u.mu.Lock()
+	u.state = "ready"
+	u.changed = changed
+	u.missing = missing
+	u.mu.Unlock()
+	slog.Info("model update check", "model", m.ID, "changed", len(changed), "missing", len(missing))
+}
+
+// changedByHash reads each file of toHash that has no saved hash to work
+// out its SHA-256, showing the progress in u, and returns the files whose
+// hash is not the repository's. u.total is the bytes to read.
+func (s *Server) changedByHash(ctx context.Context, u *modelUpdate, toHash []updateFile) ([]updateFile, error) {
+	var changed []updateFile
 	var base int64
 	for _, f := range toHash {
 		u.mu.Lock()
@@ -323,10 +345,7 @@ func (s *Server) checkModelUpdate(ctx context.Context, u *modelUpdate, m *models
 			u.mu.Unlock()
 		})
 		if err != nil {
-			if ctx.Err() == nil {
-				u.fail(fmt.Sprintf("Could not read %s: %v", f.Path, err))
-			}
-			return
+			return nil, fmt.Errorf("Could not read %s: %v", f.Path, err)
 		}
 		if !known {
 			if info, err := os.Stat(f.Local); err == nil {
@@ -337,13 +356,7 @@ func (s *Server) checkModelUpdate(ctx context.Context, u *modelUpdate, m *models
 			changed = append(changed, f)
 		}
 	}
-
-	u.mu.Lock()
-	u.state = "ready"
-	u.changed = changed
-	u.missing = missing
-	u.mu.Unlock()
-	slog.Info("model update check", "model", m.ID, "changed", len(changed), "missing", len(missing))
+	return changed, nil
 }
 
 func (u *modelUpdate) fail(msg string) {
