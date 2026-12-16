@@ -3,7 +3,9 @@ package radiance
 import (
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,6 +46,9 @@ type CardSettings struct {
 	// is not the stock Radiance image (a fork or a plugin build); "" when
 	// none is named.
 	Image string
+	// Files are the repo files the settings name, by their path in the
+	// repo: a chat template, an expert profile. UseRepoFiles finds them.
+	Files []string
 }
 
 // SkippedKey is a key of the source that is not applied.
@@ -372,3 +377,79 @@ func scalarText(v any) string {
 	}
 	return fmt.Sprint(v)
 }
+
+// UseRepoFiles applies the path keys whose value names a file of the
+// model's repo, such as override-chat-template: /models/t.jinja when the
+// repo has t.jinja. Such a path is where the file sat on the publisher's
+// machine; the file is downloaded beside the model into localDir (the
+// repo's folder), so the key is set to that copy and the file is listed
+// in Files. Path keys that name no repo file stay skipped.
+func (c *CardSettings) UseRepoFiles(repoFiles []string, localDir string) {
+	extra := map[string]any{}
+	if c.ExtraYAML != "" {
+		if err := yaml.Unmarshal([]byte(c.ExtraYAML), &extra); err != nil {
+			return
+		}
+	}
+	kept := c.Skipped[:0]
+	added := false
+	for _, k := range c.Skipped {
+		f := ""
+		if k.Why == whyPath {
+			f = repoFileFor(k.Value, repoFiles)
+		}
+		if f == "" {
+			kept = append(kept, k)
+			continue
+		}
+		extra[k.Key] = filepath.Join(localDir, filepath.FromSlash(f))
+		if !slices.Contains(c.Files, f) {
+			c.Files = append(c.Files, f)
+		}
+		added = true
+	}
+	c.Skipped = kept
+	if !added {
+		return
+	}
+	if b, err := yaml.Marshal(extra); err == nil {
+		c.ExtraYAML = string(b)
+	}
+	sort.Strings(c.Files)
+}
+
+// repoFileFor finds the repo file a path on the publisher's machine
+// names: the file whose repo path the path ends with, the longest such
+// one, else the one file with its base name. "" when none or several
+// match.
+func repoFileFor(p string, repoFiles []string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.HasSuffix(p, "/") {
+		return ""
+	}
+	p = filepath.ToSlash(p)
+	best := ""
+	for _, f := range repoFiles {
+		if !filepath.IsLocal(filepath.FromSlash(f)) {
+			continue
+		}
+		if (p == f || strings.HasSuffix(p, "/"+f)) && len(f) > len(best) {
+			best = f
+		}
+	}
+	if best != "" {
+		return best
+	}
+	base := path.Base(p)
+	for _, f := range repoFiles {
+		if path.Base(f) != base || !filepath.IsLocal(filepath.FromSlash(f)) {
+			continue
+		}
+		if best != "" {
+			return ""
+		}
+		best = f
+	}
+	return best
+}
+

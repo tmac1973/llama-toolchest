@@ -251,6 +251,12 @@
             onclick="radianceUseCard(this)">Use these</button>
     {{- end}}
 </small></p>
+{{- if .Files}}
+<p style="margin:0 0 0.5rem;"><small title="The settings name these files of the repo. They download with the model, into its folder, and the settings point to that copy.">Files from the repo: {{range $i, $f := .Files}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}.</small></p>
+{{- end}}
+{{- if .FilesMissing}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Not downloaded yet: {{range $i, $f := .FilesMissing}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The instance cannot start without {{if eq (len .FilesMissing) 1}}it{{else}}them{{end}}. Click <em>Update</em> on the model's row on the <a href="/models#radiance" target="_blank" rel="noopener">Models</a> page to download {{if eq (len .FilesMissing) 1}}it{{else}}them{{end}}.</small></p>
+{{- end}}
 {{- if .TooManyGPUs}}
 <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">
     {{- if .TPEstimated}}By its file size the model needs about {{.TP}} GPUs, but this machine has {{.MaxTP}}.

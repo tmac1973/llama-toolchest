@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -256,5 +258,93 @@ func TestGitBlobSHA1(t *testing.T) {
 	// git hash-object of "hello\n"
 	if got, _ := modelsource.GitBlobSHA1(p); got != "ce013625030ba8dba906f756967f9e9ca394464a" {
 		t.Errorf("GitBlobSHA1 = %s", got)
+	}
+}
+
+// companionRepo is a .rad repo whose config file names a chat template
+// and an expert profile of the repo.
+const companionRepo = "acme/ds"
+
+func companionFixture(t *testing.T) *radUpdateFixture {
+	t.Helper()
+	cfgText := "models:\n  ds:\n    model: /models/ds.rad\n    tp: 2\n" +
+		"    override-chat-template: /models/ds-chat.jinja\n    expert-profile: /models/ds-profile.json\n"
+	f := newRadUpdateFixture(t, map[string]map[string]string{companionRepo: {
+		"ds.rad":                  "weights",
+		"ds-chat.jinja":           "{{ messages }}",
+		"ds-profile.json":         `{"decode":[]}`,
+		"configs/tp2-2x32gb.yaml": cfgText,
+		"README.md":               "# DS\n",
+		"patches/fix.patch":       "diff",
+	}}, map[string]bool{"ds.rad": true})
+	pages := map[string]string{companionRepo + "/README.md": "# DS\n", companionRepo + "/configs/tp2-2x32gb.yaml": cfgText}
+	f.s.radianceCardFake = func(ctx context.Context, u string) ([]byte, error) {
+		p, _ := url.Parse(u)
+		parts := strings.SplitN(strings.TrimPrefix(p.Path, "/"), "/", 5) // owner/repo/raw/main/file
+		if len(parts) == 5 {
+			if text, ok := pages[parts[0]+"/"+parts[1]+"/"+parts[4]]; ok {
+				return []byte(text), nil
+			}
+		}
+		return nil, errors.New("404 Not Found")
+	}
+	return f
+}
+
+// A .rad download also fetches the files its config names, and nothing
+// else of the repo.
+func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
+	f := companionFixture(t)
+	if rec := radianceAPI(f.s, "POST", "/api/radiance/models/download", `{"repo":"`+companionRepo+`","file":"ds.rad"}`); rec.Code != http.StatusOK {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	testutil.Eventually(t, func() bool {
+		return f.read(t, "acme--ds/ds.rad") == "weights" && f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" &&
+			f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}`
+	}, "the model and its companion files are not all downloaded")
+	for _, p := range []string{"configs/tp2-2x32gb.yaml", "README.md", "patches/fix.patch"} {
+		if n := f.count(companionRepo + "/" + p); n != 0 {
+			t.Errorf("%s fetched %d times", p, n)
+		}
+	}
+	// The dialog points the path keys to the copies.
+	page := getRadianceCard(t, f.s, "acme--ds/ds.rad")
+	local := filepath.Join(f.root, "acme--ds")
+	for _, want := range []string{"override-chat-template: " + local + "/ds-chat.jinja", "expert-profile: " + local + "/ds-profile.json",
+		"Files from the repo: <code>ds-chat.jinja</code>, <code>ds-profile.json</code>"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("dialog lacks %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "Not downloaded yet") {
+		t.Errorf("dialog says files are missing:\n%s", page)
+	}
+}
+
+// A .rad downloaded before companion files were fetched: the dialog says
+// they are missing, and Update lists and downloads them.
+func TestRadianceUpdateAddsCompanionFiles(t *testing.T) {
+	f := companionFixture(t)
+	f.put(t, "acme--ds/ds.rad", "weights")
+	if page := getRadianceCard(t, f.s, "acme--ds/ds.rad"); !strings.Contains(page, "Not downloaded yet: <code>ds-chat.jinja</code>, <code>ds-profile.json</code>") {
+		t.Errorf("dialog does not name the missing files:\n%s", page)
+	}
+	v := f.check(t, "acme--ds/ds.rad")
+	if got := changedPaths(v); got != "ds-chat.jinja (new), ds-profile.json (new)" {
+		t.Fatalf("changed = %q", got)
+	}
+	if rec := radianceAPI(f.s, "POST", "/api/radiance/models/update?path=acme--ds/ds.rad", ""); rec.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body)
+	}
+	testutil.Eventually(t, func() bool {
+		return f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" && f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}`
+	}, "companion files not downloaded")
+	if n := f.count(companionRepo + "/ds.rad"); n != 0 {
+		t.Errorf("the unchanged model was fetched %d times", n)
+	}
+	// A template the publisher changes later is found at the same size.
+	f.put(t, "acme--ds/ds-chat.jinja", "{{ massages }}")
+	if got := changedPaths(f.check(t, "acme--ds/ds.rad")); got != "ds-chat.jinja" {
+		t.Errorf("changed after an edit = %q", got)
 	}
 }
