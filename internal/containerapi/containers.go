@@ -31,6 +31,16 @@ type Mount struct {
 	HostPath string
 }
 
+// PortBinding publishes one TCP port of a container on the engine's host.
+type PortBinding struct {
+	// HostIP is the host address to listen on, e.g. "127.0.0.1"; empty
+	// listens on every address.
+	HostIP   string
+	HostPort int
+	// ContainerPort is the port inside the container.
+	ContainerPort int
+}
+
 // CreateSpec is what toolchest sets on a container it creates.
 type CreateSpec struct {
 	Name  string
@@ -59,6 +69,8 @@ type CreateSpec struct {
 	// MemlockUnlimited sets the memlock ulimit to unlimited.
 	MemlockUnlimited bool
 	Mounts           []Mount
+	// Ports publishes container ports on the engine's host.
+	Ports []PortBinding
 	// StopTimeout is the seconds the engine waits after SIGTERM before
 	// SIGKILL; 0 leaves the engine's default.
 	StopTimeout int
@@ -106,6 +118,19 @@ func (s CreateSpec) createBody() map[string]any {
 	body := map[string]any{
 		"Image":      s.Image,
 		"HostConfig": host,
+	}
+	if len(s.Ports) > 0 {
+		exposed := map[string]any{}
+		bindings := map[string][]map[string]string{}
+		for _, p := range s.Ports {
+			key := strconv.Itoa(p.ContainerPort) + "/tcp"
+			exposed[key] = map[string]any{}
+			bindings[key] = append(bindings[key], map[string]string{
+				"HostIp": p.HostIP, "HostPort": strconv.Itoa(p.HostPort),
+			})
+		}
+		body["ExposedPorts"] = exposed
+		host["PortBindings"] = bindings
 	}
 	if len(s.Entrypoint) > 0 {
 		body["Entrypoint"] = s.Entrypoint

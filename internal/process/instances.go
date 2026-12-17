@@ -2,50 +2,64 @@ package process
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 )
 
-// Instances runs a set of named instances, one Supervisor each: the
+// Instances runs a set of named instances, one Runner each: the
 // generation backends and the fork llama-servers. It knows nothing about
 // their stores or builds; callers hand it a ready launch config.
 type Instances struct {
-	history int // log lines each supervisor keeps for new viewers
+	history int // log lines each runner keeps for new viewers
 
 	mu   sync.Mutex
-	sups map[string]*Supervisor
+	sups map[string]Runner
 }
 
-// NewInstances returns a set with nothing running, whose supervisors keep
+// NewInstances returns a set with nothing running, whose runners keep
 // history log lines.
 func NewInstances(history int) *Instances {
-	return &Instances{history: history, sups: map[string]*Supervisor{}}
+	return &Instances{history: history, sups: map[string]Runner{}}
 }
 
-// supervisor returns the instance's supervisor, creating it on first use
-// with label as its log name. It is kept after the process stops, so its
-// last log lines stay readable.
-func (m *Instances) supervisor(id, label string) *Supervisor {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s, ok := m.sups[id]
-	if !ok {
-		s = NewSupervisor(label, m.history)
-		m.sups[id] = s
-	}
-	return s
+// History is the number of log lines each runner should keep.
+func (m *Instances) History() int {
+	return m.history
 }
 
-func (m *Instances) existing(id string) *Supervisor {
+func (m *Instances) existing(id string) Runner {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.sups[id]
 }
 
-// Start runs an instance with the given launch config. label names the
-// process in its log lines; it is set the first time the instance starts.
+// Start runs an instance as a child process with the given launch config.
+// label names the process in its log lines; it is set the first time the
+// instance starts.
 func (m *Instances) Start(id, label string, cfg SupervisorConfig) error {
-	return m.supervisor(id, label).Start(cfg)
+	return StartWith(m, id, func() Starter[SupervisorConfig] {
+		return NewSupervisor(label, m.history)
+	}, cfg)
+}
+
+// StartWith runs an instance with a runner of the kind create makes. The
+// instance's runner is kept between starts, so its log viewers stay; a
+// stopped runner of another kind is replaced (the instance changed how it
+// runs). A runner of another kind that is still active is an error.
+func StartWith[C any](m *Instances, id string, create func() Starter[C], cfg C) error {
+	m.mu.Lock()
+	r, ok := m.sups[id].(Starter[C])
+	if !ok {
+		if old := m.sups[id]; old != nil && active(old) {
+			m.mu.Unlock()
+			return fmt.Errorf("instance %s is already %s", id, old.GetStatus().State)
+		}
+		r = create()
+		m.sups[id] = r
+	}
+	m.mu.Unlock()
+	return r.Start(cfg)
 }
 
 // Stop stops an instance. Stopping one that is not running is not an
@@ -78,7 +92,7 @@ func (m *Instances) IsActive(id string) bool {
 	return s != nil && active(s)
 }
 
-func active(s *Supervisor) bool {
+func active(s Runner) bool {
 	st := s.GetStatus().State
 	return st == StateStarting || st == StateRunning
 }
@@ -87,8 +101,8 @@ func active(s *Supervisor) bool {
 // when it is stopped. A benchmark reads it to name the build that
 // answered, which is not always the newest one.
 func (m *Instances) BinaryPath(id string) string {
-	s := m.existing(id)
-	if s == nil || !active(s) {
+	s, ok := m.existing(id).(*Supervisor)
+	if !ok || !active(s) {
 		return ""
 	}
 	s.mu.Lock()
@@ -141,7 +155,7 @@ func (m *Instances) RecentLogs(id string) []string {
 	return nil
 }
 
-// Forget drops a stopped instance's supervisor, after the instance is
+// Forget drops a stopped instance's runner, after the instance is
 // deleted.
 func (m *Instances) Forget(id string) {
 	m.mu.Lock()

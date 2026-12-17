@@ -14,42 +14,10 @@ import (
 // checkTimeout bounds a --check run, the pull not counted.
 const checkTimeout = 120 * time.Second
 
-// EnsureImage pulls ref unless the engine has it. logf (when not nil)
-// gets progress lines: the pull's own messages, and each layer at every
-// 10 % step.
+// EnsureImage pulls ref unless the engine has it; see
+// containerapi.EnsureImage.
 func EnsureImage(ctx context.Context, eng Engine, ref string, logf func(string)) error {
-	ok, err := eng.ImageExists(ctx, ref)
-	if err != nil {
-		return fmt.Errorf("look for image %s: %w", ref, err)
-	}
-	if ok {
-		return nil
-	}
-	if logf == nil {
-		logf = func(string) {}
-	}
-	logf("Pulling image " + ref)
-	steps := map[string]int64{}
-	err = eng.PullImage(ctx, ref, func(p containerapi.PullProgress) {
-		if p.ID == "" {
-			logf(p.Status)
-			return
-		}
-		if p.Total <= 0 {
-			return
-		}
-		step := p.Current * 10 / p.Total
-		if last, seen := steps[p.ID]; seen && step <= last {
-			return
-		}
-		steps[p.ID] = step
-		logf(fmt.Sprintf("%s: layer %s %d%%", p.Status, p.ID, step*10))
-	})
-	if err != nil {
-		return fmt.Errorf("pull image %s: %w", ref, err)
-	}
-	logf("Pulled image " + ref)
-	return nil
+	return containerapi.EnsureImage(ctx, eng, ref, logf)
 }
 
 // checkContainerName is the throwaway container of a config check.

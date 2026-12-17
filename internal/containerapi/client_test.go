@@ -298,6 +298,25 @@ func TestCreateBody(t *testing.T) {
 	}
 }
 
+// Published ports go in ExposedPorts and HostConfig.PortBindings; a
+// spec with none sends neither.
+func TestCreateBodyPorts(t *testing.T) {
+	body := CreateSpec{Image: "i", Ports: []PortBinding{{HostIP: "127.0.0.1", HostPort: 8083, ContainerPort: 8080}}}.createBody()
+	got, _ := json.Marshal(body)
+	for _, want := range []string{
+		`"ExposedPorts":{"8080/tcp":{}}`,
+		`"PortBindings":{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"8083"}]}`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("create body lacks %s:\n%s", want, got)
+		}
+	}
+	none, _ := json.Marshal(CreateSpec{Image: "i"}.createBody())
+	if strings.Contains(string(none), "Ports") {
+		t.Errorf("ports in a spec without any: %s", none)
+	}
+}
+
 func TestStopWaitRemove(t *testing.T) {
 	f := newFakeEngine(t)
 	f.mux.HandleFunc("POST /v1.44/containers/{id}/start", func(w http.ResponseWriter, r *http.Request) {
