@@ -36,6 +36,36 @@ import (
 // llama.cpp's own split is left alone.
 const unequalRoomMiB = 1024
 
+// cpuOnlyOneGPU runs a model with weights of a type no GPU backend runs
+// (PTQ1_0, see RunsOnCPUOnly) on the first of its GPUs, with split mode
+// none; nil when it already runs on one GPU or none. Those weights stay
+// in system memory, so every layer's work moves between the CPU and its
+// card, and on several cards llama.cpp turns on pipeline parallelism and
+// reserves a compute buffer for each of those moves. Ternary-Bonsai-2-9B
+// PTQ1_0 on three RTX A4000s (llama.cpp v1.2.0, 8K context): compute
+// buffers of 10.8, 1.5 and 1.6 GiB plus 6.1 GiB of host memory, 15 GiB
+// of GPU memory in all; on one card 0.86 GiB, at the same 3.6 tok/s.
+func cpuOnlyOneGPU(cfg *ModelConfig, m *Model, numGPUs int) *ModelConfig {
+	if m == nil || !m.RunsOnCPUOnly() || numGPUs < 2 || cfg.GPULayers == 0 {
+		return nil
+	}
+	active := activeGPUs(cfg, numGPUs)
+	if len(active) < 2 {
+		return nil
+	}
+	parts := make([]string, numGPUs)
+	for i := range parts {
+		parts[i] = "0"
+	}
+	parts[active[0]] = "1"
+	out := *cfg
+	out.TensorSplit = strings.Join(parts, ",")
+	out.SplitMode = "none"
+	out.MainGPU = active[0]
+	out.LoopBlocks = ""
+	return &out
+}
+
 // moeSplitApplies reports whether cfg runs m over a layer split that
 // needs balancing on cards with gpuMiB room: with expert offload, where
 // the layers differ in size, or with cards whose room differs.
@@ -337,6 +367,9 @@ func outputGiB(m *Model) float64 {
 // keeps cfg's GPU assignment, so the saved config, and the form, are
 // untouched: the split is worked out each time the flags are written.
 func MoESplitConfig(cfg *ModelConfig, m *Model, gpuMiB []int) *ModelConfig {
+	if out := cpuOnlyOneGPU(cfg, m, len(gpuMiB)); out != nil {
+		return out
+	}
 	if out, _ := loopLayoutConfig(cfg, m, gpuMiB); out != nil {
 		return out
 	}

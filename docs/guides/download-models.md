@@ -58,5 +58,5 @@ A new model can also need a newer llama.cpp than your build. If it loads but wri
 Ternary models such as PrismML's Ternary Bonsai come in several formats. Pick the one your llama.cpp runs on the GPU:
 
 - **Q2_0** runs on upstream llama.cpp b11556 or newer, on every GPU. Older builds load it but write nonsense.
-- **PTQ1_0** is the smallest file. Upstream llama.cpp v1.2.0 loads it, but runs it only on the CPU. The model stays in system memory and is slow, whatever the GPU layers setting: about 3.6 tokens per second against 109 for Q2_0, for Ternary-Bonsai-2-9B on an RTX A4000. Toolchest gives such a model a *CPU only* badge and counts its weights in system memory.
+- **PTQ1_0** is the smallest file. Upstream llama.cpp v1.2.0 loads it, but runs it only on the CPU. The model stays in system memory and is slow, whatever the GPU layers setting: about 3.6 tokens per second against 109 for Q2_0, for Ternary-Bonsai-2-9B on an RTX A4000. Toolchest gives such a model a *CPU only* badge and counts its weights in system memory. It also runs the model on one GPU, the first of the ones it is set to use. Spread over several GPUs, llama.cpp reserved far more working memory for the same speed: 15 GiB over three RTX A4000s, against 0.9 GiB on one.
 - **PQ2_0** needs PrismML's own llama.cpp fork. Upstream llama.cpp does not load it.

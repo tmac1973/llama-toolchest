@@ -309,13 +309,13 @@ type ModelConfig struct {
 	// MmprojInRAM keeps the projector in system memory (--no-mmproj-offload)
 	// rather than on the GPU, leaving its VRAM to the model. Images and
 	// audio are then encoded on the CPU, which is slower.
-	MmprojInRAM bool   `json:"mmproj_in_ram,omitempty"`
+	MmprojInRAM bool `json:"mmproj_in_ram,omitempty"`
 	// ImageMaxTokens is --image-max-tokens: the most tokens one image may
 	// take. Zero leaves llama.cpp's default, which from b13013 is a cap
 	// below what many vision models can take (see ImageCapExtraGiB).
-	ImageMaxTokens int `json:"image_max_tokens,omitempty"`
-	MtpPath     string `json:"mtp_path,omitempty"`     // path to a separate MTP drafter-head GGUF (gemma-4 style); loaded via --model-draft under spec_type=draft-mtp. Empty for self-speculation MTP (Qwen3.6/DeepSeek-V3) where the head is baked into the main GGUF.
-	MtpDisabled bool   `json:"mtp_disabled,omitempty"` // skip the separate --model-draft MTP head at launch even when MtpPath is set; preserves the path so it can be re-enabled
+	ImageMaxTokens int    `json:"image_max_tokens,omitempty"`
+	MtpPath        string `json:"mtp_path,omitempty"`     // path to a separate MTP drafter-head GGUF (gemma-4 style); loaded via --model-draft under spec_type=draft-mtp. Empty for self-speculation MTP (Qwen3.6/DeepSeek-V3) where the head is baked into the main GGUF.
+	MtpDisabled    bool   `json:"mtp_disabled,omitempty"` // skip the separate --model-draft MTP head at launch even when MtpPath is set; preserves the path so it can be re-enabled
 
 	// ReasoningPreserve controls --reasoning-preserve: whether the chat
 	// template keeps the model's reasoning from earlier turns in the
