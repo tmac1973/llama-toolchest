@@ -298,6 +298,24 @@ func llamampere() Fork {
 				MinDiskGiB: 15,
 			},
 			{
+				ID:       "qwen27b-ai5",
+				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI5 (two 24 GB cards)",
+				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI5",
+				Revision: "484ac8c6c399a793e1e6b9b5538b7bb046e22eb5",
+				Files: []ModelFile{
+					{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI5.gguf", 19993690944},
+				},
+				// No card preset: the launch line of the model card, with
+				// the context it gives for one 24 GB card. On two cards,
+				// --split-mode tensor and a larger -c in Extra arguments.
+				Args:             []string{"-c", "32768", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"},
+				ModelFileArg:     "qwen3.8-27b-Swift1.5-Uncensored-ATX-AI5.gguf",
+				SamplingDefaults: qwenSampling,
+				Notes:            "Qwen3.8 27B (Swift 1.5 fine-tune) at 5.8 bits per weight, closer to the full model than AI4, with MTP drafting built in. Made for two 24 GB cards with --split-mode tensor; one 24 GB card runs it with 32K tokens of context. Needs llamAmpere v0.9.0.2 or newer.",
+				MinRAMGiB:        16,
+				MinDiskGiB:       21,
+			},
+			{
 				ID:       "qwen27b-ai2",
 				Name:     "Qwen3.8 27B Swift 1.5 ATX-AI2 (10 GB cards)",
 				Repo:     "jakeatx/qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2",
@@ -425,6 +443,49 @@ func llamampere() Fork {
 				MinDiskGiB: 20,
 			},
 			{
+				ID:       "inkling-24gb-44",
+				Name:     "Inkling 2 Mini ATX 4.4 bpw + drafter (24 GB cards)",
+				Repo:     "jakeatx/Inkling-2-Mini-ATX-24GB-4.4bpw-GGUF",
+				Revision: "30101dc1776a2e29c87aae14e47d56e4a8ee2246",
+				Files: []ModelFile{
+					{"Inkling-2-Mini-ATX-24GB-4.4bpw.gguf", 14327273920},
+					{"Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
+					{inklingMmproj, 639348192},
+				},
+				ModelFileArg:     "Inkling-2-Mini-ATX-24GB-4.4bpw.gguf",
+				DraftFileArg:     "Inkling-2-Mini-ATX-Drafter-Q8_0.gguf",
+				MmprojFileArg:    inklingMmproj,
+				SamplingDefaults: inklingSampling,
+				Notes:            "Inkling 2 Mini on the GPU, with its drafter. Smaller than the 5.4 bpw file, which leaves room for more context or another program on the card. Takes images.",
+				Presets: []Preset{
+					{Name: "24ink", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+				},
+				MinRAMGiB:  32,
+				MinDiskGiB: 16,
+			},
+			{
+				ID:       "swift-inkling-24gb",
+				Name:     "Swift Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards)",
+				Repo:     "jakeatx/Swift-Inkling-2-Mini-ATX-24GB-5.4bpw-GGUF",
+				Revision: "88b6695c7b9945177e5d25977a5796c0dfcd079e",
+				Files: []ModelFile{
+					{"Swift-Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf", 17557184320},
+					{"Swift-Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
+					{inklingMmproj, 639348192},
+				},
+				ModelFileArg:  "Swift-Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf",
+				DraftFileArg:  "Swift-Inkling-2-Mini-ATX-Drafter-Q8_0.gguf",
+				MmprojFileArg: inklingMmproj,
+				// UkisAI's recommended sampling for Swift Inkling 2 Mini.
+				SamplingDefaults: map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+				Notes:            "Swift Inkling 2 Mini (UkisAI's fine-tune that thinks in fewer tokens) on the GPU, with a drafter matched to it. Takes images.",
+				Presets: []Preset{
+					{Name: "24ink", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
+				},
+				MinRAMGiB:  32,
+				MinDiskGiB: 20,
+			},
+			{
 				ID:       "inkling-small",
 				Name:     "Inkling 2 Mini ATX 3.7 bpw (8 and 10 GB cards)",
 				Repo:     "jakeatx/Inkling-2-Mini-ATX-SmallCard-GGUF",
@@ -476,7 +537,7 @@ func llamampere() Fork {
 		},
 		AnyModel:     true,
 		AnyModelArgs: []string{"--fit", "on", "-fa", "on", "--jinja"},
-		License:      "MIT (llamAmpere and the loop adapter of the looped files); Apache 2.0 (Qwen3.8 27B Swift 1.5, Inkling 2 Mini and Qwen4-35B-A3B files)",
+		License:      "MIT (llamAmpere and the loop adapter of the looped files); Swift Open License 1.0 and Apache 2.0 (Qwen3.8 27B Swift 1.5 files); Apache 2.0 (Inkling 2 Mini, Swift Inkling 2 Mini and Qwen4-35B-A3B files)",
 		Notes:        "Tuned for RTX 30-series (Ampere) cards, 8 to 24 GB. Runs its own Qwen3.8 27B, Inkling 2 Mini and Qwen4-35B-A3B files with card presets, or a downloaded chat model.",
 		Needs: Needs{
 			AVX2:      true,
