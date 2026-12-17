@@ -31,8 +31,9 @@ Audio models use a projector file too. Toolchest reads from it what the model ca
 | ZONOS3 Mini | `ZONOS3-Mini-Q8_0.gguf` and `mmproj-ZONOS3-Mini-F32.gguf` from [ggml-org/ZONOS3-Mini-GGUF](https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF) | 2.0 GB | 2.5 GiB | llama.cpp b12424 or newer |
 | VoxCPM2 | `VoxCPM2-Q8_0.gguf` and `mmproj-VoxCPM2-BF16.gguf` from [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF) | 3.6 GB | 4.9 GiB | llama.cpp b12531 or newer |
 | Fish Audio S2 Pro | `s2-pro-Q8_0.gguf` and `mmproj-s2-pro-BF16.gguf` from [ggml-org/s2-pro-GGUF](https://huggingface.co/ggml-org/s2-pro-GGUF) | 6.3 GB | 8.9 GiB | llama.cpp b12452 or newer |
+| Reverb-TTS | `Reverb-TTS-Q8_0.gguf` and `mmproj-Reverb-TTS-F16.gguf` from [ggml-org/Reverb-TTS-GGUF](https://huggingface.co/ggml-org/Reverb-TTS-GGUF) | 1.0 GB | 2.3 GiB | llama.cpp b13289 (v1.2.0) or newer |
 
-The VRAM figures were measured on a Radeon AI PRO R9700 with each model's default settings (8192 context, 4 slots), the model loaded and requests answered. A speech model's audio generator needs more memory than its projector file, so toolchest adds the measured difference to its estimate, and its load checks keep enough room. If the active build is older than the model needs, the card says so; build a newer one on the [Builds](builds.md) page.
+The VRAM figures were measured on a Radeon AI PRO R9700 (Reverb-TTS on an RTX A4000) with each model's default settings (8192 context, 4 slots), the model loaded and requests answered. A speech model's audio generator needs more memory than its projector file, so toolchest adds the measured difference to its estimate, and its load checks keep enough room. If the active build is older than the model needs, the card says so; build a newer one on the [Builds](builds.md) page.
 
 The models give a voice in different ways. The fields are in [Using the API](../api.md#speech-api).
 
@@ -42,6 +43,7 @@ The models give a voice in different ways. The fields are in [Using the API](../
 - **ZONOS3 Mini** has 27 voices of its own (`voice`; llama-server's `GET /props` lists them), or copies one from a `speaker_ref` recording (the first 60 seconds are used). It takes `speed` and `loudness`. It writes out numbers, money and times itself in English, French, German, Spanish, Italian, Portuguese, Japanese and Chinese, when `lang` is set to the language of the text.
 - **VoxCPM2** makes a voice from a description in brackets at the start of the text, such as `(A calm male narrator)The ship left at dawn.` It can also copy a voice from a `speaker_ref` recording, without a transcript. It takes `flow_steps` and `cfg_scale`. Very short texts can run long and repeat words; another `seed` helps.
 - **Fish Audio S2 Pro** is the most expressive. Tags in brackets change how it speaks, such as `[laughing]`, `[whisper]` or `[pause]`, and speaker tags (`<|speaker:0|>`, `<|speaker:1|>`) give each person in a dialogue a voice. It copies a voice from a `speaker_ref` recording; with `speaker_ref_text` the copy is closer. Its license allows only research and non-commercial use.
+- **Reverb-TTS** has 16 voices of its own (`voice`, `en_male_narrator_1` by default; `GET /props` lists them) in English, German, Spanish, French, Italian, Polish and Portuguese; set `lang` to the language of the text. It can also copy a voice from a `speaker_ref` recording of 3 to 10 seconds, but only with its exact transcript in `speaker_ref_text`: without one, llama-server answers with an error. It does not write out numbers or dates, so write them as words. It takes `speed` and `flow_steps`. Its license (CC BY-NC 4.0) allows only non-commercial use.
 
 ## Two layouts in one repo { #mainline-copies }
 

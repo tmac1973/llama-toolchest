@@ -53,6 +53,7 @@ var speechOnlyGenTypes = map[string]bool{
 	"voxcpm2_gen":        true,
 	"yue2_gen":           true,
 	"minimax_music3_gen": true,
+	"reverb_gen":         true,
 }
 
 // speechGenScratchGiB is the GPU memory a speech generator takes beyond
@@ -69,6 +70,10 @@ var speechOnlyGenTypes = map[string]bool{
 //	VoxCPM2 Q8_0           5020 MiB measured, 4.1 GiB estimated
 //	ZONOS3 Mini Q8_0       2585 MiB measured, 2.4 GiB estimated
 //
+// Reverb-TTS Q8_0 was measured the same way on an RTX A4000 instead
+// (v1.2.0, 2026-12-17): 2401 MiB, 1.6 GiB estimated with the CUDA
+// coefficients. ROCm's estimate for it is 0.1 GiB lower; not measured.
+//
 // Chatterbox Turbo (2201 MiB, 2.2 GiB estimated) and Kokoro (695 MiB,
 // 0.8 GiB) need nothing more. A generator not listed adds nothing.
 var speechGenScratchGiB = map[string]float64{
@@ -76,6 +81,7 @@ var speechGenScratchGiB = map[string]float64{
 	"fish_s2_gen":  1.5,
 	"voxcpm2_gen":  1.0,
 	"zonos3_gen":   0.4,
+	"reverb_gen":   1.0,
 }
 
 // SpeechGenScratchGiB is the GPU memory the config's speech generator

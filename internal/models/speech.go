@@ -66,6 +66,14 @@ func (p SpeechModelPreset) VRAMLabel() string {
 //	                   [laughing]; a copied voice with and without
 //	                   speaker_ref_text
 //
+// Reverb-TTS was measured on 2026-12-17 on an RTX A4000 with llama.cpp
+// v1.2.0 (b13368), at the same defaults: 2371 MiB loaded, 2401 after
+// requests with its default voice, a German voice, speed 1.3 (6.4 s of
+// audio became 4.9 s), flow_steps 4, and a voice copied from a 6 s clip.
+// Copying needs the clip's transcript: without speaker_ref_text llama-server
+// answers 500. On CUDA part of its projector runs on the CPU ("the mmproj
+// graph uses unsupported operators"). Its weights are non-commercial.
+//
 // Toolchest's estimate counts a projector at its file size, which is
 // short of what a speech generator takes; SpeechGenScratchGiB adds the
 // difference, so the load checks keep enough room for each of them.
@@ -152,6 +160,19 @@ func CuratedSpeechModels() []SpeechModelPreset {
 			License:        "Fish Audio Research (non-commercial)",
 			Desc:           "Fish Audio, 2026. Expressive: tags such as [laughing] or [whisper], several speakers in one text, 44.1 kHz, 4B params",
 			Voice:          "Send a clip of the voice as speaker_ref, and what is said in it as speaker_ref_text for a closer copy (the first 30 s are used). Give each speaker a tag, <|speaker:0|>, <|speaker:1|>.",
+		},
+		{
+			Name:           "Reverb-TTS",
+			Repo:           "ggml-org/Reverb-TTS-GGUF",
+			Filename:       "Reverb-TTS-Q8_0.gguf",
+			MmprojFilename: "mmproj-Reverb-TTS-F16.gguf",
+			SizeMB:         1002,
+			MinBuild:       13289,
+			VRAMMiB:        2401,
+			Languages:      "en, de, es, fr, it, pl, pt",
+			License:        "CC BY-NC 4.0 (non-commercial)",
+			Desc:           "Software Mansion, 2026. 16 voices of its own or a copied voice, 24 kHz, 0.3B params",
+			Voice:          "Pick one of its voices with voice (en_male_narrator_1 by default; llama-server's GET /props lists them), and the language with lang. Or send a clip of 3 to 10 s as speaker_ref with its exact transcript as speaker_ref_text, which it needs. Write numbers and dates as words. Takes speed and flow_steps.",
 		},
 	}
 }
