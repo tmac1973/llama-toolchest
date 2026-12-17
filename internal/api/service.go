@@ -760,6 +760,19 @@ const rerankHeadWarning = "This file has no classification head, so its rerank s
 
 // rerankHeadWarningFor is rerankHeadWarning for a model that needs it, and
 // "" otherwise (or for no model).
+// cpuOnlyWarning says why a model with PTQ1_0 weights is slow, and what
+// to download instead.
+const cpuOnlyWarning = "This file has PTQ1_0 weights. llama.cpp runs this type only on the CPU, so the model stays in system memory and is slow, whatever the GPU layers setting. For a GPU, download the Q2_0 file of the same model."
+
+// cpuOnlyWarningFor is cpuOnlyWarning for a model with such weights, else
+// empty.
+func cpuOnlyWarningFor(m *models.Model) string {
+	if m != nil && m.RunsOnCPUOnly() {
+		return cpuOnlyWarning
+	}
+	return ""
+}
+
 func rerankHeadWarningFor(m *models.Model) string {
 	if m != nil && m.RerankHeadMissing() {
 		return rerankHeadWarning
@@ -794,14 +807,15 @@ type modelConfigPanelData struct {
 	GPUOptions        []models.GPUOption
 	GPUAssignWarning  string
 	RerankHeadWarning string // see models.Model.RerankHeadMissing
+	CPUOnlyWarning    string // see models.Model.RunsOnCPUOnly
 	// VRAMOverWarning says the settings plan more memory on a GPU than it
 	// has for models (vramOverWarning).
 	VRAMOverWarning string
-	NumGPUs           int
+	NumGPUs         int
 	// EffectiveSplit is the split balanced by each card's room that the
 	// launch flags carry (models.BalancedSplit). The saved GPU assignment
 	// does not show it, so the panel lists it under the picker.
-	EffectiveSplit      []models.CardSplit
+	EffectiveSplit []models.CardSplit
 	// Speaks shows the speech defaults; TTSVoices are the model's
 	// predefined voices, once read from llama-server, and TTSOptions
 	// whether the active build takes --tts-voice / --tts-lang.
@@ -1022,6 +1036,7 @@ func (s *Server) configPanelData(id string) (modelConfigPanelData, error) {
 		GPUOptions:          gpuOptions,
 		GPUAssignWarning:    s.gpuAssignWarning(cfg, model, metrics.GPU),
 		RerankHeadWarning:   rerankHeadWarningFor(model),
+		CPUOnlyWarning:      cpuOnlyWarningFor(model),
 		NumGPUs:             numGPUs,
 		SamplingPresets:     samplingPresets,
 		SamplingPresetsJSON: samplingPresetsJSON,

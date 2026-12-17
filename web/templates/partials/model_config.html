@@ -22,6 +22,9 @@
     </p>
     {{end}}
 
+    {{if .CPUOnlyWarning}}
+    <p role="alert" style="margin:0.5rem 0;"><mark>&#9888; {{.CPUOnlyWarning}}</mark></p>
+    {{end}}
     {{if .RerankHeadWarning}}
     <p role="alert" style="margin:0.5rem 0;"><mark>&#9888; {{.RerankHeadWarning}}</mark></p>
     {{end}}

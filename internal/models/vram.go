@@ -1303,7 +1303,22 @@ func CPUWeightBytes(m *Model, cfg *ModelConfig) int64 {
 			moved += body / int64(m.NLayers) * int64(m.NLayers-cfg.GPULayers)
 		}
 	}
-	return moved
+	// Weights of a type no GPU backend runs (PTQ1_0) stay in system
+	// memory too. Only their share of what was left for the GPU moves:
+	// the part above already went with its layers.
+	if m.NoGPUKernelBytes > 0 && m.SizeBytes > 0 {
+		onGPU := max(0, m.SizeBytes-moved)
+		moved += int64(float64(m.NoGPUKernelBytes) * float64(onGPU) / float64(m.SizeBytes))
+	}
+	return min(moved, m.SizeBytes)
+}
+
+// RunsOnCPUOnly reports whether some of the model's weights are of a type
+// that llama.cpp runs only on the CPU (PTQ1_0, upstream llama.cpp
+// v1.2.0), so those weights stay in system memory with every setting and
+// the model runs at CPU speed.
+func (m *Model) RunsOnCPUOnly() bool {
+	return m.NoGPUKernelBytes > 0
 }
 
 // cpuExpertLayers is how many layers --n-cpu-moe leaves with their

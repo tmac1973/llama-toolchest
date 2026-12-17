@@ -169,6 +169,10 @@ type GGUFMeta struct {
 	ExpertBytes      int64 `json:"expert_bytes,omitempty"`
 	ExpertLayerFirst int   `json:"expert_layer_first,omitempty"`
 	ExpertLayers     int   `json:"expert_layers,omitempty"`
+	// NoGPUKernelBytes is the on-disk size of the tensors whose type
+	// llama.cpp runs only on the CPU (noGPUKernelTypes). llama.cpp keeps
+	// them in system memory whatever gpu_layers says.
+	NoGPUKernelBytes int64 `json:"no_gpu_kernel_bytes,omitempty"`
 	// ExpertLayerBytes is ExpertBytes layer by layer, indexed by layer
 	// number. A publisher may quantize some layers' experts more than
 	// others: Inkling 2 Mini IQ4_NL has 547 MiB in each of its first
@@ -281,6 +285,7 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.ExpertCount = meta.ExpertCount
 	m.ExpertUsedCount = meta.ExpertUsedCount
 	m.ExpertBytes = meta.ExpertBytes
+	m.NoGPUKernelBytes = meta.NoGPUKernelBytes
 	m.ExpertLayerFirst = meta.ExpertLayerFirst
 	m.ExpertLayers = meta.ExpertLayers
 	m.ExpertLayerBytes = meta.ExpertLayerBytes
@@ -363,6 +368,7 @@ func ParseGGUFMeta(path string) (*GGUFMeta, error) {
 		// Expert tensors are spread over every shard, so they are summed
 		// across all of them, the first included.
 		meta.ExpertBytes += sh.ExpertBytes
+		meta.NoGPUKernelBytes += sh.NoGPUKernelBytes
 		for l := range sh.expertLayerSet {
 			meta.addExpertLayer(l)
 		}
@@ -856,6 +862,7 @@ keys:
 	meta.HasSelectorHead = scan.HasSelectorHead
 	meta.HasNextNTensors, meta.NextNChecked = scan.HasNextN, scan.complete
 	meta.ExpertBytes = scan.ExpertBytes
+	meta.NoGPUKernelBytes = scan.NoGPUKernelBytes
 	meta.ExpertLayerFirst, meta.ExpertLayers = scan.expertLayerSpan()
 	for l, n := range scan.expertLayerBytes {
 		meta.addExpertLayerBytes(l, n)
@@ -1396,6 +1403,9 @@ type tensorScan struct {
 	HasMarkovHead   bool // a markov_w1.weight tensor; see GGUFMeta.HasMarkovHead
 	HasSelectorHead bool // a selector_hidden.weight tensor; see GGUFMeta.HasSelectorHead
 	HasNextN        bool // an MTP projection tensor; see GGUFMeta.HasNextNTensors
+	// NoGPUKernelBytes sums the tensors of a type no GPU backend runs; see
+	// GGUFMeta.NoGPUKernelBytes.
+	NoGPUKernelBytes int64
 	// ExpertBytes sums the expert tensors; expertLayerSet holds the layer
 	// numbers they belong to.
 	ExpertBytes    int64
@@ -1408,6 +1418,18 @@ type tensorScan struct {
 	// so a later scan reads the file again.
 	complete bool
 }
+
+// ggmlTypePTQ1_0 is GGML_TYPE_PTQ1_0, the ternary type of ggml v1.3.0
+// (llama.cpp v1.2.0, #29672).
+const ggmlTypePTQ1_0 = 143
+
+// noGPUKernelTypes are the ggml tensor types that upstream llama.cpp runs
+// only on the CPU. PTQ1_0 has CPU kernels only: CUDA, ROCm and Vulkan have
+// no code for it, and Metal and SYCL refuse it. With all layers on the
+// GPU, Ternary-Bonsai-2-9B-PTQ1_0 put 577 MiB on an RTX A4000 and decoded
+// at 3.6 tok/s, where its Q2_0 file put 2707 MiB there and ran at 109
+// (compute2, v1.2.0, 2026-12-17).
+var noGPUKernelTypes = map[uint32]bool{ggmlTypePTQ1_0: true}
 
 // expertTensorPattern matches the MoE expert weights --n-cpu-moe moves:
 // blk.N.ffn_{gate,up,down,gate_up}_exps.weight (and its scales). Shared
@@ -1493,7 +1515,7 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 	var embOffset int64 = -1
 	expertLayerOf := map[int64]int{}
 	var outOffset int64 = -1
-	var expertOffsets []int64
+	var expertOffsets, noGPUOffsets []int64
 	offsets := make([]int64, 0, tensorCount)
 
 	for i := uint64(0); i < tensorCount; i++ {
@@ -1509,7 +1531,8 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 		if _, err := f.Seek(int64(nDims)*8, io.SeekCurrent); err != nil {
 			return tensorScan{}
 		}
-		if _, err := readUint32(f); err != nil { // ggml type
+		ggmlType, err := readUint32(f)
+		if err != nil {
 			return tensorScan{}
 		}
 		var offset uint64
@@ -1517,6 +1540,9 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 			return tensorScan{}
 		}
 		offsets = append(offsets, int64(offset))
+		if noGPUKernelTypes[ggmlType] {
+			noGPUOffsets = append(noGPUOffsets, int64(offset))
+		}
 		if name == pleTensorName {
 			pleOffset = int64(offset)
 		}
@@ -1573,7 +1599,7 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 
 	// The block layout stands on its own: a file can carry layers while
 	// having neither of the two tensors measured below.
-	if pleOffset < 0 && embOffset < 0 && outOffset < 0 && len(expertOffsets) == 0 {
+	if pleOffset < 0 && embOffset < 0 && outOffset < 0 && len(expertOffsets) == 0 && len(noGPUOffsets) == 0 {
 		return scan
 	}
 
@@ -1599,6 +1625,9 @@ func scanTensorBlock(f io.ReadSeeker, tensorCount uint64, alignment int64) tenso
 	scan.PLEBytes = sizeAt(pleOffset)
 	scan.TokenEmbdBytes = sizeAt(embOffset)
 	scan.OutputBytes = sizeAt(outOffset)
+	for _, off := range noGPUOffsets {
+		scan.NoGPUKernelBytes += sizeAt(off)
+	}
 	for _, off := range expertOffsets {
 		n := sizeAt(off)
 		scan.ExpertBytes += n
@@ -1725,6 +1754,7 @@ func scanShardsForTensors(path string) (tensorScan, bool) {
 		out.HasOutput = out.HasOutput || meta.HasOutputTensor
 		out.HasClassifier = out.HasClassifier || meta.HasClassifierHead
 		out.ExpertBytes += meta.ExpertBytes
+		out.NoGPUKernelBytes += meta.NoGPUKernelBytes
 		for l, n := range meta.ExpertLayerBytes {
 			if n > 0 {
 				if out.expertLayerBytes == nil {
