@@ -591,6 +591,24 @@ keys:
 				continue
 			}
 
+		case (key == "clip.vision.projector_type" || key == "clip.projector_type") && valueType == ggufTypeString:
+			if v, err := readGGUFString(f); err == nil && (key == "clip.vision.projector_type" || meta.Projector.VisionType == "") {
+				meta.Projector.VisionType = v
+			}
+			continue
+		case key == "clip.vision.embedding_length":
+			if v, ok := readGGUFScalarInt(f, valueType); ok {
+				meta.Projector.VisionEmbd = v
+				continue
+			}
+		case key == "clip.vision.spatial_merge_size" || key == "clip.vision.projector.scale_factor":
+			if v, ok := readGGUFScalarInt(f, valueType); ok {
+				if key == "clip.vision.spatial_merge_size" || meta.Projector.VisionMerge == 0 {
+					meta.Projector.VisionMerge = v
+				}
+				continue
+			}
+
 		case key == "clip.gen.audio.projector_type" && valueType == ggufTypeString:
 			if v, err := readGGUFString(f); err == nil {
 				meta.Projector.GenAudioType = v

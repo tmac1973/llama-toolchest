@@ -352,6 +352,17 @@
                    {{if .Config.MmprojInRAM}}checked{{end}}>
         </label>
     </div>
+    {{if .ReadsImages}}
+    <div class="grid">
+        <label title="The most tokens one image can take (--image-max-tokens). llama.cpp makes a larger image smaller until it fits. Empty: llama.cpp's default, which for many models is below what the model can take; the server log says so at load. A higher limit keeps more detail in large images and needs more VRAM for the projector, about 0.1 GiB for each 1000 tokens on Qwen-VL models.{{if .ImageMaxTokensNote}} {{.ImageMaxTokensNote}}{{end}}">
+            Image token limit
+            <input type="number" name="image_max_tokens" min="1" step="1"
+                   value="{{if .Config.ImageMaxTokens}}{{.Config.ImageMaxTokens}}{{end}}"
+                   placeholder="llama.cpp default">
+        </label>
+        <div></div>
+    </div>
+    {{end}}
     {{if .ProjectorLookup}}
     {{/* hx-target and hx-swap are set here because the form's are
          inherited: without them the offer would replace the whole form. */}}
