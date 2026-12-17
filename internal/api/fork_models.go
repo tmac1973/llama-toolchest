@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -158,9 +159,22 @@ type forkFileGroup struct {
 	Files []forks.ModelFile
 	Bytes int64
 	// Repo and Revision, when set, name another repository. The file is
-	// saved into the set's folder. Empty means the set's own repo.
+	// saved into the set's folder, or into its shared folder when Shared
+	// is true. Empty means the set's own repo.
 	Repo     string
 	Revision string
+	Shared   bool
+	// Side is the side file the group fetches, when it is one.
+	Side *forks.SideFile
+}
+
+// groupDir is the folder a group's files are saved in: the set's folder
+// dir, or the shared folder of a shared side file.
+func (g forkFileGroup) groupDir(dir, modelsDir string) string {
+	if g.Shared {
+		return forks.SharedDir(modelsDir, g.Repo)
+	}
+	return dir
 }
 
 // forkFileGroups splits a set's files into download groups. A shard
@@ -202,6 +216,8 @@ func forkDownloadGroups(set forks.SetSpec) []forkFileGroup {
 			Bytes:    side.Bytes,
 			Repo:     side.Repo,
 			Revision: side.Revision,
+			Shared:   side.Shared,
+			Side:     &side,
 		})
 	}
 	return out
@@ -215,10 +231,12 @@ func forkFileOnDisk(dir string, m forks.ModelFile) bool {
 }
 
 // forkCatalogPresence counts catalog files that are on disk at their
-// listed size, and names the first one that is not.
-func forkCatalogPresence(dir string, spec forks.SetSpec) (present int, missing string) {
+// listed size, and names the first one that is not. dir is the set's
+// folder and modelsDir the fork models folder, which holds the shared
+// side files.
+func forkCatalogPresence(dir, modelsDir string, spec forks.SetSpec) (present int, missing string) {
 	check := func(m forks.ModelFile) {
-		if forkFileOnDisk(dir, m) {
+		if forkFileOnDisk(spec.FileDir(m.Path, dir, modelsDir), m) {
 			present++
 			return
 		}
@@ -243,7 +261,7 @@ func (s *Server) reconcileForkSet(ms forks.ModelSet, spec forks.SetSpec) forks.M
 	if !ms.Complete || s.forks == nil {
 		return ms
 	}
-	present, missing := forkCatalogPresence(ms.Dir, spec)
+	present, missing := forkCatalogPresence(ms.Dir, s.forkModelsDir(), spec)
 	if present == 0 || missing == "" {
 		return ms
 	}
@@ -256,7 +274,7 @@ func (s *Server) reconcileForkSet(ms forks.ModelSet, spec forks.SetSpec) forks.M
 	if !cur.Complete {
 		return cur
 	}
-	present, missing = forkCatalogPresence(cur.Dir, spec)
+	present, missing = forkCatalogPresence(cur.Dir, s.forkModelsDir(), spec)
 	if present == 0 || missing == "" {
 		return cur
 	}
@@ -286,6 +304,9 @@ type forkModelRow struct {
 	DoneGB      float64
 	FailedError string
 	Instances   int
+	// SharedGB is the size of the set's shared side files, which other
+	// sets can use too: deleting the set keeps them while one does.
+	SharedGB float64
 }
 
 // forkModelsData feeds the fork_model_sets partial.
@@ -367,12 +388,13 @@ func (s *Server) forkModelsView(store *forks.Store) forkModelsData {
 func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpec, instances int) forkModelRow {
 	row := forkModelRow{Fork: f, Set: set, Instances: instances}
 	var total, done int64
-	dir := s.forkSetDir(set)
+	dir, modelsDir := s.forkSetDir(set), s.forkModelsDir()
 	for _, g := range forkDownloadGroups(set) {
 		total += g.Bytes
+		gdir := g.groupDir(dir, modelsDir)
 		var onDisk int64
 		for _, m := range g.Files {
-			if forkFileOnDisk(dir, m) {
+			if forkFileOnDisk(gdir, m) {
 				onDisk += m.Bytes
 			}
 		}
@@ -390,6 +412,11 @@ func (s *Server) forkModelRow(store *forks.Store, f forks.Fork, set forks.SetSpe
 		done += min(onDisk, g.Bytes)
 	}
 	row.DoneGB, row.SizeGB, row.Percent = setProgress(done, total)
+	for _, side := range set.SideFiles {
+		if side.Shared {
+			row.SharedGB += float64(side.Bytes) / 1e9
+		}
+	}
 	if ms, err := store.ModelSet(f.ID, set.ID); err == nil {
 		ms = s.reconcileForkSet(ms, set)
 		row.Stored = true
@@ -477,12 +504,13 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 	}
 	s.forkSetMu.Unlock()
 
+	modelsDir := s.forkModelsDir()
 	var todo []forkFileGroup
 	var missing int64
 	for _, g := range forkDownloadGroups(spec) {
 		need := int64(0)
 		for _, m := range g.Files {
-			if !forkFileOnDisk(dir, m) {
+			if !forkFileOnDisk(g.groupDir(dir, modelsDir), m) {
 				need += m.Bytes
 			}
 		}
@@ -501,14 +529,17 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		// then fetches again any file of the wrong size (cut short, or
 		// from another revision), which would otherwise stop the set from
 		// ever completing.
+		gdir := g.groupDir(dir, modelsDir)
 		for _, m := range g.Files {
-			s.downloader.ExpectSize(filepath.Join(dir, filepath.FromSlash(m.Path)), m.Bytes)
+			s.downloader.ExpectSize(filepath.Join(gdir, filepath.FromSlash(m.Path)), m.Bytes)
 		}
+		// A shared file another set is already downloading is one
+		// download: the downloader adds this set's callback to it.
 		done := func(string, int64) { s.forkFileDone(f.ID, spec.ID) }
 		var id string
 		var err error
 		if g.Repo != "" {
-			id, err = s.downloader.StartIntoAt(modelsource.SourceHuggingFace, g.Repo, g.Revision, g.First, dir, g.Bytes, done)
+			id, err = s.downloader.StartIntoAt(modelsource.SourceHuggingFace, g.Repo, g.Revision, g.First, gdir, g.Bytes, done)
 		} else {
 			id, err = s.downloader.StartToAt(modelsource.SourceHuggingFace, spec.Repo, spec.Revision, g.First,
 				s.forkModelsDir(), g.Bytes, done)
@@ -544,21 +575,8 @@ func (s *Server) forkFileDone(forkID, setID string) {
 		// Deleted while downloading.
 		return
 	}
-	complete := true
-	for _, m := range spec.Files {
-		if !forkFileOnDisk(set.Dir, m) {
-			complete = false
-			break
-		}
-	}
-	if complete {
-		for _, side := range spec.SideFiles {
-			if !forkFileOnDisk(set.Dir, forks.ModelFile{Path: side.Path, Bytes: side.Bytes}) {
-				complete = false
-				break
-			}
-		}
-	}
+	_, missing := forkCatalogPresence(set.Dir, s.forkModelsDir(), spec)
+	complete := missing == ""
 	if complete == set.Complete {
 		return
 	}
@@ -592,7 +610,11 @@ func (s *Server) handleForkModelDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, g := range forkDownloadGroups(spec) {
 		key := forkDownloadKey(f.ID, spec.ID, g.First)
-		s.cancelRunning(s.forkDownloads.get(key))
+		// A shared file another stored set lists is that set's download
+		// too, so it keeps running.
+		if g.Side == nil || !s.sharedFileUsedElsewhere(store, f.ID, spec.ID, *g.Side) {
+			s.cancelRunning(s.forkDownloads.get(key))
+		}
 		s.forkDownloads.drop(key)
 	}
 
@@ -628,5 +650,57 @@ func (s *Server) deleteForkSet(store *forks.Store, forkID, setID string) (int, e
 	if err := store.DeleteModelSet(forkID, setID); err != nil {
 		return http.StatusInternalServerError, err
 	}
+	s.deleteUnusedSharedFiles(store, forkID, setID)
 	return 0, nil
+}
+
+// sharedFileUsedElsewhere reports whether a stored set other than
+// forkID/setID lists the shared side file. A set is stored from the start
+// of its download, so this includes sets still downloading.
+func (s *Server) sharedFileUsedElsewhere(store *forks.Store, forkID, setID string, side forks.SideFile) bool {
+	if !side.Shared {
+		return false
+	}
+	for _, f := range curatedForks() {
+		for _, spec := range f.Sets {
+			if f.ID == forkID && spec.ID == setID {
+				continue
+			}
+			if _, err := store.ModelSet(f.ID, spec.ID); err != nil {
+				continue
+			}
+			for _, other := range spec.SideFiles {
+				if side.SameFile(other) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// deleteUnusedSharedFiles removes the shared side files of a deleted set
+// that no stored set lists any more, and their folder once it is empty.
+// The caller holds forkSetMu.
+func (s *Server) deleteUnusedSharedFiles(store *forks.Store, forkID, setID string) {
+	_, spec, ok := findForkSet(forkID, setID)
+	if !ok {
+		return
+	}
+	modelsDir := s.forkModelsDir()
+	for _, side := range spec.SideFiles {
+		if !side.Shared || s.sharedFileUsedElsewhere(store, forkID, setID, side) {
+			continue
+		}
+		dir := forks.SharedDir(modelsDir, side.Repo)
+		path := filepath.Join(dir, filepath.FromSlash(side.Path))
+		for _, p := range []string{path, path + atomicfile.PartSuffix} {
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				slog.Warn("failed to delete a shared fork model file", "path", p, "error", err)
+			}
+		}
+		// Only an empty folder goes: Remove fails on one that is not.
+		_ = os.Remove(dir)
+		slog.Info("shared fork model file deleted", "fork", forkID, "set", setID, "file", side.Path)
+	}
 }

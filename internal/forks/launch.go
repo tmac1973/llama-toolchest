@@ -29,6 +29,9 @@ func Args(m Model, inst Instance) []string {
 	if m.MmprojPath != "" {
 		args = append(args, "--mmproj", m.MmprojPath)
 	}
+	if m.PLEPath != "" {
+		args = append(args, "--ple", m.PLEPath)
+	}
 	args = append(args, m.Args...)
 	if p := PresetArg(inst); p != "" {
 		args = append(args, "--preset", p)

@@ -79,7 +79,7 @@
                 <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Delete the downloaded files of this model set.{{if .Downloading}} This stops the download.{{end}}"
                         hx-delete="/api/forks/models/{{.Fork.ID}}/{{.Set.ID}}?{{$list.Query}}"
-                        hx-confirm="Delete {{.Set.Name}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?"
+                        hx-confirm="Delete {{.Set.Name}} and its downloaded files ({{printf "%.1f" .SizeGB}} GB)?{{if .SharedGB}} The shared files ({{printf "%.1f" .SharedGB}} GB) stay while another set uses them.{{end}}"
                         hx-target="closest .fork-model-sets" hx-swap="innerHTML"
                         data-error-label="Not deleted">Delete</button>
                 {{- end}}

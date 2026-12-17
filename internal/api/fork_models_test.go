@@ -523,3 +523,91 @@ func TestDownloadModelsForkTab(t *testing.T) {
 		t.Error("fork tab missing on Download Models with forks on")
 	}
 }
+
+// withForkSet adds the {fork} and {set} URL parameters.
+func withForkSet(r *http.Request, forkID, setID string) *http.Request {
+	rc := chi.NewRouteContext()
+	rc.URLParams.Add("fork", forkID)
+	rc.URLParams.Add("set", setID)
+	return r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rc))
+}
+
+// A shared side file is downloaded once into its own folder and used by
+// every set that lists it. Deleting one set keeps it; deleting the last
+// set that lists it removes it.
+func TestForkSharedSideFile(t *testing.T) {
+	f := testFork()
+	shared := forks.SideFile{
+		Path: "ple.gguf", Bytes: 7, Repo: "other/companions",
+		Revision: "3333333333333333333333333333333333333333", Shared: true,
+	}
+	a := f.Sets[0]
+	a.SideFiles = []forks.SideFile{shared}
+	a.PLEFileArg = shared.Path
+	// The store checks set IDs against the real Avalon, which has a
+	// second set "qwen4".
+	b := a
+	b.ID, b.Repo = "qwen4", "test/fork-model-b"
+	b.Files = []forks.ModelFile{{Path: "b.gguf", Bytes: 4}}
+	b.ModelFileArg, b.DraftFileArg = "b.gguf", ""
+	f.Sets = []forks.SetSpec{a, b}
+	s, fake := forkServerFor(t, f)
+
+	download := func(setID string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.handleForkModelDownload(rec, withForkSet(htmxReq("POST", "/", nil), "avalon", setID))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("download %s: %d %s", setID, rec.Code, rec.Body)
+		}
+		testutil.EventuallyMsg(t, func() bool {
+			set, _ := s.forks.ModelSet("avalon", setID)
+			return set.Complete
+		}, func() string { return setID + " never completed" })
+	}
+	download("iq3ks")
+	download("qwen4")
+
+	sharedDir := forks.SharedDir(s.forkModelsDir(), shared.Repo)
+	sharedFile := forks.ModelFile{Path: shared.Path, Bytes: shared.Bytes}
+	if !forkFileOnDisk(sharedDir, sharedFile) {
+		t.Fatal("the shared file is not in its shared folder")
+	}
+	for _, set := range f.Sets {
+		if forkFileOnDisk(s.forkSetDir(set), sharedFile) {
+			t.Errorf("%s: the shared file was saved in the set folder", set.ID)
+		}
+	}
+	fake.mu.Lock()
+	gets := fake.gets[shared.Path]
+	fake.mu.Unlock()
+	if gets != 1 {
+		t.Errorf("shared file fetched %d times, want once", gets)
+	}
+
+	// Launch passes the shared copy as --ple.
+	ms, _ := s.forks.ModelSet("avalon", "qwen4")
+	if m := forks.SetModel(b, ms.Dir, s.forkModelsDir()); m.PLEPath != filepath.Join(sharedDir, "ple.gguf") {
+		t.Errorf("PLE path = %q", m.PLEPath)
+	}
+
+	del := func(setID string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.handleForkModelDelete(rec, withForkSet(htmxReq("DELETE", "/", nil), "avalon", setID))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("delete %s: %d %s", setID, rec.Code, rec.Body)
+		}
+	}
+	del("iq3ks")
+	if !forkFileOnDisk(sharedDir, sharedFile) {
+		t.Fatal("deleting one set removed a shared file another set lists")
+	}
+	if set, err := s.forks.ModelSet("avalon", "qwen4"); err != nil || !set.Complete {
+		t.Fatalf("the other set = %+v, %v", set, err)
+	}
+	del("qwen4")
+	if _, err := os.Stat(sharedDir); !os.IsNotExist(err) {
+		t.Errorf("the shared folder is still there after the last set was deleted: %v", err)
+	}
+}

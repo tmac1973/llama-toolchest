@@ -17,6 +17,10 @@ func TestCuratedForksAreComplete(t *testing.T) {
 	shaOK := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	seen := map[string]bool{}
 	repos := map[string]string{}
+	// A shared side file's folder is named after its repo, as a set's
+	// folder is, so no set may use that repo for its own files.
+	sharedRepos := map[string]string{}
+	shared := map[string]SideFile{}
 	for _, f := range Curated() {
 		if !idOK.MatchString(f.ID) || seen[f.ID] {
 			t.Errorf("fork ID %q is not a unique lowercase slug", f.ID)
@@ -58,12 +62,19 @@ func TestCuratedForksAreComplete(t *testing.T) {
 				if side.Repo == "" || side.Repo == set.Repo || !shaOK.MatchString(side.Revision) {
 					t.Errorf("%s: side file %q needs its own repo and a full commit SHA", where, side.Path)
 				}
+				if side.Shared {
+					sharedRepos[side.Repo] = where
+					if other, ok := shared[side.Repo+"|"+side.Path]; ok && other != side {
+						t.Errorf("%s: shared file %q differs from another set's copy", where, side.Path)
+					}
+					shared[side.Repo+"|"+side.Path] = side
+				}
 				paths[side.Path] = true
 			}
 			if !paths[set.ModelFileArg] {
 				t.Errorf("%s: model file %q is not in the files", where, set.ModelFileArg)
 			}
-			for _, p := range []string{set.DraftFileArg, set.MmprojFileArg} {
+			for _, p := range []string{set.DraftFileArg, set.MmprojFileArg, set.PLEFileArg} {
 				if p != "" && !paths[p] {
 					t.Errorf("%s: file %q is not in the files", where, p)
 				}
@@ -74,6 +85,11 @@ func TestCuratedForksAreComplete(t *testing.T) {
 			if err := CheckEnv(set.Env); err != nil {
 				t.Errorf("%s: set env: %v", where, err)
 			}
+		}
+	}
+	for repo, where := range sharedRepos {
+		if other, ok := repos[repo]; ok {
+			t.Errorf("%s: shared files of %s would share the folder of set %s", where, repo, other)
 		}
 	}
 }
@@ -142,7 +158,7 @@ func TestAvalonModelSet(t *testing.T) {
 	if gib := float64(qwen4) / (1 << 30); gib < 37 || gib > 38 {
 		t.Errorf("qwen4 set is %.1f GiB, want about 37.3", gib)
 	}
-	launched := SetModel(q, "/models/qwen4")
+	launched := SetModel(q, "/models/qwen4", "/m")
 	if !slices.Equal(launched.Env, q.Env) || !strings.HasSuffix(launched.DraftPath, q.DraftFileArg) ||
 		!strings.HasSuffix(launched.Path, q.ModelFileArg) || !slices.Equal(launched.Args, q.Args) {
 		t.Errorf("qwen4 launch = %+v", launched)
@@ -298,7 +314,7 @@ func TestAvalonLaunchUnchanged(t *testing.T) {
 	_, set := avalonSetSpec(t)
 	inst := Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", Port: 8085, ExtraArgs: []string{"-c", "32768"},
 		ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0"}}
-	got := Args(SetModel(set, "/m/avalon"), inst)
+	got := Args(SetModel(set, "/m/avalon", "/m"), inst)
 	want := []string{
 		"--host", "0.0.0.0", "--port", "8085",
 		"-m", "/m/avalon/Qwen3.8-Flash-Next-Avalon-IQ3KS-00001-of-00033.gguf",
@@ -313,7 +329,7 @@ func TestAvalonLaunchUnchanged(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("args =\n%q\nwant\n%q", got, want)
 	}
-	if env := Env(SetModel(set, "/m/avalon"), inst, "rocm", []int{1}); !slices.Equal(env,
+	if env := Env(SetModel(set, "/m/avalon", "/m"), inst, "rocm", []int{1}); !slices.Equal(env,
 		[]string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0"}) {
 		t.Errorf("env = %v", env)
 	}
@@ -333,7 +349,7 @@ func TestArgs(t *testing.T) {
 		t.Errorf("draft or mmproj given with no file: %q", got)
 	}
 	set := SetSpec{ModelFileArg: "a/model.gguf", MmprojFileArg: "mmproj.gguf"}
-	if got := SetModel(set, "/d"); got.Path != "/d/a/model.gguf" || got.MmprojPath != "/d/mmproj.gguf" || got.DraftPath != "" {
+	if got := SetModel(set, "/d", "/m"); got.Path != "/d/a/model.gguf" || got.MmprojPath != "/d/mmproj.gguf" || got.DraftPath != "" {
 		t.Errorf("SetModel = %+v", got)
 	}
 }
@@ -590,6 +606,24 @@ func TestLlamampereCatalog(t *testing.T) {
 		{"inkling-small", "a639e9a6250b5331f07e19c08b62029f633fd330",
 			[]file{{"Inkling-2-Mini-ATX-8GB-10GB-3.7bpw.gguf", 12206278464}, {"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
 			[]string{"10ink", "8ink"}, nil},
+		{"qwen4-24gb", "2d760a80bc47e4dbbd47936dc268722a4a4fc822",
+			[]file{{"Qwen4-35B-A3B-ATX-24GB-4.6bpw.gguf", 20468150688}, {"Qwen4-35B-A3B-Dflash2-Q5_K_M.gguf", 346120864}},
+			nil, []string{"-c", "500224", "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
+		{"qwen4-24gb-1m", "73a26a49064e98a283a6f2d1835cb5eb24511a2d",
+			[]file{{"Qwen4-35B-A3B-ATX-24GB-1M-3.7bpw.gguf", 16628003232}, {"Qwen4-35B-A3B-Dflash2-Q5_K_M.gguf", 346120864}},
+			nil, []string{"-c", "1048576", "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
+		{"qwen4-24gb-swift", "f500829b7f666b8db3d103e6f7431176d52deec9",
+			[]file{{"Swift-Qwen4-35B-A3B-Uncensored-Heretic-ATX-AI4.6-24GB.gguf", 20443275872}},
+			nil, []string{"-c", "500224", "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
+		{"qwen4-12gb", "8960b5f36aa6a343f532f024b5d5b75c76b3332e",
+			[]file{{"Qwen4-35B-A3B-ATX-12GB-3.5bpw.gguf", 15506420096}},
+			[]string{"16qwen4", "12qwen4"}, nil},
+		{"qwen4-10gb", "9dda0e180642a64cfb2a031b6b45457553376de9",
+			[]file{{"Qwen4-35B-A3B-ATX-10GB-3.1bpw.gguf", 13949677952}},
+			[]string{"10qwen4"}, nil},
+		{"qwen4-8gb", "a10ca27a85278a4b9becd448bbaffc7120e76a70",
+			[]file{{"Qwen4-35B-A3B-ATX-8GB-2.9bpw.gguf", 12926726496}},
+			[]string{"8qwen4"}, nil},
 	}
 	if len(f.Sets) != len(want) {
 		t.Fatalf("%d sets, want %d", len(f.Sets), len(want))
@@ -626,6 +660,28 @@ func TestLlamampereCatalog(t *testing.T) {
 	// RTX 3070 (8,192 MiB) 8ink.
 	if s, _ := f.Set("inkling-small"); SuggestPreset(s, []int{10240}) != "10ink" || SuggestPreset(s, []int{8192}) != "8ink" {
 		t.Error("small Inkling presets are not picked by card size")
+	}
+	// Every Qwen4 set takes the shared 8-bit N-gram table as --ple and
+	// the shared vision file, from one folder for all of them.
+	for _, id := range []string{"qwen4-24gb", "qwen4-24gb-1m", "qwen4-24gb-swift", "qwen4-12gb", "qwen4-10gb", "qwen4-8gb"} {
+		set, _ := f.Set(id)
+		m := SetModel(set, "/m/"+id, "/m")
+		if m.PLEPath != "/m/jakeatx--Qwen4-35B-A3B-ATX-Companions-GGUF/qwen4_ple_q8_0.gguf" ||
+			m.MmprojPath != "/m/jakeatx--Qwen4-35B-A3B-ATX-Companions-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf" {
+			t.Errorf("%s: ple %q, mmproj %q", id, m.PLEPath, m.MmprojPath)
+		}
+		if args := Args(m, Instance{Port: 9000}); !slices.Contains(args, "--ple") {
+			t.Errorf("%s: args %v have no --ple", id, args)
+		}
+		for _, side := range set.SideFiles {
+			if !side.Shared {
+				t.Errorf("%s: %s is not shared", id, side.Path)
+			}
+		}
+	}
+	// An A4000 (15,352 MiB) gets 16qwen4, an RTX 3060 (12,288 MiB) 12qwen4.
+	if s, _ := f.Set("qwen4-12gb"); SuggestPreset(s, []int{15352}) != "16qwen4" || SuggestPreset(s, []int{12288}) != "12qwen4" {
+		t.Error("Qwen4 12 GB presets are not picked by card size")
 	}
 	// An A4000 (15,352 MiB) gets the 16 GB preset.
 	if s, _ := f.Set("qwen27b-ai3"); SuggestPreset(s, []int{15352}) != "16dense" {
