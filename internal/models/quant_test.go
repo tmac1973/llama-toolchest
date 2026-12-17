@@ -27,6 +27,15 @@ func TestParseQuant(t *testing.T) {
 		// MXFP4 — previously reported "unknown". The bare-FP4 alternative
 		// must not steal these: MXFP4 starts earlier, so leftmost-first wins.
 		{"gpt-oss-20b-MXFP4.gguf", "MXFP4"},
+		// Ternary and 1-bit types: PTQ1_0 and PQ2_0 are not TQ1_0 and Q2_0.
+		{"Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", "PTQ1_0"},
+		{"Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf", "PTQ1_0"},
+		{"Ternary-Bonsai-2-9B-PQ2_0.gguf", "PQ2_0"},
+		{"Ternary-Bonsai-2-9B-Q2_0.gguf", "Q2_0"},
+		{"Ternary-Bonsai-8B-Q2_0_g64.gguf", "Q2_0"},
+		{"Bonsai-8B-Q1_0.gguf", "Q1_0"},
+		{"BitNet-b1.58-2B-4T-TQ1_0.gguf", "TQ1_0"},
+		{"BitNet-b1.58-2B-4T-TQ2_0.gguf", "TQ2_0"},
 		{"openai-gpt-oss-120b-UD-MXFP4.gguf", "UD_MXFP4"},
 
 		// FP4 family — vendor-prefixed and bare, previously "unknown".
