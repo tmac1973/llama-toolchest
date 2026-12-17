@@ -12,6 +12,7 @@ package forks
 import (
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Fork is one curated fork.
@@ -65,14 +66,16 @@ type SetSpec struct {
 	// Files is every file an instance needs from Repo.
 	Files []ModelFile
 	// SideFiles are files the set needs from other repositories. Each is
-	// saved into this set's folder, beside Files.
+	// saved into this set's folder, beside Files, unless it is shared.
 	SideFiles []SideFile
 	// ModelFileArg is the model file passed as -m, DraftFileArg the draft
-	// model passed as -md and MmprojFileArg the vision projector passed
-	// as --mmproj ("" for none); each is a path in Files or SideFiles.
+	// model passed as -md, MmprojFileArg the vision projector passed as
+	// --mmproj and PLEFileArg the extra weights file passed as --ple
+	// ("" for none); each is a path in Files or SideFiles.
 	ModelFileArg  string
 	DraftFileArg  string
 	MmprojFileArg string
+	PLEFileArg    string
 	// Args are the set's fixed llama-server options, and Env its
 	// NAME=value lines.
 	Args []string
@@ -138,25 +141,48 @@ type Model struct {
 	Path       string
 	DraftPath  string
 	MmprojPath string
+	PLEPath    string
 	Args       []string
 	Env        []string
 }
 
-// SetModel is the launch input of a curated set downloaded to dir.
-func SetModel(set SetSpec, dir string) Model {
+// SetModel is the launch input of a curated set downloaded to dir. A
+// shared side file is in its own folder in modelsDir, the fork models
+// folder.
+func SetModel(set SetSpec, dir, modelsDir string) Model {
 	join := func(p string) string {
 		if p == "" {
 			return ""
 		}
-		return filepath.Join(dir, filepath.FromSlash(p))
+		return filepath.Join(set.FileDir(p, dir, modelsDir), filepath.FromSlash(p))
 	}
 	return Model{
 		Path:       join(set.ModelFileArg),
 		DraftPath:  join(set.DraftFileArg),
 		MmprojPath: join(set.MmprojFileArg),
+		PLEPath:    join(set.PLEFileArg),
 		Args:       set.Args,
 		Env:        set.Env,
 	}
+}
+
+// FileDir returns the folder that holds the set's file at path: the
+// set's folder dir, or for a shared side file its shared folder in
+// modelsDir.
+func (set SetSpec) FileDir(path, dir, modelsDir string) string {
+	for _, side := range set.SideFiles {
+		if side.Path == path && side.Shared {
+			return SharedDir(modelsDir, side.Repo)
+		}
+	}
+	return dir
+}
+
+// SharedDir is the folder of the shared side files from repo: a folder
+// of the fork models folder modelsDir, named after the repo as a set's
+// folder is. No set uses that repo for its own files.
+func SharedDir(modelsDir, repo string) string {
+	return filepath.Join(modelsDir, strings.ReplaceAll(repo, "/", "--"))
 }
 
 // Needs is what the host should have for the fork to run well. Falling
@@ -183,11 +209,22 @@ type ModelFile struct {
 // SideFile is one file of a set that is published in another repository.
 // It is saved into the set's folder. Path is the name it is saved as,
 // and Repo and Revision are that file's own pin.
+//
+// A Shared file is saved once, in a folder of its own (SharedDir), and
+// every set that lists it uses that copy: one large file for many sets
+// is downloaded and stored once. It stays on disk while any stored set
+// lists it.
 type SideFile struct {
 	Path     string
 	Bytes    int64
 	Repo     string
 	Revision string
+	Shared   bool
+}
+
+// SameFile reports whether two side files are the same file on disk.
+func (side SideFile) SameFile(other SideFile) bool {
+	return side.Shared && other.Shared && side.Repo == other.Repo && side.Path == other.Path
 }
 
 // ModelSet is a downloaded curated set, one per fork and set.

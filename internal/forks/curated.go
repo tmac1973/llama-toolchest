@@ -185,6 +185,62 @@ var qwenLSAMap = SideFile{
 	Revision: "000dd3cab1af67feb4a39d3f2e1d88f974fb2370",
 }
 
+// qwen4Companions is llamAmpere's Qwen4-35B-A3B companion repo. Its
+// N-gram embedding table (--ple) and vision projector are the same for
+// every Qwen4 set, so they are shared side files: downloaded once and
+// kept while any Qwen4 set is stored. Of the three tables this is the
+// 8-bit one, llamAmpere's default. Sizes from the Hugging Face tree API
+// on 2026-12-17.
+const qwen4CompanionsRepo = "jakeatx/Qwen4-35B-A3B-ATX-Companions-GGUF"
+const qwen4CompanionsRevision = "e6c8d609705259e6bf08d5279403207172a1158f"
+
+var qwen4PLE = SideFile{
+	Path:     "qwen4_ple_q8_0.gguf",
+	Bytes:    21760490304,
+	Repo:     qwen4CompanionsRepo,
+	Revision: qwen4CompanionsRevision,
+	Shared:   true,
+}
+
+var qwen4Mmproj = SideFile{
+	Path:     "mmproj-Qwen4-35B-A3B-BF16.gguf",
+	Bytes:    902822368,
+	Repo:     qwen4CompanionsRepo,
+	Revision: qwen4CompanionsRevision,
+	Shared:   true,
+}
+
+// qwen4DFlash2 is the DFlash 2 drafter of the 24 GB Qwen4 files.
+// llamAmpere finds it by name beside the model and uses it on a 24 GB
+// card with one slot, above 163,840 tokens of context; below that the
+// file's built-in MTP head drafts.
+const qwen4DFlash2 = "Qwen4-35B-A3B-Dflash2-Q5_K_M.gguf"
+
+// qwen4Set is one llamAmpere Qwen4-35B-A3B set: the model file of repo
+// (and its drafter, when the repo has one), with the shared --ple table
+// and vision projector.
+func qwen4Set(id, name, repo, revision string, model ModelFile, drafter bool) SetSpec {
+	files := []ModelFile{model}
+	if drafter {
+		files = append(files, ModelFile{qwen4DFlash2, 346120864})
+	}
+	return SetSpec{
+		ID:            id,
+		Name:          name,
+		Repo:          repo,
+		Revision:      revision,
+		Files:         files,
+		SideFiles:     []SideFile{qwen4PLE, qwen4Mmproj},
+		ModelFileArg:  model.Path,
+		MmprojFileArg: qwen4Mmproj.Path,
+		PLEFileArg:    qwen4PLE.Path,
+	}
+}
+
+// qwen4Notes is the part of every Qwen4 set's notes about the shared
+// files.
+const qwen4Notes = " Takes images. The N-gram table (--ple, 21.8 GB, read from the disk as needed) and the vision file are shared by all Qwen4 sets and download once."
+
 // loopedNotes describes llamAmpere's looped Qwen3.8 27B files.
 const loopedNotes = "Qwen3.8 27B (Swift 1.5 fine-tune) with a loop adapter: layers 24 to 39 run three times per token, about 40% slower. No quality gain is measured yet. LLAMA_LOOP_PASSES=1 or 2 in Extra environment makes it faster."
 
@@ -390,15 +446,73 @@ func llamampere() Fork {
 				MinRAMGiB:  32,
 				MinDiskGiB: 14,
 			},
+			qwen4Large("qwen4-24gb", "Qwen4-35B-A3B ATX 4.6 bpw (24 GB cards)",
+				"jakeatx/Qwen4-35B-A3B-ATX-24GB-4.6bpw-GGUF", "2d760a80bc47e4dbbd47936dc268722a4a4fc822",
+				ModelFile{"Qwen4-35B-A3B-ATX-24GB-4.6bpw.gguf", 20468150688}, true, "500224",
+				"Qwen4-35B-A3B on the GPU with about 500K tokens of context, and its DFlash 2 drafter for long chats.", 42),
+			qwen4Large("qwen4-24gb-1m", "Qwen4-35B-A3B ATX 3.7 bpw 1M context (24 GB cards)",
+				"jakeatx/Qwen4-35B-A3B-ATX-24GB-1M-3.7bpw-GGUF", "73a26a49064e98a283a6f2d1835cb5eb24511a2d",
+				ModelFile{"Qwen4-35B-A3B-ATX-24GB-1M-3.7bpw.gguf", 16628003232}, true, "1048576",
+				"Qwen4-35B-A3B on the GPU with 1M tokens of context, at a lower quality than the 4.6 bpw file.", 38),
+			qwen4Large("qwen4-24gb-swift", "Swift Qwen4-35B-A3B Uncensored ATX 4.6 bpw (24 GB cards)",
+				"jakeatx/Swift-Qwen4-35B-A3B-Uncensored-ATX-AI4.6-24GB-GGUF", "f500829b7f666b8db3d103e6f7431176d52deec9",
+				ModelFile{"Swift-Qwen4-35B-A3B-Uncensored-Heretic-ATX-AI4.6-24GB.gguf", 20443275872}, false, "500224",
+				"Swift Qwen4-35B-A3B Uncensored (Heretic) on the GPU with about 500K tokens of context.", 42),
+			qwen4Small("qwen4-12gb", "Qwen4-35B-A3B ATX 3.5 bpw (12 and 16 GB cards)",
+				"jakeatx/Qwen4-35B-A3B-ATX-12GB-3.5bpw-GGUF", "8960b5f36aa6a343f532f024b5d5b75c76b3332e",
+				ModelFile{"Qwen4-35B-A3B-ATX-12GB-3.5bpw.gguf", 15506420096},
+				[]Preset{
+					{Name: "16qwen4", Label: "16 GB card", MinVRAMMiB: 15000, Headless: true},
+					{Name: "12qwen4", Label: "12 GB card", MinVRAMMiB: 11000, Headless: true},
+				}, 37),
+			qwen4Small("qwen4-10gb", "Qwen4-35B-A3B ATX 3.1 bpw (10 GB cards)",
+				"jakeatx/Qwen4-35B-A3B-ATX-10GB-3.1bpw-GGUF", "9dda0e180642a64cfb2a031b6b45457553376de9",
+				ModelFile{"Qwen4-35B-A3B-ATX-10GB-3.1bpw.gguf", 13949677952},
+				[]Preset{{Name: "10qwen4", Label: "10 GB card", MinVRAMMiB: 9500, Headless: true}}, 36),
+			qwen4Small("qwen4-8gb", "Qwen4-35B-A3B ATX 2.9 bpw (8 GB cards)",
+				"jakeatx/Qwen4-35B-A3B-ATX-8GB-2.9bpw-GGUF", "a10ca27a85278a4b9becd448bbaffc7120e76a70",
+				ModelFile{"Qwen4-35B-A3B-ATX-8GB-2.9bpw.gguf", 12926726496},
+				[]Preset{{Name: "8qwen4", Label: "8 GB card", MinVRAMMiB: 7500, Headless: true}}, 35),
 		},
 		AnyModel:     true,
 		AnyModelArgs: []string{"--fit", "on", "-fa", "on", "--jinja"},
-		License:      "MIT (llamAmpere and the loop adapter of the looped files); Apache 2.0 (Qwen3.8 27B Swift 1.5 and Inkling 2 Mini files)",
-		Notes:        "Tuned for RTX 30-series (Ampere) cards, 8 to 24 GB. Runs its own Qwen3.8 27B and Inkling 2 Mini files with card presets, or a downloaded chat model.",
+		License:      "MIT (llamAmpere and the loop adapter of the looped files); Apache 2.0 (Qwen3.8 27B Swift 1.5, Inkling 2 Mini and Qwen4-35B-A3B files)",
+		Notes:        "Tuned for RTX 30-series (Ampere) cards, 8 to 24 GB. Runs its own Qwen3.8 27B, Inkling 2 Mini and Qwen4-35B-A3B files with card presets, or a downloaded chat model.",
 		Needs: Needs{
 			AVX2:      true,
 			CUDA:      true,
 			CUDAArchs: []string{"sm_86"},
 		},
 	}
+}
+
+// qwen4Large is a llamAmpere Qwen4 set for 24 GB cards. These files have
+// no card preset: the options are the launch line of the file's model
+// card, with the context ctx it is sized for on one 24 GB card.
+func qwen4Large(id, name, repo, revision string, model ModelFile, drafter bool, ctx, notes string, minDiskGiB int) SetSpec {
+	set := qwen4Set(id, name, repo, revision, model, drafter)
+	set.Args = []string{"-c", ctx, "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}
+	set.SamplingDefaults = qwen4Sampling()
+	set.Notes = notes + qwen4Notes
+	set.MinRAMGiB = 16
+	set.MinDiskGiB = minDiskGiB
+	return set
+}
+
+// qwen4Small is a llamAmpere Qwen4 set for 8 to 16 GB cards: the routed
+// experts stay in system RAM, with the busiest in a GPU cache.
+func qwen4Small(id, name, repo, revision string, model ModelFile, presets []Preset, minDiskGiB int) SetSpec {
+	set := qwen4Set(id, name, repo, revision, model, false)
+	set.Presets = presets
+	set.SamplingDefaults = qwen4Sampling()
+	set.Notes = "Qwen4-35B-A3B with the experts in system RAM and the busiest in a GPU cache. Speed depends on the PCIe slot and the RAM." + qwen4Notes
+	// The experts are locked in RAM, as for the small Inkling sets.
+	set.MinRAMGiB = 32
+	set.MinDiskGiB = minDiskGiB
+	return set
+}
+
+// qwen4Sampling is Qwen4-35B-A3B's sampling, as for Avalon's Qwen4 set.
+func qwen4Sampling() map[string]any {
+	return map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
 }

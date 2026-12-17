@@ -218,7 +218,7 @@ func (s *Server) forkLaunchModel(f forks.Fork, inst forks.Instance) (forks.Model
 	if !set.Complete {
 		return forks.Model{}, nil, "", fmt.Errorf("%s is not fully downloaded yet; download it on Download Models, on the Model sets (Forks) tab", spec.Name)
 	}
-	return forks.SetModel(spec, set.Dir), &spec, set.Dir, nil
+	return forks.SetModel(spec, set.Dir, s.forkModelsDir()), &spec, set.Dir, nil
 }
 
 // instancePorts maps each port a generation, fork or Radiance instance
