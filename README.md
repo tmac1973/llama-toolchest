@@ -12,7 +12,7 @@ It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp)
 - **[Radiance](https://codeberg.org/StillDeadcode/radiance)**, an inference server for AMD GPUs with its own model format (experimental).
 - **[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)** for image and video generation, image editing and upscaling.
 - **[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)** for music.
-- **[ACE Music](https://acemusic.ai)** v1 Flash for music on AMD GPUs, run in a container (in progress: instances start, music requests come next).
+- **[ACE Music](https://acemusic.ai)** v1 Flash for music on AMD GPUs, run in a container and served through `/v1/music/jobs`.
 - **External endpoints**: any OpenAI-compatible server you run yourself, routed through the same address and API key.
 
 The engines share the GPUs. Toolchest decides what can load, what has to make room, and which card each one runs on.

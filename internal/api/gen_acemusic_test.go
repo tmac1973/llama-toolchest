@@ -87,18 +87,13 @@ func TestAceMusicCustomSetRefused(t *testing.T) {
 	}
 }
 
-// Kind names, engine notes and /v1/models.
+// Kind names and engine notes; /v1/models is TestAceMusicV1Model.
 func TestAceMusicKindLabels(t *testing.T) {
 	if genKindLabel(generation.KindAceMusic) != "music" {
 		t.Error("kind label")
 	}
 	if genNotesSource(generation.KindAceMusic) != enginenotes.SourceAceMusic || !enginenotes.IsGeneration(enginenotes.SourceAceMusic) {
 		t.Error("engine notes source")
-	}
-	s := aceMusicServer(t)
-	inst := generation.Instance{ID: "m", Name: "m", ModelSetID: "acemusic-v1-flash", Port: 8090, Enabled: true, ReservedMiB: 10240}
-	if obj := s.genV1Model(inst); obj != nil {
-		t.Errorf("/v1/models lists an ACE Music instance before any route serves it: %v", obj)
 	}
 }
 

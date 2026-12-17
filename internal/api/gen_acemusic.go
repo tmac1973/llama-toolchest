@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
@@ -115,4 +119,240 @@ func (s *Server) removeAceMusicLeftovers() {
 		}
 		slog.Info("removed a leftover ACE Music container", "name", c.Name)
 	}
+}
+
+// --- Songs through the ACE Music session API ------------------------------
+
+// aceMusicPoll is how often a song's events are read. A variable so tests
+// can make it short.
+var aceMusicPoll = time.Second
+
+// aceMusicStopWait bounds the wait for a stopped song to end before its
+// library entry is deleted.
+const aceMusicStopWait = 15 * time.Second
+
+// isAceMusic reports whether the instance runs the ACE Music service: only
+// those instances have an image.
+func isAceMusic(inst generation.Instance) bool { return inst.Image != "" }
+
+// checkAceMusicRequest refuses what ACE Music cannot do yet: every task
+// but text2music works on source audio, which its session API does not
+// take, and a request with a time signature it cannot read.
+func checkAceMusicRequest(q musicRequest, captionField string) (code, msg string) {
+	bad := func(m string) (string, string) { return "bad_request", m }
+	if q.task() != taskText2Music {
+		return "task_not_supported", "ACE Music does not support " + q.task() + " yet; it only makes songs from text (task_type text2music)"
+	}
+	if q.source != nil || q.ref != nil {
+		return "task_not_supported", "ACE Music does not take source or reference audio yet"
+	}
+	if q.Track != "" {
+		return "task_not_supported", "ACE Music does not make single stems yet; leave track out"
+	}
+	if strings.TrimSpace(q.Caption) == "" {
+		return bad(captionField + " is required: a short description of the music")
+	}
+	if _, err := aceMusicBody(q); err != nil {
+		return bad(err.Error())
+	}
+	return "", ""
+}
+
+// aceMusicBody is the POST /api/sessions body for a request. The service
+// finds the vocal language itself, and its sampling defaults are its own
+// tested recipe, so vocal_language, inference_steps, guidance_scale and
+// rewrite_caption are not passed on. The audio is rendered once at the
+// end (streaming false): toolchest only saves the finished song.
+func aceMusicBody(q musicRequest) (map[string]any, error) {
+	body := map[string]any{"caption": q.Caption, "streaming": false}
+	if q.Lyrics != "" {
+		body["lyrics"] = q.Lyrics
+	}
+	if q.Duration > 0 {
+		body["duration"] = q.Duration
+	}
+	if q.BPM > 0 {
+		body["bpm"] = q.BPM
+	}
+	if q.KeyScale != "" {
+		body["keyscale"] = q.KeyScale
+	}
+	if q.TimeSignature != "" {
+		beats, err := beatsPerBar(q.TimeSignature)
+		if err != nil {
+			return nil, err
+		}
+		body["timesignature"] = beats
+	}
+	if q.Seed != nil {
+		body["seed"] = *q.Seed
+	}
+	return body, nil
+}
+
+// beatsPerBar reads a time signature as ACE Music takes it, the beats per
+// bar: "4" or "4/4" is 4.
+func beatsPerBar(ts string) (int, error) {
+	top, _, _ := strings.Cut(strings.TrimSpace(ts), "/")
+	n, err := strconv.Atoi(strings.TrimSpace(top))
+	if err != nil || n < 1 || n > 16 {
+		return 0, fmt.Errorf("timesignature %q is not a time signature such as 4 or 3/4", ts)
+	}
+	return n, nil
+}
+
+// aceMusicEvent is one event of a song, as GET /api/sessions/{id}/events
+// gives it. Only the fields toolchest reads.
+type aceMusicEvent struct {
+	Seq      int            `json:"seq"`
+	Event    string         `json:"event"`
+	Status   string         `json:"status"`
+	Stage    string         `json:"stage"`
+	Message  string         `json:"message"`
+	Seed     *int64         `json:"seed"`
+	Metadata map[string]any `json:"metadata"`
+}
+
+// aceMusicSong is what the service reported about a finished song.
+type aceMusicSong struct {
+	audio []byte
+	// plan holds the tempo, key, metre, length, language and caption the
+	// service planned, and the seed it used.
+	plan map[string]any
+}
+
+// runAceMusicSong makes one song on the ACE Music service at base and
+// returns its audio as format ("mp3" or "wav"). onPhase hears
+// musicPhaseSynthesizing when the music stage starts; until then the
+// service plans the song. A cancelled ctx stops the song. The song is
+// deleted from the service's library at the end, whatever the outcome:
+// toolchest keeps its own copy.
+func runAceMusicSong(ctx context.Context, base string, body map[string]any, format string, onPhase func(string)) (aceMusicSong, error) {
+	out, _, err := postJSON(ctx, base+"/api/sessions", body)
+	if err != nil {
+		return aceMusicSong{}, err
+	}
+	var started struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(out, &started); err != nil || started.ID == "" {
+		return aceMusicSong{}, errors.New("/api/sessions returned no song ID")
+	}
+	id := started.ID
+	// Not tied to ctx, which may have ended.
+	bg := context.WithoutCancel(ctx)
+	defer deleteAceMusicSong(bg, base, id)
+
+	song := aceMusicSong{plan: map[string]any{}}
+	since, lastErr, synth := 0, "", false
+	for {
+		select {
+		case <-ctx.Done():
+			stopAceMusicSong(bg, base, id)
+			return aceMusicSong{}, ctx.Err()
+		case <-time.After(aceMusicPoll):
+		}
+		raw, _, err := getBody(ctx, fmt.Sprintf("%s/api/sessions/%s/events?since=%d", base, id, since))
+		if err != nil {
+			if ctx.Err() != nil {
+				continue // cancelled while polling; handled above
+			}
+			return aceMusicSong{}, err
+		}
+		var page struct {
+			Events []aceMusicEvent `json:"events"`
+			Status string          `json:"status"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return aceMusicSong{}, fmt.Errorf("reading the song's events: %w", err)
+		}
+		for _, ev := range page.Events {
+			since = max(since, ev.Seq)
+			switch ev.Event {
+			case "status":
+				if ev.Seed != nil {
+					song.plan["seed"] = *ev.Seed
+				}
+			case "metadata":
+				for k, v := range ev.Metadata {
+					song.plan[k] = v
+				}
+			case "lm_progress", "dit", "decoder":
+				if !synth && (ev.Event != "lm_progress" || ev.Stage == "music") {
+					synth = true
+					onPhase(musicPhaseSynthesizing)
+				}
+			case "error":
+				lastErr = ev.Message
+			}
+		}
+		switch page.Status {
+		case "complete":
+			audio, _, err := getBody(ctx, base+"/api/sessions/"+id+"/"+format)
+			if err != nil {
+				return aceMusicSong{}, fmt.Errorf("downloading the song: %w", err)
+			}
+			song.audio = audio
+			return song, nil
+		case "failed":
+			return aceMusicSong{}, errors.New(firstNonEmpty(lastErr, "the service reported the song as failed"))
+		case "stopped", "paused":
+			return aceMusicSong{}, errors.New("the song was " + page.Status + " on the service")
+		}
+	}
+}
+
+// stopAceMusicSong ends a song early and waits a short time for it to
+// end, so its library entry can be deleted.
+func stopAceMusicSong(ctx context.Context, base, id string) {
+	ctx, cancel := context.WithTimeout(ctx, aceMusicStopWait)
+	defer cancel()
+	if _, _, err := postJSON(ctx, base+"/api/sessions/"+id+"/stop", map[string]any{}); err != nil {
+		slog.Warn("stop an ACE Music song", "song", id, "error", err)
+		return
+	}
+	for ctx.Err() == nil {
+		raw, _, err := getBody(ctx, base+"/api/sessions/"+id)
+		if err != nil {
+			return
+		}
+		var st struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(raw, &st) == nil && slices.Contains([]string{"stopped", "complete", "failed", "paused"}, st.Status) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(aceMusicPoll):
+		}
+	}
+}
+
+// deleteAceMusicSong removes a song from the service's library, so the
+// instance's data folder does not grow with every song.
+func deleteAceMusicSong(ctx context.Context, base, id string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, _, err := postJSON(ctx, base+"/api/library", map[string]any{"action": "delete_song", "id": id}); err != nil {
+		slog.Warn("delete an ACE Music song from the service's library", "song", id, "error", err)
+	}
+}
+
+// aceMusicResult is a finished job's result: the plan the service made,
+// with the request's lyrics, in the names /v1/music/jobs uses.
+func aceMusicResult(q musicRequest, plan map[string]any) map[string]any {
+	result := map[string]any{"caption": q.Caption}
+	if q.Lyrics != "" {
+		result["lyrics"] = q.Lyrics
+	}
+	for _, k := range []string{"caption", "bpm", "duration", "keyscale", "timesignature", "seed"} {
+		if v, ok := plan[k]; ok {
+			result[k] = v
+		}
+	}
+	if v, ok := plan["language"]; ok {
+		result["vocal_language"] = v
+	}
+	return result
 }

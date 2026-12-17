@@ -1,0 +1,270 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/generation"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
+)
+
+// fakeAceMusic is a stand-in ACE Music service with the session API:
+// POST /api/sessions starts a song, its events end in mode ("complete",
+// "failed", or "hold" until it is stopped), and the library deletes it.
+type fakeAceMusic struct {
+	srv     *httptest.Server
+	mu      sync.Mutex
+	mode    string
+	status  string
+	bodies  []map[string]any
+	stops   int
+	deleted []string
+}
+
+const fakeSongID = "71e7e6b03f0445e683e8959004475084"
+
+func newFakeAceMusic(t *testing.T, mode string) *fakeAceMusic {
+	t.Helper()
+	f := &fakeAceMusic{mode: mode}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	old := aceMusicPoll
+	aceMusicPoll = 10 * time.Millisecond
+	t.Cleanup(func() { aceMusicPoll = old })
+	return f
+}
+
+func (f *fakeAceMusic) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	song := "/api/sessions/" + fakeSongID
+	switch {
+	case r.URL.Path == "/api/info":
+		w.Write([]byte(`{"readiness":"ready"}`))
+	case r.Method == "POST" && r.URL.Path == "/api/sessions":
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		f.bodies = append(f.bodies, body)
+		f.status = "running"
+		fmt.Fprintf(w, `{"id":%q,"status":"running"}`, fakeSongID)
+	case r.URL.Path == song+"/events":
+		events := []string{
+			`{"seq":1,"event":"status","status":"running","seed":42}`,
+			`{"seq":2,"event":"metadata","metadata":{"bpm":118,"keyscale":"A major","timesignature":4,"duration":30,"language":"en","caption":"bright folk"}}`,
+			`{"seq":3,"event":"lm_progress","stage":"music","tokens":100}`,
+		}
+		switch {
+		case f.status == "stopped":
+		case f.mode == "complete":
+			f.status = "complete"
+			events = append(events, `{"seq":4,"event":"status","status":"complete","samples":1440000}`)
+		case f.mode == "failed":
+			f.status = "failed"
+			events = append(events, `{"seq":4,"event":"error","message":"decoder ran out of memory"}`)
+		}
+		fmt.Fprintf(w, `{"events":[%s],"status":%q}`, strings.Join(events, ","), f.status)
+	case r.URL.Path == song:
+		fmt.Fprintf(w, `{"id":%q,"status":%q}`, fakeSongID, f.status)
+	case r.Method == "POST" && r.URL.Path == song+"/stop":
+		f.stops++
+		f.status = "stopped"
+		w.Write([]byte(`{}`))
+	case r.URL.Path == song+"/mp3":
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte("MP3DATA"))
+	case r.Method == "POST" && r.URL.Path == "/api/library":
+		var body struct{ Action, ID string }
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Action == "delete_song" {
+			f.deleted = append(f.deleted, body.ID)
+		}
+		w.Write([]byte(`{}`))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// aceMusicJobServer is musicServer (an ACE-Step instance "music") with a
+// running ACE Music instance "acemusic" on the fake service's port.
+func aceMusicJobServer(t *testing.T, mode string) (*Server, *fakeAceMusic) {
+	t.Helper()
+	s, _ := musicServer(t)
+	s.inContainerFn = func() bool { return false }
+	if err := s.gen.AddModelSet(generation.ModelSet{ID: "acemusic-v1-flash", Name: "ACE Music v1 Flash", Kind: generation.KindAceMusic, Complete: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeAceMusic(t, mode)
+	addInstance(t, s, generation.Instance{ID: "acemusic", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImage,
+		Port: (&fakeBackend{srv: f.srv}).port(t), Enabled: true, ReservedMiB: 10240})
+	bin := filepath.Join(t.TempDir(), "fake")
+	os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755)
+	if err := s.genMgr.Start("acemusic", generation.KindAceMusic, process.SupervisorConfig{
+		Name: "acemusic", BinaryPath: bin, Env: os.Environ(), HealthURL: f.srv.URL + "/api/info", HealthInterval: 20 * time.Millisecond,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.genMgr.Stop("acemusic") })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.genMgr.WaitRunning(ctx, "acemusic"); err != nil {
+		t.Fatal(err)
+	}
+	return s, f
+}
+
+func TestAceMusicJobSucceeds(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"bright folk","lyrics":"la la","duration":30,"seed":7,"timesignature":"3/4","vocal_language":"fr","inference_steps":8}`))
+	j := waitMusic(t, s, id, musicSucceeded)
+	if b, err := os.ReadFile(j.audioPath); err != nil || string(b) != "MP3DATA" {
+		t.Errorf("audio = %q, %v", b, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.bodies) != 1 {
+		t.Fatalf("service got %d songs", len(f.bodies))
+	}
+	want := map[string]any{"caption": "bright folk", "lyrics": "la la", "duration": 30.0, "seed": 7.0, "timesignature": 3.0, "streaming": false}
+	got := f.bodies[0]
+	if len(got) != len(want) {
+		t.Errorf("body = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("body[%s] = %v, want %v", k, got[k], v)
+		}
+	}
+	// The plan the service made is the result, under toolchest's names.
+	if j.Result["bpm"] != 118.0 || j.Result["keyscale"] != "A major" || j.Result["vocal_language"] != "en" || j.Result["seed"] != int64(42) || j.Result["lyrics"] != "la la" {
+		t.Errorf("result = %v", j.Result)
+	}
+	if len(f.deleted) != 1 || f.deleted[0] != fakeSongID {
+		t.Errorf("deleted from the library: %v", f.deleted)
+	}
+}
+
+func TestAceMusicJobFails(t *testing.T) {
+	s, f := aceMusicJobServer(t, "failed")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	j := waitMusic(t, s, id, musicFailed)
+	if !strings.Contains(j.Error, "decoder ran out of memory") {
+		t.Errorf("error = %q", j.Error)
+	}
+	testutil.Eventually(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.deleted) == 1
+	}, "the failed song was not deleted from the library")
+}
+
+func TestAceMusicJobCancel(t *testing.T) {
+	s, f := aceMusicJobServer(t, "hold")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	// Cancel once the song is planned and synthesizing.
+	testutil.Eventually(t, func() bool {
+		j, _ := s.genMusic.view(id)
+		return j.Phase == musicPhaseSynthesizing
+	}, "the job never reached the music stage")
+	s.cancelMusic(id)
+	waitMusic(t, s, id, musicCancelled)
+	testutil.Eventually(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.stops == 1 && len(f.deleted) == 1
+	}, "the song was not stopped and deleted on the service")
+	testutil.Eventually(t, func() bool { return s.genQueue.Load(0) == 0 },
+		"the GPU is still booked after the cancelled job")
+}
+
+// The model id picks the kind. A request with no model keeps ACE-Step,
+// and the ACE-Step routes never reach ACE Music.
+func TestAceMusicPick(t *testing.T) {
+	s, _ := aceMusicJobServer(t, "complete")
+	for model, want := range map[string]string{"": "music", "music": "music", "acemusic": "acemusic", "acemusic-v1-flash": "acemusic"} {
+		inst, pe := s.pickMusicInstance(model)
+		if pe != nil || inst.ID != want {
+			t.Errorf("pickMusicInstance(%q) = %s, %v; want %s", model, inst.ID, pe, want)
+		}
+	}
+	if _, pe := s.pickMusicInstance("nope"); pe == nil || pe.code != "model_not_found" {
+		t.Errorf("unknown model: %v", pe)
+	}
+	if inst, status, _ := s.pickAceStepInstance("acemusic"); status != 0 || inst.ID != "music" {
+		t.Errorf("pickAceStepInstance(acemusic) = %s, %d; want the ACE-Step instance", inst.ID, status)
+	}
+}
+
+func TestAceMusicRefusals(t *testing.T) {
+	s, _ := aceMusicJobServer(t, "complete")
+	for body, want := range map[string]string{
+		`{"model":"acemusic","caption":"x","task_type":"cover"}`:     "does not support cover",
+		`{"model":"acemusic","caption":"x","track":"drums"}`:         "single stems",
+		`{"model":"acemusic","caption":"x","timesignature":"waltz"}`: "not a time signature",
+		`{"model":"acemusic","caption":" "}`:                         "caption is required",
+		`{"model":"acemusic","caption":"x","output_format":"flac"}`:  "output_format",
+	} {
+		rec := postMusic(s, body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s, want %q", body, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
+
+func TestBeatsPerBar(t *testing.T) {
+	for in, want := range map[string]int{"4": 4, "3/4": 3, " 6/8 ": 6, "12": 12} {
+		if got, err := beatsPerBar(in); err != nil || got != want {
+			t.Errorf("beatsPerBar(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "x", "0", "/4", "40"} {
+		if _, err := beatsPerBar(in); err == nil {
+			t.Errorf("beatsPerBar(%q) accepted", in)
+		}
+	}
+}
+
+// /v1/models lists an ACE Music instance as music that takes only
+// /v1/music/jobs with text2music.
+func TestAceMusicV1Model(t *testing.T) {
+	s, _ := aceMusicJobServer(t, "complete")
+	inst, err := s.gen.Instance("acemusic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := s.genV1Model(inst)
+	if obj == nil {
+		t.Fatal("ACE Music instance not listed")
+	}
+	meta := obj["meta"].(map[string]any)
+	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music]" {
+		t.Errorf("meta = %v", meta)
+	}
+}
+
+// Measure's test song goes through the session API.
+func TestAceMusicMeasureSong(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	inst, _ := s.gen.Instance("acemusic")
+	set, _ := s.gen.ModelSet(inst.ModelSetID)
+	if err := s.runMeasureGeneration(context.Background(), inst, set, generation.VideoSize{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.bodies) != 1 || f.bodies[0]["duration"] != 30.0 || f.bodies[0]["streaming"] != false {
+		t.Errorf("measure song = %v", f.bodies)
+	}
+	if d := measureTimeout(generation.KindAceMusic, 0); d < 15*time.Minute {
+		t.Errorf("measure timeout = %s", d)
+	}
+}
