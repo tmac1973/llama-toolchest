@@ -519,6 +519,13 @@ func llamampere() Fork {
 				"jakeatx/Swift-Qwen4-35B-A3B-Uncensored-ATX-AI4.6-24GB-GGUF", "f500829b7f666b8db3d103e6f7431176d52deec9",
 				ModelFile{"Swift-Qwen4-35B-A3B-Uncensored-Heretic-ATX-AI4.6-24GB.gguf", 20443275872}, false, "500224",
 				"Swift Qwen4-35B-A3B Uncensored (Heretic) on the GPU with about 500K tokens of context.", 42),
+			// The standard (not uncensored) Swift fine-tune, from the
+			// Hugging Face API on 2026-12-17. Its repo also has a runtime
+			// decensor file, left out: it needs llamAmpere v0.9.1.
+			qwen4Large("qwen4-24gb-swift-std", "Swift Qwen4-35B-A3B ATX 4.6 bpw (24 GB cards)",
+				"jakeatx/Swift-Qwen4-35B-A3B-ATX-24GB-4.6bpw-GGUF", "b1682b96f7394c88ada7da4272651be2b1e6a60f",
+				ModelFile{"Swift-Qwen4-35B-A3B-ATX-24GB-4.6bpw.gguf", 20443275872}, false, "500224",
+				"Swift Qwen4-35B-A3B (UkisAI's fine-tune that thinks in fewer tokens) on the GPU with about 500K tokens of context.", 42),
 			qwen4Small("qwen4-12gb", "Qwen4-35B-A3B ATX 3.5 bpw (12 and 16 GB cards)",
 				"jakeatx/Qwen4-35B-A3B-ATX-12GB-3.5bpw-GGUF", "8960b5f36aa6a343f532f024b5d5b75c76b3332e",
 				ModelFile{"Qwen4-35B-A3B-ATX-12GB-3.5bpw.gguf", 15506420096},
