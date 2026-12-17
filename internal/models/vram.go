@@ -356,6 +356,12 @@ const versionFusedIndexer = 12606
 // (relAttnScratchGiB).
 const versionIndexedBias = 12801
 
+// versionSharedDraftCompute is b13338 (#34202), from which a draft
+// context (MTP, DFlash, Eagle3 or a draft model) allocates its graphs in
+// its target's compute buffers. The buffers grow to the larger of the two
+// graphs on each device; they are no longer added (sharedDraftCompute).
+const versionSharedDraftCompute = 13338
+
 // versionOneRecurrentCopy is b12973, the first build a layer split was
 // seen to keep one copy of the recurrent state on ROCm. When that began
 // is not known; earlier builds keep the copies measured before.
@@ -840,6 +846,8 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// copiedScratch is the part of IndexerScratch that a pipelined split
 	// keeps once for every graph in flight.
 	var copiedScratch float64
+	// draftIdx is the part of IndexerScratch that is the draft context's.
+	var draftIdx float64
 
 	// Sparse attention: a key cache of its own, plus scratch that scales
 	// with context times micro-batch on every device.
@@ -892,7 +900,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			if cfg.DraftUBatchSize > 0 {
 				dub = min(ub, cfg.DraftUBatchSize)
 			}
-			draftIdx := perCard * float64(dub) / float64(ub)
+			draftIdx = perCard * float64(dub) / float64(ub)
 			b.IndexerScratch += draftIdx
 			if co.indexerCopied && pipelined {
 				draftIdx *= pipelineCopies
@@ -960,7 +968,71 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			pipelineCopiesFit(&b, cards, masks, copiedScratch, spec, specCopies, cardGiB, drafterCardShare(cfg, cards))
 		}
 	}
+	if IsDraftMode(cfg.SpecType) && sharedDraftCompute(m, cfg, layerSplit, vramBuildVersion) {
+		shareDraftCompute(&b, cards, draftIdx, tensorSplit)
+	}
 	return b
+}
+
+// sharedDraftCompute reports whether llama.cpp lets the draft context
+// use its target's compute buffers (llama_context::sched_shared_parent,
+// src/llama-context.cpp at b13338). It does from versionSharedDraftCompute
+// on, unless either context runs with pipeline parallelism (a layer split
+// over several cards that pipelineOff does not turn off) or the MoE cache
+// may lend the target's buffers to its experts (b13353, #33473). The cache
+// is counted as lending whenever it is on, which errs high.
+// LLAMA_SHARE_COMPUTE_BUFFERS=0 in the service's environment also turns
+// sharing off; the estimate does not see that.
+func sharedDraftCompute(m *Model, cfg *ModelConfig, layerSplit bool, version int) bool {
+	if version > 0 && version < versionSharedDraftCompute {
+		return false
+	}
+	if layerSplit && !pipelineOff(m, cfg) {
+		return false
+	}
+	return cfg.MoECacheMiB <= 0 && !extraFlagsSetMoECache(cfg.ExtraFlags)
+}
+
+// extraFlagsSetMoECache reports whether Extra Flags turn on the MoE cache.
+func extraFlagsSetMoECache(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	for _, f := range parseExtraFlags(raw) {
+		if f.key == "moe-cache-mib" {
+			if n, err := strconv.Atoi(f.value); err == nil && n > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shareDraftCompute takes the draft context's compute out of b where it
+// fits in the target's: the shared buffers on a device hold the larger of
+// the two graphs, so only the draft's excess over the target's stays.
+// The draft runs on one card (MTP on the last of a layer split, another
+// drafter on the first), or on every card of a tensor split. The target's
+// share of a card is taken as even.
+func shareDraftCompute(b *VRAMBreakdown, cards int, draftIdx float64, tensorSplit bool) {
+	if b.Draft <= 0 {
+		return
+	}
+	draftCards := 1
+	if tensorSplit {
+		draftCards = cards
+	}
+	target := (b.Compute + b.IndexerScratch - b.Draft) / float64(cards)
+	draft := b.Draft / float64(draftCards)
+	saved := float64(draftCards) * min(target, draft)
+	if saved <= 0 {
+		return
+	}
+	idx := min(draftIdx, b.Draft)
+	f := saved / b.Draft
+	b.Compute -= f * (b.Draft - idx)
+	b.IndexerScratch -= f * idx
+	b.Draft -= saved
 }
 
 // relAttnBytesPerHead is the relative-attention scratch per head, micro-
