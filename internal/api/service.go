@@ -762,7 +762,7 @@ const rerankHeadWarning = "This file has no classification head, so its rerank s
 // "" otherwise (or for no model).
 // cpuOnlyWarning says why a model with PTQ1_0 weights is slow, and what
 // to download instead.
-const cpuOnlyWarning = "This file has PTQ1_0 weights. llama.cpp runs this type only on the CPU, so the model stays in system memory and is slow, whatever the GPU layers setting. For a GPU, download the Q2_0 file of the same model."
+const cpuOnlyWarning = "This file has PTQ1_0 weights. llama.cpp runs this type only on the CPU, so the model stays in system memory and is slow, whatever the GPU layers setting. Toolchest runs it on one GPU only. For a GPU, download the Q2_0 file of the same model."
 
 // cpuOnlyWarningFor is cpuOnlyWarning for a model with such weights, else
 // empty.
