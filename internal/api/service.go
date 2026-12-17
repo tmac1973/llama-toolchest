@@ -520,6 +520,7 @@ func (s *Server) startRouterWith(opt routerOptions) error {
 	if kv := s.promptCacheRouterEnv(); kv != "" {
 		extraEnv = append(extraEnv, kv)
 	}
+	models.SetVRAMDraftSharing(process.DraftSharingOn(extraEnv))
 
 	// Find the build binary. Explicit selection wins; otherwise fall back
 	// to the successful build with the newest GitRef.

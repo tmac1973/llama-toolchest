@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -105,7 +107,7 @@ func (m *Manager) Start(cfg RouterConfig) error {
 		BinaryPath: cfg.BinaryPath,
 		Args:       args,
 		// Tell the child process where to find co-located shared libraries.
-		Env:       BuildEnv(filepath.Dir(cfg.BinaryPath), cfg.ExtraEnv),
+		Env:       shareComputeBuffersOff(BuildEnv(filepath.Dir(cfg.BinaryPath), cfg.ExtraEnv)),
 		HealthURL: url + "/health",
 	})
 	if err != nil {
@@ -222,6 +224,48 @@ func applyExtraEnv(env []string, extra []string) []string {
 		env = append(env, kv)
 	}
 	return env
+}
+
+// ShareComputeBuffersEnv is llama.cpp's switch for letting a draft
+// context (MTP, DFlash, Eagle3, a draft model) use its target's compute
+// buffers, which it does by default from b13338 (#34202). Toolchest turns
+// it off: it saves little (28 MiB a card for Qwen3.6-35B-A3B with MTP on
+// an A4000) and, on a tensor split, it cut decode speed by more than half
+// (66 against 150 tok/s on two A4000s, v1.2.0, 2026-12-17).
+const ShareComputeBuffersEnv = "LLAMA_SHARE_COMPUTE_BUFFERS"
+
+// shareComputeBuffersOff sets ShareComputeBuffersEnv to 0 unless the
+// service environment or Settings already set it, so a user can still turn
+// sharing on. Builds before b13338 do not read it.
+func shareComputeBuffersOff(env []string) []string {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, ShareComputeBuffersEnv+"=") {
+			return env
+		}
+	}
+	return append(env, ShareComputeBuffersEnv+"=0")
+}
+
+// DraftSharingOn reports whether the router's children will share draft
+// compute buffers, given the Settings variables in extra. As in
+// applyExtraEnv, the service environment wins over Settings; without
+// either, toolchest's 0 applies.
+func DraftSharingOn(extra []string) bool {
+	v, ok := os.LookupEnv(ShareComputeBuffersEnv)
+	if !ok {
+		for _, kv := range extra {
+			if k, val, found := strings.Cut(kv, "="); found && k == ShareComputeBuffersEnv {
+				v, ok = val, true
+			}
+		}
+	}
+	if !ok {
+		return false
+	}
+	// llama.cpp turns sharing off for a value atoi reads as 0, which
+	// text that is not a number is too.
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	return err == nil && n != 0
 }
 
 // pinCUDADeviceOrder forces llama-server's CUDA backend to enumerate GPUs in

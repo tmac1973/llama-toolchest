@@ -32,6 +32,8 @@ The setting applies the next time the inference server starts. It needs a build 
 
 Environment variables for llama-server and every model, applied at the next restart. The list is short on purpose; most tuning tips have no effect. *Extra environment* takes anything else (`KEY=VALUE` per line, applied last). *Effective environment* shows the result, with values set outside toolchest (systemd, container), which win.
 
+Toolchest also starts llama-server with `LLAMA_SHARE_COMPUTE_BUFFERS=0`, which stops draft models from sharing working memory with their target (llama.cpp v1.2.0 and later). Sharing slowed tensor-split models with a draft to less than half speed; see [Speculative decoding](model-config.md#speculative-decoding). A value set in *Extra environment* or outside toolchest replaces it.
+
 ## Backup & Restore { #backup-restore }
 
 One JSON file with settings, environment, flag sets and per-model configs. Configs match by repo and quant, so they restore on another machine. Secrets only if you tick the box. Restore merges and never deletes. Configs for models you do not have wait as *pending* until the download. Benchmark history is not included. Scripts: `GET /api/backup`, `POST /api/restore`.

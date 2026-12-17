@@ -562,6 +562,16 @@ func SetVRAMBuild(t Target) {
 	vramVersion.Store(int64(max(0, t.Version)))
 }
 
+var vramDraftSharing atomic.Bool
+
+// SetVRAMDraftSharing tells the estimate whether the router lets draft
+// contexts share their target's compute buffers. Toolchest starts it with
+// LLAMA_SHARE_COMPUTE_BUFFERS=0, so this is on only when the user turned
+// sharing back on (process.DraftSharingOn).
+func SetVRAMDraftSharing(on bool) {
+	vramDraftSharing.Store(on)
+}
+
 var vramCardMiB atomic.Int64
 
 // SetVRAMCardMiB tells the estimate how large one GPU is, in MiB, which
@@ -980,10 +990,14 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 // on, unless either context runs with pipeline parallelism (a layer split
 // over several cards that pipelineOff does not turn off) or the MoE cache
 // may lend the target's buffers to its experts (b13353, #33473). The cache
-// is counted as lending whenever it is on, which errs high.
-// LLAMA_SHARE_COMPUTE_BUFFERS=0 in the service's environment also turns
-// sharing off; the estimate does not see that.
+// is counted as lending whenever it is on, which errs high. Toolchest
+// turns sharing off for the whole router (LLAMA_SHARE_COMPUTE_BUFFERS=0),
+// so all of this applies only when the user turned it back on
+// (SetVRAMDraftSharing).
 func sharedDraftCompute(m *Model, cfg *ModelConfig, layerSplit bool, version int) bool {
+	if !vramDraftSharing.Load() {
+		return false
+	}
 	if version > 0 && version < versionSharedDraftCompute {
 		return false
 	}

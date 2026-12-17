@@ -10,10 +10,28 @@ func sharedDraftModel() *Model {
 		ContextLength: 262144, SizeBytes: 31457991680, NextNLayers: 1}
 }
 
+// withDraftSharing turns on draft buffer sharing for one test, as a user
+// who sets LLAMA_SHARE_COMPUTE_BUFFERS=1 does.
+func withDraftSharing(t *testing.T) {
+	t.Helper()
+	SetVRAMDraftSharing(true)
+	t.Cleanup(func() { SetVRAMDraftSharing(false) })
+}
+
+// Toolchest starts the router with sharing off, so by default the
+// estimate keeps counting the draft's buffers on their own.
+func TestSharedDraftComputeOffByDefault(t *testing.T) {
+	m := sharedDraftModel()
+	cfg := ModelConfig{ContextSize: 65536, GPULayers: 999, SpecType: "draft-mtp"}
+	approx(t, "sharing off", vramBreakdownOn(&cudaCoefficients, m, &cfg, 1, 0, versionSharedDraftCompute).Total(),
+		vramBreakdownOn(&cudaCoefficients, m, &cfg, 1, 0, versionSharedDraftCompute-1).Total(), 1e-9)
+}
+
 // From b13338 the draft context allocates its graphs in the target's
 // compute buffers, which hold the larger of the two graphs. On one card
 // the estimate keeps only the draft's excess over the model's own.
 func TestSharedDraftComputeOneCard(t *testing.T) {
+	withDraftSharing(t)
 	m := sharedDraftModel()
 	cfg := ModelConfig{ContextSize: 65536, GPULayers: 999, SpecType: "draft-mtp"}
 
@@ -39,6 +57,7 @@ func TestSharedDraftComputeOneCard(t *testing.T) {
 
 // A tensor split runs the draft on every card, and every card shares.
 func TestSharedDraftComputeTensorSplit(t *testing.T) {
+	withDraftSharing(t)
 	m := sharedDraftModel()
 	cfg := ModelConfig{ContextSize: 65536, GPULayers: 999, SpecType: "draft-mtp", SplitMode: "tensor"}
 	before := vramBreakdownOn(&cudaCoefficients, m, &cfg, 2, 0, versionSharedDraftCompute-1)
@@ -51,6 +70,7 @@ func TestSharedDraftComputeTensorSplit(t *testing.T) {
 // A pipelined layer split does not share, and neither does a target
 // whose MoE cache may borrow its compute buffers.
 func TestSharedDraftComputeNotShared(t *testing.T) {
+	withDraftSharing(t)
 	m := sharedDraftModel()
 	cases := []struct {
 		name  string
@@ -71,6 +91,7 @@ func TestSharedDraftComputeNotShared(t *testing.T) {
 // A layer split that llama.cpp runs without the pipeline (here: experts
 // kept on the CPU) shares again.
 func TestSharedDraftComputeLayerSplitWithoutPipeline(t *testing.T) {
+	withDraftSharing(t)
 	m := sharedDraftModel()
 	m.ExpertLayers, m.ExpertBytes = 64, 20<<30
 	cfg := ModelConfig{ContextSize: 65536, GPULayers: 999, SpecType: "draft-mtp", SplitMode: "layer", CPUMoE: 8}
