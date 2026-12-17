@@ -1614,9 +1614,11 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		DefaultModelsDir string
 		AutoStart        bool
 		// UIAgent is the Llama Chat agent mode switch; UIAgentOption
-		// whether the active build takes it.
+		// whether the active build uses it, and UIAgentIgnored whether
+		// it is new enough to ignore it (b13110).
 		UIAgent         bool
 		UIAgentOption   bool
+		UIAgentIgnored  bool
 		RuntimeEnvOpts  []config.RuntimeEnvOption
 		RuntimeEnv      map[string]string
 		RuntimeEnvExtra string
@@ -1658,6 +1660,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		AutoStart:        cfg.AutoStart,
 		UIAgent:          cfg.UIAgent,
 		UIAgentOption:    s.activeTarget().UIAgentOption(),
+		UIAgentIgnored:   s.activeTarget().UIAgentIgnored(),
 		RuntimeEnvOpts:   config.RuntimeEnvOptions(),
 		RuntimeEnv:       cfg.RuntimeEnv,
 		RuntimeEnvExtra:  config.MaskEnvText(cfg.RuntimeEnvExtra),

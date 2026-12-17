@@ -24,7 +24,9 @@ Start llama-server when llama-toolchest starts.
 
 ## Built-in chat (Llama Chat) { #llama-chat }
 
-llama-server serves its own chat page, Llama Chat. *Open Chat UI* on the Server page links to it. From llama.cpp v1.1.0 it is a plain chat unless the server offers agent features. Turn on *Agent mode in the built-in chat* and toolchest starts llama-server with `--ui-agent`. Llama Chat can then use the tools that run in the browser, plus MCP servers the browser can reach on its own, and it shows each step of an answer as an Agent Trace. Nothing runs on the server: llama-server gets no tools and no MCP proxy, so the API and its clients see no change.
+llama-server serves its own chat page, Llama Chat. *Open Chat UI* on the Server page links to it. From llama.cpp v1.1.0 it is a plain chat unless the server offers agent features. On builds from v1.1.0 up to b13109, turn on *Agent mode in the built-in chat* and toolchest starts llama-server with `--ui-agent`. Llama Chat can then use the tools that run in the browser, plus MCP servers the browser can reach on its own, and it shows each step of an answer as an Agent Trace. Nothing runs on the server: llama-server gets no tools and no MCP proxy, so the API and its clients see no change.
+
+From b13110 (v1.2.0), llama-server ignores `--ui-agent`, so toolchest no longer passes it and the switch is greyed out. Llama Chat offers the same browser tools and MCP servers on any server once you turn on *Enable MCP* in its own settings (General). Toolchest keeps your saved choice, so the switch works again if you go back to an older build. Toolchest does not offer llama-server's `--agent`: it runs file and shell tools on the server.
 
 The setting applies the next time the inference server starts. It needs a build from llama.cpp b12724 or newer; an older build is started without it, because it would refuse the option.
 

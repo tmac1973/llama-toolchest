@@ -42,6 +42,7 @@ func renderSettings(t *testing.T, hasHF, hasMS bool) string {
 		AutoStart         bool
 		UIAgent           bool
 		UIAgentOption     bool
+		UIAgentIgnored    bool
 		RuntimeEnvOpts    []config.RuntimeEnvOption
 		RuntimeEnv        map[string]string
 		RuntimeEnvExtra   string
@@ -201,6 +202,7 @@ func TestSettingsPageDefaultSourceSelect(t *testing.T) {
 			AutoStart         bool
 			UIAgent           bool
 			UIAgentOption     bool
+			UIAgentIgnored    bool
 			RuntimeEnvOpts    []config.RuntimeEnvOption
 			RuntimeEnv        map[string]string
 			RuntimeEnvExtra   string
