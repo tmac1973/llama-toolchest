@@ -157,7 +157,7 @@ func TestRadianceSectionStates(t *testing.T) {
 }
 
 func TestRadianceTableWithFleet(t *testing.T) {
-	s, _, _ := radianceUIServer(t)
+	s, eng, _ := radianceUIServer(t)
 	inst := radiance.Instance{ID: "main", GPUs: []int{0, 1}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
 		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 2, MaxModelLen: 524288}}}
 	if _, err := s.radiance.Add(inst); err != nil {
@@ -167,6 +167,8 @@ func TestRadianceTableWithFleet(t *testing.T) {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}
 	waitRadianceState(t, s, "main", process.StateRunning)
+	eng.Emit(s.radianceMgr.Status("main").ContainerID, "W device: no peer-to-peer access between cards 0,1. The collectives exchange through host memory")
+	testutil.Eventually(t, func() bool { return s.radianceMgr.Status("main").P2P != "" }, "no P2P state")
 	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
 	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", `hx-post="/api/radiance/instances/main/update"`, ">Update</button>",
 		"Then the instance restarts, and its models unload. Roll back goes back to 2.4.1.", `data-copy="inkling" onclick="copyFromButton(this)"`, "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<",

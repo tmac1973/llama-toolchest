@@ -37,8 +37,11 @@ const (
 	// p2pPhrase is in the log line where Radiance says its GPUs reach
 	// each other's memory directly.
 	p2pPhrase = "reach each other's memory directly"
-	// NoP2P is Status.P2P for a multi-GPU instance that started without
-	// that line.
+	// noP2PPhrase is in the log line where Radiance says its GPUs do not.
+	// Radiance writes both lines when it loads a model, not when it
+	// starts: a server whose models are all cold has said neither yet.
+	noP2PPhrase = "no peer-to-peer access between cards"
+	// NoP2P is Status.P2P after the noP2PPhrase line.
 	NoP2P = "no peer-to-peer"
 	// servedFile holds the hash of the config the running container
 	// serves; Reload changes it without a new container.
@@ -50,7 +53,7 @@ type Status struct {
 	process.Status
 	ContainerID string `json:"container_id,omitempty"`
 	// P2P is Radiance's line about peer-to-peer GPU memory access, or
-	// NoP2P; "" until known and on one-GPU instances.
+	// NoP2P; "" until Radiance loads a model and on one-GPU instances.
 	P2P string `json:"p2p,omitempty"`
 }
 
@@ -367,8 +370,13 @@ func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 		if len(r.tail) > tailLines {
 			r.tail = r.tail[len(r.tail)-tailLines:]
 		}
-		if in.run == r && strings.Contains(line, p2pPhrase) {
-			in.status.P2P = p2pText(line)
+		if in.run == r {
+			switch {
+			case strings.Contains(line, p2pPhrase):
+				in.status.P2P = p2pText(line)
+			case strings.Contains(line, noP2PPhrase):
+				in.status.P2P = NoP2P
+			}
 		}
 		in.mu.Unlock()
 		in.logs.Broadcast(line)
@@ -394,9 +402,6 @@ func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placeme
 			if in.run == r && in.status.State == process.StateStarting {
 				in.status.State = process.StateRunning
 				in.status.HealthOK = true
-				if in.status.P2P == "" && len(r.inst.GPUs) > 1 {
-					in.status.P2P = NoP2P
-				}
 			}
 			in.mu.Unlock()
 			m.logf(r.inst.ID)("Radiance answers at " + m.baseURL(r.inst, p))

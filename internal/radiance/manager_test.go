@@ -322,13 +322,24 @@ func TestP2P(t *testing.T) {
 			t.Errorf("P2P %q", st.P2P)
 		}
 	})
-	t.Run("none", func(t *testing.T) {
+	// Radiance says nothing about P2P until it loads a model: a running
+	// server without the line is not yet known to lack it.
+	t.Run("not yet", func(t *testing.T) {
 		r := newRig(t)
 		r.up.Store(true)
 		r.start(testInstance(0, 1))
-		if st := r.waitState("main", process.StateRunning); st.P2P != NoP2P {
+		if st := r.waitState("main", process.StateRunning); st.P2P != "" {
 			t.Errorf("P2P %q", st.P2P)
 		}
+	})
+	t.Run("none", func(t *testing.T) {
+		r := newRig(t)
+		r.up.Store(true)
+		cid := r.start(testInstance(0, 1))
+		r.waitState("main", process.StateRunning)
+		r.eng.Emit(cid, "W[qwen4] device: no peer-to-peer access between cards 0,1. The collectives exchange through host memory")
+		testutil.Eventually(t, func() bool { return r.m.Status("main").P2P == NoP2P },
+			"the no-P2P line did not set NoP2P")
 	})
 }
 
