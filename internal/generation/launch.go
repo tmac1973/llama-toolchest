@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,7 +121,7 @@ func InstanceDir(dataDir, id string) string {
 func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, dataDir string, opts LaunchOptions) (process.SupervisorConfig, error) {
 	var cfg process.SupervisorConfig
 	if set.Kind == KindAceMusic {
-		return cfg, ErrAceMusicNotYet
+		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)

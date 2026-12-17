@@ -8,6 +8,7 @@ package containerrun
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -53,7 +54,12 @@ type Config struct {
 	// HealthURL is polled until it answers 200; the instance is
 	// "running" from then on. The time to pull the image does not count
 	// toward HealthTimeout.
-	HealthURL      string
+	HealthURL string
+	// HealthReady, when set, reads a 200 answer's body: true when the
+	// program is ready, false to keep polling, an error when it failed
+	// to start (the container is then stopped). Without it, any 200
+	// answer means ready.
+	HealthReady    func(body []byte) (bool, error)
 	HealthInterval time.Duration
 	HealthTimeout  time.Duration
 	// StopTimeout is how long the engine waits after SIGTERM before it
@@ -258,9 +264,20 @@ func (r *Runner) pollHealth(cur *run) {
 		if err != nil {
 			continue
 		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			continue
+		}
+		if cfg.HealthReady != nil {
+			ready, err := cfg.HealthReady(body)
+			if err != nil {
+				r.failStart(cur, err.Error(), "==> "+r.label+" failed to start: "+err.Error()+"; stopping it")
+				return
+			}
+			if !ready {
+				continue
+			}
 		}
 		r.mu.Lock()
 		if r.cur != cur || r.status.State != process.StateStarting {
@@ -277,16 +294,23 @@ func (r *Runner) pollHealth(cur *run) {
 		return
 	}
 
+	r.failStart(cur, "health check timeout", "==> "+r.label+" did not answer its health check in time; stopping it")
+}
+
+// failStart marks a start that is still starting as failed with msg,
+// logs line, and stops the container.
+func (r *Runner) failStart(cur *run, msg, line string) {
+	cfg := cur.cfg
 	r.mu.Lock()
 	if r.cur != cur || r.status.State != process.StateStarting {
 		r.mu.Unlock()
 		return
 	}
 	r.status.State = process.StateFailed
-	r.status.Error = "health check timeout"
+	r.status.Error = msg
 	id := cur.id
 	r.mu.Unlock()
-	r.broadcast("==> " + r.label + " did not answer its health check in time; stopping it")
+	r.broadcast(line)
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.StopTimeout+removeTimeout)
 	defer cancel()
 	if err := r.eng.Stop(ctx, id, cfg.StopTimeout); err != nil {

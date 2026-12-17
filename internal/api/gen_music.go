@@ -418,7 +418,7 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 		})
 	}
 	setBackendJob := func(bid string) { s.genMusic.update(id, func(j *musicJob) { j.backendJobID = bid }) }
-	base := inst.BaseURL()
+	base := s.genBaseURL(inst)
 
 	fail := func(step string, err error) {
 		switch {

@@ -1,12 +1,14 @@
 package generation
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
 
 // The catalog set is the pinned repo files, each its own slot, and
@@ -76,15 +78,91 @@ func TestCheckSetFile(t *testing.T) {
 	}
 }
 
-// An ACE Music instance cannot be launched yet.
-func TestAceMusicLaunchRefused(t *testing.T) {
+// LaunchSpec is for the exec backends; ACE Music has its own spec.
+func TestAceMusicLaunchSpecRefused(t *testing.T) {
 	set := ModelSet{ID: "acemusic-v1-flash", Kind: KindAceMusic, Complete: true}
-	_, err := LaunchSpec(Instance{ID: "m", Port: 8090}, set, builder.BuildResult{}, "", t.TempDir(), LaunchOptions{})
-	if !errors.Is(err, ErrAceMusicNotYet) {
-		t.Errorf("LaunchSpec = %v, want ErrAceMusicNotYet", err)
+	if _, err := LaunchSpec(Instance{ID: "m", Port: 8090}, set, builder.BuildResult{}, "", t.TempDir(), LaunchOptions{}); err == nil {
+		t.Error("LaunchSpec accepted an ACE Music set")
 	}
 	d, err := DetailsForSet(set, t.TempDir())
 	if err != nil || d.Program != "acemusic serve" || d.Command == "" {
 		t.Errorf("details = %+v, %v", d, err)
+	}
+}
+
+// vLLM gets 5 GiB of the card, as a share with three decimals.
+func TestAceMusicLMShare(t *testing.T) {
+	for card, want := range map[int]string{16304: "0.314", 32624: "0.157", 24560: "0.208"} {
+		if got, err := AceMusicLMShare(card); err != nil || got != want {
+			t.Errorf("AceMusicLMShare(%d) = %q, %v; want %q", card, got, err, want)
+		}
+	}
+	for _, card := range []int{0, 4096} {
+		if _, err := AceMusicLMShare(card); err == nil {
+			t.Errorf("AceMusicLMShare(%d) accepted", card)
+		}
+	}
+}
+
+func TestAceMusicSpec(t *testing.T) {
+	models := containerapi.Mount{Type: "bind", Source: "/m", Target: "/models", ReadOnly: true}
+	data := containerapi.Mount{Type: "bind", Source: "/d", Target: "/data"}
+	gpu := monitor.GPUInfo{Index: 1, UniqueID: "abc", VRAMTotalMiB: 16304}
+	inst := Instance{ID: "music", Port: 8085, Image: "img:1", ExtraArgs: []string{"--max-duration", "240"}}
+	access := func(s *containerapi.CreateSpec) { s.Devices = []string{"/dev/kfd"} }
+
+	// Host install: the default network and a published port.
+	spec, err := AceMusicSpec(inst, AceMusicPlace{Models: models, Data: data, Access: access}, gpu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Name != "llama-toolchest-acemusic-music" || spec.Image != "img:1" || spec.NetworkMode != "" || len(spec.Devices) != 1 {
+		t.Errorf("spec = %+v", spec)
+	}
+	wantCmd := []string{"--gpu-memory-utilization", "0.314", "--kv-cache-memory-bytes", "536870912", "--max-duration", "240"}
+	if !slices.Equal(spec.Cmd, wantCmd) {
+		t.Errorf("Cmd = %v", spec.Cmd)
+	}
+	if !slices.Contains(spec.Env, "ROCR_VISIBLE_DEVICES=GPU-abc") || !slices.Contains(spec.Env, "ACEMUSIC_AUDIO_VRAM_GIB=4") {
+		t.Errorf("Env = %v", spec.Env)
+	}
+	if len(spec.Ports) != 1 || spec.Ports[0] != (containerapi.PortBinding{HostIP: "127.0.0.1", HostPort: 8085, ContainerPort: 8080}) {
+		t.Errorf("Ports = %v", spec.Ports)
+	}
+	if spec.Labels[LabelGenInstance] != "music" || len(spec.Mounts) != 2 || spec.Mounts[1].ReadOnly || spec.StopTimeout != 15 {
+		t.Errorf("labels %v, mounts %v, stop %d", spec.Labels, spec.Mounts, spec.StopTimeout)
+	}
+	if got := AceMusicBaseURL(inst, false); got != "http://127.0.0.1:8085" {
+		t.Errorf("host base URL %q", got)
+	}
+
+	// Container install: the shared network, no published port.
+	spec, err = AceMusicSpec(inst, AceMusicPlace{Network: "net", Models: models, Data: data}, gpu)
+	if err != nil || spec.NetworkMode != "net" || len(spec.Ports) != 0 {
+		t.Errorf("container install: %+v, %v", spec, err)
+	}
+	if got := AceMusicBaseURL(inst, true); got != "http://llama-toolchest-acemusic-music:8080" {
+		t.Errorf("container base URL %q", got)
+	}
+
+	// No image recorded: the default one.
+	inst.Image = ""
+	if spec, _ := AceMusicSpec(inst, AceMusicPlace{}, gpu); spec.Image != AceMusicImage {
+		t.Errorf("default image %q", spec.Image)
+	}
+	inst.Port = 0
+	if _, err := AceMusicSpec(inst, AceMusicPlace{}, gpu); err == nil {
+		t.Error("no port accepted")
+	}
+}
+
+func TestAceMusicReady(t *testing.T) {
+	for body, want := range map[string]bool{`{"readiness":"ready"}`: true, `{"readiness":"warming"}`: false, `{"readiness":"cold"}`: false, `not json`: false} {
+		if got, err := AceMusicReady([]byte(body)); got != want || err != nil {
+			t.Errorf("%s: %v, %v", body, got, err)
+		}
+	}
+	if _, err := AceMusicReady([]byte(`{"readiness":"failed"}`)); err == nil {
+		t.Error("failed gave no error")
 	}
 }

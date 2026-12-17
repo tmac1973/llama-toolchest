@@ -1,11 +1,16 @@
 package generation
 
 import (
-	"errors"
+	"encoding/json"
+	"fmt"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
 
 // ACE Music v1 Flash (KindAceMusic) runs as its own service, `acemusic
@@ -120,10 +125,6 @@ func (k BackendKind) UsesBuild() bool {
 	return k != KindAceMusic
 }
 
-// ErrAceMusicNotYet is the start error of an ACE Music instance until the
-// app can run its container.
-var ErrAceMusicNotYet = errors.New("ACE Music instances are not supported yet: this version can download the set and save instances, but cannot start them")
-
 // CheckSetFile is CheckFileFormat for a file of a set of the given kind.
 // An ACE Music set's configs, tokenizers and template are not model
 // files; only its weights are checked.
@@ -132,4 +133,132 @@ func CheckSetFile(kind BackendKind, slot, path string) error {
 		return nil
 	}
 	return CheckFileFormat(slot, path)
+}
+
+// The container's fixed values.
+const (
+	// AceMusicContainerPort is where the image's socat forwards to the
+	// service, which itself listens on 127.0.0.1 only.
+	AceMusicContainerPort = 8080
+	// LabelGenInstance marks a generation instance's container with the
+	// instance's ID, so leftovers can be found and removed.
+	LabelGenInstance = "llama-toolchest.gen-instance"
+	// LabelGenImage is the image the container was made from.
+	LabelGenImage = "llama-toolchest.image"
+	// aceMusicLMShareMiB is the GPU memory vLLM may take for the language
+	// model: weights (3.7 GiB), the KV cache below and its graphs. vLLM
+	// takes it as a share of the card.
+	aceMusicLMShareMiB = 5120
+	// aceMusicKVCacheBytes caps vLLM's KV cache: one song needs little.
+	aceMusicKVCacheBytes = 512 << 20
+	// aceMusicAudioVRAMGiB caps the DiT and decoder's PyTorch memory.
+	aceMusicAudioVRAMGiB = 4
+	// AceMusicStopTimeout is how long the service gets to end after
+	// SIGTERM; the spike saw it end within 7 s, mid-song too.
+	AceMusicStopTimeout = 15 * time.Second
+	// AceMusicHealthTimeout bounds a start: 138 s cold in the spike (the
+	// kernels compile), not counting the image pull.
+	AceMusicHealthTimeout = 10 * time.Minute
+)
+
+// AceMusicContainerName is an instance's container name, and its DNS name
+// on the container network.
+func AceMusicContainerName(id string) string {
+	return "llama-toolchest-acemusic-" + id
+}
+
+// AceMusicDataDir is the instance's writable folder, mounted at /data:
+// its songs and the kernel caches that make a second start quick. It is
+// inside InstanceDir, so it goes when the instance is deleted.
+func AceMusicDataDir(dataDir, id string) string {
+	return filepath.Join(InstanceDir(dataDir, id), "acemusic")
+}
+
+// AceMusicPlace is where an instance's container runs, as the caller
+// worked it out from the install.
+type AceMusicPlace struct {
+	// Network is the container network to join in a container install;
+	// empty on a host install, where the container gets the engine's
+	// default network and publishes its port on 127.0.0.1.
+	Network string
+	// Models is the set's folder at /models, read-only; Data is
+	// AceMusicDataDir at /data.
+	Models, Data containerapi.Mount
+	// Access adds the GPU devices, groups and security options.
+	Access func(*containerapi.CreateSpec)
+}
+
+// AceMusicLMShare is vLLM's --gpu-memory-utilization for a card of
+// cardMiB: aceMusicLMShareMiB of it, with three decimals.
+func AceMusicLMShare(cardMiB int) (string, error) {
+	if cardMiB <= aceMusicLMShareMiB {
+		return "", fmt.Errorf("the GPU's memory size (%d MiB) is unknown or too small for ACE Music", cardMiB)
+	}
+	return fmt.Sprintf("%.3f", float64(aceMusicLMShareMiB)/float64(cardMiB)), nil
+}
+
+// AceMusicBaseURL is where toolchest reaches the instance's service: its
+// published port on a host install, its container on the network in a
+// container install.
+func AceMusicBaseURL(inst Instance, inContainer bool) string {
+	if inContainer {
+		return fmt.Sprintf("http://%s:%d", AceMusicContainerName(inst.ID), AceMusicContainerPort)
+	}
+	return inst.BaseURL()
+}
+
+// AceMusicSpec returns the container of an ACE Music instance on gpu.
+func AceMusicSpec(inst Instance, p AceMusicPlace, gpu monitor.GPUInfo) (containerapi.CreateSpec, error) {
+	if inst.Port == 0 {
+		return containerapi.CreateSpec{}, fmt.Errorf("instance %s has no port", inst.ID)
+	}
+	image := inst.Image
+	if image == "" {
+		image = AceMusicImage
+	}
+	share, err := AceMusicLMShare(gpu.VRAMTotalMiB)
+	if err != nil {
+		return containerapi.CreateSpec{}, err
+	}
+	cmd := []string{"--gpu-memory-utilization", share, "--kv-cache-memory-bytes", fmt.Sprint(aceMusicKVCacheBytes)}
+	spec := containerapi.CreateSpec{
+		Name:  AceMusicContainerName(inst.ID),
+		Image: image,
+		Cmd:   append(cmd, inst.ExtraArgs...),
+		Env: []string{
+			"ROCR_VISIBLE_DEVICES=" + gpu.ROCrDevice(),
+			fmt.Sprintf("ACEMUSIC_AUDIO_VRAM_GIB=%d", aceMusicAudioVRAMGiB),
+		},
+		Labels:      map[string]string{LabelGenInstance: inst.ID, LabelGenImage: image},
+		Init:        true,
+		NetworkMode: p.Network,
+		Mounts:      []containerapi.Mount{p.Models, p.Data},
+		StopTimeout: int(AceMusicStopTimeout.Seconds()),
+	}
+	if p.Network == "" {
+		spec.Ports = []containerapi.PortBinding{{HostIP: "127.0.0.1", HostPort: inst.Port, ContainerPort: AceMusicContainerPort}}
+	}
+	if p.Access != nil {
+		p.Access(&spec)
+	}
+	return spec, nil
+}
+
+// AceMusicReady reads the service's /api/info: ready once its models
+// are loaded and its warm-up song is done ("ready"), an error when that
+// failed, else still starting ("cold", "warming").
+func AceMusicReady(body []byte) (bool, error) {
+	var info struct {
+		Readiness string `json:"readiness"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return false, nil
+	}
+	switch info.Readiness {
+	case "ready":
+		return true, nil
+	case "failed":
+		return false, fmt.Errorf("the service could not load its models or play its warm-up song; its log says why")
+	}
+	return false, nil
 }

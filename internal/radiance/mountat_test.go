@@ -1,0 +1,59 @@
+package radiance
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+)
+
+// MountAt gives a folder at another target, read-only or not, in both
+// install types.
+func TestMountAt(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	os.MkdirAll(real, 0o755)
+	link := filepath.Join(dir, "link")
+	os.Symlink(real, link)
+
+	host := Placement{Mode: PlaceHost}
+	m, err := host.MountAt(link, "/models", true)
+	if err != nil || m != (containerapi.Mount{Type: "bind", Source: real, Target: "/models", ReadOnly: true}) {
+		t.Errorf("host: %+v, %v", m, err)
+	}
+	if _, err := host.MountAt(filepath.Join(dir, "missing"), "/data", false); err == nil {
+		t.Error("host: a missing folder was mounted")
+	}
+
+	cont := Placement{Mode: PlaceContainer, Engine: containerapi.Version{Engine: "docker", SupportsSubpath: true},
+		Self: containerapi.SelfInfo{Mounts: []containerapi.Mount{
+			{Type: "bind", Source: "/srv/models", Target: "/data/models"},
+			{Type: "volume", Source: "tcdata", Target: "/data"},
+		}}}
+	m, err = cont.MountAt("/data/models/gen-models/ACE", "/models", true)
+	if err != nil || m != (containerapi.Mount{Type: "bind", Source: "/srv/models/gen-models/ACE", Target: "/models", ReadOnly: true}) {
+		t.Errorf("container bind: %+v, %v", m, err)
+	}
+	m, err = cont.MountAt("/data/gen-instances/x/acemusic", "/data", false)
+	if err != nil || m != (containerapi.Mount{Type: "volume", Source: "tcdata", Target: "/data", Subpath: "gen-instances/x/acemusic"}) {
+		t.Errorf("container volume: %+v, %v", m, err)
+	}
+	if _, err := cont.MountAt("/elsewhere", "/data", false); err == nil || !strings.Contains(err.Error(), "not on a mount") {
+		t.Errorf("container: outside every mount: %v", err)
+	}
+}
+
+func TestGPUAccess(t *testing.T) {
+	var spec containerapi.CreateSpec
+	Placement{KeepGroups: true, LabelDisable: true}.GPUAccess(&spec)
+	if len(spec.Devices) != 2 || spec.Annotations[keepGroupsAnnotation] != "1" || len(spec.GroupAdd) != 0 || spec.SecurityOpt[0] != "label=disable" {
+		t.Errorf("rootless Podman: %+v", spec)
+	}
+	spec = containerapi.CreateSpec{}
+	Placement{GroupAdd: []string{"989", "985"}}.GPUAccess(&spec)
+	if len(spec.GroupAdd) != 2 || spec.Annotations != nil || len(spec.SecurityOpt) != 0 {
+		t.Errorf("Docker: %+v", spec)
+	}
+}

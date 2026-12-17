@@ -574,6 +574,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.forks = forks.Load(cfg.DataDir)
 	s.endpoints = endpoints.Load(cfg.DataDir)
 	s.initRadiance(cfg.DataDir)
+	s.removeAceMusicLeftovers()
 	for _, reason := range s.storeNotices(true) {
 		slog.Warn("settings store is read-only", "reason", reason)
 	}
