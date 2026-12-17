@@ -347,21 +347,24 @@
         <article id="llama-chat">
             <header>Built-in chat (Llama Chat)</header>
             <p>llama-server has its own chat page, the <em>Open Chat UI</em> link on
-               the Server page. By default it is a plain chat. With agent mode on,
-               it can use tools and MCP servers that run in your browser, and it
-               shows each step of the answer. The server itself runs no tools.</p>
+               the Server page.{{if .UIAgentIgnored}} It can use tools and MCP servers
+               that run in your browser when you turn on <em>Enable MCP</em> in its
+               own settings (General). The server itself runs no tools.{{else}} By
+               default it is a plain chat. With agent mode on, it can use tools and
+               MCP servers that run in your browser, and it shows each step of the
+               answer. The server itself runs no tools.{{end}}</p>
             <form hx-put="/api/settings"
                   hx-target="#llama-chat-status"
                   hx-swap="innerHTML"
                   hx-trigger="change">
                 <input type="hidden" name="ui_agent_touched" value="1">
-                <label title="Starts llama-server with --ui-agent. Applies the next time the inference server starts.">
+                <label title="{{if .UIAgentIgnored}}The active build does not use this setting.{{else}}Starts llama-server with --ui-agent. Applies the next time the inference server starts.{{end}}">
                     <input type="checkbox" role="switch" name="ui_agent"
-                           {{if .UIAgent}}checked{{end}}>
+                           {{if .UIAgent}}checked{{end}}{{if .UIAgentIgnored}} disabled{{end}}>
                     Agent mode in the built-in chat
                 </label>
             </form>
-            <small>Applies the next time the inference server starts.{{if not .UIAgentOption}} The active build is older than llama.cpp b12724, which does not have agent mode, so the setting is not used.{{end}}</small>
+            <small>{{if .UIAgentIgnored}}llama.cpp b13110 and later do not use this setting. Turn on Enable MCP in the settings of Llama Chat instead.{{else}}Applies the next time the inference server starts.{{if not .UIAgentOption}} The active build is older than llama.cpp b12724, which does not have agent mode, so the setting is not used.{{end}}{{end}}</small>
             <div id="llama-chat-status"></div>
         </article>
     </div>

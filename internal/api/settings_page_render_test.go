@@ -39,6 +39,7 @@ func TestSettingsPageRendersEnvSection(t *testing.T) {
 		AutoStart         bool
 		UIAgent           bool
 		UIAgentOption     bool
+		UIAgentIgnored    bool
 		RuntimeEnvOpts    []config.RuntimeEnvOption
 		RuntimeEnv        map[string]string
 		RuntimeEnvExtra   string

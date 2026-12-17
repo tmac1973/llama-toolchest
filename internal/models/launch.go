@@ -82,6 +82,11 @@ const (
 	// versionUIAgent is b12724 (#33004), which added --ui-agent: agent
 	// mode in the built-in Llama Chat without server tools.
 	versionUIAgent = 12724
+	// versionUIAgentIgnored is b13110 (#34107), from which llama-server
+	// ignores --ui-agent: Llama Chat offers the browser's tools and MCP
+	// servers on any llama-server, once Enable MCP is on in its settings
+	// (b13226, #34475).
+	versionUIAgentIgnored = 13110
 	// versionMoECacheCPUShare is b12191 (#30966), which added
 	// --moe-cache-cpu-share.
 	versionMoECacheCPUShare = 12191
@@ -205,9 +210,15 @@ func ttsParams(c *ModelConfig, t Target) []specParam {
 	return out
 }
 
-// UIAgentOption reports whether the build takes --ui-agent. An older
-// build would refuse to start with it.
-func (t Target) UIAgentOption() bool { return t.newest(versionUIAgent) }
+// UIAgentOption reports whether --ui-agent does something on the build.
+// An older build would refuse to start with it, and a newer one ignores
+// it with a warning (UIAgentIgnored).
+func (t Target) UIAgentOption() bool { return t.newest(versionUIAgent) && !t.UIAgentIgnored() }
+
+// UIAgentIgnored reports whether the build ignores --ui-agent, because
+// Llama Chat no longer needs it. A build of unknown version counts as
+// current, as in newest.
+func (t Target) UIAgentIgnored() bool { return t.newest(versionUIAgentIgnored) }
 
 // ReasoningPreserveOption reports whether the build takes
 // --reasoning-preserve. An older build gets nothing: an option it does
