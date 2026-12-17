@@ -74,6 +74,32 @@ The fields are llama-server's. Which ones a model uses depends on the model:
 
 A model that cannot change its pace answers `400` for `speed`, so a client that needs another pace has to time-stretch the audio itself. Some models read tags in the text: VoxCPM2 a voice description in brackets at the start, S2 Pro tags such as `[laughing]` and speaker tags such as `<|speaker:0|>`. The API reference (`/docs/api`) has every field. llama-server also answers the OpenAI-style `POST /v1/audio/speech` with the same models.
 
+## Decision API { #decision-api }
+
+A decision model reads a state, such as a customer message, and answers questions about it with probabilities. It does not write a reply. Toolchest reads from the model file whether it is one and gives it the *decision* badge. Clef-2 and NVIDIA Nemotron 3.5 Decision 8B are examples; llama.cpp v1.2.0 or newer runs both. Send the questions to `POST /v1/systemone`, behind the same API key as `/v1/*`. If the model is not loaded, toolchest loads it first.
+
+```bash
+curl $BASE/v1/systemone \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "dbirks-NVIDIA-Nemotron-3.5-Decision-8B-GGUF.Q4_K_M",
+    "state": "Customer message: I was charged twice for my order last week and nobody has replied.",
+    "questions": {
+      "route":   {"type": "choice", "instructions": "Which team should handle this?",
+                  "criteria": {"billing": null, "shipping": null, "technical": null}},
+      "angry":   {"type": "noul", "instructions": "Is the customer angry?"},
+      "urgency": {"type": "score", "instructions": "How urgent is this?",
+                  "criteria": ["can wait", "this week", "today", "right now"]}
+    }
+  }'
+```
+
+Each answer has the probabilities of the options. A `choice` gives the most likely option, a `noul` the chance of yes, and a `score` the expected level, which can fall between two levels. The example above gave `billing` at 0.999, yes at 0.76, and 1.04 (this week).
+
+Most decision models answer nothing else: llama-server refuses a chat request with `501`. Toolchest lists them in their own *Decision* section of *Available Models*, leaves them out of the agent configs, and does not offer them for benchmarks, which send chat requests. A decision model that also writes text, such as granite-switch, stays with the chat models.
+
+Some models read the whole prompt in one micro-batch: Clef-2 and the other clef models, laya, LFM2-D1 Omni, the LFM3 decision models and vllm-d3. For these, the state, the files and all the questions must fit in `--ubatch-size`. If a long request fails, raise the micro-batch size on the model's Configure page. The [llama.cpp server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api) has the image and audio input and each model's limits.
+
 ## Image, video and music API { #generation-api }
 
 Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upscale` or `vupscale`. Use the instance or set ID as `model`. `meta.api` lists the routes of each instance, `meta.video` the limits of a video instance, and `meta.tasks` the tasks of a music instance. `meta.max_edit_images` gives the most reference images of an edit, and `meta.scale` the factor of an upscaler. `meta.measuring` is true while an instance is being measured. It refuses requests until the measurement ends. The API reference (`/docs/api`) has every field and error.

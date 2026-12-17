@@ -251,6 +251,9 @@ type ModelInfo struct {
 	// Speech is set when the model only speaks. The cell then checks it
 	// with a speech request instead of a chat completion.
 	Speech bool
+	// DecisionOnly is set for a decision model that makes no text. It
+	// answers only on /v1/systemone, so no preset can measure it.
+	DecisionOnly bool
 }
 
 // JobQueue serializes job execution: only one job runs at a time. Submit
@@ -722,18 +725,19 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 	// The model is still loaded when the run ends: what is left on each
 	// card then is what these settings leave for normal use.
 	return q.executeCellRun(ctx, job, cell, RunConfig{
-		Run:        run,
-		Preset:     preset,
-		RouterURL:  q.env.RouterURL(),
-		RouterName: modelInfo.RouterName,
-		HFRepoID:   modelInfo.HFRepoID,
-		HFToken:    q.env.HFToken(),
-		HFHome:     q.env.HFCacheDir(),
-		Sampling:   samplingForCell(bp, cellOv),
-		Reasoning:  modelInfo.Reasoning,
-		Speech:     modelInfo.Speech,
-		Memory:     q.env.MeasuredMemory,
-		ServerLog:  q.env.RecentServerLog,
+		Run:          run,
+		Preset:       preset,
+		RouterURL:    q.env.RouterURL(),
+		RouterName:   modelInfo.RouterName,
+		HFRepoID:     modelInfo.HFRepoID,
+		HFToken:      q.env.HFToken(),
+		HFHome:       q.env.HFCacheDir(),
+		Sampling:     samplingForCell(bp, cellOv),
+		Reasoning:    modelInfo.Reasoning,
+		Speech:       modelInfo.Speech,
+		DecisionOnly: modelInfo.DecisionOnly,
+		Memory:       q.env.MeasuredMemory,
+		ServerLog:    q.env.RecentServerLog,
 	}, func(final *BenchmarkRun) []CardMemory {
 		return CardsInUse(q.env.CurrentMetrics(), final.Config)
 	})

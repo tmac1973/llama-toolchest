@@ -1696,11 +1696,13 @@ type dashboardCardsData struct {
 	// Available is every chat model the running router serves; empty
 	// when the router is stopped or serves none. Embedding and Reranking
 	// are the same for those kinds, shown in their own sections. Speech
-	// is the text-to-speech-only models, which Available leaves out.
+	// is the text-to-speech-only models, which Available leaves out, and
+	// Decision the decision models that make no text.
 	Available []availableModelRow
 	Embedding []availableModelRow
 	Reranking []availableModelRow
 	Speech    []availableModelRow
+	Decision  []availableModelRow
 	// Groups are the other engines' models, one group per engine.
 	Groups []availableModelGroup
 	// Engines is the Engines card: one row per engine.
@@ -1745,7 +1747,7 @@ func (r availableModelRow) CopyButton() copyButtonData {
 
 // ServedCount is how many model names the card lists, all engines.
 func (d dashboardCardsData) ServedCount() int {
-	n := len(d.Available) + len(d.Embedding) + len(d.Reranking) + len(d.Speech)
+	n := len(d.Available) + len(d.Embedding) + len(d.Reranking) + len(d.Speech) + len(d.Decision)
 	for _, g := range d.Groups {
 		n += len(g.Rows)
 	}
@@ -1779,6 +1781,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	data.Embedding = s.availableModelRows(s.servedModels(models.KindEmbedding))
 	data.Reranking = s.availableModelRows(s.servedModels(models.KindRerank))
 	data.Speech = s.availableModelRows(s.servedSpeechModels())
+	data.Decision = s.availableModelRows(s.servedDecisionModels())
 	data.Groups = s.otherModelGroups(r.Context())
 	data.Engines = s.engineTabs()
 
@@ -1838,7 +1841,19 @@ func (s *Server) servedModels(kind models.ModelKind) []servedModel {
 // router serves: chat-kind models that make speech and no text. Clients
 // call them at /tts, not /v1/chat/completions.
 func (s *Server) servedSpeechModels() []servedModel {
-	return slices.DeleteFunc(s.routerServedModels(models.KindChat), func(sm servedModel) bool { return sm.Model.CanChat(sm.Config) })
+	return slices.DeleteFunc(s.routerServedModels(models.KindChat), func(sm servedModel) bool {
+		return sm.Model.CanChat(sm.Config) || !sm.Model.Speaks(sm.Config)
+	})
+}
+
+// servedDecisionModels lists the decision models the running router
+// serves that make no text. Clients call them at /v1/systemone. A
+// decision model that also makes text (granite-switch) stays with the
+// chat models.
+func (s *Server) servedDecisionModels() []servedModel {
+	return slices.DeleteFunc(s.routerServedModels(models.KindChat), func(sm servedModel) bool {
+		return sm.Model.CanChat(sm.Config) || !sm.Model.Decides()
+	})
 }
 
 // routerServedModels is every model of the kind the running router

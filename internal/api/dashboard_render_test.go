@@ -106,8 +106,11 @@ func TestDashboardCardsKindSections(t *testing.T) {
 	if strings.Contains(out, ">Embedding</div>") {
 		t.Error("Embedding heading shown with no embedding model")
 	}
-	if strings.Contains(out, ">Speech</div>") {
-		t.Error("Speech heading shown with no speech model")
+	if strings.Contains(out, ">Speech</div>") || strings.Contains(out, ">Decision</div>") {
+		t.Error("Speech or Decision heading shown with no such model")
+	}
+	if got := (dashboardCardsData{Decision: []availableModelRow{{ID: "d"}}}).ServedCount(); got != 1 {
+		t.Errorf("ServedCount = %d with one decision model, want 1", got)
 	}
 
 	out = renderDashboardCards(t, dashboardCardsData{
@@ -127,6 +130,7 @@ func TestDashboardCardsKindSections(t *testing.T) {
 		Embedding: []availableModelRow{{ID: "e", PublicName: "embed-model", State: "loaded"}},
 		Reranking: []availableModelRow{{ID: "r", PublicName: "rerank-model"}},
 		Speech:    []availableModelRow{{ID: "s", PublicName: "tts-model"}},
+		Decision:  []availableModelRow{{ID: "d", PublicName: "clef-model"}},
 	})
 	var last int
 	for _, want := range []string{
@@ -137,6 +141,8 @@ func TestDashboardCardsKindSections(t *testing.T) {
 		"<code>rerank-model</code>",
 		">Speech</div>",
 		"<code>tts-model</code>",
+		">Decision</div>",
+		"<code>clef-model</code>",
 	} {
 		i := strings.Index(out, want)
 		if i < last {

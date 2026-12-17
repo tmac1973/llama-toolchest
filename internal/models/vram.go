@@ -776,8 +776,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 
 	ub := cfg.EffectiveUBatchSize()
 	// A non-causal model keeps no KV cache: llama.cpp reports none for
-	// EmbeddingGemma 2 at any context.
-	if !m.NonCausal {
+	// EmbeddingGemma 2 at any context. Decision models follow llama.cpp's
+	// own rule instead (keepsKVCache).
+	if m.keepsKVCache() {
 		b.KVCache = m.kvCacheGiBFor(ctx, cfg.KVCacheQuant, swaCells(m, cfg, ctx, ub))
 	}
 	// llama.cpp keeps each layer's KV cache on the device that runs the
@@ -1482,4 +1483,29 @@ func trimTrailingZeros(f float64) string {
 		return fmt.Sprintf("%.0f", f)
 	}
 	return fmt.Sprintf("%.1f", f)
+}
+
+// decisionArchsWithoutKV are the decision architectures llama.cpp builds
+// without a KV cache (llama_model::create_memory, v1.2.0): the clef
+// family reads the whole prompt in one micro-batch.
+var decisionArchsWithoutKV = map[string]bool{"clef": true, "clef-omni": true, "clef2": true}
+
+// keepsKVCache reports whether llama.cpp gives the model a KV cache. For
+// a decision model llama.cpp goes by the architecture, not by the
+// attention.causal key: NVIDIA Nemotron 3.5 Decision is a non-causal
+// mistral3 and keeps a full f16 cache (compute2, A4000, v1.2.0: +3270 MiB
+// from context 8192 to 32768), while a clef2 file has no causal key and
+// keeps none. The non-causal LFM2 and LFM3 decision models keep none
+// either.
+func (m *Model) keepsKVCache() bool {
+	if m.Decides() {
+		switch {
+		case decisionArchsWithoutKV[m.Arch]:
+			return false
+		case (m.Arch == "lfm2" || m.Arch == "lfm3") && m.NonCausal:
+			return false
+		}
+		return true
+	}
+	return !m.NonCausal
 }

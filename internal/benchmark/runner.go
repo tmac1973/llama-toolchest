@@ -36,6 +36,10 @@ type RunConfig struct {
 	// requests. The speech check does not record tokens per second: the
 	// answer is audio, not timings.
 	Speech bool
+	// DecisionOnly is set for a decision model that makes no text
+	// (models.Model.Decides). llama-server answers its chat requests with
+	// 501, so the run fails before the load.
+	DecisionOnly bool
 	// APIKey is sent as a bearer token with every request and given to
 	// llama-benchy. Empty sends none, as the router needs none.
 	APIKey   string
@@ -165,6 +169,10 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 
 	// llama-benchy only speaks chat. Refusing before the load keeps a
 	// speech model from being started for a preset that cannot measure it.
+	if cfg.DecisionOnly {
+		fail("this is a decision model: it answers only on /v1/systemone, and benchmarks send chat requests")
+		return
+	}
 	if cfg.Speech && cfg.Preset.EffectiveSource() == PresetSourceBenchy {
 		fail("this model only speaks, and llama-benchy sends chat requests")
 		return

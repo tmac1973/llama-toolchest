@@ -178,7 +178,24 @@ func (m *Model) CanChat(cfg *ModelConfig) bool {
 // when it does not speak, else only with a chat template and a generator
 // that is not speech-only.
 func (m *Model) answersInText(p ProjectorCaps) bool {
+	if m.Decides() && !decisionTypesWithText[m.DecisionType] {
+		return false
+	}
 	return !p.GenAudio || (m.HasChatTemplate && !p.SpeechOnly())
+}
+
+// decisionTypesWithText are the decision models that also generate
+// text, so llama-server serves them on /v1/systemone and in chat
+// (server_model_output_modalities, llama.cpp v1.2.0). Every other
+// decision model answers only on /v1/systemone.
+var decisionTypesWithText = map[string]bool{"granite-switch": true}
+
+// Decides reports whether the model is a native decision model: it
+// answers choice, yes/no and score questions about a state with
+// probabilities, on llama-server's /v1/systemone (llama.cpp b13305,
+// v1.2.0, or newer). The file says so in {arch}.decision.type.
+func (m *Model) Decides() bool {
+	return m.DecisionType != ""
 }
 
 // UnderstandsAudio reports whether the model understands speech: it reads
@@ -204,6 +221,9 @@ func (m *Model) Modalities(cfg *ModelConfig) (input, output []string) {
 	}
 	if m.answersInText(p) {
 		output = []string{"text"}
+	}
+	if m.Decides() {
+		output = append(output, "decisions")
 	}
 	if p.GenAudio {
 		output = append(output, "audio")

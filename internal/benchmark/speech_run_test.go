@@ -175,3 +175,29 @@ func TestSpeechInstanceCellUsesSpeechEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// A decision model that makes no text is refused before the load: every
+// preset sends text requests, and llama-server answers them with 501.
+func TestDecisionOnlyCellFailsBeforeLoad(t *testing.T) {
+	router := newSpeechRouter(t, http.StatusOK)
+	env := &fakeEnv{
+		routerURL: router.URL,
+		saved:     ConfigSnapshot{GPULayers: 999},
+		models:    map[string]ModelInfo{"m": {RouterName: "clef", DecisionOnly: true}},
+	}
+	for _, preset := range []string{"internal-quick", "benchy-quick"} {
+		j := oneCellJob(nil)
+		j.Presets = []string{preset}
+		j.Cells = ExpandCells(j.ModelIDs, j.BuildIDs, j.Presets)
+		job, _ := runJob(t, j, env)
+		cell := job.Cells[0]
+		if cell.Status != CellStatusFailed || !strings.Contains(cell.Error, "/v1/systemone") {
+			t.Fatalf("%s: cell = %s %q", preset, cell.Status, cell.Error)
+		}
+	}
+	router.mu.Lock()
+	defer router.mu.Unlock()
+	if len(router.paths) != 0 {
+		t.Errorf("the refused cells still called the server: %v", router.paths)
+	}
+}
