@@ -203,6 +203,11 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	if set.Kind == generation.KindAceMusic {
 		meta["tasks"] = []string{taskText2Music}
 	}
+	// attribution is the credit the model's license asks a client to show
+	// where people make or play its output: text linked to url.
+	if a := generation.SetAttribution(set); a != nil {
+		meta["attribution"] = a
+	}
 	if set.Kind == generation.KindVUpscale {
 		meta["vupscale"] = vupscaleMeta(inst, set)
 	}

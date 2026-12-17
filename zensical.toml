@@ -36,6 +36,7 @@ nav = [
     { "Add your own models" = "guides/custom-models.md" },
     { "Benchmarks" = "guides/benchmarks.md" },
     { "Image, video and music" = "guides/generation.md" },
+    { "ACE Music" = "guides/acemusic.md" },
     { "llama.cpp forks" = "guides/forks.md" },
     { "External endpoints" = "guides/endpoints.md" },
     { "Radiance" = "guides/radiance.md" },

@@ -67,6 +67,18 @@ type Attribution struct {
 	URL  string `json:"url"`
 }
 
+// SetAttribution is the credit for a set from the catalog, nil for a
+// custom set or one whose entry asks for none.
+func SetAttribution(set ModelSet) *Attribution {
+	if set.CatalogID == "" {
+		return nil
+	}
+	if e, ok := LookupCatalog(set.CatalogID); ok {
+		return e.Attribution
+	}
+	return nil
+}
+
 // TotalBytes is the download size of the whole set.
 func (e CatalogEntry) TotalBytes() int64 {
 	var n int64

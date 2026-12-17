@@ -100,7 +100,7 @@ func aceMusicJobServer(t *testing.T, mode string) (*Server, *fakeAceMusic) {
 	t.Helper()
 	s, _ := musicServer(t)
 	s.inContainerFn = func() bool { return false }
-	if err := s.gen.AddModelSet(generation.ModelSet{ID: "acemusic-v1-flash", Name: "ACE Music v1 Flash", Kind: generation.KindAceMusic, Complete: true}); err != nil {
+	if err := s.gen.AddModelSet(generation.ModelSet{ID: "acemusic-v1-flash", Name: "ACE Music v1 Flash", Kind: generation.KindAceMusic, CatalogID: "acemusic-v1-flash", Complete: true}); err != nil {
 		t.Fatal(err)
 	}
 	f := newFakeAceMusic(t, mode)
@@ -248,6 +248,15 @@ func TestAceMusicV1Model(t *testing.T) {
 	meta := obj["meta"].(map[string]any)
 	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music]" {
 		t.Errorf("meta = %v", meta)
+	}
+	// The credit the license asks for, so a client can show it.
+	if a, ok := meta["attribution"].(*generation.Attribution); !ok || a.Text != "ACE Music" || a.URL != "https://acemusic.ai" {
+		t.Errorf("attribution = %#v", meta["attribution"])
+	}
+	// An ACE-Step instance has none.
+	ace, _ := s.gen.Instance("music")
+	if a, ok := s.genV1Model(ace)["meta"].(map[string]any)["attribution"]; ok {
+		t.Errorf("ACE-Step attribution = %v", a)
 	}
 }
 
