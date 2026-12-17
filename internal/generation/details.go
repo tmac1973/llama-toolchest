@@ -50,9 +50,11 @@ type SetDetails struct {
 	// FixedFlags are the flags toolchest adds for each instance.
 	FixedFlags []FlagDetail `json:"fixed_flags"`
 	// Command is the whole command line, shell-quoted, with markers.
-	Command string `json:"command"`
-	Notes   string `json:"notes,omitempty"`
-	License string `json:"license,omitempty"`
+	Command     string       `json:"command"`
+	Notes       string       `json:"notes,omitempty"`
+	License     string       `json:"license,omitempty"`
+	LicenseURL  string       `json:"license_url,omitempty"`
+	Attribution *Attribution `json:"attribution,omitempty"`
 	// RecipeWarning says why the active recipe list cannot run the set's
 	// recipe; empty when it can.
 	RecipeWarning string `json:"recipe_warning,omitempty"`
@@ -73,7 +75,8 @@ const (
 func DetailsForSet(set ModelSet, modelsDir string) (SetDetails, error) {
 	entry, _ := set.catalogEntry()
 	d := SetDetails{ID: set.ID, Name: set.Name, Kind: set.Kind, Recipe: set.Recipe, CatalogID: set.CatalogID,
-		Custom: set.CatalogID == "", Notes: entry.Notes, License: set.License}
+		Custom: set.CatalogID == "", Notes: entry.Notes, License: set.License,
+		LicenseURL: entry.LicenseURL, Attribution: entry.Attribution}
 	if entry.License != "" {
 		d.License = entry.License
 	}
@@ -94,7 +97,8 @@ func DetailsForCatalog(e CatalogEntry, modelsDir string) (SetDetails, error) {
 		c.Path = huggingface.FilePath(modelsDir, c.Repo, c.File)
 		set.Components = append(set.Components, c)
 	}
-	d := SetDetails{ID: e.ID, Name: e.Name, Kind: e.Kind, Recipe: e.Recipe, CatalogID: e.ID, Notes: e.Notes, License: e.License}
+	d := SetDetails{ID: e.ID, Name: e.Name, Kind: e.Kind, Recipe: e.Recipe, CatalogID: e.ID, Notes: e.Notes, License: e.License,
+		LicenseURL: e.LicenseURL, Attribution: e.Attribution}
 	return d, d.fill(set, e)
 }
 
@@ -107,6 +111,18 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 	d.RecipeWarning = RecipeWarning(set.Kind, set.Recipe)
 	if set.Kind == KindAce {
 		d.Program = "ace-server"
+	}
+	if set.Kind == KindAceMusic {
+		// The files are the slots; the service gets their folder. The
+		// command is the container's (Phase 03 of the ACE Music plan).
+		d.Program = "acemusic serve"
+		for _, c := range set.Components {
+			_, err := os.Stat(c.Path)
+			d.Slots = append(d.Slots, SlotDetail{Slot: c.Slot, Label: c.Slot, Required: true,
+				Path: c.Path, Repo: c.Repo, File: c.File, Bytes: c.Bytes, Present: err == nil})
+		}
+		d.Command = "acemusic serve --models /models --backend pytorch --lm-backend vllm (in the container image " + AceMusicImage + ")"
+		return nil
 	}
 
 	slots := KindSlots(set.Kind, set.Recipe)
@@ -177,6 +193,8 @@ func KindSlots(kind BackendKind, recipe string) RecipeSlotSet {
 		return RecipeSlotSet{Required: []string{UpscalerSlot}}
 	case KindVUpscale:
 		return RecipeSlotSet{Required: VUpscaleSlots}
+	case KindAceMusic:
+		return RecipeSlotSet{Required: AceMusicSlots()}
 	}
 	if r, ok := ActiveRecipes().Get(recipe); ok && r.Kind == kind {
 		return r.Slots

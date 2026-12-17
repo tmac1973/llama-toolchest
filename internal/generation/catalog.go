@@ -20,6 +20,11 @@ type CatalogEntry struct {
 	LaunchArgs   []string    `json:"launch_args,omitempty"`
 	Capabilities []string    `json:"capabilities,omitempty"`
 	License      string      `json:"license"`
+	// LicenseURL links the license text, when it is not a common one.
+	LicenseURL string `json:"license_url,omitempty"`
+	// Attribution is the credit the license asks the app to show next to
+	// the model; nil when it asks for none.
+	Attribution *Attribution `json:"attribution,omitempty"`
 	// Notes is shown as a tooltip on the entry.
 	Notes string `json:"notes,omitempty"`
 	// FlagNotes are reasons for LaunchArgs that only hold for this set,
@@ -53,6 +58,13 @@ type CatalogEntry struct {
 	// StemTasks is true for an ACE-Step set with a base DiT, which can
 	// run lego, extract and complete. Music sets only.
 	StemTasks bool `json:"stem_tasks,omitempty"`
+}
+
+// Attribution is a credit with a link, such as the "ACE Music" link to
+// acemusic.ai that the ACE Music weights license asks for.
+type Attribution struct {
+	Text string `json:"text"`
+	URL  string `json:"url"`
 }
 
 // TotalBytes is the download size of the whole set.
@@ -931,6 +943,21 @@ func Catalog() []CatalogEntry {
 			StemTasks:  true,
 			License:    "MIT",
 			Notes:      "The set that can add, pull out or complete instruments in a song, 50 steps. Shares three files with the other ACE-Step sets.",
+		},
+		{
+			ID:         "acemusic-v1-flash",
+			Name:       "ACE Music v1 Flash",
+			Kind:       KindAceMusic,
+			Components: aceMusicComponents(),
+			License:    "ACE Music v1 Flash Community License",
+			LicenseURL: AceMusicLicenseURL,
+			// Section 3 of the license: shown, as a link, wherever the
+			// model is offered.
+			Attribution: &Attribution{Text: "ACE Music", URL: AceMusicAttributionURL},
+			Notes: "Songs with vocals and lyrics, with better sound than ACE-Step. AMD GPUs only. " +
+				"Runs in a container (" + AceMusicImage + "), so the app needs a container engine. " +
+				"A 3-minute song in about 100 s on an RX 9070 XT, with a peak of about 9.6 GiB of VRAM. " +
+				"The license needs a separate license from TimeDomain to offer music generation to other people as a service.",
 		},
 		{
 			ID:   "real-esrgan-x4plus",

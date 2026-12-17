@@ -113,7 +113,7 @@
   <table class="striped">
     <thead><tr>
       <th>Instance</th>
-      <th title="The program that runs the instance: sd-server for images and video, ace-server for music.">Backend</th>
+      <th title="The program that runs the instance: sd-server for images and video, ace-server or acemusic (ACE Music) for music.">Backend</th>
       <th title="Starts that passed the health check.">Starts</th>
       <th title="Starts that stopped before the health check passed.">Failed</th>
       <th title="Stops with an error that nobody asked for.">Crashes</th>
@@ -142,7 +142,7 @@
   {{- end}}
 
   <h4>Crashes and failed loads</h4>
-  <p class="engine-notes-note">A crash is an exit with an error status that nobody asked for. An unload, an eviction or a stop that had to be forced is not a crash. Each failure names the program: llama-server, or sd-server or ace-server for a generation instance. The same failure several times in a row shows once, with a count.</p>
+  <p class="engine-notes-note">A crash is an exit with an error status that nobody asked for. An unload, an eviction or a stop that had to be forced is not a crash. Each failure names the program: llama-server, or sd-server, ace-server or acemusic (ACE Music) for a generation instance. The same failure several times in a row shows once, with a count.</p>
   {{- if .Failures}}
   <ul class="engine-notes-failures">
     {{- range .Failures}}

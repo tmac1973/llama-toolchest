@@ -105,7 +105,7 @@ func catalogTags(kind generation.BackendKind, caps []string) []genTag {
 	switch kind {
 	case generation.KindSD:
 		add("text", "Makes an image from a prompt.")
-	case generation.KindAce:
+	case generation.KindAce, generation.KindAceMusic:
 		add("text", "Makes music from a prompt and optional lyrics.")
 	case generation.KindVideo:
 		if has(generation.CapText) {
@@ -473,7 +473,7 @@ func (s *Server) setDownloading(setID string) bool {
 // complete once every file is present. A file whose size is not the
 // size the set gives for it is not recorded, so the set stays
 // incomplete rather than loading a wrong file. A file that is not what
-// its slot needs (generation.CheckFileFormat) is deleted, and the reason
+// its slot needs (generation.CheckSetFile) is deleted, and the reason
 // is kept on the component for the set's row.
 func (s *Server) genFileDone(setID, slot, path string, size int64) {
 	s.genSetMu.Lock()
@@ -487,7 +487,7 @@ func (s *Server) genFileDone(setID, slot, path string, size int64) {
 	for i := range set.Components {
 		c := &set.Components[i]
 		if c.Slot == slot {
-			switch err := generation.CheckFileFormat(slot, path); {
+			switch err := generation.CheckSetFile(set.Kind, slot, path); {
 			case c.Bytes > 0 && size != c.Bytes:
 				slog.Warn("generation model file has the wrong size; not recorded",
 					"set", setID, "slot", slot, "path", path, "size", size, "expected", c.Bytes)

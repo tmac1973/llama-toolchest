@@ -29,6 +29,11 @@ const (
 	// for /v1/videos/upscale/jobs. The set's Recipe names the script (see
 	// VUpscaleScripts); its Scale is how many times larger it makes a clip.
 	KindVUpscale BackendKind = "vupscale"
+	// KindAceMusic is ACE Music v1 Flash's own service (music), run as a
+	// container from an image rather than from a build. Its set is part
+	// of a Hugging Face repo, one component per file with the file's path
+	// in the repo as its slot; see acemusic.go.
+	KindAceMusic BackendKind = "acemusic"
 )
 
 // Component is one file of a model set.
@@ -148,7 +153,11 @@ type Instance struct {
 	Name       string `json:"name"`
 	ModelSetID string `json:"model_set_id"`
 	// BuildID is empty for "the newest successful build of the backend".
+	// Unused by kinds that run from an image (BackendKind.UsesBuild).
 	BuildID string `json:"build_id,omitempty"`
+	// Image is the container image the instance runs, for a kind that
+	// runs from an image (KindAceMusic); empty for the others.
+	Image string `json:"image,omitempty"`
 	// GPU is the monitor's GPU index.
 	GPU int `json:"gpu"`
 	// Port is 0 until one is assigned from the generation port range.

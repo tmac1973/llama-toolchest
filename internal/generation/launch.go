@@ -119,6 +119,9 @@ func InstanceDir(dataDir, id string) string {
 // directory of links to the set's files that ace-server scans.
 func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, dataDir string, opts LaunchOptions) (process.SupervisorConfig, error) {
 	var cfg process.SupervisorConfig
+	if set.Kind == KindAceMusic {
+		return cfg, ErrAceMusicNotYet
+	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)
 	}

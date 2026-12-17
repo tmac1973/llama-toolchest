@@ -138,6 +138,10 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	if err != nil {
 		return nil
 	}
+	if set.Kind == generation.KindAceMusic {
+		// No route serves ACE Music yet (Phase 04 of the ACE Music plan).
+		return nil
+	}
 	caps := slices.Clone(set.CurrentCapabilities())
 	if caps == nil {
 		caps = []string{}
@@ -365,7 +369,7 @@ func genKindText(k generation.BackendKind) string {
 // genKindLabel names a set's kind as /v1/models and the UI show it.
 func genKindLabel(k generation.BackendKind) string {
 	switch k {
-	case generation.KindAce:
+	case generation.KindAce, generation.KindAceMusic:
 		return "music"
 	case generation.KindVideo:
 		return "video"

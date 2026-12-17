@@ -192,6 +192,8 @@ func TestCatalogReposAllowed(t *testing.T) {
 		// Video upscaler sets (Apache-2.0, not gated; checked 2026-11-24).
 		"Comfy-Org/RelayVSR",
 		"Comfy-Org/SeedVR2",
+		// ACE Music (own community license, not gated; checked 2026-12-17).
+		"ACE-Music/ACE-Music-V1-Flash",
 	}
 	for _, e := range Catalog() {
 		for _, c := range e.Components {

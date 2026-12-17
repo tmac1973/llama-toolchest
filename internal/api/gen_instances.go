@@ -230,11 +230,14 @@ type genFormData struct {
 	Missing []string
 	// Editing is true for the edit form; the Edit fields hold the
 	// instance's current values.
-	Editing       bool
-	EditID        string
-	EditName      string
-	EditSet       string
-	EditBuild     string
+	Editing   bool
+	EditID    string
+	EditName  string
+	EditSet   string
+	EditBuild string
+	// Image is the container image that runs the instance, shown in
+	// place of the build choice, for a set that runs no build.
+	Image         string
 	EditGPU       int
 	EditArgs      string
 	EditAutoStart bool
@@ -300,7 +303,10 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		if set := sets[inst.ModelSetID]; set.Kind == generation.KindVUpscale {
 			row.VUpscaleJSON = vupscaleMeasureJSON(set, inst)
 		}
-		if b := s.resolveBackendBuild(string(row.Kind), inst.BuildID); b != nil {
+		if !row.Kind.UsesBuild() {
+			// The Build column names the image instead.
+			row.BuildLabel = imageShortName(inst.Image)
+		} else if b := s.resolveBackendBuild(string(row.Kind), inst.BuildID); b != nil {
 			row.BuildLabel = b.ID
 			row.WebUIURL, row.WebUINote = s.genWebUILink(b, inst, row.Status.State == process.StateRunning)
 			row.VUpscaleLimited = row.Kind == generation.KindVUpscale && generation.VUpscaleTakesMaxVRAM(*b)
@@ -468,6 +474,9 @@ func (s *Server) handleGenInstanceEditForm(w http.ResponseWriter, r *http.Reques
 	data.EditPort, data.EditTextGPU = inst.Port, inst.TextModelGPU
 	if set, err := store.ModelSet(inst.ModelSetID); err == nil {
 		data.TextModelShown = set.TextModelOnCPU()
+		if !set.Kind.UsesBuild() {
+			data.Image = cmp.Or(inst.Image, generation.AceMusicImage)
+		}
 	}
 	respondHTML(w)
 	s.renderPartial(w, "gen_instance_form", data)
@@ -481,9 +490,11 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	cfg := s.cfgCopy()
 	start, count := cfg.GenPorts(s.inContainer())
 	data.PortStart, data.PortEnd = start, start+count-1
+	needBuild := false
 	for _, m := range store.ModelSets() {
 		if m.Complete {
 			data.Sets = append(data.Sets, m)
+			needBuild = needBuild || m.Kind.UsesBuild()
 		}
 	}
 	// Video and upscaler sets run on sd builds, so the sd list covers them
@@ -499,7 +510,7 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	if len(data.Sets) == 0 {
 		data.Missing = append(data.Missing, "a fully downloaded model set (Models page, Generation models)")
 	}
-	if len(data.Builds[generation.KindSD]) == 0 && len(data.Builds[generation.KindAce]) == 0 {
+	if needBuild && len(data.Builds[generation.KindSD]) == 0 && len(data.Builds[generation.KindAce]) == 0 {
 		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp or acestep.cpp build (Builds page)")
 	}
 	return data
@@ -516,10 +527,14 @@ func (s *Server) genFormChoicesFor(data genFormData, set generation.ModelSet) ge
 		kind = generation.KindSD
 	}
 	data.Builds = map[generation.BackendKind][]builder.BuildResult{kind: data.Builds[kind]}
+	if !set.Kind.UsesBuild() {
+		data.Builds = map[generation.BackendKind][]builder.BuildResult{}
+		data.Image = generation.AceMusicImage
+	}
 	if !set.Complete {
 		data.Missing = append(data.Missing, "all of "+set.Name+"'s files (the download is not finished)")
 	}
-	if len(data.Builds[kind]) == 0 {
+	if set.Kind.UsesBuild() && len(data.Builds[kind]) == 0 {
 		data.Missing = append(data.Missing, "a successful "+kindProject(set.Kind)+" build for this machine's GPUs (Builds page)")
 	}
 	return data
@@ -558,22 +573,16 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 		return fmt.Errorf("model set %s is not fully downloaded yet", set.Name)
 	}
 	buildID := r.FormValue("build")
-	build := s.resolveBackendBuild(string(set.Kind), buildID)
-	if build == nil {
-		return fmt.Errorf("there is no successful %s build to run %s; build one on the Builds page", kindProject(set.Kind), set.Name)
-	}
-	// resolveBackendBuild falls back to the newest build when the chosen
-	// one cannot run the set; refuse that here instead of saving a build
-	// that is then quietly not used.
-	if buildID != "" && build.ID != buildID {
-		return fmt.Errorf("build %s is not a successful %s build, so it cannot run %s; choose another build or Automatic", buildID, kindProject(set.Kind), set.Name)
-	}
-	backend, err := generation.BuildBackend(*build)
-	if err != nil {
-		return err
-	}
-	if err := generation.CheckGPUVendor(backend, s.monitor.GPUVendor()); err != nil {
-		return err
+	if set.Kind.UsesBuild() {
+		if err := s.checkInstanceBuild(set, buildID); err != nil {
+			return err
+		}
+	} else {
+		// ACE Music runs from a ROCm image, not a build.
+		buildID = ""
+		if err := checkImageVendor(s.monitor.GPUVendor()); err != nil {
+			return err
+		}
 	}
 	gpu, err := strconv.Atoi(r.FormValue("gpu"))
 	if err != nil || gpu < 0 {
@@ -608,8 +617,58 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	}
 	inst.ModelSetID, inst.BuildID, inst.GPU, inst.ExtraArgs = set.ID, buildID, gpu, args
 	inst.TextModelGPU = textGPU
+	if set.Kind == generation.KindAceMusic {
+		if inst.Image == "" {
+			inst.Image = generation.AceMusicImage
+		}
+		// A first estimate, so the instance can start before Measure.
+		if inst.ReservedMiB == 0 {
+			inst.ReservedMiB = generation.AceMusicReservationMiB
+		}
+	} else {
+		inst.Image = ""
+	}
 	inst.AutoStart = r.FormValue("auto_start") == "on"
 	return nil
+}
+
+// checkInstanceBuild checks the build an instance form chose for a set
+// that runs a build: there must be one, a chosen one must be what runs,
+// and it must suit this machine's GPUs.
+func (s *Server) checkInstanceBuild(set generation.ModelSet, buildID string) error {
+	build := s.resolveBackendBuild(string(set.Kind), buildID)
+	if build == nil {
+		return fmt.Errorf("there is no successful %s build to run %s; build one on the Builds page", kindProject(set.Kind), set.Name)
+	}
+	// resolveBackendBuild falls back to the newest build when the chosen
+	// one cannot run the set; refuse that here instead of saving a build
+	// that is then quietly not used.
+	if buildID != "" && build.ID != buildID {
+		return fmt.Errorf("build %s is not a successful %s build, so it cannot run %s; choose another build or Automatic", buildID, kindProject(set.Kind), set.Name)
+	}
+	backend, err := generation.BuildBackend(*build)
+	if err != nil {
+		return err
+	}
+	return generation.CheckGPUVendor(backend, s.monitor.GPUVendor())
+}
+
+// checkImageVendor refuses a machine whose GPUs the ACE Music image
+// cannot use: it is built for ROCm only.
+func checkImageVendor(vendor string) error {
+	if vendor != "rocm" {
+		return errors.New("ACE Music runs on AMD GPUs only (its container image is built for ROCm)")
+	}
+	return nil
+}
+
+// imageShortName is an image reference without its registry and owner,
+// e.g. "acemusic-rocm:v0.1.2", for a table cell.
+func imageShortName(ref string) string {
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		return ref[i+1:]
+	}
+	return ref
 }
 
 // sameGPUModel reports whether GPUs a and b are the same model with the
@@ -763,6 +822,9 @@ func (s *Server) startGenInstance(id string) error {
 
 // launchGenInstance runs an instance with no checks of its own.
 func (s *Server) launchGenInstance(inst generation.Instance, set generation.ModelSet, opts generation.LaunchOptions) error {
+	if !set.Kind.UsesBuild() {
+		return generation.ErrAceMusicNotYet
+	}
 	build := s.resolveBackendBuild(string(set.Kind), inst.BuildID)
 	if build == nil {
 		return fmt.Errorf("there is no successful %s build to run %s", kindProject(set.Kind), inst.Name)

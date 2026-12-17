@@ -42,8 +42,11 @@ func withoutUsage(lines []string) []string {
 
 // genNotesSource is the engine-notes source for a backend kind.
 func genNotesSource(kind generation.BackendKind) string {
-	if kind == generation.KindAce {
+	switch kind {
+	case generation.KindAce:
 		return enginenotes.SourceAceServer
+	case generation.KindAceMusic:
+		return enginenotes.SourceAceMusic
 	}
 	return enginenotes.SourceSDServer
 }
