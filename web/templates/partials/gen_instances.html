@@ -9,7 +9,7 @@
         <tr>
             <th>Instance</th>
             <th title="The model set the instance runs.">Model set</th>
-            <th title="The build of the instance: the chosen one, or the newest successful build of its backend.">Build</th>
+            <th title="The build of the instance: the chosen one, or the newest successful build of its backend. For ACE Music, the container image it runs.">Build</th>
             <th>GPU</th>
             <th title="The port its API and built-in web UI listen on.">Port</th>
             <th title="VRAM held for the instance, running or not, so it can always start. The LLM fit planner keeps it free. Measure calculates it.">VRAM reserved</th>
@@ -27,7 +27,7 @@
             <td>{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}{{if .TextModelGPU}}<br><small title="The text model runs on this GPU, not on the CPU.">text model on GPU</small>{{end}}</td>
             <td>{{.Port}}</td>
             <td>
-                {{- if .ReservedMiB}}<span title="{{if .MeasuredPeakMiB}}Measured peak {{printf "%.1f" .PeakGiB}} GiB on {{.MeasuredAt.Format "2006-01-02 15:04"}}{{if .MeasureEstimated}}, estimated from the use of the whole GPU{{end}}. {{end}}{{if eq .Kind "ace"}}ace-server has no limit. This is the measured peak plus a margin.{{else if eq .Kind "upscale"}}The upscaler has no limit. This is the measured peak plus a margin.{{else if and (eq .Kind "vupscale") .VUpscaleLimited}}sd-server stays within this amount. Clips up to the measured size are allowed.{{else if eq .Kind "vupscale"}}The video upscaler has no limit. This is the measured peak plus a margin. Clips up to the measured size are allowed.{{else}}sd-server stays within this amount.{{end}}" style="cursor:help;">{{printf "%.1f" .ReservedGiB}} GiB</span>
+                {{- if .ReservedMiB}}<span title="{{if .MeasuredPeakMiB}}Measured peak {{printf "%.1f" .PeakGiB}} GiB on {{.MeasuredAt.Format "2006-01-02 15:04"}}{{if .MeasureEstimated}}, estimated from the use of the whole GPU{{end}}. {{end}}{{if eq .Kind "ace"}}ace-server has no limit. This is the measured peak plus a margin.{{else if eq .Kind "acemusic"}}The ACE Music service has no limit. {{if .MeasuredPeakMiB}}This is the measured peak plus a margin.{{else}}This is an estimate. Measure the instance to get the real peak.{{end}}{{else if eq .Kind "upscale"}}The upscaler has no limit. This is the measured peak plus a margin.{{else if and (eq .Kind "vupscale") .VUpscaleLimited}}sd-server stays within this amount. Clips up to the measured size are allowed.{{else if eq .Kind "vupscale"}}The video upscaler has no limit. This is the measured peak plus a margin. Clips up to the measured size are allowed.{{else}}sd-server stays within this amount.{{end}}" style="cursor:help;">{{printf "%.1f" .ReservedGiB}} GiB</span>
                 {{- else}}<small title="Not measured yet. The instance cannot start until it has a reservation.">none</small>{{end}}
                 {{- if eq .Kind "video"}}
                 <small style="display:block;color:var(--pico-muted-color);" title="The largest video of this instance: frames × width × height, in any shape. Larger requests are refused. Measure at a larger size to allow more.">
@@ -179,12 +179,18 @@
         {{- end}}
     </div>
     <div class="grid">
-        <label title="The build that runs it. Automatic: the newest successful build of the backend. The list shows only builds for the GPUs of this machine.">Build
+        {{- if .Image}}
+        <label title="ACE Music runs from this container image, not from a build. Toolchest downloads the image the first time the instance starts.">Image
+            <input type="text" value="{{.Image}}" disabled>
+        </label>
+        {{- else}}
+        <label title="The build that runs it. Automatic: the newest successful build of the backend. The list shows only builds for the GPUs of this machine. ACE Music sets run from a container image and do not use a build.">Build
             <select name="build">
                 <option value="">Automatic (newest)</option>
                 {{- range $kind, $builds := .Builds}}{{if $builds}}<optgroup label="{{kindProject $kind}}">{{range $builds}}<option value="{{.ID}}"{{if and $.Editing (eq .ID $.EditBuild)}} selected{{end}}>{{.ID}}</option>{{end}}</optgroup>{{end}}{{end}}
             </select>
         </label>
+        {{- end}}
         <label title="The GPU this instance runs on. It only sees this GPU.">GPU
             <select name="gpu">
                 {{- range .GPUs}}<option value="{{.Index}}"{{if and $.Editing (eq .Index $.EditGPU)}} selected{{end}}>{{.Index}}: {{.Name}}{{with .Link}} ({{.Label}}){{end}}</option>{{else}}<option value="0">0</option>{{end}}

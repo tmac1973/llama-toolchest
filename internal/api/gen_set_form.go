@@ -547,6 +547,11 @@ func (s *Server) setFromForm(r *http.Request, existing *generation.ModelSet) (ge
 	if set.ID == "" {
 		return bad(errors.New("the set needs a name"))
 	}
+	if kind == generation.KindAceMusic {
+		// Its files are fixed: the part of the repo the image's service
+		// loads, at the revision it was tested with.
+		return bad(errors.New("ACE Music sets come only from the catalog (Download Models); they cannot be made or changed in this form"))
+	}
 	switch kind {
 	case generation.KindSD:
 		set.DefaultWidth, set.DefaultHeight = formInt(r, "width", 1024), formInt(r, "height", 1024)

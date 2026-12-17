@@ -1,0 +1,101 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/enginenotes"
+	"github.com/tmac1973/llama-toolchest/internal/generation"
+)
+
+// aceMusicServer is instanceServer with a complete ACE Music set.
+func aceMusicServer(t *testing.T) *Server {
+	t.Helper()
+	s := instanceServer(t)
+	e, _ := generation.LookupCatalog("acemusic-v1-flash")
+	set := generation.ModelSet{ID: e.ID, Name: e.Name, Kind: e.Kind, CatalogID: e.ID, Complete: true}
+	for _, c := range e.Components {
+		c.Path = filepath.Join("/models/gen-models/ACE-Music--ACE-Music-V1-Flash", filepath.FromSlash(c.File))
+		set.Components = append(set.Components, c)
+	}
+	if err := s.gen.AddModelSet(set); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// An ACE Music instance needs no build: it gets the image and a first
+// reservation, on a machine with AMD GPUs; elsewhere it is refused.
+func TestAceMusicCreateInstance(t *testing.T) {
+	s := aceMusicServer(t)
+	rec := httptest.NewRecorder()
+	// A build sent with the form is ignored.
+	s.handleGenCreateInstance(rec, instanceReq("POST", "/", "", "", url.Values{
+		"model_set": {"acemusic-v1-flash"}, "gpu": {"0"}, "build": {"sd-master-1-abc-vulkan"}}))
+	if s.monitor.GPUVendor() != "rocm" {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "AMD GPUs only") {
+			t.Errorf("non-AMD machine: %d %s", rec.Code, rec.Body.String())
+		}
+		return
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	inst, err := s.gen.Instance("acemusic-v1-flash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.BuildID != "" || inst.Image != generation.AceMusicImage || inst.ReservedMiB != generation.AceMusicReservationMiB {
+		t.Errorf("instance = %+v", inst)
+	}
+	// The row names the image; starting is refused for now.
+	if !strings.Contains(rec.Body.String(), "acemusic-rocm:") {
+		t.Errorf("the row does not name the image:\n%s", rec.Body.String())
+	}
+	if err := s.startGenInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "not supported yet") {
+		t.Errorf("start = %v", err)
+	}
+}
+
+func TestCheckImageVendor(t *testing.T) {
+	if err := checkImageVendor("rocm"); err != nil {
+		t.Errorf("rocm refused: %v", err)
+	}
+	for _, v := range []string{"nvidia", "metal", ""} {
+		if err := checkImageVendor(v); err == nil {
+			t.Errorf("%q accepted", v)
+		}
+	}
+	if got := imageShortName(generation.AceMusicImage); got != "acemusic-rocm:v0.1.2" {
+		t.Errorf("imageShortName = %q", got)
+	}
+}
+
+// The custom set form cannot make an ACE Music set.
+func TestAceMusicCustomSetRefused(t *testing.T) {
+	s := aceMusicServer(t)
+	rec := httptest.NewRecorder()
+	s.handleGenCreateSet(rec, htmxReq("POST", "/", url.Values{"name": {"My music"}, "kind": {"acemusic"}}))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "only from the catalog") {
+		t.Errorf("custom ACE Music set: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Kind names, engine notes and /v1/models.
+func TestAceMusicKindLabels(t *testing.T) {
+	if genKindLabel(generation.KindAceMusic) != "music" {
+		t.Error("kind label")
+	}
+	if genNotesSource(generation.KindAceMusic) != enginenotes.SourceAceMusic || !enginenotes.IsGeneration(enginenotes.SourceAceMusic) {
+		t.Error("engine notes source")
+	}
+	s := aceMusicServer(t)
+	inst := generation.Instance{ID: "m", Name: "m", ModelSetID: "acemusic-v1-flash", Port: 8090, Enabled: true, ReservedMiB: 10240}
+	if obj := s.genV1Model(inst); obj != nil {
+		t.Errorf("/v1/models lists an ACE Music instance before any route serves it: %v", obj)
+	}
+}

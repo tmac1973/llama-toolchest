@@ -53,8 +53,11 @@ func NewManager() *Manager {
 // Start runs an instance with the given launch config.
 func (m *Manager) Start(id string, kind BackendKind, cfg process.SupervisorConfig) error {
 	label := "sd-server"
-	if kind == KindAce {
+	switch kind {
+	case KindAce:
 		label = "ace-server"
+	case KindAceMusic:
+		label = "ACE Music"
 	}
 	return m.Instances.Start(id, label+" "+id, cfg)
 }

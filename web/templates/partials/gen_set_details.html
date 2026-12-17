@@ -40,6 +40,7 @@
 <p><small>No settings of its own. The backend uses its defaults.</small></p>
 {{- end}}
 
+{{- if .FixedFlags}}
 <h6 style="margin-bottom:0.25rem;">Added by toolchest</h6>
 <p><small>Toolchest adds these flags for each instance. Values in &lt;angle brackets&gt; are set when the instance starts.</small></p>
 <ul class="gen-details-list">
@@ -48,13 +49,18 @@
         <small>{{.Reason}}</small></li>
 {{- end}}
 </ul>
+{{- end}}
 
 <h6 style="margin-bottom:0.25rem;">Command</h6>
 <pre style="white-space:pre-wrap;word-break:break-all;margin-bottom:0.25rem;"><code>{{.Command}}</code></pre>
 <p><button type="button" class="outline secondary" style="padding:0.1rem 0.6rem;font-size:0.8rem;"
         data-copy="{{.Command}}" title="Copies the command. Replace the values in angle brackets before you run it."
         onclick="flashCopy(this, this.dataset.copy, 'the command')">Copy command</button>
-<small>An instance can add its own extra arguments on the Server page.</small></p>
+{{- if ne .Kind "acemusic"}}
+<small>An instance can add its own extra arguments on the Server page.</small>{{end}}</p>
+{{- if eq .Kind "acemusic"}}
+<p><small>This set comes only from the catalog. It cannot be copied or changed.</small></p>
+{{- else}}
 
 {{- $details := "gen-set-details-dialog"}}{{if eq .Tab "catalog"}}{{$details = "gen-catalog-details-dialog"}}{{end}}
 <p><button type="button" class="outline" style="padding:0.2rem 0.7rem;font-size:0.85rem;"
@@ -71,10 +77,12 @@
         data-error-label="Form not loaded">Edit</button>
 {{- end}}
 <small>Use your own files or settings, starting from this set.</small></p>
+{{- end}}
 
-{{- if or .Notes .License}}
+{{- if or .Notes .License .Attribution}}
 <h6 style="margin-bottom:0.25rem;">About this set</h6>
 {{- with .Notes}}<p><small>{{.}}</small></p>{{end}}
-{{- with .License}}<p><small>Licence: {{.}}</small></p>{{end}}
+{{- with .Attribution}}<p><small>Model: <a href="{{.URL}}" target="_blank" rel="noopener">{{.Text}}</a></small></p>{{end}}
+{{- if .License}}<p><small>Licence: {{if .LicenseURL}}<a href="{{.LicenseURL}}" target="_blank" rel="noopener">{{.License}}</a>{{else}}{{.License}}{{end}}</small></p>{{end}}
 {{- end}}
 {{end}}

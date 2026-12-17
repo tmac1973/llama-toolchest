@@ -119,6 +119,17 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 - **Sound:** sd-server builds from stable-diffusion.cpp 6cd0ef1 (2026-11-22) put the audio in the WebM, which needs [ffmpeg](#ffmpeg). Older builds make a silent video; add the track yourself, as the [API page](../api.md#generation-api) shows.
 - **Measure** sends a test picture and a test tone as long as the test video.
 
+## ACE Music { #acemusic }
+
+[ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step. In a side-by-side test with the same prompt, ACE Music had the better sound, and ACE-Step the more inventive instrumental parts. It is not an acestep.cpp model: it runs as its own service, from a container image (`ghcr.io/tmac1973/acemusic-rocm`) that toolchest pulls the first time the instance starts. There is no build for it on the Builds page.
+
+- **Status:** this version downloads the set and saves instances, but cannot start them yet. Starting, music jobs and Measure come in the next releases.
+- **AMD GPUs only.** The image is built for ROCm. An instance on a machine with NVIDIA GPUs is refused.
+- **A container engine** (Docker or Podman) is needed, the same one [Radiance](radiance.md) uses.
+- **The set** is about 10.6 GB: the `lm/`, `dit/` and `decoder/` folders and `config.json` of the Hugging Face repo `ACE-Music/ACE-Music-V1-Flash`, at the revision the image was tested with. It cannot be copied as a custom set.
+- **VRAM:** on a 16 GiB RX 9070 XT, the service used 6.6 GiB when idle and 9.6 GiB at its peak, and a 3-minute song took about 100 s. A new instance starts with a 10 GiB reservation until it is measured.
+- **License:** the code is Apache-2.0, and the weights use the [ACE Music v1 Flash Community License](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE). It asks for an "ACE Music" link to acemusic.ai where the model is offered, which the catalog shows. It also needs a separate written license from TimeDomain to offer music generation to other people as a service, for example by sharing your music API with users outside your own use.
+
 ## Video upscaling { #video-upscaling }
 
 A video upscaler set makes a clip larger and sharper. Unlike an image upscaler run on each frame, it looks at several frames at once, so the result stays steady from one frame to the next instead of flickering. Two models are supported, both from stable-diffusion.cpp:

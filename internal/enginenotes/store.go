@@ -30,11 +30,14 @@ const (
 	// SourceAceServer is acestep.cpp's ace-server, which serves the
 	// music instances.
 	SourceAceServer = "ace-server"
+	// SourceAceMusic is ACE Music's own service, run from a container
+	// image, which serves the ACE Music instances.
+	SourceAceMusic = "acemusic"
 )
 
 // IsGeneration reports whether source is a generation backend.
 func IsGeneration(source string) bool {
-	return source == SourceSDServer || source == SourceAceServer
+	return source == SourceSDServer || source == SourceAceServer || source == SourceAceMusic
 }
 
 // The bounds that keep the file small. Crash records are the ones worth

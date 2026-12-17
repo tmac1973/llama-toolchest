@@ -28,10 +28,10 @@
         <tbody>
         {{- range .Catalog}}
             <tr>
-                <td title="{{.Notes}}" style="cursor:help;">{{.Name}}{{range .Tags}} <kbd title="{{.Title}}">{{.Label}}</kbd>{{end}}</td>
+                <td><span title="{{.Notes}}" style="cursor:help;">{{.Name}}</span>{{range .Tags}} <kbd title="{{.Title}}">{{.Label}}</kbd>{{end}}{{with .Attribution}} <small>· <a href="{{.URL}}" target="_blank" rel="noopener" title="The model's license asks for this credit.">{{.Text}}</a></small>{{end}}</td>
                 <td>{{kindTitle .Kind}}</td>
                 <td>{{printf "%.1f" .SizeGB}} GB</td>
-                <td><small>{{.License}}</small></td>
+                <td><small>{{if .LicenseURL}}<a href="{{.LicenseURL}}" target="_blank" rel="noopener">{{.License}}</a>{{else}}{{.License}}{{end}}</small></td>
                 <td style="white-space:nowrap;">
                     <button type="button" class="outline secondary" style="margin:0 0.4rem 0 0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                             title="Shows the files, settings and command this set runs with."
