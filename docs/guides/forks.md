@@ -51,18 +51,21 @@ Some forks also run ordinary GGUF files. For those forks, the *Model* list in th
 
 llamAmpere is tuned for NVIDIA RTX 30-series GPUs (Ampere, `sm_86`): RTX 3060 to 3090 Ti, and the RTX A4000 to A6000. It builds for CUDA only. On another NVIDIA GPU the dialog warns that it may run slower. You can still start it.
 
-It has fifteen model sets. Each set lists the card presets it supports:
+It has eighteen model sets. Each set lists the card presets it supports:
 
 | Model set | Size | Card presets |
 |---|---:|---|
 | Qwen3.8 27B Swift 1.5 ATX-AI3 (12 and 16 GB cards) | 11.3 GB | `16dense`, `12dense` |
 | Qwen3.8 27B Swift 1.5 ATX-AI4 (24 GB cards) | 14.4 GB | `24dense` |
+| Qwen3.8 27B Swift 1.5 ATX-AI5 (two 24 GB cards) | 20.0 GB | none |
 | Qwen3.8 27B Swift 1.5 ATX-AI2 (10 GB cards) | 9.1 GB | `10dense` |
 | Qwen3.8 27B Swift 1.5 ATX-AI2-8GB (8 GB cards) | 8.5 GB | `8dense` |
 | Qwen3.8 27B Swift 1.5 ATX-AI4 Looped (24 GB cards) | 14.6 GB | `24dense` |
 | Qwen3.8 27B Swift 1.5 ATX 3.0 bpw Looped (12 and 16 GB cards) | 11.4 GB | `12dense` |
 | Inkling 2 Mini ATX 4.1 bpw (12 and 16 GB cards) | 14.1 GB | `12ink` |
 | Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards) | 18.7 GB | `24ink` |
+| Inkling 2 Mini ATX 4.4 bpw + drafter (24 GB cards) | 15.4 GB | `24ink` |
+| Swift Inkling 2 Mini ATX 5.4 bpw + drafter (24 GB cards) | 18.7 GB | `24ink` |
 | Inkling 2 Mini ATX 3.7 bpw (8 and 10 GB cards) | 12.8 GB | `10ink`, `8ink` |
 | Qwen4-35B-A3B ATX 4.6 bpw (24 GB cards) | 20.8 GB + 22.7 GB shared | none |
 | Qwen4-35B-A3B ATX 3.7 bpw 1M context (24 GB cards) | 17.0 GB + 22.7 GB shared | none |
@@ -72,7 +75,8 @@ It has fifteen model sets. Each set lists the card presets it supports:
 | Qwen4-35B-A3B ATX 2.9 bpw (8 GB cards) | 12.9 GB + 22.7 GB shared | `8qwen4` |
 
 - The model files only run on llamAmpere. The Qwen3.8 27B files are the *Swift 1.5 Uncensored* fine-tune, not the base model.
-- The Inkling sets take images. The 8, 10 and 12 GB Inkling presets keep most experts in system RAM: the machine needs 32 GB of RAM or more.
+- The ATX-AI5 set is the closest to the full Qwen3.8 27B model, and it is made for two 24 GB cards. It has no card preset. It starts with the options from its model card: the 4-bit KV cache and 32,768 tokens of context, which is what fits on one 24 GB card. On two cards, add `--split-mode tensor` and a larger `-c` in *Extra arguments*. It needs llamAmpere v0.9.0.2 or newer.
+- The Inkling sets take images. On a 24 GB card, the 4.4 bpw set leaves more free memory than the 5.4 bpw set. *Swift Inkling 2 Mini* is UkisAI's fine-tune of Inkling 2 Mini that thinks in fewer tokens. Its set has its own drafter. The 8, 10 and 12 GB Inkling presets keep most experts in system RAM: the machine needs 32 GB of RAM or more.
 - On 8, 10 and 12 GB cards part of the work runs from system RAM, so the speed depends on the PCIe slot and the RAM. `8dense` always uses the no-display memory margin; close other programs that use the card.
 - Every Qwen4-35B-A3B set uses two shared files from llamAmpere's companion repository: an N-gram embedding table (`qwen4_ple_q8_0.gguf`, 21.8 GB), which toolchest passes as `--ple`, and the vision file (0.9 GB). The first Qwen4 set you download fetches them into a folder of their own. The other Qwen4 sets use the same copy. When you delete a Qwen4 set, the shared files stay while another Qwen4 set is still downloaded. llamAmpere reads the table from the disk as needed, so put the models folder on an SSD.
 - The 24 GB Qwen4 sets have no card preset. They start with the options from their model card: one slot, the 4-bit KV cache, and the context the file is sized for on one 24 GB card (500,224 tokens, or 1,048,576 for the 1M set). The 4.6 and 1M sets also download the DFlash 2 drafter. llamAmpere uses it for long chats and the file's built-in MTP head below 163,840 tokens. The Swift set is an uncensored fine-tune and has no drafter.

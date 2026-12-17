@@ -583,6 +583,9 @@ func TestLlamampereCatalog(t *testing.T) {
 		{"qwen27b-ai4", "30cc4e6a3785e81f9f53861a7b69de2300cdf54b",
 			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI4.gguf", 14416419520}},
 			[]string{"24dense"}, nil},
+		{"qwen27b-ai5", "484ac8c6c399a793e1e6b9b5538b7bb046e22eb5",
+			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI5.gguf", 19993690944}},
+			nil, []string{"-c", "32768", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
 		{"qwen27b-ai2", "0ea1f9fe964e325a8ef6db0f7a3d9022a891ea80",
 			[]file{{"qwen3.8-27b-Swift1.5-Uncensored-ATX-AI2.gguf", 9138303264}},
 			[]string{"10dense"}, nil},
@@ -601,6 +604,14 @@ func TestLlamampereCatalog(t *testing.T) {
 			[]string{"12ink"}, nil},
 		{"inkling-24gb", "de1fb7d0f1365660dfc4b2e90846be8c91893b98",
 			[]file{{"Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf", 17557184320}, {"Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
+				{"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
+			[]string{"24ink"}, nil},
+		{"inkling-24gb-44", "30101dc1776a2e29c87aae14e47d56e4a8ee2246",
+			[]file{{"Inkling-2-Mini-ATX-24GB-4.4bpw.gguf", 14327273920}, {"Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
+				{"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
+			[]string{"24ink"}, nil},
+		{"swift-inkling-24gb", "88b6695c7b9945177e5d25977a5796c0dfcd079e",
+			[]file{{"Swift-Inkling-2-Mini-ATX-NVFP4Q8-5.4bpw.gguf", 17557184320}, {"Swift-Inkling-2-Mini-ATX-Drafter-Q8_0.gguf", 453522464},
 				{"mmproj-Inkling-2-Mini-F16.gguf", 639348192}},
 			[]string{"24ink"}, nil},
 		{"inkling-small", "a639e9a6250b5331f07e19c08b62029f633fd330",
@@ -641,9 +652,14 @@ func TestLlamampereCatalog(t *testing.T) {
 			t.Errorf("%s: sampling %v, args %v", set.ID, set.SamplingDefaults, set.Args)
 		}
 	}
-	// The Inkling sets take images; the 24 GB one also has its drafter.
-	if s, _ := f.Set("inkling-24gb"); s.DraftFileArg == "" || s.MmprojFileArg == "" {
-		t.Errorf("inkling-24gb = %+v", s)
+	// The Inkling sets take images; the 24 GB ones also have a drafter.
+	for _, id := range []string{"inkling-24gb", "inkling-24gb-44", "swift-inkling-24gb"} {
+		if s, _ := f.Set(id); s.DraftFileArg == "" || s.MmprojFileArg == "" {
+			t.Errorf("%s = %+v", id, s)
+		}
+	}
+	if s, _ := f.Set("qwen27b-ai5"); len(s.Presets) != 0 || SuggestPreset(s, []int{24576}) != "" {
+		t.Errorf("qwen27b-ai5 = %+v", s)
 	}
 	// 10dense reads the LSA map of the AI3 repo, at the AI3 pin.
 	ai2, _ := f.Set("qwen27b-ai2")
