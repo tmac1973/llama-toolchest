@@ -1340,7 +1340,7 @@ paths:
         The instance's `meta.tasks` in `/v1/models` lists the task types
         it runs.
 
-        An ACE Music instance (`meta.api` has `music.jobs` only) makes new
+        An [ACE Music](https://acemusic.ai) instance (`meta.api` has `music.jobs` only) makes new
         songs from text: it takes `caption`, `lyrics`, `duration`, `bpm`,
         `keyscale`, `timesignature`, `seed` and `output_format`. It finds
         the vocal language itself and uses its own tested sampling, so
@@ -2318,6 +2318,21 @@ components:
           items:
             $ref: "#/components/schemas/MusicTaskType"
           description: Music only. The `task_type` values this instance runs.
+        attribution:
+          type: object
+          required: [text, url]
+          properties:
+            text:
+              type: string
+              examples: [ACE Music]
+            url:
+              type: string
+              examples: ["https://acemusic.ai"]
+          description: |
+            The credit the model's license asks for, as `text` linked to
+            `url`. Show it where people make or play the model's output.
+            Left out when the model asks for none. Today only ACE Music
+            sets have it.
         tracks:
           type: array
           items:

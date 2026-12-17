@@ -6,7 +6,7 @@ llama-toolchest is a web app that runs local AI models on your own GPUs. It buil
 
 - [Curated llama.cpp forks](guides/forks.md), which are much faster than upstream for the models they were made for.
 - [Radiance](guides/radiance.md), an inference server for AMD GPUs with its own model format.
-- [stable-diffusion.cpp and acestep.cpp](guides/generation.md), for image, video and music generation.
+- [stable-diffusion.cpp and acestep.cpp](guides/generation.md), for image, video and music generation, and [ACE Music](guides/acemusic.md) on AMD GPUs.
 - [External endpoints](guides/endpoints.md): OpenAI-compatible servers that you run yourself, reached through the same address and API key.
 
 The engines share the GPUs. [How toolchest shares a GPU](gpu/index.md) explains what can load and what must make room.

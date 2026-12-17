@@ -154,6 +154,9 @@ type genSetRow struct {
 	// Instances counts the backend instances that run this set. The
 	// Models page offers New instance only for a set with none.
 	Instances int `json:"instances"`
+	// Attribution is the credit the model's license asks for, shown next
+	// to the set's name.
+	Attribution *generation.Attribution `json:"attribution,omitempty"`
 }
 
 func (s *Server) genModelsView(store *generation.Store) genModelsData {
@@ -191,7 +194,7 @@ func (s *Server) genModelsView(store *generation.Store) genModelsData {
 // genSetRowFor reports a set's download progress from its files on disk
 // and its downloads still in flight.
 func (s *Server) genSetRowFor(m generation.ModelSet) genSetRow {
-	row := genSetRow{ModelSet: m, Resumable: !m.Complete && (m.CatalogID != "" || hasDownload(m))}
+	row := genSetRow{ModelSet: m, Resumable: !m.Complete && (m.CatalogID != "" || hasDownload(m)), Attribution: generation.SetAttribution(m)}
 	var done, total int64
 	for _, c := range m.Components {
 		if c.Error != "" && row.FileError == "" {

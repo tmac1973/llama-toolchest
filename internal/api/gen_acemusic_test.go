@@ -125,3 +125,26 @@ func TestAceMusicDeleteRemovesFolders(t *testing.T) {
 		t.Errorf("instance folder still there: %v", err)
 	}
 }
+
+// The Models page shows the ACE Music credit next to the set.
+func TestAceMusicSetRowCredit(t *testing.T) {
+	s := aceMusicServer(t)
+	for _, set := range s.gen.ModelSets() {
+		if set.ID != "acemusic-v1-flash" {
+			continue
+		}
+		row := s.genSetRowFor(set)
+		if row.Attribution == nil || row.Attribution.URL != generation.AceMusicAttributionURL {
+			t.Fatalf("attribution = %+v", row.Attribution)
+		}
+		var buf strings.Builder
+		if err := testTemplates(t).ExecuteTemplate(&buf, "gen_model_sets", genModelsData{Sets: []genSetRow{row}}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), `href="https://acemusic.ai"`) {
+			t.Errorf("the set row has no ACE Music link:\n%s", buf.String())
+		}
+		return
+	}
+	t.Fatal("set not listed")
+}

@@ -22,7 +22,7 @@
         <tbody>
         {{- range .Sets}}
             <tr>
-                <td><span title="{{range .Components}}{{.Slot}}: {{if .Path}}{{.Path}}{{else}}{{.Repo}}/{{.File}} (not downloaded){{end}}&#10;{{end}}" style="cursor:help;">{{.Name}}</span>{{if not .CatalogID}} <small>(custom)</small>{{end}}</td>
+                <td><span title="{{range .Components}}{{.Slot}}: {{if .Path}}{{.Path}}{{else}}{{.Repo}}/{{.File}} (not downloaded){{end}}&#10;{{end}}" style="cursor:help;">{{.Name}}</span>{{if not .CatalogID}} <small>(custom)</small>{{end}}{{with .Attribution}} <small>· <a href="{{.URL}}" target="_blank" rel="noopener" title="The model's license asks for this credit.">{{.Text}}</a></small>{{end}}</td>
                 <td>{{kindTitle .Kind}}</td>
                 <td>{{with .Recipe}}<code>{{.}}</code>{{else}}—{{end}}</td>
                 <td>
