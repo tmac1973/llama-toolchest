@@ -1,0 +1,369 @@
+package containerrun
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/process"
+)
+
+// fakeEngine runs one pretend container at a time. Exit ends it with a
+// code; Stop ends it with 143, as SIGTERM would.
+type fakeEngine struct {
+	mu       sync.Mutex
+	hasImage bool
+	pulled   []string
+	created  []containerapi.CreateSpec
+	started  []string
+	stopped  []string
+	removed  []string
+	lines    []string
+	exit     chan int
+}
+
+func newFakeEngine(hasImage bool) *fakeEngine {
+	return &fakeEngine{hasImage: hasImage, exit: make(chan int, 1)}
+}
+
+func (f *fakeEngine) ImageExists(context.Context, string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hasImage, nil
+}
+
+func (f *fakeEngine) PullImage(_ context.Context, ref string, progress func(containerapi.PullProgress)) error {
+	f.mu.Lock()
+	f.pulled = append(f.pulled, ref)
+	f.hasImage = true
+	f.mu.Unlock()
+	progress(containerapi.PullProgress{Status: "Pulling from " + ref})
+	return nil
+}
+
+func (f *fakeEngine) Create(_ context.Context, spec containerapi.CreateSpec) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.created = append(f.created, spec)
+	return "cid-" + spec.Name, nil
+}
+
+func (f *fakeEngine) Start(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.started = append(f.started, id)
+	return nil
+}
+
+func (f *fakeEngine) Stop(_ context.Context, id string, _ time.Duration) error {
+	f.mu.Lock()
+	f.stopped = append(f.stopped, id)
+	f.mu.Unlock()
+	select {
+	case f.exit <- 143:
+	default:
+	}
+	return nil
+}
+
+func (f *fakeEngine) Wait(ctx context.Context, _ string) (int, error) {
+	select {
+	case code := <-f.exit:
+		return code, nil
+	case <-ctx.Done():
+		return -1, ctx.Err()
+	}
+}
+
+func (f *fakeEngine) Remove(_ context.Context, id string, _ bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, id)
+	return nil
+}
+
+func (f *fakeEngine) Logs(context.Context, string, bool, time.Time) (<-chan string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch := make(chan string, len(f.lines))
+	for _, l := range f.lines {
+		ch <- l
+	}
+	close(ch)
+	return ch, nil
+}
+
+func (f *fakeEngine) snapshot() fakeEngine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fakeEngine{
+		pulled:  slices.Clone(f.pulled),
+		created: slices.Clone(f.created),
+		started: slices.Clone(f.started),
+		stopped: slices.Clone(f.stopped),
+		removed: slices.Clone(f.removed),
+	}
+}
+
+// healthServer answers 503 until ready is set.
+func healthServer(t *testing.T, ready *atomic.Bool) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if ready.Load() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// exits collects OnExit calls.
+type exits struct {
+	mu  sync.Mutex
+	got []process.ExitInfo
+}
+
+func (e *exits) add(info process.ExitInfo) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.got = append(e.got, info)
+}
+
+func (e *exits) list() []process.ExitInfo {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.got)
+}
+
+func testConfig(url string, ex *exits, ready *atomic.Int32) Config {
+	return Config{
+		Spec:           containerapi.CreateSpec{Name: "music-1", Image: "example/image:1"},
+		HealthURL:      url,
+		HealthInterval: 10 * time.Millisecond,
+		HealthTimeout:  2 * time.Second,
+		StopTimeout:    time.Second,
+		OnReady:        func() { ready.Add(1) },
+		OnExit:         ex.add,
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A start pulls a missing image, removes a leftover container of the
+// same name, creates and starts the container, and turns running once the
+// health check passes. Stop ends it, removes it and reports a stop.
+func TestRunnerStartAndStop(t *testing.T) {
+	eng := newFakeEngine(false)
+	eng.lines = []string{"service starting", "models ready"}
+	var healthy atomic.Bool
+	url := healthServer(t, &healthy)
+	var ex exits
+	var readyCalls atomic.Int32
+	r := New("ACE Music", eng, 50)
+
+	if err := r.Start(testConfig(url, &ex, &readyCalls)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Start(testConfig(url, &ex, &readyCalls)); err == nil {
+		t.Error("a second Start while starting was not refused")
+	}
+	waitFor(t, "the container start", func() bool { return len(eng.snapshot().started) == 1 })
+	if r.IsRunning() {
+		t.Error("running before the health check passed")
+	}
+	healthy.Store(true)
+	if err := r.WaitRunning(context.Background()); err != nil {
+		t.Fatalf("WaitRunning: %v", err)
+	}
+	if readyCalls.Load() != 1 {
+		t.Errorf("OnReady called %d times", readyCalls.Load())
+	}
+	if r.PID() != 0 {
+		t.Error("PID is not 0")
+	}
+
+	s := eng.snapshot()
+	if len(s.pulled) != 1 || s.pulled[0] != "example/image:1" {
+		t.Errorf("pulled %v", s.pulled)
+	}
+	// The leftover removal comes before the create.
+	if len(s.removed) != 1 || s.removed[0] != "music-1" {
+		t.Errorf("removed before start: %v", s.removed)
+	}
+	logs := strings.Join(r.RecentLogs(), "\n")
+	for _, want := range []string{"Pulling image example/image:1", "models ready", "health check passed"} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("log lacks %q:\n%s", want, logs)
+		}
+	}
+
+	if err := r.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if st := r.GetStatus(); st.State != process.StateStopped {
+		t.Errorf("state after Stop = %q", st.State)
+	}
+	s = eng.snapshot()
+	if len(s.stopped) != 1 || !slices.Contains(s.removed, "cid-music-1") {
+		t.Errorf("stop %v, removed %v", s.stopped, s.removed)
+	}
+	got := ex.list()
+	if len(got) != 1 || !got[0].Stopped || got[0].Err != nil {
+		t.Errorf("OnExit = %+v, want one stop with no error", got)
+	}
+	if err := r.Stop(); err == nil {
+		t.Error("Stop of a stopped runner is not an error")
+	}
+}
+
+// A container that ends by itself fails the instance with its exit code
+// and reports the log tail.
+func TestRunnerContainerExits(t *testing.T) {
+	eng := newFakeEngine(true)
+	eng.lines = []string{"Traceback", "RuntimeError: HIP out of memory"}
+	var healthy atomic.Bool
+	healthy.Store(true)
+	var ex exits
+	var readyCalls atomic.Int32
+	r := New("ACE Music", eng, 50)
+	if err := r.Start(testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WaitRunning(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.snapshot().pulled) != 0 {
+		t.Error("pulled an image the engine has")
+	}
+	eng.exit <- 1
+	waitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
+	st := r.GetStatus()
+	if st.State != process.StateFailed || !strings.Contains(st.Error, "exit status 1") {
+		t.Errorf("status = %+v", st)
+	}
+	info := ex.list()[0]
+	if info.Stopped || info.Status != 1 || info.Err == nil {
+		t.Errorf("ExitInfo = %+v", info)
+	}
+	if !slices.Contains(info.Lines, "RuntimeError: HIP out of memory") {
+		t.Errorf("ExitInfo lines lack the error: %v", info.Lines)
+	}
+	if !slices.Contains(eng.snapshot().removed, "cid-music-1") {
+		t.Error("the ended container was not removed")
+	}
+	// A failed runner starts again.
+	eng.exit = make(chan int, 1)
+	if err := r.Start(testConfig(r.cur.cfg.HealthURL, &ex, &readyCalls)); err != nil {
+		t.Fatalf("restart after a failure: %v", err)
+	}
+	if err := r.WaitRunning(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+}
+
+// A container that never passes its health check fails with that reason
+// and is stopped.
+func TestRunnerHealthTimeout(t *testing.T) {
+	eng := newFakeEngine(true)
+	var healthy atomic.Bool
+	var ex exits
+	var readyCalls atomic.Int32
+	cfg := testConfig(healthServer(t, &healthy), &ex, &readyCalls)
+	cfg.HealthTimeout = 100 * time.Millisecond
+	r := New("ACE Music", eng, 50)
+	if err := r.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	err := r.WaitRunning(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "health check timeout") {
+		t.Fatalf("WaitRunning = %v, want a health check timeout", err)
+	}
+	waitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
+	if st := r.GetStatus(); st.State != process.StateFailed || st.Error != "health check timeout" {
+		t.Errorf("status = %+v, want the health check reason kept", st)
+	}
+	if len(eng.snapshot().stopped) != 1 {
+		t.Error("the container was not stopped")
+	}
+	if readyCalls.Load() != 0 {
+		t.Error("OnReady was called")
+	}
+}
+
+// blockingPuller holds the pull until its context ends.
+type blockingPuller struct{ *fakeEngine }
+
+func (b blockingPuller) PullImage(ctx context.Context, _ string, _ func(containerapi.PullProgress)) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Stop during the pull aborts it: no container is created, and the end
+// is a stop, not a failure.
+func TestRunnerStopDuringPull(t *testing.T) {
+	eng := newFakeEngine(false)
+	var healthy atomic.Bool
+	var ex exits
+	var readyCalls atomic.Int32
+	r := New("ACE Music", blockingPuller{eng}, 50)
+	if err := r.Start(testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := r.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.snapshot().created) != 0 {
+		t.Error("a container was created after Stop")
+	}
+	got := ex.list()
+	if len(got) != 1 || !got[0].Stopped || got[0].Err != nil {
+		t.Errorf("OnExit = %+v, want a stop", got)
+	}
+	if st := r.GetStatus(); st.State != process.StateStopped {
+		t.Errorf("state = %q", st.State)
+	}
+}
+
+// process.Instances holds a container runner like a supervisor.
+func TestRunnerInInstances(t *testing.T) {
+	eng := newFakeEngine(true)
+	var healthy atomic.Bool
+	healthy.Store(true)
+	var ex exits
+	var readyCalls atomic.Int32
+	m := process.NewInstances(50)
+	create := func() process.Starter[Config] { return New("ACE Music", eng, m.History()) }
+	if err := process.StartWith(m, "music-1", create, testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.WaitRunning(context.Background(), "music-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !m.IsActive("music-1") || m.PID("music-1") != 0 {
+		t.Error("not active, or has a PID")
+	}
+	m.StopAll()
+	if m.IsActive("music-1") {
+		t.Error("still active after StopAll")
+	}
+}
