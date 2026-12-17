@@ -131,27 +131,36 @@ const (
 	// drafter's embeddings). A later reservation replaces the earlier
 	// buffers rather than adding to them.
 	MarkerReserve
+	// MarkerShared is a draft context taking its target's compute
+	// buffers (llama.cpp b13338, #34202). Its compute lines then report
+	// the shared buffers, which hold the larger of the two graphs: what
+	// the draft adds is only its excess over the target's.
+	MarkerShared
 )
 
-// markerRE matches the two lines, with the same prefix as lineRE.
+// markerRE matches the marker lines, with the same prefix as lineRE.
 var markerRE = regexp.MustCompile(
-	`^(?:\[\s*(\d+)\] )?[\d.]+ [A-Z] \w+:\s+(constructing llama_context|reserving \.\.\.)`)
+	`^(?:\[\s*(\d+)\] )?[\d.]+ [A-Z] \w+:\s+(constructing llama_context|reserving \.\.\.|sharing the compute buffers of the parent context)`)
 
 // ParseMarker reports whether a line is a Marker, and the instance that
 // logged it.
 func ParseMarker(line string) (instance string, mk Marker) {
 	line = strings.TrimPrefix(line, "data: ")
-	if !strings.Contains(line, "constructing llama_context") && !strings.Contains(line, "reserving ...") {
+	if !strings.Contains(line, "constructing llama_context") && !strings.Contains(line, "reserving ...") &&
+		!strings.Contains(line, "sharing the compute buffers") {
 		return "", MarkerNone
 	}
 	m := markerRE.FindStringSubmatch(line)
 	if m == nil {
 		return "", MarkerNone
 	}
-	if m[2] == "reserving ..." {
+	switch m[2] {
+	case "reserving ...":
 		return m[1], MarkerReserve
+	case "constructing llama_context":
+		return m[1], MarkerContext
 	}
-	return m[1], MarkerContext
+	return m[1], MarkerShared
 }
 
 // ParseLine extracts one entry, reporting false for any line that is not

@@ -68,3 +68,42 @@ func TestApplyExtraEnvNoExtras(t *testing.T) {
 		t.Errorf("got %v, want the environment unchanged", got)
 	}
 }
+
+// The router starts with draft buffer sharing off, unless the service
+// environment or Settings already set the variable.
+func TestShareComputeBuffersOff(t *testing.T) {
+	got := shareComputeBuffersOff([]string{"PATH=/bin"})
+	if want := ShareComputeBuffersEnv + "=0"; got[len(got)-1] != want {
+		t.Errorf("env = %v; want %s added", got, want)
+	}
+	set := []string{"PATH=/bin", ShareComputeBuffersEnv + "=1"}
+	if got := shareComputeBuffersOff(set); len(got) != len(set) {
+		t.Errorf("env = %v; want the user's value kept", got)
+	}
+}
+
+func TestDraftSharingOn(t *testing.T) {
+	cases := []struct {
+		name    string
+		service string // "" leaves the variable out of the service environment
+		extra   []string
+		want    bool
+	}{
+		{"default", "", nil, false},
+		{"Settings 1", "", []string{ShareComputeBuffersEnv + "=1"}, true},
+		{"Settings 0", "", []string{ShareComputeBuffersEnv + "=0"}, false},
+		{"Settings text", "", []string{ShareComputeBuffersEnv + "=yes"}, false},
+		{"service wins", "0", []string{ShareComputeBuffersEnv + "=1"}, false},
+		{"service 1", "1", nil, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.service != "" {
+				t.Setenv(ShareComputeBuffersEnv, c.service)
+			}
+			if got := DraftSharingOn(c.extra); got != c.want {
+				t.Errorf("DraftSharingOn = %v; want %v", got, c.want)
+			}
+		})
+	}
+}

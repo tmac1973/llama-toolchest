@@ -639,6 +639,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	// VRAM estimates made before any plan asks for the hardware (the
 	// model list, the GPU map) use the active build's backend and version too.
 	models.SetVRAMBuild(buildTarget(s.resolveActiveBuild()))
+	models.SetVRAMDraftSharing(process.DraftSharingOn(s.cfg.RuntimeEnvPairs()))
 	s.recommend = s.newRecommendEngine(filepath.Join(cfg.DataDir, "cache", "recommend"))
 	s.llm = &llmcall.Client{Backend: &helperBackend{s: s}, HTTP: &http.Client{Timeout: 5 * time.Minute}}
 	s.tuneStore = autotune.NewStore(cfg.DataDir)
