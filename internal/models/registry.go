@@ -180,6 +180,11 @@ type Model struct {
 	// version 8; Kind then falls back to the name.
 	Embedding   bool `json:"embedding,omitempty"`
 	PoolingType int  `json:"pooling_type,omitempty"`
+	// DecisionType is GGUFMeta.DecisionType: set for a native decision
+	// model, which answers choice, yes/no and scale questions on
+	// /v1/systemone (llama.cpp's common_decision_type). Empty on records
+	// read before parser version 18.
+	DecisionType string `json:"decision_type,omitempty"`
 	// NonCausal is GGUFMeta.NonCausal: no KV cache, and attention over
 	// the whole input. False on records read before parser version 11.
 	NonCausal bool `json:"non_causal,omitempty"`
@@ -1101,7 +1106,9 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	16 — DFlash2 heads told apart from DFlash heads (HasSelectorHead).
 //	17 — which layers of a hybrid hold the KV cache (KVLayers), so the
 //	    layer split puts the cache on the cards that run them.
-const GGUFMetaVersion = 17
+//	18 — native decision models recognized ({arch}.decision.type,
+//	    DecisionType), which answer on /v1/systemone and not in chat.
+const GGUFMetaVersion = 18
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.
@@ -1667,6 +1674,9 @@ func (m *Model) Capabilities(cfg *ModelConfig) []string {
 	}
 	if m.Speaks(cfg) {
 		caps = append(caps, "speech")
+	}
+	if m.Kind() == KindChat && m.Decides() {
+		caps = append(caps, "decisions")
 	}
 	return caps
 }

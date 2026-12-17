@@ -588,18 +588,19 @@ func (e *jobEnv) modelInfoBundle(m *models.Model) (benchmark.ModelInfo, error) {
 	}
 	profile, edited := e.s.registry.ActiveProfileState(m.ID)
 	return benchmark.ModelInfo{
-		ID:          m.ID,
-		HFRepoID:    m.ModelID,
-		Quant:       m.Quant,
-		SizeGiB:     models.BytesToGiB(m.SizeBytes),
-		SizeBytes:   m.SizeBytes,
-		FilePath:    m.FilePath,
-		DisplayName: models.ShortModelName(m.ModelID),
-		RouterName:  e.s.registry.RouterName(m.ID),
-		Reasoning:   reasoningControl(m, cfg),
-		Speech:      m.Speaks(cfg) && !m.CanChat(cfg),
-		Config:      benchmark.SnapshotFromConfig(*cfg, profile, edited),
-		SavedConfig: *cfg,
+		ID:           m.ID,
+		HFRepoID:     m.ModelID,
+		Quant:        m.Quant,
+		SizeGiB:      models.BytesToGiB(m.SizeBytes),
+		SizeBytes:    m.SizeBytes,
+		FilePath:     m.FilePath,
+		DisplayName:  models.ShortModelName(m.ModelID),
+		RouterName:   e.s.registry.RouterName(m.ID),
+		Reasoning:    reasoningControl(m, cfg),
+		Speech:       m.Speaks(cfg) && !m.CanChat(cfg),
+		DecisionOnly: m.Decides() && !m.CanChat(cfg),
+		Config:       benchmark.SnapshotFromConfig(*cfg, profile, edited),
+		SavedConfig:  *cfg,
 	}, nil
 }
 

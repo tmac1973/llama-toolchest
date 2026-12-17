@@ -41,6 +41,10 @@ type GGUFMeta struct {
 	// Converted embedding and reranking models carry it; chat models do
 	// not.
 	PoolingType int `json:"pooling_type,omitempty"`
+	// DecisionType is {arch}.decision.type: the kind of native decision
+	// model, which llama-server serves on /v1/systemone (see
+	// Model.DecisionType). Empty for every other model.
+	DecisionType string `json:"decision_type,omitempty"`
 	// NonCausal is set when every token attends to every other: the file
 	// says {arch}.attention.causal = false, or, without the key, it is an
 	// encoder architecture. llama.cpp then keeps no KV cache for it.
@@ -244,6 +248,7 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.HasBuiltinVision = meta.HasVision
 	m.HasChatTemplate = meta.HasChatTemplate
 	m.PoolingType = meta.PoolingType
+	m.DecisionType = meta.DecisionType
 	m.NonCausal = meta.NonCausal
 	m.Embedding = meta.IsEmbedding()
 	m.Reasoning = meta.Reasoning
@@ -696,6 +701,11 @@ keys:
 				meta.ContextLength = v
 				continue
 			}
+		case arch != "" && key == arch+".decision.type" && valueType == ggufTypeString:
+			if v, err := readGGUFString(f); err == nil {
+				meta.DecisionType = v
+			}
+			continue
 		case arch != "" && key == arch+".pooling_type":
 			if v, ok := readGGUFScalarInt(f, valueType); ok {
 				meta.PoolingType = v

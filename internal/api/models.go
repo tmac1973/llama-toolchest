@@ -596,6 +596,8 @@ func (s *Server) renderModelCard(w http.ResponseWriter, m *models.Model, routerK
 		CallsTools:        m.CallsTools(cfg),
 		HasAudio:          m.UnderstandsAudio(cfg),
 		Speaks:            m.Speaks(cfg),
+		Decides:           m.Decides(),
+		ChatsToo:          m.CanChat(cfg),
 		GPULabel:          gpuLabel,
 		ServiceState:      state,
 		VRAMGB:            vramGB,
@@ -635,6 +637,10 @@ type modelCardView struct {
 	CallsTools     bool // see models.Model.CallsTools
 	HasAudio       bool // understands speech
 	Speaks         bool // makes speech
+	// Decides is a decision model (/v1/systemone); ChatsToo says it also
+	// answers chat (granite-switch).
+	Decides        bool
+	ChatsToo       bool
 	GPULabel       string
 	ServiceState   string
 	VRAMGB         float64

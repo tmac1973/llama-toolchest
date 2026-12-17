@@ -497,11 +497,12 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 	respondHTML(w)
 
 	// Helper models are not benchmark targets: their settings are fixed,
-	// so there is nothing to compare.
+	// so there is nothing to compare. Decision models that make no text
+	// are left out too: every preset sends text requests.
 	allModels := s.registry.ListServing()
 	var enabledModels []*models.Model
 	for _, m := range allModels {
-		if cfg, err := s.registry.GetConfig(m.ID); err == nil && cfg.Enabled && !m.IsDraftHead() {
+		if cfg, err := s.registry.GetConfig(m.ID); err == nil && cfg.Enabled && !m.IsDraftHead() && (!m.Decides() || m.CanChat(cfg)) {
 			enabledModels = append(enabledModels, m)
 		}
 	}

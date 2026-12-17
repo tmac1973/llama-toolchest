@@ -361,6 +361,102 @@ paths:
         "507":
           $ref: "#/components/responses/InsufficientVRAM"
 
+  /v1/systemone:
+    x-proxied: true
+    post:
+      tags: [LLM]
+      operationId: createDecisions
+      summary: Answer typed questions with a decision model
+      description: |
+        Sent to llama-server (TypeSafe-compatible System One API). A
+        decision model reads a `state` and answers `choice`, `noul`
+        (yes/no) and `score` questions with probabilities. Use a model
+        whose `meta.capabilities` includes `decisions` (for example Clef-2
+        or NVIDIA Nemotron 3.5 Decision); most of them answer nothing
+        else, and a chat request gets `501`. The model is loaded first
+        when needed. Streaming is not supported. Image and audio input,
+        and the limits each model has, are in the
+        [llama.cpp server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, state, questions]
+              properties:
+                model:
+                  type: string
+                state:
+                  description: What to decide about. A string, or JSON that the model reads as text.
+                files:
+                  type: array
+                  items:
+                    type: string
+                  description: Data URLs of images or audio clips, for models that read them.
+                questions:
+                  type: object
+                  description: Question id to question.
+                  additionalProperties:
+                    type: object
+                    required: [type]
+                    properties:
+                      type:
+                        type: string
+                        enum: [choice, score, noul]
+                      instructions:
+                        description: The question.
+                      criteria:
+                        description: "choice: option to description (or null). score: 2 to 10 level descriptions, lowest first. noul: optional true and false descriptions."
+            example:
+              model: nemotron-decision
+              state: "Customer message: I was charged twice for my order last week and nobody has replied."
+              questions:
+                route:
+                  type: choice
+                  instructions: Which team should handle this?
+                  criteria: {billing: null, shipping: null, technical: null}
+                angry:
+                  type: noul
+                  instructions: Is the customer angry?
+                urgency:
+                  type: score
+                  instructions: How urgent is this?
+                  criteria: [can wait, this week, today, right now]
+      responses:
+        "200":
+          description: One answer per question.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  model:
+                    type: string
+                  answers:
+                    type: object
+                    additionalProperties:
+                      type: object
+                  usage:
+                    type: object
+              example:
+                model: nemotron-decision
+                answers:
+                  route: {type: choice, choice: billing, probabilities: {billing: 0.9988, shipping: 0.0005, technical: 0.0006}, confidence: 0.9983}
+                  angry: {type: noul, noul: 0.762}
+                  urgency: {type: score, score: 1.0436, legend: {"0": can wait, "1": this week, "2": today, "3": right now}, probabilities: {"0": 0.0183, "1": 0.9232, "2": 0.0552, "3": 0.0033}, confidence: 0.9198}
+                usage: {input_tokens: 462, output_tokens: 0}
+        "400":
+          description: The request is not valid for the model, for example too many options.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "501":
+          description: The model is not a decision model, or it cannot read the images sent.
+        "503":
+          $ref: "#/components/responses/ProxyUnavailable"
+        "507":
+          $ref: "#/components/responses/InsufficientVRAM"
+
   /tts:
     post:
       tags: [Speech]
