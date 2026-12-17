@@ -38,3 +38,11 @@ func TestSpeechPresetLabels(t *testing.T) {
 		t.Errorf("VRAM: got %q", got)
 	}
 }
+
+// Reverb-TTS carries its Qwen3 backbone's chat template, and its chat
+// answers are noise (compute2, v1.2.0): it is offered for speech only.
+func TestReverbIsSpeechOnly(t *testing.T) {
+	if !(ProjectorCaps{GenAudio: true, GenAudioType: "reverb_gen"}).SpeechOnly() {
+		t.Error("reverb_gen is not speech-only")
+	}
+}
