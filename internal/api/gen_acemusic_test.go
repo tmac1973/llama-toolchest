@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -104,4 +105,23 @@ func mustSet(t *testing.T, s *Server, id string) generation.ModelSet {
 		t.Fatal(err)
 	}
 	return set
+}
+
+// Deleting an ACE Music instance removes its data folder and the empty
+// instance folder above it (seen left behind on asmodean, 2026-12-17).
+func TestAceMusicDeleteRemovesFolders(t *testing.T) {
+	s := aceMusicServer(t)
+	addInstance(t, s, generation.Instance{ID: "am", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImage, Port: 8090, ReservedMiB: 10240})
+	data := generation.AceMusicDataDir(s.cfg.DataDir, "am")
+	if err := os.MkdirAll(filepath.Join(data, "out", "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.handleGenDeleteInstance(rec, instanceReq("DELETE", "/", "am", "", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(generation.InstanceDir(s.cfg.DataDir, "am")); !os.IsNotExist(err) {
+		t.Errorf("instance folder still there: %v", err)
+	}
 }

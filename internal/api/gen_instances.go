@@ -913,6 +913,9 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 			if err := os.RemoveAll(generation.AceMusicDataDir(s.cfgCopy().DataDir, inst.ID)); err != nil {
 				slog.Warn("remove an ACE Music instance's folder", "instance", inst.ID, "error", err)
 			}
+			// The instance folder above it, when nothing else is left in
+			// it (os.Remove refuses a folder that is not empty).
+			os.Remove(generation.InstanceDir(s.cfgCopy().DataDir, inst.ID))
 		}
 		s.genInstancesChanged(w, r)
 	}
