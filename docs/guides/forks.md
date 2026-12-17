@@ -51,7 +51,7 @@ Some forks also run ordinary GGUF files. For those forks, the *Model* list in th
 
 llamAmpere is tuned for NVIDIA RTX 30-series GPUs (Ampere, `sm_86`): RTX 3060 to 3090 Ti, and the RTX A4000 to A6000. It builds for CUDA only. On another NVIDIA GPU the dialog warns that it may run slower. You can still start it.
 
-It has eighteen model sets. Each set lists the card presets it supports:
+It has nineteen model sets. Each set lists the card presets it supports:
 
 | Model set | Size | Card presets |
 |---|---:|---|
@@ -70,6 +70,7 @@ It has eighteen model sets. Each set lists the card presets it supports:
 | Qwen4-35B-A3B ATX 4.6 bpw (24 GB cards) | 20.8 GB + 22.7 GB shared | none |
 | Qwen4-35B-A3B ATX 3.7 bpw 1M context (24 GB cards) | 17.0 GB + 22.7 GB shared | none |
 | Swift Qwen4-35B-A3B Uncensored ATX 4.6 bpw (24 GB cards) | 20.4 GB + 22.7 GB shared | none |
+| Swift Qwen4-35B-A3B ATX 4.6 bpw (24 GB cards) | 20.4 GB + 22.7 GB shared | none |
 | Qwen4-35B-A3B ATX 3.5 bpw (12 and 16 GB cards) | 15.5 GB + 22.7 GB shared | `16qwen4`, `12qwen4` |
 | Qwen4-35B-A3B ATX 3.1 bpw (10 GB cards) | 13.9 GB + 22.7 GB shared | `10qwen4` |
 | Qwen4-35B-A3B ATX 2.9 bpw (8 GB cards) | 12.9 GB + 22.7 GB shared | `8qwen4` |
@@ -79,7 +80,7 @@ It has eighteen model sets. Each set lists the card presets it supports:
 - The Inkling sets take images. On a 24 GB card, the 4.4 bpw set leaves more free memory than the 5.4 bpw set. *Swift Inkling 2 Mini* is UkisAI's fine-tune of Inkling 2 Mini that thinks in fewer tokens. Its set has its own drafter. The 8, 10 and 12 GB Inkling presets keep most experts in system RAM: the machine needs 32 GB of RAM or more.
 - On 8, 10 and 12 GB cards part of the work runs from system RAM, so the speed depends on the PCIe slot and the RAM. `8dense` always uses the no-display memory margin; close other programs that use the card.
 - Every Qwen4-35B-A3B set uses two shared files from llamAmpere's companion repository: an N-gram embedding table (`qwen4_ple_q8_0.gguf`, 21.8 GB), which toolchest passes as `--ple`, and the vision file (0.9 GB). The first Qwen4 set you download fetches them into a folder of their own. The other Qwen4 sets use the same copy. When you delete a Qwen4 set, the shared files stay while another Qwen4 set is still downloaded. llamAmpere reads the table from the disk as needed, so put the models folder on an SSD.
-- The 24 GB Qwen4 sets have no card preset. They start with the options from their model card: one slot, the 4-bit KV cache, and the context the file is sized for on one 24 GB card (500,224 tokens, or 1,048,576 for the 1M set). The 4.6 and 1M sets also download the DFlash 2 drafter. llamAmpere uses it for long chats and the file's built-in MTP head below 163,840 tokens. The Swift set is an uncensored fine-tune and has no drafter.
+- The 24 GB Qwen4 sets have no card preset. They start with the options from their model card: one slot, the 4-bit KV cache, and the context the file is sized for on one 24 GB card (500,224 tokens, or 1,048,576 for the 1M set). The 4.6 and 1M sets also download the DFlash 2 drafter. llamAmpere uses it for long chats and the file's built-in MTP head below 163,840 tokens. The two Swift sets have no drafter. *Swift Qwen4-35B-A3B* is UkisAI's fine-tune that thinks in fewer tokens; the *Uncensored* set is the same fine-tune with refusals removed.
 - The 8, 10, 12 and 16 GB Qwen4 presets keep the experts in system RAM: the machine needs 32 GB of RAM or more.
 - The 10 GB Qwen set also downloads the LSA map from the 12 and 16 GB set's repository, because its own repository does not have one.
 - The *Looped* sets run the middle layers (24 to 39) three times for every token. llamAmpere's authors call this a capability, not an upgrade: it is about 40% slower, and they have not measured a quality gain yet. Put `LLAMA_LOOP_PASSES=1` or `2` in *Extra environment* for more speed. The sets start with the context llamAmpere's setup guide uses (131,072 and 180,224 tokens). On a 12 GB card, choose *No display* for the 3.0 bpw looped set: its context is sized for that.

@@ -626,6 +626,9 @@ func TestLlamampereCatalog(t *testing.T) {
 		{"qwen4-24gb-swift", "f500829b7f666b8db3d103e6f7431176d52deec9",
 			[]file{{"Swift-Qwen4-35B-A3B-Uncensored-Heretic-ATX-AI4.6-24GB.gguf", 20443275872}},
 			nil, []string{"-c", "500224", "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
+		{"qwen4-24gb-swift-std", "b1682b96f7394c88ada7da4272651be2b1e6a60f",
+			[]file{{"Swift-Qwen4-35B-A3B-ATX-24GB-4.6bpw.gguf", 20443275872}},
+			nil, []string{"-c", "500224", "-np", "1", "-fa", "on", "-ctk", "sjkvarn4", "-ctv", "sjkvarn4"}},
 		{"qwen4-12gb", "8960b5f36aa6a343f532f024b5d5b75c76b3332e",
 			[]file{{"Qwen4-35B-A3B-ATX-12GB-3.5bpw.gguf", 15506420096}},
 			[]string{"16qwen4", "12qwen4"}, nil},
@@ -679,7 +682,7 @@ func TestLlamampereCatalog(t *testing.T) {
 	}
 	// Every Qwen4 set takes the shared 8-bit N-gram table as --ple and
 	// the shared vision file, from one folder for all of them.
-	for _, id := range []string{"qwen4-24gb", "qwen4-24gb-1m", "qwen4-24gb-swift", "qwen4-12gb", "qwen4-10gb", "qwen4-8gb"} {
+	for _, id := range []string{"qwen4-24gb", "qwen4-24gb-1m", "qwen4-24gb-swift", "qwen4-24gb-swift-std", "qwen4-12gb", "qwen4-10gb", "qwen4-8gb"} {
 		set, _ := f.Set(id)
 		m := SetModel(set, "/m/"+id, "/m")
 		if m.PLEPath != "/m/jakeatx--Qwen4-35B-A3B-ATX-Companions-GGUF/qwen4_ple_q8_0.gguf" ||
