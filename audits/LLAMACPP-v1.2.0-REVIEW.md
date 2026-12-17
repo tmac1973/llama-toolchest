@@ -24,14 +24,14 @@ Priorities: **P1** worth doing soon, **P2** useful, **P3** small or optional.
 
 | Section | Item | Priority | Issue |
 |---|---|---|---|
-| 3.1 | VRAM estimate adds the draft compute buffer; v1.2.0 shares it with the model's | P1 | |
-| 3.2 | Agent mode switch: `--ui-agent` is ignored from b13110 | P2 | |
+| 3.1 | VRAM estimate adds the draft compute buffer; v1.2.0 shares it with the model's | P1 | #913 |
+| 3.2 | Agent mode switch: `--ui-agent` is ignored from b13110 | P2 | #914 |
 | 3.3 | RDNA patch set: move the pin past v1.2.0 | P2 | #753 |
-| 3.4 | Reverb-TTS speech card | P3 | |
-| 3.5 | Decision models (clef-2, Nemotron 3.5 Decision) show as chat models | P3 | |
-| 3.6 | `/models/unload?wait=1` can replace the unload polling | P3 | |
-| 3.7 | `PTQ1_0` file names are read as `TQ1_0` | P3 | |
-| 3.8 | Vision: images are capped at a smaller default size | P3 | |
+| 3.4 | Reverb-TTS speech card | P3 | #915 |
+| 3.5 | Decision models (clef-2, Nemotron 3.5 Decision) show as chat models | P3 | #916 |
+| 3.6 | `/models/unload?wait=1` can replace the unload polling | P3 | #917 |
+| 3.7 | `PTQ1_0` file names are read as `TQ1_0` | P3 | #918 |
+| 3.8 | Vision: images are capped at a smaller default size | P3 | #919 |
 
 ---
 
@@ -64,7 +64,7 @@ Priorities: **P1** worth doing soon, **P2** useful, **P3** small or optional.
 
 ## 3. New features and what toolchest should do
 
-### 3.1 Draft compute buffers are shared with the model's (P1)
+### 3.1 Draft compute buffers are shared with the model's (P1, #913)
 
 From b13338 (#34202), a draft context (MTP, DFlash, Eagle3 or a draft
 model) allocates its graphs in the target context's compute buffers. The
@@ -94,7 +94,7 @@ ROCm 10) with an MTP model (for example Qwen3.6-35B-A3B MTP), at load and
 after the first request, with `nvidia-smi` / `amd-smi` as well as the log.
 Update the model-config docs page with the result.
 
-### 3.2 Agent mode switch does nothing (P2)
+### 3.2 Agent mode switch does nothing (P2, #914)
 
 Toolchest's Settings switch *Agent mode in the built-in chat* (#756) starts
 llama-server with `--ui-agent`. In v1.2.0:
@@ -125,7 +125,7 @@ and the MoE cache work to RDNA users. The same steps apply: move the pin,
 build on asmodean with ROCm 10 and repeat the llama-bench comparison from
 PR #723.
 
-### 3.4 Reverb-TTS speech card (P3)
+### 3.4 Reverb-TTS speech card (P3, #915)
 
 New text-to-speech models: Reverb-TTS (#34638, b13289) and Phonon
 (#34439, b13241). Reverb-TTS has an official GGUF,
@@ -138,7 +138,7 @@ non-commercial use. Phonon has no ggml-org GGUF yet; it needs a conversion.
 **Do:** add a Reverb-TTS card with `MinBuild: 13289` and the license note.
 Leave Phonon until a GGUF for llama.cpp is published.
 
-### 3.5 Decision models (P3)
+### 3.5 Decision models (P3, #916)
 
 v1.2.0 adds clef-2 (#34533, b13276) and NVIDIA Nemotron 3.5 Decision 8B
 (#33620, b13205). Decision models already existed in v1.1.0. They answer
@@ -156,7 +156,7 @@ should route `/v1/systemone` by the `model` field, but this was not tested.
 benchmarks, and say in the Help page that it is served on `/v1/systemone`.
 Note that a clef prompt must fit in one micro-batch.
 
-### 3.6 `/models/unload?wait=1` (P3)
+### 3.6 `/models/unload?wait=1` (P3, #917)
 
 From b13188 (#34351), `POST /models/unload?wait=1` answers only after the
 child process has exited. Toolchest now asks for an unload and polls the
@@ -167,7 +167,7 @@ model state (`unloadLLMEvicting` in `internal/api/gen_evict.go`, and
 keep the polling as a fallback for older builds. Keep `waitGPUFreed`: the
 driver can still show the memory as used after the process exits.
 
-### 3.7 `PTQ1_0` file names (P3)
+### 3.7 `PTQ1_0` file names (P3, #918)
 
 ggml v1.3.0 adds the ternary type `PTQ1_0`. `quantRe` in
 `internal/models/registry.go` has no anchor before `TQ[1-4]_[01]`, so a
@@ -175,7 +175,7 @@ file named `…-PTQ1_0.gguf` is labelled `TQ1_0`.
 
 **Do:** add `PTQ1_0` before `TQ…` in `quantRe`, with a test.
 
-### 3.8 Vision: smaller default image size (P3)
+### 3.8 Vision: smaller default image size (P3, #919)
 
 From b13013 (#33377), mtmd reserves its largest graph at warmup and does
 not grow it later. To keep that graph small, most vision projectors now cap
