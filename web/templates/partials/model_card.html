@@ -38,6 +38,7 @@
             {{if .Decides}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="Decision model: answers choice, yes/no and score questions with probabilities at POST /v1/systemone.{{if not .ChatsToo}} It does not answer chat requests.{{end}}">decision</mark>{{end}}
             {{if .CallsTools}} <mark style="padding:0 0.3rem;font-size:0.75rem;">tools</mark>{{end}}
             {{with .DefaultBadge}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.}}">default</mark>{{end}}
+            {{if .CPUOnlyWarning}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.CPUOnlyWarning}}">CPU only</mark>{{end}}
             {{if .RerankHeadWarning}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.RerankHeadWarning}}">check file</mark>{{end}}
             {{if .GPULabel}} <mark style="padding:0 0.3rem;font-size:0.75rem;background:var(--pico-muted-border-color);color:var(--pico-color);">{{.GPULabel}}</mark>{{end}}
             {{if .IsOrphan}} <del>missing</del>{{end}}

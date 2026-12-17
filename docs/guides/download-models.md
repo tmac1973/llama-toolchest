@@ -52,3 +52,11 @@ Some repos hold two versions of each quant. Unsloth does this when its files nee
 The file list shows both versions. A copy for mainline llama.cpp has the label *mainline llama.cpp*. It downloads as a normal `.gguf` file, and *Update* on the Models page still finds it in the repo. A root file that has such a copy has the label *needs the publisher's llama.cpp*. llama-toolchest cannot build that llama.cpp, so download the mainline copy.
 
 A new model can also need a newer llama.cpp than your build. If it loads but writes nonsense, rebuild llama.cpp on the Builds page and read the repo's model card.
+
+## Ternary files { #ternary-files }
+
+Ternary models such as PrismML's Ternary Bonsai come in several formats. Pick the one your llama.cpp runs on the GPU:
+
+- **Q2_0** runs on upstream llama.cpp b11556 or newer, on every GPU. Older builds load it but write nonsense.
+- **PTQ1_0** is the smallest file. Upstream llama.cpp v1.2.0 loads it, but runs it only on the CPU. The model stays in system memory and is slow, whatever the GPU layers setting: about 3.6 tokens per second against 109 for Q2_0, for Ternary-Bonsai-2-9B on an RTX A4000. Toolchest gives such a model a *CPU only* badge and counts its weights in system memory.
+- **PQ2_0** needs PrismML's own llama.cpp fork. Upstream llama.cpp does not load it.

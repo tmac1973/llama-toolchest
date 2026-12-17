@@ -156,6 +156,9 @@ type Model struct {
 	ExpertLayers     int   `json:"expert_layers,omitempty"`
 	// ExpertLayerBytes is ExpertBytes by layer number; see GGUFMeta.
 	ExpertLayerBytes []int64 `json:"expert_layer_bytes,omitempty"`
+	// NoGPUKernelBytes is GGUFMeta.NoGPUKernelBytes: weights llama.cpp
+	// keeps in system memory, as no GPU backend runs their type.
+	NoGPUKernelBytes int64 `json:"no_gpu_kernel_bytes,omitempty"`
 
 	// Architecture parameters parsed from GGUF header.
 	Arch          string `json:"arch,omitempty"`
@@ -1108,7 +1111,9 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	    layer split puts the cache on the cards that run them.
 //	18 — native decision models recognized ({arch}.decision.type,
 //	    DecisionType), which answer on /v1/systemone and not in chat.
-const GGUFMetaVersion = 18
+//	19 — the size of the weights whose type has no GPU kernel
+//	    (NoGPUKernelBytes, PTQ1_0), which llama.cpp keeps on the CPU.
+const GGUFMetaVersion = 19
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.

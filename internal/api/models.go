@@ -607,6 +607,7 @@ func (s *Server) renderModelCard(w http.ResponseWriter, m *models.Model, routerK
 		SearchText:        searchText,
 		CanAutoconfig:     m.Kind() == models.KindChat && !isOrphan && !isIncomplete,
 		RerankHeadWarning: rerankHeadWarningFor(m),
+		CPUOnlyWarning:    cpuOnlyWarningFor(m),
 	}
 	if m.ID == defaultID {
 		data.DefaultBadge = s.defaultBadgeTitle()
@@ -651,6 +652,8 @@ type modelCardView struct {
 	CanAutoconfig  bool
 	// RerankHeadWarning titles the "check file" badge (see rerankHeadWarning).
 	RerankHeadWarning string
+	// CPUOnlyWarning titles the "CPU only" badge (see cpuOnlyWarning).
+	CPUOnlyWarning string
 	// DefaultBadge titles the "default" badge of the model requests to
 	// the virtual model name go to now; "" for every other model.
 	DefaultBadge string
