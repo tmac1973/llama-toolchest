@@ -1339,6 +1339,14 @@ paths:
 
         The instance's `meta.tasks` in `/v1/models` lists the task types
         it runs.
+
+        An ACE Music instance (`meta.api` has `music.jobs` only) makes new
+        songs from text: it takes `caption`, `lyrics`, `duration`, `bpm`,
+        `keyscale`, `timesignature`, `seed` and `output_format`. It finds
+        the vocal language itself and uses its own tested sampling, so
+        `vocal_language`, `inference_steps`, `guidance_scale` and
+        `rewrite_caption` are ignored. Other task types, `track` and
+        uploaded audio are refused with `task_not_supported`.
       requestBody:
         required: true
         content:
@@ -2808,7 +2816,11 @@ components:
       properties:
         model:
           type: string
-          description: A music instance or set. Optional when only one music instance can take the job. `GET /v1/models?kind=music` lists the choices.
+          description: |
+            A music instance or set. Optional when only one music instance
+            can take the job. With no model, an ACE-Step instance is
+            chosen before an ACE Music one. `GET /v1/models?kind=music`
+            lists the choices.
         task_type:
           allOf:
             - $ref: "#/components/schemas/MusicTaskType"
@@ -2838,6 +2850,7 @@ components:
         timesignature:
           type: string
           examples: ["4"]
+          description: Beats per bar, such as `4`. ACE Music also reads `3/4` as 3.
         vocal_language:
           type: string
           examples: [en]

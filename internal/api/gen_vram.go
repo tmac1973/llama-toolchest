@@ -539,6 +539,17 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 	return note
 }
 
+// measureAceMusicRequest is the fixed song an ACE Music instance is
+// measured with. Its memory is set by its launch flags (a fixed share for
+// the LM, a cap for the audio models), so a short instrumental reaches
+// the same peak as a long song and keeps the test run short.
+var measureAceMusicRequest = map[string]any{
+	"caption":   "Calm lo-fi hip hop instrumental with soft piano, vinyl crackle and a relaxed drum groove",
+	"duration":  30,
+	"seed":      42,
+	"streaming": false,
+}
+
 // measureSongRequest is the fixed request a music instance is measured
 // with: the one measured on asmodean on 2026-10-24 (a 60-second song).
 var measureSongRequest = map[string]any{
@@ -570,10 +581,6 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 	set, err := store.ModelSet(inst.ModelSetID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if set.Kind == generation.KindAceMusic {
-		http.Error(w, "Measure does not support ACE Music instances yet. Their 10 GiB reservation is an estimate from a 16 GiB card; change it by hand if you need to.", http.StatusConflict)
 		return
 	}
 	// The test video is a WebM; with sound, sd-server needs ffmpeg and
@@ -929,8 +936,9 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 // MeasuredPeakMiB is already set. For sd-server instances the suggestion
 // is capped at room (the memory the card could give the instance, when
 // haveRoom) and kept in MeasuredSuggestedMiB. A video measurement always
-// applies, with the size it was made at, since the user chose that size;
-// any other applies only to an instance without a reservation. A
+// applies, with the size it was made at, since the user chose that size,
+// and so does an ACE Music measurement; any other applies only to an
+// instance without a reservation. A
 // suggestion that does not fit is not applied (a video instance keeps the
 // size it was last measured for), and an instance left with no
 // reservation is disabled; the error says why.
@@ -955,7 +963,11 @@ func (s *Server) applyMeasurement(inst generation.Instance, set generation.Model
 	if sdKind && haveRoom {
 		suggest = capReservation(suggest, inst.MeasuredPeakMiB, room)
 	}
-	apply := inst.ReservedMiB == 0 || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale
+	// An ACE Music instance starts with an estimated reservation. Its
+	// memory is set by its launch flags, not by the request, so a
+	// measurement always replaces the reservation.
+	apply := inst.ReservedMiB == 0 || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale ||
+		set.Kind == generation.KindAceMusic
 	if apply {
 		if err := s.genFitCheck(inst, suggest); err != nil {
 			// A video instance keeps the size it was last measured for:
@@ -1283,6 +1295,10 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		}
 		return nil
 	}
+	if set.Kind == generation.KindAceMusic {
+		_, err := runAceMusicSong(ctx, base, measureAceMusicRequest, "mp3", func(string) {})
+		return err
+	}
 	lm, _, err := runAceJob(ctx, base, "/lm", measureSongRequest, nil)
 	if err != nil {
 		return err
@@ -1329,6 +1345,11 @@ func measureUpscaleImage() ([]byte, error) {
 func measureTimeout(kind generation.BackendKind, editImages int) time.Duration {
 	if kind == generation.KindVideo || kind == generation.KindVUpscale {
 		return 2 * time.Hour
+	}
+	// An ACE Music container may pull its image (5.4 GB) and builds its
+	// GPU kernels on a cold start.
+	if kind == generation.KindAceMusic {
+		return 30 * time.Minute
 	}
 	// Each reference image makes the test edit slower.
 	return 10 * time.Minute * time.Duration(max(editImages, 1))

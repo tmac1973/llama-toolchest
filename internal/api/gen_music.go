@@ -370,10 +370,9 @@ func firstNonEmpty(a, b string) string {
 	return b
 }
 
-// runMusicJob waits for the GPU, then runs ace-server's /lm (lyrics and
-// arrangement) and /synth (audio) steps and saves the audio. A task on
-// source audio skips /lm, as the official server does: the source stands
-// in for the arrangement /lm would write.
+// runMusicJob waits for the GPU, then makes the song (runAceStepSong on
+// ace-server, runAceMusicSong on the ACE Music service) and saves the
+// audio.
 func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Instance, ticket *generation.Ticket) {
 	finish := func(status, errMsg string) {
 		now := time.Now()
@@ -417,7 +416,6 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 			}
 		})
 	}
-	setBackendJob := func(bid string) { s.genMusic.update(id, func(j *musicJob) { j.backendJobID = bid }) }
 	base := s.genBaseURL(inst)
 
 	fail := func(step string, err error) {
@@ -431,48 +429,26 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 		}
 	}
 
-	synthReq := view.Request.aceRequest()
-	if view.Request.task() == taskText2Music {
-		lmOut, _, err := runAceJob(ctx, base, "/lm", synthReq, setBackendJob)
+	var audio []byte
+	var result map[string]any
+	if isAceMusic(inst) {
+		var song aceMusicSong
+		body, err := aceMusicBody(view.Request)
+		if err == nil {
+			song, err = runAceMusicSong(ctx, base, body, view.Request.ext(), setPhase)
+		}
 		if err != nil {
-			fail("composing", err)
+			fail("making the song", err)
 			return
 		}
-		var enriched any
-		if err := json.Unmarshal(lmOut, &enriched); err != nil {
-			fail("composing", fmt.Errorf("reading the result: %w", err))
+		audio, result = song.audio, aceMusicResult(view.Request, song.plan)
+	} else {
+		var step string
+		var err error
+		if audio, result, step, err = s.runAceStepSong(ctx, id, base, view.Request, setPhase); err != nil {
+			fail(step, err)
 			return
 		}
-		if list, ok := enriched.([]any); ok && len(list) > 0 {
-			enriched = list[0]
-		}
-		var ok bool
-		if synthReq, ok = enriched.(map[string]any); !ok {
-			fail("composing", errors.New("unexpected result"))
-			return
-		}
-	}
-	result := map[string]any{}
-	for _, k := range []string{"caption", "lyrics", "bpm", "duration", "keyscale", "timesignature", "vocal_language", "seed"} {
-		if v, ok := synthReq[k]; ok {
-			result[k] = v
-		}
-	}
-	s.genMusic.update(id, func(j *musicJob) { j.Result = result })
-	setPhase(musicPhaseSynthesizing)
-
-	synthReq["output_format"] = map[string]string{"mp3": "mp3", "wav": "wav16"}[view.Request.ext()]
-	out, ctype, err := runAceJob(ctx, base, "/synth", synthReq, setBackendJob, view.Request.files()...)
-	// ace-server has the uploads now, or the job is over.
-	s.genMusic.update(id, func(j *musicJob) { j.Request.source, j.Request.ref = nil, nil })
-	if err != nil {
-		fail("synthesizing", err)
-		return
-	}
-	audio, _, err := audioPart(ctype, out)
-	if err != nil {
-		fail("synthesizing", err)
-		return
 	}
 	// The song is as long as the LM's audio codes, which can end before or
 	// after the requested duration. Report the length of what was made,
@@ -483,10 +459,11 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 			measured["planned_duration"] = planned
 		}
 		measured["duration"] = secs
-		s.genMusic.update(id, func(j *musicJob) { j.Result = measured })
+		result = measured
 	} else {
 		slog.Warn("music job: failed to read the audio length", "job", id, "error", err)
 	}
+	s.genMusic.update(id, func(j *musicJob) { j.Result = result })
 	setPhase(musicPhaseSaving)
 	if err := os.MkdirAll(s.musicDir(), 0o755); err != nil {
 		fail("saving", err)
@@ -507,6 +484,53 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 	}
 }
 
+// runAceStepSong runs ace-server's /lm and /synth steps for job id and
+// returns the audio and the plan /lm made. A task on source audio skips
+// /lm, as the official server does: the source stands in for the
+// arrangement /lm would write.
+func (s *Server) runAceStepSong(ctx context.Context, id, base string, req musicRequest, setPhase func(string)) (audio []byte, result map[string]any, step string, err error) {
+	setBackendJob := func(bid string) { s.genMusic.update(id, func(j *musicJob) { j.backendJobID = bid }) }
+	synthReq := req.aceRequest()
+	if req.task() == taskText2Music {
+		lmOut, _, err := runAceJob(ctx, base, "/lm", synthReq, setBackendJob)
+		if err != nil {
+			return nil, nil, "composing", err
+		}
+		var enriched any
+		if err := json.Unmarshal(lmOut, &enriched); err != nil {
+			return nil, nil, "composing", fmt.Errorf("reading the result: %w", err)
+		}
+		if list, ok := enriched.([]any); ok && len(list) > 0 {
+			enriched = list[0]
+		}
+		var ok bool
+		if synthReq, ok = enriched.(map[string]any); !ok {
+			return nil, nil, "composing", errors.New("unexpected result")
+		}
+	}
+	result = map[string]any{}
+	for _, k := range []string{"caption", "lyrics", "bpm", "duration", "keyscale", "timesignature", "vocal_language", "seed"} {
+		if v, ok := synthReq[k]; ok {
+			result[k] = v
+		}
+	}
+	s.genMusic.update(id, func(j *musicJob) { j.Result = result })
+	setPhase(musicPhaseSynthesizing)
+
+	synthReq["output_format"] = map[string]string{"mp3": "mp3", "wav": "wav16"}[req.ext()]
+	out, ctype, err := runAceJob(ctx, base, "/synth", synthReq, setBackendJob, req.files()...)
+	// ace-server has the uploads now, or the job is over.
+	s.genMusic.update(id, func(j *musicJob) { j.Request.source, j.Request.ref = nil, nil })
+	if err != nil {
+		return nil, nil, "synthesizing", err
+	}
+	audio, _, err = audioPart(ctype, out)
+	if err != nil {
+		return nil, nil, "synthesizing", err
+	}
+	return audio, result, "", nil
+}
+
 // cancelMusic stops a job: a queued one leaves the queue, a running one is
 // cancelled in ace-server.
 func (s *Server) cancelMusic(id string) bool {
@@ -522,8 +546,17 @@ func musicResponse(j musicJob) musicJob {
 }
 
 // pickMusicInstance is pickInstance for music, as /v1/music/jobs uses it.
+// ACE-Step instances come first: a request with no model, or one that
+// names no ACE-Step instance, falls through to the ACE Music instances.
 func (s *Server) pickMusicInstance(model string) (generation.Instance, *requestError) {
-	return s.pickInstance(model, generation.KindAce)
+	inst, pe := s.pickInstance(model, generation.KindAce)
+	if pe == nil || pe.code != "model_not_found" {
+		return inst, pe
+	}
+	if music, mpe := s.pickInstance(model, generation.KindAceMusic); mpe == nil || mpe.code != "model_not_found" {
+		return music, mpe
+	}
+	return inst, pe
 }
 
 // checkMusic is checkMusicRequest for the instance's set.
@@ -531,6 +564,9 @@ func (s *Server) checkMusic(inst generation.Instance, req musicRequest, captionF
 	set, err := s.gen.ModelSet(inst.ModelSetID)
 	if err != nil {
 		return "model_not_found", err.Error()
+	}
+	if set.Kind == generation.KindAceMusic {
+		return checkAceMusicRequest(req, captionField)
 	}
 	return checkMusicRequest(set, req, captionField)
 }
@@ -717,12 +753,12 @@ func aceStepError(w http.ResponseWriter, status int, detail string) {
 // that matches no instance or set falls back to the only eligible music
 // instance.
 func (s *Server) pickAceStepInstance(model string) (generation.Instance, int, string) {
-	inst, pe := s.pickMusicInstance(model)
+	inst, pe := s.pickInstance(model, generation.KindAce)
 	if pe == nil {
 		return inst, 0, ""
 	}
 	if pe.code == "model_not_found" && model != "" {
-		inst, pe = s.pickMusicInstance("")
+		inst, pe = s.pickInstance("", generation.KindAce)
 		if pe == nil {
 			return inst, 0, ""
 		}

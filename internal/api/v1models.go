@@ -138,10 +138,6 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	if err != nil {
 		return nil
 	}
-	if set.Kind == generation.KindAceMusic {
-		// No route serves ACE Music yet (Phase 04 of the ACE Music plan).
-		return nil
-	}
 	caps := slices.Clone(set.CurrentCapabilities())
 	if caps == nil {
 		caps = []string{}
@@ -161,6 +157,10 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	switch set.Kind {
 	case generation.KindAce:
 		api = []string{"music.jobs", "music.ace_step"}
+	case generation.KindAceMusic:
+		// ACE Music serves /v1/music/jobs only: the ACE-Step routes stay
+		// with ACE-Step.
+		api = []string{"music.jobs"}
 	case generation.KindVideo:
 		api = []string{"video.jobs", "video.sync"}
 	case generation.KindUpscale:
@@ -199,6 +199,9 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		if slices.Contains(tasks, taskLego) {
 			meta["tracks"] = musicTracks
 		}
+	}
+	if set.Kind == generation.KindAceMusic {
+		meta["tasks"] = []string{taskText2Music}
 	}
 	if set.Kind == generation.KindVUpscale {
 		meta["vupscale"] = vupscaleMeta(inst, set)
