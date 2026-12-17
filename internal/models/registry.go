@@ -310,6 +310,10 @@ type ModelConfig struct {
 	// rather than on the GPU, leaving its VRAM to the model. Images and
 	// audio are then encoded on the CPU, which is slower.
 	MmprojInRAM bool   `json:"mmproj_in_ram,omitempty"`
+	// ImageMaxTokens is --image-max-tokens: the most tokens one image may
+	// take. Zero leaves llama.cpp's default, which from b13013 is a cap
+	// below what many vision models can take (see ImageCapExtraGiB).
+	ImageMaxTokens int `json:"image_max_tokens,omitempty"`
 	MtpPath     string `json:"mtp_path,omitempty"`     // path to a separate MTP drafter-head GGUF (gemma-4 style); loaded via --model-draft under spec_type=draft-mtp. Empty for self-speculation MTP (Qwen3.6/DeepSeek-V3) where the head is baked into the main GGUF.
 	MtpDisabled bool   `json:"mtp_disabled,omitempty"` // skip the separate --model-draft MTP head at launch even when MtpPath is set; preserves the path so it can be re-enabled
 
@@ -594,6 +598,9 @@ func (c *ModelConfig) EffectiveFlagsFor(kind ModelKind, t Target) string {
 			parts = append(parts, "--mmproj", c.MmprojPath)
 			if c.MmprojInRAM {
 				parts = append(parts, "--no-mmproj-offload")
+			}
+			if n := t.imageMaxTokens(c); n > 0 {
+				parts = append(parts, "--image-max-tokens", strconv.Itoa(n))
 			}
 		}
 		// Speculative decoding (see specDecodingParams for the SpecType rules).

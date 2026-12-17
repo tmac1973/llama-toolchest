@@ -216,6 +216,9 @@ func writeConfigParams(b *strings.Builder, cfg *ModelConfig, kind ModelKind, t T
 			if cfg.MmprojInRAM {
 				b.WriteString("mmproj-offload = false\n")
 			}
+			if n := t.imageMaxTokens(cfg); n > 0 {
+				b.WriteString(fmt.Sprintf("image-max-tokens = %d\n", n))
+			}
 		}
 		// Speculative decoding (see specDecodingParams for the SpecType rules).
 		for _, p := range specDecodingParams(cfg, t) {

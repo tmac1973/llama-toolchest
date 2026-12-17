@@ -842,6 +842,11 @@ type modelConfigPanelData struct {
 	HasReasoning             bool
 	ReasoningPreserveDefault string
 	ReasoningPreserveNote    string
+	// ReadsImages shows the image token limit: the projector reads
+	// images. ImageMaxTokensNote says when the active build does not use
+	// the limit.
+	ReadsImages        bool
+	ImageMaxTokensNote string
 	// EffortLevels fills the Default Reasoning Effort dropdown: the
 	// levels the template accepts, read from llama-server after a load.
 	// The dropdown is shown when there are some, or when a default is
@@ -1113,6 +1118,12 @@ func (s *Server) configPanelData(id string) (modelConfigPanelData, error) {
 	if data.HasExperts && !s.activeTarget().MoECacheCPUShareOption() {
 		data.MoECacheCPUShareNote = "The active llama.cpp build is older than b12191 and does not use this setting."
 	}
+	if model != nil && cfg.MmprojPath != "" && models.ReadProjectorCaps(cfg.MmprojPath).Vision {
+		data.ReadsImages = true
+		if !s.activeTarget().ImageMaxTokensOption() {
+			data.ImageMaxTokensNote = "The active llama.cpp build is older than b13013 and does not use this setting."
+		}
+	}
 	if data.HasReasoning {
 		t := s.activeTarget()
 		data.ReasoningPreserveDefault = "drop"
@@ -1256,6 +1267,12 @@ func (s *Server) handleUpdateModelConfig(w http.ResponseWriter, r *http.Request)
 			// exactly the unchecked state.
 			cfg.MmprojDisabled = r.FormValue("mmproj_enabled") != "on"
 			cfg.MmprojInRAM = r.FormValue("mmproj_in_ram") == "on"
+		}
+		if r.Form.Has("image_max_tokens") {
+			cfg.ImageMaxTokens = 0
+			if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("image_max_tokens"))); err == nil && n > 0 {
+				cfg.ImageMaxTokens = n
+			}
 		}
 		if r.Form.Has("mtp_path") {
 			cfg.MtpPath = r.FormValue("mtp_path")

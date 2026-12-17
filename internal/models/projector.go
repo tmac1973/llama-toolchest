@@ -2,6 +2,7 @@ package models
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -15,6 +16,14 @@ type ProjectorCaps struct {
 	// GenAudioType is clip.gen.audio.projector_type: which audio
 	// generator the projector holds (qwen3tts_gen, kokoro, lfm3a_gen...).
 	GenAudioType string
+	// VisionType is the vision projector type (clip.vision.projector_type,
+	// or clip.projector_type in older files). VisionEmbd is the image
+	// encoder's width (clip.vision.embedding_length). VisionMerge is how
+	// many patches a side become one image token (spatial_merge_size, or
+	// projector.scale_factor), 0 when the file does not say.
+	VisionType  string
+	VisionEmbd  int
+	VisionMerge int
 	// keys is whether the file had any of the keys. A projector without
 	// them is from before audio projectors existed, so it is for images.
 	keys bool
@@ -229,4 +238,58 @@ func (m *Model) Modalities(cfg *ModelConfig) (input, output []string) {
 		output = append(output, "audio")
 	}
 	return input, output
+}
+
+// imageCapDefaultPatches is the encoder patches of llama.cpp's default
+// image cap from b13013: 46×46 image tokens of a Qwen-VL projector,
+// which merges 2×2 patches into one token (default_max_patches in
+// tools/mtmd/mtmd-model.h). Several projector types use other caps, so
+// this is the reference, not every model's default.
+const imageCapDefaultPatches = 46 * 46 * 4
+
+// imageCapBytesPerPatch is the encoder buffer one more patch takes, per
+// unit of encoder width. Measured with Qwen3.5-4B's projector (encoder
+// width 1024, 2×2 merge) on an RTX A4000, llama.cpp v1.2.0, 2026-12-17:
+// the default 2116 tokens used 4053 MiB, 4232 used 4289, 8464 used 4723
+// and 16384 used 5559, about 0.105 MiB per token, linear. That is 26.9
+// bytes per patch per unit of width on average; 29 keeps the smallest
+// step (+236 MiB at 4232) covered and the largest within 8% above.
+const imageCapBytesPerPatch = 29
+
+// ImageCapExtraGiB is the GPU memory a raised image token limit adds to
+// the projector: llama.cpp reserves the encoder graph for the largest
+// image at load. It counts the patches above the default cap, at the
+// measured cost per patch scaled by the encoder's width. A limit at or
+// below the default adds nothing. Zero when the projector is not loaded
+// on the GPU or does not read images.
+func ImageCapExtraGiB(cfg *ModelConfig) float64 {
+	if cfg == nil || cfg.ImageMaxTokens <= 0 || !ProjectorLoaded(cfg) || cfg.MmprojInRAM {
+		return 0
+	}
+	p := ReadProjectorCaps(cfg.MmprojPath)
+	if !p.Vision || p.VisionEmbd <= 0 {
+		return 0
+	}
+	merge := p.VisionMerge
+	if merge <= 0 {
+		merge = defaultImageMerge(p.VisionType)
+	}
+	patches := cfg.ImageMaxTokens*merge*merge - imageCapDefaultPatches
+	if patches <= 0 {
+		return 0
+	}
+	return BytesToGiB(int64(patches) * int64(p.VisionEmbd) * imageCapBytesPerPatch)
+}
+
+// defaultImageMerge is the patch merge of a vision projector type whose
+// file does not give one: 3 for Gemma 4 (its pooling kernel), 4 for
+// Gemma 3 and MiniCPM-V, and 2 otherwise, the most common.
+func defaultImageMerge(projType string) int {
+	switch {
+	case projType == "gemma4v":
+		return 3
+	case projType == "gemma3", strings.HasPrefix(projType, "minicpmv"):
+		return 4
+	}
+	return 2
 }

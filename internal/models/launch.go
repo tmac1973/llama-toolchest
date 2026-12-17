@@ -58,6 +58,10 @@ const (
 	// versionLazyMode is b10700 (#27969), which renamed
 	// --tensor-read-lazy to --lazy-mode and kept no alias.
 	versionLazyMode = 10700
+	// versionImageCap is b13013 (#33377): mtmd reserves its largest
+	// encoder graph at warmup, and most vision projectors cap an image
+	// below what the model takes; --image-max-tokens raises the cap.
+	versionImageCap = 13013
 	// versionReasoningPreserve is b9837 (#25105), which added
 	// --reasoning-preserve / --no-reasoning-preserve.
 	versionReasoningPreserve = 9837
@@ -224,6 +228,23 @@ func (t Target) UIAgentIgnored() bool { return t.newest(versionUIAgentIgnored) }
 // --reasoning-preserve. An older build gets nothing: an option it does
 // not know stops the router.
 func (t Target) ReasoningPreserveOption() bool { return t.newest(versionReasoningPreserve) }
+
+// ImageMaxTokensOption reports whether the build caps images by default,
+// so the image token limit means something (b13013).
+func (t Target) ImageMaxTokensOption() bool { return t.newest(versionImageCap) }
+
+// imageMaxTokens is the --image-max-tokens value to pass: the config's
+// limit when the build uses it and the loaded projector reads images,
+// else 0.
+func (t Target) imageMaxTokens(c *ModelConfig) int {
+	if c.ImageMaxTokens <= 0 || !t.ImageMaxTokensOption() || !ProjectorLoaded(c) {
+		return 0
+	}
+	if !ReadProjectorCaps(c.MmprojPath).Vision {
+		return 0
+	}
+	return c.ImageMaxTokens
+}
 
 // ReasoningPreservedByDefault reports whether the build keeps earlier
 // reasoning in the conversation when --reasoning-preserve is not set.

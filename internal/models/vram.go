@@ -962,6 +962,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 
 	b.MoECache = BytesToGiB(MoECacheBytes(m, cfg))
 	b.Aux = AuxFilesVRAMGB(cfg) + SpeechGenScratchGiB(cfg)
+	if vramBuildVersion == 0 || vramBuildVersion >= versionImageCap {
+		b.Aux += ImageCapExtraGiB(cfg)
+	}
 	b.CPURAM += ProjectorRAMGB(cfg)
 	b.Overhead = co.overheadFirst + float64(cards-1)*co.overheadExtra
 	if m.IndexerKeyLength > 0 {

@@ -95,6 +95,8 @@ When a model has no projector, Configure asks Hugging Face where one is. It look
 
 *Load Projector* off starts the model without it and keeps the path. *Projector in RAM* keeps it in system memory instead of on the GPU (`--no-mmproj-offload`). Its VRAM then goes to the model, for more context or more layers on the GPU, but images and audio are read on the CPU, more slowly. The memory estimate counts it as system memory. On a Mac the option is called *Projector on CPU*: the memory is the same, but the projector's share of the GPU's memory goes to the model.
 
+*Image token limit* sets the most tokens one image can take (`--image-max-tokens`). It shows when the projector reads images. From llama.cpp b13013, llama.cpp sets the projector's memory for the largest image when the model loads, and to keep that small it caps images below what many models can take. A Qwen-VL projector, for example, takes up to 2116 tokens by default where the model takes 4096. The server log says so when the model loads. A larger image is made smaller until it fits, so fine print in a large screenshot can get lost. A higher limit keeps more detail and costs projector memory on the GPU: on Qwen3.5-4B, about 0.1 GiB for each 1000 tokens above the default (+0.65 GiB at 8464). Toolchest adds that to the memory estimate. Leave the field empty for llama.cpp's default. Older builds ignore it.
+
 ### Speculative Decoding { #speculative-decoding }
 
 Predicts several tokens per step, with no change to the answer. A draft model gives the biggest gain; n-gram modes need no extra model. The **?** button explains each mode.
