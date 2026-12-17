@@ -1,6 +1,7 @@
 package memreport
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -347,6 +348,43 @@ func TestCollectorCountsEachContextsFirstReservation(t *testing.T) {
 	}
 }
 
+// From llama.cpp b13338 an MTP draft context shares its target's compute
+// buffers and logs their size again: the line order of
+// Qwen3.6-35B-A3B with MTP on one A4000, v1.2.0 (compute2, 2026-12-17),
+// where the drafter's own graph needed 28 MiB without sharing. The shared
+// buffers hold the larger graph, so the draft adds nothing here, and only
+// its growth when its graph is the larger.
+const mtpSharedReserves = `[8099] spawning server instance with name=q35 on port 46231
+[46231] 0.04.449.548 I llama_context: constructing llama_context
+[46231] 0.04.619.182 I sched_reserve: reserving ...
+[46231] 0.04.690.045 I sched_reserve:      CUDA1 compute buffer size =   376.00 MiB
+[46231] 0.04.690.050 I sched_reserve:  CUDA_Host compute buffer size =    81.02 MiB
+[46231] 0.04.860.831 I llama_context: constructing llama_context
+[46231] 0.04.875.942 I sched_reserve: reserving ...
+[46231] 0.04.882.026 I sched_new: sharing the compute buffers of the parent context
+[46231] 0.04.882.888 I sched_reserve:      CUDA1 compute buffer size =   376.00 MiB
+[46231] 0.04.882.891 I sched_reserve:  CUDA_Host compute buffer size =    90.00 MiB
+[46231] 0.04.885.481 I sched_reserve: reserving ...
+[46231] 0.04.885.809 I sched_reserve:      CUDA1 compute buffer size =   376.00 MiB
+[46231] 0.05.000.000 I srv  load_model: model loaded`
+
+func TestCollectorCountsSharedDraftBuffersOnce(t *testing.T) {
+	c := NewCollector()
+	feed(c, mtpSharedReserves)
+	m, ok := c.Latest("q35")
+	if !ok {
+		t.Fatal("no measurement")
+	}
+	gpu := func(e Entry) bool { return e.Kind == KindCompute && e.OnGPU() }
+	if got := m.Report.SumMiB(gpu); got != 376 {
+		t.Errorf("GPU compute = %v MiB; want 376, the shared buffers once", got)
+	}
+	host := func(e Entry) bool { return e.Kind == KindCompute && !e.OnGPU() }
+	if got := m.Report.SumMiB(host); math.Abs(got-90) > 1e-9 {
+		t.Errorf("host compute = %v MiB; want 90, grown from 81.02", got)
+	}
+}
+
 // A build that logs no reservation lines keeps every compute line, as
 // before: there is nothing to tell a second reservation by.
 func TestCollectorWithoutReserveLinesKeepsEveryComputeLine(t *testing.T) {
@@ -360,10 +398,11 @@ func TestCollectorWithoutReserveLinesKeepsEveryComputeLine(t *testing.T) {
 
 func TestParseMarker(t *testing.T) {
 	for line, want := range map[string]Marker{
-		"[46231] 0.11.000.000 I llama_context: constructing llama_context":                MarkerContext,
-		"data: [ 8080] 0.11.100.000 I sched_reserve: reserving ...":                       MarkerReserve,
-		"[46231] 0.11.200.000 I sched_reserve: reserve took 12.00 ms":                     MarkerNone,
-		"[46231] 0.11.200.000 I sched_reserve:  CUDA0 compute buffer size =  1500.00 MiB": MarkerNone,
+		"[46231] 0.11.000.000 I llama_context: constructing llama_context":                    MarkerContext,
+		"data: [ 8080] 0.11.100.000 I sched_reserve: reserving ...":                           MarkerReserve,
+		"[46231] 0.11.200.000 I sched_reserve: reserve took 12.00 ms":                         MarkerNone,
+		"[46231] 0.04.882.026 I sched_new: sharing the compute buffers of the parent context": MarkerShared,
+		"[46231] 0.11.200.000 I sched_reserve:  CUDA0 compute buffer size =  1500.00 MiB":     MarkerNone,
 	} {
 		if _, got := ParseMarker(line); got != want {
 			t.Errorf("%q: marker %v; want %v", line, got, want)

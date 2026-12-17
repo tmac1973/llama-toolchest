@@ -45,6 +45,11 @@ type Measurement struct {
 	// reserved: the current context has had its first reservation;
 	// skipCompute: the compute lines now arriving are a later one.
 	reserved, skipCompute bool
+	// shared holds, per device, the compute buffers the current context
+	// shares with its target (MarkerShared): what the earlier contexts
+	// reported there, raised by each of this one's lines. Nil when the
+	// context has buffers of its own.
+	shared map[string]float64
 }
 
 // readyPort reports the port of an instance that has finished loading.
@@ -159,10 +164,17 @@ func (c *Collector) Add(line string) Event {
 		if ld := c.byPort[port]; ld != nil && port != "" {
 			switch mk {
 			case MarkerContext:
-				ld.reserved, ld.skipCompute = false, false
+				ld.reserved, ld.skipCompute, ld.shared = false, false, nil
 			case MarkerReserve:
 				ld.skipCompute = ld.reserved
 				ld.reserved = true
+			case MarkerShared:
+				ld.shared = map[string]float64{}
+				for _, e := range ld.Report.Entries {
+					if e.Kind == KindCompute {
+						ld.shared[e.Device] += e.MiB
+					}
+				}
 			}
 		}
 		return Event{}
@@ -177,6 +189,13 @@ func (c *Collector) Add(line string) Event {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if ld := c.byPort[e.Instance]; ld != nil && !(e.Kind == KindCompute && ld.skipCompute) {
+		if e.Kind == KindCompute && ld.shared != nil {
+			// The shared buffers grew only if this graph is larger than
+			// what is already there; the report keeps the growth.
+			held := ld.shared[e.Device]
+			ld.shared[e.Device] = max(held, e.MiB)
+			e.MiB = max(0, e.MiB-held)
+		}
 		ld.Report.add(e)
 	}
 	return Event{}
