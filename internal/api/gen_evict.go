@@ -579,7 +579,10 @@ func (s *Server) unloadForGen(ctx context.Context, id string, inst generation.In
 // tryEvict), so no request uses it: it saves the prompt cache, notes
 // reason for Engine notes, asks the router, waits until the router no
 // longer lists it as loaded, and then until each of gpus shows the memory
-// free. unloaded is false when the model was not loaded to begin with.
+// free. From llama.cpp b13188 the router's answer already waits for the
+// process to exit (routerclient.Unload), so the list check passes at
+// once; the GPU wait stays, as the driver can report the memory as used
+// for a moment after the exit. unloaded is false when the model was not loaded to begin with.
 func (s *Server) unloadLLMEvicting(ctx context.Context, m *models.Model, reason string, gpus []int) (unloaded bool, err error) {
 	routerName := s.registry.RouterName(m.ID)
 	// Another job's unload may have taken it out while this one waited

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -86,12 +87,30 @@ func Load(ctx context.Context, baseURL, name string) error {
 	return fmt.Errorf("HTTP %d: %s", status, ErrorSnippet([]byte(body)))
 }
 
-// Unload asks the router to unload a model.
+// UnloadWait caps how long Unload waits for the router's answer. With
+// ?wait=1 the router answers once the model's llama-server has exited,
+// and it kills a child that ignores the exit command, so this is only a
+// guard against a router that never answers.
+var UnloadWait = time.Minute
+
+// Unload asks the router to unload a model. From llama.cpp b13188
+// (?wait=1) the router answers once the model's process has exited, so
+// its memory is given back; an older router ignores the parameter and
+// answers at once. Callers that need the model gone still check the
+// router's model list after: that covers the older builds.
+//
+// When UnloadWait runs out first, the router has the request, so the
+// unload goes on: Unload returns nil and the caller's check waits for it.
 //
 // Load and Unload errors do not name the model; callers add that context.
 func Unload(ctx context.Context, baseURL, name string) error {
-	status, body, err := post(ctx, baseURL+"/models/unload", name)
+	wctx, cancel := context.WithTimeout(ctx, UnloadWait)
+	defer cancel()
+	status, body, err := post(wctx, baseURL+"/models/unload?wait=1", name)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil
+		}
 		return err
 	}
 	if status != http.StatusOK {
