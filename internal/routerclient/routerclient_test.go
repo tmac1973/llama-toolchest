@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -104,5 +105,44 @@ func TestSlotCalls(t *testing.T) {
 	want := []string{"GET /slots?model=qwen+3.6 ", `POST /slots/0?action=save {"filename":"a.bin","model":"qwen 3.6"}`}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Unload asks the router to answer once the process has exited
+// (?wait=1, llama.cpp b13188). A router that takes longer than
+// UnloadWait still has the request, so that is not an error; a caller
+// that gives up is.
+func TestUnloadWaitsForExit(t *testing.T) {
+	release := make(chan struct{})
+	queries := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries <- r.URL.RawQuery
+		if r.URL.Path != "/models/unload" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		io.WriteString(w, `{"success":true}`)
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	old := UnloadWait
+	UnloadWait = 50 * time.Millisecond
+	defer func() { UnloadWait = old }()
+
+	if err := Unload(context.Background(), srv.URL, "m"); err != nil {
+		t.Errorf("router still waiting after UnloadWait: err = %v, want nil", err)
+	}
+	if q := <-queries; q != "wait=1" {
+		t.Errorf("query = %q, want wait=1", q)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := Unload(ctx, srv.URL, "m"); err == nil {
+		t.Error("a caller's own deadline was not reported")
 	}
 }

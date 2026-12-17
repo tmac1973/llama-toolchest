@@ -417,9 +417,13 @@ func (r *Runner) unloadAllModels(ctx context.Context, routerURL string) {
 		slog.Info("benchmark: unload requested", "model", name)
 	}
 
-	// Wait for all models to be confirmed unloaded (up to 30s)
-	for i := 0; i < 15; i++ {
-		time.Sleep(2 * time.Second)
+	// Wait for all models to be confirmed unloaded (up to 30s). From
+	// llama.cpp b13188 Unload returns once each process has exited, so
+	// the first check finds none; older builds take the polling.
+	for i := 0; i < 16; i++ {
+		if i > 0 {
+			time.Sleep(2 * time.Second)
+		}
 		remaining := listLoadedModels(ctx, routerURL)
 		if len(remaining) == 0 {
 			slog.Info("benchmark: all models unloaded")
