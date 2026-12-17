@@ -73,6 +73,10 @@ func (s *Server) genVRAM(exclude string, activeOnly bool) map[int]*genVRAM {
 			} else {
 				using = inst.ReservedMiB
 			}
+		} else if s.genMgr.IsActive(inst.ID) {
+			// A container (ACE Music) has no host process to read: its
+			// reservation stands for its use.
+			using = inst.ReservedMiB
 		}
 		if !inst.Enabled && using == 0 {
 			continue
@@ -566,6 +570,10 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 	set, err := store.ModelSet(inst.ModelSetID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if set.Kind == generation.KindAceMusic {
+		http.Error(w, "Measure does not support ACE Music instances yet. Their 10 GiB reservation is an estimate from a 16 GiB card; change it by hand if you need to.", http.StatusConflict)
 		return
 	}
 	// The test video is a WebM; with sound, sd-server needs ffmpeg and
@@ -1224,7 +1232,7 @@ func (s *Server) gpuUsedMiB(gpu int) int {
 // about 21 GiB against 17.4 GiB for a plain image (R9700, 2026-10-25),
 // so the reservation must cover the edit.
 func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Instance, set generation.ModelSet, size generation.VideoSize, editImages int) error {
-	base := inst.BaseURL()
+	base := s.genBaseURL(inst)
 	if set.Kind == generation.KindVideo {
 		return runMeasureVideo(ctx, base, set, size)
 	}

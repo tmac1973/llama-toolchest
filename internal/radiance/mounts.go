@@ -48,7 +48,7 @@ func mountFor(mounts []containerapi.Mount, dir string, eng containerapi.Version)
 		}
 	}
 	if best == nil {
-		return containerapi.Mount{}, fmt.Errorf("%s is not on a mount of the llama-toolchest container, so a Radiance container cannot see it", dir)
+		return containerapi.Mount{}, fmt.Errorf("%s is not on a mount of the llama-toolchest container, so a container that toolchest starts cannot see it", dir)
 	}
 	rel, _ := filepath.Rel(best.Target, dir)
 	out := containerapi.Mount{Type: best.Type, Source: best.Source, Target: dir, ReadOnly: true}
@@ -65,7 +65,7 @@ func mountFor(mounts []containerapi.Mount, dir string, eng containerapi.Version)
 		// the folder on its host instead.
 		if eng.Engine == "podman" {
 			if best.HostPath == "" {
-				return containerapi.Mount{}, fmt.Errorf("the host folder of volume %s is not known, so a Radiance container cannot mount %s", best.Source, dir)
+				return containerapi.Mount{}, fmt.Errorf("the host folder of volume %s is not known, so a container that toolchest starts cannot mount %s", best.Source, dir)
 			}
 			return containerapi.Mount{Type: "bind", Source: filepath.Join(best.HostPath, rel), Target: dir, ReadOnly: true}, nil
 		}
@@ -106,4 +106,46 @@ func PlanHostMounts(dataDir, modelsDir, id string) (MountPlan, error) {
 		plan = append(plan, containerapi.Mount{Type: "bind", Source: src, Target: dir, ReadOnly: true})
 	}
 	return plan, nil
+}
+
+// MountAt returns a mount that shows dir, a folder toolchest sees, at
+// target in another container this placement starts. A host install
+// bind-mounts dir (a symlink from its target); a container install makes
+// the mount from the toolchest mount that holds dir, as PlanMounts does.
+func (p Placement) MountAt(dir, target string, readOnly bool) (containerapi.Mount, error) {
+	dir = filepath.Clean(dir)
+	if !filepath.IsAbs(dir) {
+		return containerapi.Mount{}, fmt.Errorf("%s is not an absolute path", dir)
+	}
+	if p.Mode == PlaceHost {
+		src, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return containerapi.Mount{}, fmt.Errorf("cannot mount %s: %w", dir, err)
+		}
+		return containerapi.Mount{Type: "bind", Source: src, Target: target, ReadOnly: readOnly}, nil
+	}
+	m, err := mountFor(p.Self.Mounts, dir, p.Engine)
+	if err != nil {
+		return containerapi.Mount{}, err
+	}
+	m.Target, m.ReadOnly = target, readOnly
+	return m, nil
+}
+
+// GPUAccess sets what a GPU container needs on spec: the AMD devices,
+// the GPU groups, and SELinux labels off where the placement needs it.
+// Radiance's own seccomp profile is not part of it.
+func (p Placement) GPUAccess(spec *containerapi.CreateSpec) {
+	spec.Devices = []string{"/dev/kfd", "/dev/dri"}
+	if p.KeepGroups {
+		if spec.Annotations == nil {
+			spec.Annotations = map[string]string{}
+		}
+		spec.Annotations[keepGroupsAnnotation] = "1"
+	} else {
+		spec.GroupAdd = append([]string(nil), p.GroupAdd...)
+	}
+	if p.LabelDisable {
+		spec.SecurityOpt = append(spec.SecurityOpt, "label=disable")
+	}
 }

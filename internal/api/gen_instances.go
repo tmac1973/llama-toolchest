@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -822,8 +824,8 @@ func (s *Server) startGenInstance(id string) error {
 
 // launchGenInstance runs an instance with no checks of its own.
 func (s *Server) launchGenInstance(inst generation.Instance, set generation.ModelSet, opts generation.LaunchOptions) error {
-	if !set.Kind.UsesBuild() {
-		return generation.ErrAceMusicNotYet
+	if set.Kind == generation.KindAceMusic {
+		return s.launchAceMusic(inst, set)
 	}
 	build := s.resolveBackendBuild(string(set.Kind), inst.BuildID)
 	if build == nil {
@@ -906,6 +908,12 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if deleteStoppedInstance(w, s.genMgr.Instances, inst.ID, store.DeleteInstance) {
+		if inst.Image != "" {
+			// An ACE Music instance's songs and kernel caches.
+			if err := os.RemoveAll(generation.AceMusicDataDir(s.cfgCopy().DataDir, inst.ID)); err != nil {
+				slog.Warn("remove an ACE Music instance's folder", "instance", inst.ID, "error", err)
+			}
+		}
 		s.genInstancesChanged(w, r)
 	}
 }

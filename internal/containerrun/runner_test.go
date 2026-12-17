@@ -2,6 +2,7 @@ package containerrun
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -306,6 +307,54 @@ func TestRunnerHealthTimeout(t *testing.T) {
 	}
 	if readyCalls.Load() != 0 {
 		t.Error("OnReady was called")
+	}
+}
+
+// HealthReady keeps the start waiting while the body says not ready,
+// and fails it, stopping the container, on an error.
+func TestRunnerHealthReady(t *testing.T) {
+	var state atomic.Value
+	state.Store("warming")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(state.Load().(string)))
+	}))
+	t.Cleanup(srv.Close)
+	ready := func(body []byte) (bool, error) {
+		switch string(body) {
+		case "ready":
+			return true, nil
+		case "failed":
+			return false, errors.New("the models did not load")
+		}
+		return false, nil
+	}
+
+	eng := newFakeEngine(true)
+	var ex exits
+	var readyCalls atomic.Int32
+	cfg := testConfig(srv.URL, &ex, &readyCalls)
+	cfg.HealthReady = ready
+	r := New("ACE Music", eng, 50)
+	if err := r.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if st := r.GetStatus(); st.State != process.StateStarting {
+		t.Fatalf("while warming: %+v", st)
+	}
+	state.Store("ready")
+	if err := r.WaitRunning(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+
+	state.Store("failed")
+	r = New("ACE Music", eng, 50)
+	if err := r.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WaitRunning(context.Background()); err == nil || !strings.Contains(err.Error(), "did not load") {
+		t.Fatalf("WaitRunning = %v", err)
 	}
 }
 

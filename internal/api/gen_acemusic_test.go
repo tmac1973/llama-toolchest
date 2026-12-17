@@ -52,11 +52,13 @@ func TestAceMusicCreateInstance(t *testing.T) {
 	if inst.BuildID != "" || inst.Image != generation.AceMusicImage || inst.ReservedMiB != generation.AceMusicReservationMiB {
 		t.Errorf("instance = %+v", inst)
 	}
-	// The row names the image; starting is refused for now.
+	// The row names the image.
 	if !strings.Contains(rec.Body.String(), "acemusic-rocm:") {
 		t.Errorf("the row does not name the image:\n%s", rec.Body.String())
 	}
-	if err := s.startGenInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "not supported yet") {
+	// No container engine answers in tests.
+	s.engine = nil
+	if err := s.launchAceMusic(inst, mustSet(t, s, inst.ModelSetID)); err == nil || !strings.Contains(err.Error(), "no container engine answered") {
 		t.Errorf("start = %v", err)
 	}
 }
@@ -98,4 +100,13 @@ func TestAceMusicKindLabels(t *testing.T) {
 	if obj := s.genV1Model(inst); obj != nil {
 		t.Errorf("/v1/models lists an ACE Music instance before any route serves it: %v", obj)
 	}
+}
+
+func mustSet(t *testing.T, s *Server, id string) generation.ModelSet {
+	t.Helper()
+	set, err := s.gen.ModelSet(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
 }
