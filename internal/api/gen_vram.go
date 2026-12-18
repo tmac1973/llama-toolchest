@@ -1299,9 +1299,12 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		return nil
 	}
 	if set.Kind == generation.KindAudioCpp {
-		// Phase 03 of plan/audiocpp-sfx measures a take; the instance
-		// cannot start before then.
-		return generation.ErrAudioCppNotYet
+		m, ok := generation.AudioCppModelFor(set)
+		if !ok {
+			return fmt.Errorf("model set %s is not an audio.cpp set from the catalog", set.ID)
+		}
+		_, err := runAudioCppTake(ctx, base, set.ID, m, measureAudioCppTake(m))
+		return err
 	}
 	if set.Kind == generation.KindAceMusic {
 		_, err := runAceMusicSong(ctx, base, "/api/sessions", measureAceMusicRequest, "mp3", func(string) {}, false)
@@ -1359,8 +1362,16 @@ func measureTimeout(kind generation.BackendKind, editImages int) time.Duration {
 	if kind == generation.KindAceMusic {
 		return 30 * time.Minute
 	}
+	// A sound-effect take is at most about 40 s (MOSS on an RTX A4000),
+	// after the model loads; the default covers it.
 	// Each reference image makes the test edit slower.
 	return 10 * time.Minute * time.Duration(max(editImages, 1))
+}
+
+// measureAudioCppTake is the take Measure makes: the longest the model
+// allows, as the longest uses the most memory, with a fixed seed.
+func measureAudioCppTake(m generation.AudioCppModel) audioCppTake {
+	return audioCppTake{Text: "Thunderstorm with heavy rain and distant thunder", Seconds: m.MaxSeconds, Seed: 0}
 }
 
 // maxMeasureEditImages caps the test edit of a set whose model limit is
