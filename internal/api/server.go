@@ -1275,6 +1275,7 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/music/jobs", s.handleMusicList)
 		r.Get("/music/jobs/{id}", s.handleMusicGet)
 		r.Get("/music/jobs/{id}/audio", s.handleMusicAudio)
+		r.Get("/music/jobs/{id}/score", s.handleMusicScore)
 		r.Delete("/music/jobs/{id}", s.handleMusicDelete)
 		// The official ACE-Step server's audio download path.
 		r.Get("/audio", s.handleAceStepAudio)

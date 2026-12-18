@@ -28,3 +28,11 @@ Clients can read each ACE Music song's score, and make a cover that follows the 
 ## Done when
 
 On one machine, a cover of an earlier job keeps its tune, and the score route returns the ABC of a finished ACE Music job.
+
+## Result (asmodean R9700, 2026-12-18)
+
+- A 40 s song with lyrics: succeeded (118 s with the start). `score_url` set; the route returned 637 bytes of ABC as `text/vnd.abc`.
+- Cover of that job (new caption only): succeeded in 22 s, 40.0 s long. It took the source's duration (39.96) and lyrics, and followed its score: tempo 148 and D major, where the source's plan said 150.
+- Cover of a pasted score (the same score with the tempo changed to 100): succeeded in 22 s at 100 BPM.
+- `source_job: "nope"` refused with `bad_request`.
+- Toolchest's songs were deleted from the service's library as before.

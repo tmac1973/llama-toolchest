@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
@@ -32,6 +34,9 @@ type fakeAceMusic struct {
 }
 
 const fakeSongID = "71e7e6b03f0445e683e8959004475084"
+
+// fakeScore is the ABC score of every fake song.
+const fakeScore = "X:1\nM:4/4\nL:1/8\nK:C\nCDEF GABc|"
 
 func newFakeAceMusic(t *testing.T, mode string) *fakeAceMusic {
 	t.Helper()
@@ -79,6 +84,8 @@ func (f *fakeAceMusic) serve(w http.ResponseWriter, r *http.Request) {
 		f.stops++
 		f.status = "stopped"
 		w.Write([]byte(`{}`))
+	case r.Method == "POST" && r.URL.Path == song+"/score":
+		fmt.Fprintf(w, `{"abc":%q,"source":"song","seconds":30.0}`, fakeScore)
 	case r.URL.Path == song+"/mp3":
 		w.Header().Set("Content-Type", "audio/mpeg")
 		w.Write([]byte("MP3DATA"))
@@ -207,11 +214,17 @@ func TestAceMusicPick(t *testing.T) {
 func TestAceMusicRefusals(t *testing.T) {
 	s, _ := aceMusicJobServer(t, "complete")
 	for body, want := range map[string]string{
-		`{"model":"acemusic","caption":"x","task_type":"cover"}`:     "does not support cover",
-		`{"model":"acemusic","caption":"x","track":"drums"}`:         "single stems",
-		`{"model":"acemusic","caption":"x","timesignature":"waltz"}`: "not a time signature",
-		`{"model":"acemusic","caption":" "}`:                         "caption is required",
-		`{"model":"acemusic","caption":"x","output_format":"flac"}`:  "output_format",
+		`{"model":"acemusic","caption":"x","task_type":"repaint"}`:                                        "does not support repaint",
+		`{"model":"acemusic","caption":"x","task_type":"cover"}`:                                          "one of source_job",
+		`{"model":"acemusic","caption":"x","score":"X:1"}`:                                                "used by task_type cover",
+		`{"model":"acemusic","caption":"x","task_type":"cover","source_job":"nope"}`:                      "not a music job here",
+		`{"model":"acemusic","caption":"x","task_type":"cover","score":"X:1","source_job":"a"}`:           "not both",
+		`{"model":"acemusic","caption":"x","task_type":"cover","score":"X:1","audio_cover_strength":0.5}`: "for ACE-Step covers",
+		`{"model":"music","caption":"x","score":"X:1"}`:                                                   "for ACE Music models",
+		`{"model":"acemusic","caption":"x","track":"drums"}`:                                              "single stems",
+		`{"model":"acemusic","caption":"x","timesignature":"waltz"}`:                                      "not a time signature",
+		`{"model":"acemusic","caption":" "}`:                                                              "caption is required",
+		`{"model":"acemusic","caption":"x","output_format":"flac"}`:                                       "output_format",
 	} {
 		rec := postMusic(s, body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
@@ -263,7 +276,7 @@ func TestAceMusicV1Model(t *testing.T) {
 		t.Fatal("ACE Music instance not listed")
 	}
 	meta := obj["meta"].(map[string]any)
-	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music]" {
+	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music cover]" {
 		t.Errorf("meta = %v", meta)
 	}
 	// The credit the license asks for, so a client can show it.
@@ -292,5 +305,99 @@ func TestAceMusicMeasureSong(t *testing.T) {
 	}
 	if d := measureTimeout(generation.KindAceMusic, 0); d < 15*time.Minute {
 		t.Errorf("measure timeout = %s", d)
+	}
+}
+
+func getMusicScore(s *Server, id string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "/v1/music/jobs/"+id+"/score", nil)
+	rc := chi.NewRouteContext()
+	rc.URLParams.Add("id", id)
+	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rc))
+	rec := httptest.NewRecorder()
+	s.handleMusicScore(rec, r)
+	return rec
+}
+
+// A finished ACE Music song keeps its score next to the audio; the job
+// shows score_url and the score route serves it. Pruning deletes it.
+func TestAceMusicScore(t *testing.T) {
+	s, _ := aceMusicJobServer(t, "complete")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"bright folk"}`))
+	j := waitMusic(t, s, id, musicSucceeded)
+	if b, err := os.ReadFile(j.scorePath); err != nil || string(b) != fakeScore {
+		t.Fatalf("score file = %q, %v", b, err)
+	}
+	if got := musicResponse(j).ScoreURL; got != "/v1/music/jobs/"+id+"/score" {
+		t.Errorf("score_url = %q", got)
+	}
+	if files := j.state().files; len(files) != 2 || files[1] != j.scorePath {
+		t.Errorf("files pruned with the job = %v", files)
+	}
+	rec := getMusicScore(s, id)
+	if rec.Code != http.StatusOK || rec.Body.String() != fakeScore || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/vnd.abc") {
+		t.Errorf("score route: %d %q %s", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
+	}
+	// An ACE-Step song has no score.
+	ace := createdID(t, postMusic(s, `{"model":"music","caption":"x"}`))
+	aj := waitMusic(t, s, ace, musicSucceeded)
+	if musicResponse(aj).ScoreURL != "" {
+		t.Error("an ACE-Step job has a score_url")
+	}
+	if rec := getMusicScore(s, ace); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no_score") {
+		t.Errorf("ACE-Step score: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := getMusicScore(s, "nope"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown job: %d", rec.Code)
+	}
+}
+
+// A cover of an earlier job follows its score, and takes its length and
+// lyrics when the request has none; a cover of an ACE-Step job is refused.
+func TestAceMusicCoverFromJob(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	src := createdID(t, postMusic(s, `{"model":"acemusic","caption":"bright folk","lyrics":"la la"}`))
+	waitMusic(t, s, src, musicSucceeded)
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"smoky jazz","task_type":"cover","source_job":"`+src+`","seed":3}`))
+	j := waitMusic(t, s, id, musicSucceeded)
+	f.mu.Lock()
+	body := f.bodies[len(f.bodies)-1]
+	f.mu.Unlock()
+	want := map[string]any{"caption": "smoky jazz", "lyrics": "la la", "duration": 30.0, "seed": 3.0, "score": fakeScore, "streaming": false}
+	if len(body) != len(want) {
+		t.Errorf("body = %v, want %v", body, want)
+	}
+	for k, v := range want {
+		if body[k] != v {
+			t.Errorf("body[%s] = %v, want %v", k, body[k], v)
+		}
+	}
+	// The job shows what it was made from.
+	if j.Request.SourceJob != src || j.Request.Lyrics != "la la" || j.Request.Duration != 30 {
+		t.Errorf("request = %+v", j.Request)
+	}
+
+	ace := createdID(t, postMusic(s, `{"model":"music","caption":"x"}`))
+	waitMusic(t, s, ace, musicSucceeded)
+	rec := postMusic(s, `{"model":"acemusic","caption":"x","task_type":"cover","source_job":"`+ace+`"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "has no score") {
+		t.Errorf("cover of an ACE-Step job: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A cover of a pasted score sends it as it is; a score past the service's
+// body limit is refused before it reaches the service.
+func TestAceMusicCoverFromScore(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"folk","task_type":"cover","score":"X:1\nK:G\nGABc|","duration":40}`))
+	waitMusic(t, s, id, musicSucceeded)
+	f.mu.Lock()
+	body := f.bodies[len(f.bodies)-1]
+	f.mu.Unlock()
+	if body["score"] != "X:1\nK:G\nGABc|" || body["duration"] != 40.0 || body["lyrics"] != nil {
+		t.Errorf("body = %v", body)
+	}
+	big, _ := json.Marshal(map[string]any{"model": "acemusic", "caption": "x", "task_type": "cover", "score": strings.Repeat("CDEF|", 14000)})
+	if rec := postMusic(s, string(big)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "at most 64000") {
+		t.Errorf("long score: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -135,16 +136,35 @@ const aceMusicStopWait = 15 * time.Second
 // those instances have an image.
 func isAceMusic(inst generation.Instance) bool { return inst.Image != "" }
 
-// checkAceMusicRequest refuses what ACE Music cannot do yet: every task
-// but text2music works on source audio, which its session API does not
-// take, and a request with a time signature it cannot read.
+// checkAceMusicRequest refuses what ACE Music cannot do: it makes songs
+// from text, and covers that follow a score (resolveMusicSource reads a
+// source job's score first). It takes no audio: its other tasks need
+// source audio, and its covers of uploaded songs need SheetSage2, which
+// the image does not have.
 func checkAceMusicRequest(q musicRequest, captionField string) (code, msg string) {
 	bad := func(m string) (string, string) { return "bad_request", m }
-	if q.task() != taskText2Music {
-		return "task_not_supported", "ACE Music does not support " + q.task() + " yet; it only makes songs from text (task_type text2music)"
+	task := q.task()
+	if task != taskText2Music && task != taskCover {
+		return "task_not_supported", "ACE Music does not support " + task + "; it makes songs from text (text2music) and covers from a score (cover)"
 	}
 	if q.source != nil || q.ref != nil {
-		return "task_not_supported", "ACE Music does not take source or reference audio yet"
+		return "task_not_supported", "ACE Music takes no audio: a cover follows a score, from source_job or score. For a cover of an uploaded song, use an ACE-Step model"
+	}
+	if task == taskText2Music && (q.SourceJob != "" || q.Score != "") {
+		return bad("source_job and score are used by task_type cover")
+	}
+	if task == taskCover {
+		if (q.SourceJob == "") == (q.Score == "") {
+			return bad("a cover needs one of source_job (an earlier ACE Music job) or score (an ABC score), not both")
+		}
+		if strings.TrimSpace(q.coverScore) == "" {
+			return bad("the score to follow is empty")
+		}
+	}
+	for name, v := range map[string]*float64{"audio_cover_strength": q.AudioCoverStrength, "cover_noise_strength": q.CoverNoiseStrength} {
+		if v != nil {
+			return bad(name + " is for ACE-Step covers; an ACE Music cover follows the score")
+		}
 	}
 	if q.Track != "" {
 		return "task_not_supported", "ACE Music does not make single stems yet; leave track out"
@@ -172,6 +192,10 @@ const aceMusicBatchMaxSeconds = 180
 // aceMusicMaxSeconds is the longest song the service makes; it cuts a
 // longer duration to this without a word, so toolchest refuses one.
 const aceMusicMaxSeconds = 600
+
+// aceMusicBodyLimit is the largest request body the service reads
+// (64,000 bytes, daemon/api.rs); a long score with long lyrics can pass it.
+const aceMusicBodyLimit = 64_000
 
 // aceMusicBody is the POST /api/sessions body for a request. The service
 // finds the vocal language itself, and its sampling defaults are its own
@@ -207,7 +231,55 @@ func aceMusicBody(q musicRequest) (map[string]any, error) {
 	if q.Seed != nil {
 		body["seed"] = *q.Seed
 	}
+	if q.task() == taskCover {
+		body["score"] = q.coverScore
+	}
+	if raw, err := json.Marshal(body); err == nil && len(raw) > aceMusicBodyLimit {
+		return nil, fmt.Errorf("the request is %d bytes with its score and lyrics; ACE Music takes at most %d", len(raw), aceMusicBodyLimit)
+	}
 	return body, nil
+}
+
+// resolveMusicSource readies a cover for ACE Music: it takes the score to
+// follow from score, or from the file of the earlier job source_job names.
+// From a job, an empty duration and lyrics also come from it, so the cover
+// is as long as the original and sings its words.
+func (s *Server) resolveMusicSource(q *musicRequest) (code, msg string) {
+	if q.task() != taskCover {
+		return "", ""
+	}
+	if q.SourceJob == "" {
+		q.coverScore = q.Score
+		return "", ""
+	}
+	bad := func(m string) (string, string) { return "bad_request", m }
+	if q.Score != "" {
+		return bad("a cover needs one of source_job or score, not both")
+	}
+	src, ok := s.genMusic.view(q.SourceJob)
+	if !ok {
+		return bad("source_job " + q.SourceJob + " is not a music job here (finished jobs are kept for 24 hours)")
+	}
+	if src.Status != musicSucceeded {
+		return bad("source_job " + q.SourceJob + " is " + src.Status + "; a cover needs a song that succeeded")
+	}
+	if src.scorePath == "" {
+		return bad("source_job " + q.SourceJob + " has no score; only songs that ACE Music made have one")
+	}
+	score, err := os.ReadFile(src.scorePath)
+	if err != nil {
+		return bad("reading the score of source_job " + q.SourceJob + ": " + err.Error())
+	}
+	q.coverScore = string(score)
+	if q.Duration == 0 {
+		if d, ok := src.Result["duration"].(float64); ok && d > 0 {
+			q.Duration = math.Min(math.Round(d*100)/100, aceMusicMaxSeconds)
+		}
+	}
+	if q.Lyrics == "" {
+		q.Lyrics = src.Request.Lyrics
+	}
+	return "", ""
 }
 
 // beatsPerBar reads a time signature as ACE Music takes it, the beats per
@@ -236,6 +308,8 @@ type aceMusicEvent struct {
 // aceMusicSong is what the service reported about a finished song.
 type aceMusicSong struct {
 	audio []byte
+	// score is the song's ABC score, or empty when the service gave none.
+	score string
 	// plan holds the tempo, key, metre, length, language and caption the
 	// service planned, and the seed it used.
 	plan map[string]any
@@ -313,6 +387,7 @@ func runAceMusicSong(ctx context.Context, base string, body map[string]any, form
 				return aceMusicSong{}, fmt.Errorf("downloading the song: %w", err)
 			}
 			song.audio = audio
+			song.score = aceMusicScore(ctx, base, id)
 			return song, nil
 		case "failed":
 			return aceMusicSong{}, errors.New(firstNonEmpty(lastErr, "the service reported the song as failed"))
@@ -320,6 +395,25 @@ func runAceMusicSong(ctx context.Context, base string, body map[string]any, form
 			return aceMusicSong{}, errors.New("the song was " + page.Status + " on the service")
 		}
 	}
+}
+
+// aceMusicScore returns a finished song's ABC score. Every song the
+// service makes with a score (the default) has one; for others the service
+// would run SheetSage2, which the image lacks, so a failure is only
+// logged.
+func aceMusicScore(ctx context.Context, base, id string) string {
+	raw, _, err := postJSON(ctx, base+"/api/sessions/"+id+"/score", map[string]any{})
+	if err != nil {
+		slog.Warn("ACE Music song has no score", "song", id, "error", err)
+		return ""
+	}
+	var sc struct {
+		ABC string `json:"abc"`
+	}
+	if err := json.Unmarshal(raw, &sc); err != nil {
+		slog.Warn("reading an ACE Music song's score", "song", id, "error", err)
+	}
+	return sc.ABC
 }
 
 // stopAceMusicSong ends a song early and waits a short time for it to
