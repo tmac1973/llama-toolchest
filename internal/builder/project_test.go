@@ -21,6 +21,9 @@ func TestFindProject(t *testing.T) {
 	if p, ok := FindProject(ProjectAceStep); !ok || p.Kind != "ace" || p.Required.Name != "ace-server" {
 		t.Errorf("acestep.cpp = %+v, %v", p, ok)
 	}
+	if p, ok := FindProject(ProjectAudioCpp); !ok || p.Kind != "audiocpp" || p.Required.Name != "audiocpp_server" || p.IDPrefix != "audiocpp-" {
+		t.Errorf("audio.cpp = %+v, %v", p, ok)
+	}
 	if _, ok := FindProject("whisper.cpp"); ok {
 		t.Error("unknown project found")
 	}
@@ -281,7 +284,7 @@ func TestSDKeepsRuntimeLibraryPath(t *testing.T) {
 // Video and upscaler sets run sd-server, so those kinds use
 // stable-diffusion.cpp's builds.
 func TestProjectForKind(t *testing.T) {
-	for kind, want := range map[string]string{"video": ProjectSDCpp, "upscale": ProjectSDCpp, "sd": ProjectSDCpp, "ace": ProjectAceStep} {
+	for kind, want := range map[string]string{"video": ProjectSDCpp, "upscale": ProjectSDCpp, "sd": ProjectSDCpp, "ace": ProjectAceStep, "audiocpp": ProjectAudioCpp} {
 		if p, ok := ProjectForKind(kind); !ok || p.ID != want {
 			t.Errorf("ProjectForKind(%q) = %s, %v; want %s", kind, p.ID, ok, want)
 		}

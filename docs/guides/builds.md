@@ -10,6 +10,8 @@ Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolki
 
 A release tag (`b*`) or `latest`. rocWMMA FlashAttention was removed at `b10332`, but it is still the fastest prompt reading on RDNA4. To use it, pin an older ref.
 
+The generation projects have their own refs. stable-diffusion.cpp offers its `master-N` tags. acestep.cpp builds its default branch. audio.cpp offers its `vX.Y.Z` release tags, and `latest` is the newest of them. Its side-build tags, such as `v0.9.8-mr3-acemusic`, are not offered.
+
 ## Options and Extra CMake Flags { #options-and-extra-cmake-flags }
 
 Each toggle says when to use it. Extra CMake Flags takes anything else that CMake accepts; the preview shows the final flags. Vulkan tuning is in the runtime environment in Settings.
