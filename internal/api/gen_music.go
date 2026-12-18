@@ -100,7 +100,15 @@ type musicRequest struct {
 	// files are held only until the job reaches ace-server.
 	SourceAudio    bool `json:"source_audio,omitempty"`
 	ReferenceAudio bool `json:"reference_audio,omitempty"`
-	source, ref    *aceFile
+
+	// SourceJob names an earlier ACE Music job a cover follows the score
+	// of; Score is an ABC score to follow instead. ACE Music only.
+	SourceJob string `json:"source_job,omitempty"`
+	Score     string `json:"score,omitempty"`
+	// coverScore is the score a cover follows: Score, or SourceJob's score
+	// read from its file when the job is accepted.
+	coverScore  string
+	source, ref *aceFile
 }
 
 // Music tasks, as acestep.cpp names them (src/task-types.h).
@@ -158,6 +166,9 @@ func checkMusicRequest(set generation.ModelSet, q musicRequest, captionField str
 	}
 	if task != taskExtract && strings.TrimSpace(q.Caption) == "" {
 		return bad(captionField + " is required: a short description of the music")
+	}
+	if q.SourceJob != "" || q.Score != "" {
+		return bad("source_job and score are for ACE Music models; ACE-Step covers take source audio")
 	}
 	if task == taskText2Music && q.source != nil {
 		return bad("source audio is only used by the other tasks; set task_type")
@@ -269,26 +280,30 @@ type musicJob struct {
 	Request  musicRequest   `json:"request"`
 	Result   map[string]any `json:"result,omitempty"`
 	AudioURL string         `json:"audio_url,omitempty"`
+	// ScoreURL is set when the song has a score (ACE Music songs).
+	ScoreURL string `json:"score_url,omitempty"`
 
 	// Not shown to clients.
 	audioPath    string
+	scorePath    string
 	backendJobID string
 	lmModel      string
 	ditModel     string
 }
 
-func (j musicJob) state() jobState { return j.jobState([]string{j.audioPath}) }
+func (j musicJob) state() jobState { return j.jobState([]string{j.audioPath, j.scorePath}) }
 
 // musicJobPrivate is the part of a music job its record keeps that clients
 // do not see.
 type musicJobPrivate struct {
 	AudioPath string `json:"audio_path,omitempty"`
+	ScorePath string `json:"score_path,omitempty"`
 	LMModel   string `json:"lm_model,omitempty"`
 	DiTModel  string `json:"dit_model,omitempty"`
 }
 
 func (j musicJob) private() any {
-	return musicJobPrivate{AudioPath: j.audioPath, LMModel: j.lmModel, DiTModel: j.ditModel}
+	return musicJobPrivate{AudioPath: j.audioPath, ScorePath: j.scorePath, LMModel: j.lmModel, DiTModel: j.ditModel}
 }
 
 func (j musicJob) restored(raw json.RawMessage, now time.Time) (musicJob, error) {
@@ -298,8 +313,8 @@ func (j musicJob) restored(raw json.RawMessage, now time.Time) (musicJob, error)
 			return j, err
 		}
 	}
-	j.audioPath, j.lmModel, j.ditModel = p.AudioPath, p.LMModel, p.DiTModel
-	j.AudioURL = "" // musicResponse sets it
+	j.audioPath, j.scorePath, j.lmModel, j.ditModel = p.AudioPath, p.ScorePath, p.LMModel, p.DiTModel
+	j.AudioURL, j.ScoreURL = "", "" // musicResponse sets them
 	j.restore(now)
 	return j, nil
 }
@@ -430,6 +445,7 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 	}
 
 	var audio []byte
+	var score string
 	var result map[string]any
 	if isAceMusic(inst) {
 		var song aceMusicSong
@@ -441,7 +457,7 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 			fail("making the song", err)
 			return
 		}
-		audio, result = song.audio, aceMusicResult(view.Request, song.plan)
+		audio, score, result = song.audio, song.score, aceMusicResult(view.Request, song.plan)
 	} else {
 		var step string
 		var err error
@@ -474,8 +490,19 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 		fail("saving", err)
 		return
 	}
-	if !s.genMusic.update(id, func(j *musicJob) { j.audioPath = file }) {
+	scoreFile := ""
+	if score != "" {
+		scoreFile = filepath.Join(s.musicDir(), id+".abc")
+		if err := os.WriteFile(scoreFile, []byte(score), 0o644); err != nil {
+			slog.Warn("music job: failed to save the score", "job", id, "error", err)
+			scoreFile = ""
+		}
+	}
+	if !s.genMusic.update(id, func(j *musicJob) { j.audioPath, j.scorePath = file, scoreFile }) {
 		os.Remove(file) // the job was cancelled and deleted meanwhile
+		if scoreFile != "" {
+			os.Remove(scoreFile)
+		}
 		return
 	}
 	finish(musicSucceeded, "")
@@ -541,6 +568,9 @@ func (s *Server) cancelMusic(id string) bool {
 func musicResponse(j musicJob) musicJob {
 	if j.Status == musicSucceeded {
 		j.AudioURL = "/v1/music/jobs/" + j.ID + "/audio"
+		if j.scorePath != "" {
+			j.ScoreURL = "/v1/music/jobs/" + j.ID + "/score"
+		}
 	}
 	return j
 }
@@ -676,6 +706,12 @@ func (s *Server) handleMusicCreate(w http.ResponseWriter, r *http.Request) {
 		writeRequestError(w, pe)
 		return
 	}
+	if isAceMusic(inst) {
+		if code, msg := s.resolveMusicSource(&req); code != "" {
+			openAIError(w, http.StatusBadRequest, "invalid_request_error", code, msg)
+			return
+		}
+	}
 	if code, msg := s.checkMusic(inst, req, "caption"); code != "" {
 		openAIError(w, http.StatusBadRequest, "invalid_request_error", code, msg)
 		return
@@ -721,6 +757,25 @@ func (s *Server) handleMusicAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveMusicFile(w, r, j.audioPath)
+}
+
+// handleMusicScore serves a finished song's ABC score. Only ACE Music
+// songs have one.
+func (s *Server) handleMusicScore(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.musicJobRoutes().jobOr404(w, chi.URLParam(r, "id"))
+	if !ok {
+		return
+	}
+	if j.Finished == nil {
+		openAIError(w, http.StatusConflict, "invalid_request_error", "not_ready", "the job is "+j.Status)
+		return
+	}
+	if j.Status != musicSucceeded || j.scorePath == "" {
+		openAIError(w, http.StatusNotFound, "invalid_request_error", "no_score", "this job has no score; only songs that ACE Music made have one")
+		return
+	}
+	w.Header().Set("Content-Type", "text/vnd.abc; charset=utf-8")
+	http.ServeFile(w, r, j.scorePath)
 }
 
 func serveMusicFile(w http.ResponseWriter, r *http.Request, file string) {

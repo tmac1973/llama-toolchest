@@ -1487,6 +1487,38 @@ paths:
         "409":
           $ref: "#/components/responses/NotReady"
 
+  /v1/music/jobs/{id}/score:
+    get:
+      tags: [Music]
+      operationId: getMusicJobScore
+      summary: Download the song's score
+      description: |
+        The ABC score ACE Music wrote for the song. Only ACE Music songs
+        have one; give it as `score` in a `cover` to follow it.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: The score in ABC notation.
+          content:
+            text/vnd.abc:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found` (no job with this ID), `not_found` (generation is not switched on), or `no_score`: the job finished without a score (an ACE-Step song, or a job that did not succeed)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`not_ready`: the job has not finished yet."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /release_task:
     post:
       tags: [ACE-Step compatible]
@@ -2911,6 +2943,18 @@ components:
           type: number
           default: -1
           description: "`repaint` and `lego` only. End in seconds, -1 for the end of the song; past the end extends it."
+        source_job:
+          type: string
+          description: |
+            ACE Music `cover` only: the ID of an earlier ACE Music job that
+            succeeded. The cover follows its score, and takes its
+            `duration` and `lyrics` when the request leaves them out.
+        score:
+          type: string
+          description: |
+            ACE Music `cover` only: an ABC score to follow, instead of
+            `source_job`. The score, lyrics and caption together must fit
+            in 64,000 bytes.
 
     MusicJob:
       allOf:
@@ -2950,6 +2994,10 @@ components:
               type: string
               description: Only on `succeeded` jobs.
               examples: [/v1/music/jobs/3f9c0a12b4d5e6f7/audio]
+            score_url:
+              type: string
+              description: Only on `succeeded` jobs that have a score (ACE Music songs).
+              examples: [/v1/music/jobs/3f9c0a12b4d5e6f7/score]
 
     AceError:
       type: object

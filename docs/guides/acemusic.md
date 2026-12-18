@@ -88,10 +88,12 @@ What ACE Music reads from the request:
 | `timesignature` | Beats per bar: `4`, or `4/4`, which ACE Music reads as 4. |
 | `seed` | Random when left out. The result gives the seed that was used. |
 | `output_format` | `mp3` (the default, 320 kbps) or `wav` (24-bit). |
+| `task_type` | `text2music` (the default) or `cover`. See [Scores and covers](#covers). |
+| `source_job`, `score` | For a cover: the song or the score to follow. |
 
-ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses `task_type` values other than `text2music`, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those. The ACE-Step-compatible routes (`/release_task`, `/query_result`, `/v1/audio`) never use ACE Music.
+ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses the other `task_type` values, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those. The ACE-Step-compatible routes (`/release_task`, `/query_result`, `/v1/audio`) never use ACE Music.
 
-**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs"]` and `meta.tasks` `["text2music"]`.
+**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs"]` and `meta.tasks` `["text2music", "cover"]`.
 
 **The result.** While the job runs, `phase` goes from `composing` (the model plans the song) to `synthesizing` (it makes the audio) to `saving`. The finished job's `result` has the tempo, key, time signature, seed and real length that the model chose. Its `caption` is the model's own description of the song, which can be long and differ from yours.
 
@@ -107,6 +109,30 @@ ACE Music makes songs of up to 10 minutes. The service can work in two ways, and
 The one-step audio pass of batch mode needs more memory the longer the song is, and under the 4 GiB cap for the audio models it runs out a little after 3 minutes. Streaming mode stays under the cap at any length. You do not choose the mode; the result is the same kind of file either way.
 
 `duration` is a target, not a promise. The model writes a score for the song first and ends the music where the score ends, and now and then it writes a short one: in one test a 240-second request gave a 29-second song, and the same request with another seed gave 240 s. The job result has both lengths, `planned_duration` (what was asked) and `duration` (what came out), so a client can see this and try again with another seed.
+
+### Scores and covers { #covers }
+
+ACE Music writes a score for every song before it makes the audio: the melody, the chords, the tempo, the key and the metre, in [ABC notation](https://abcnotation.com). Toolchest keeps that score with the song. When a job has one, it shows `score_url`, and `GET /v1/music/jobs/{id}/score` returns the score as text. ACE-Step songs have no score, and that route answers 404 `no_score` for them.
+
+A **cover** is a new song that follows a score: it keeps the tune and the chords, and the caption decides everything else, such as the style, the instruments and the voice. Send `task_type` `cover` with one of these:
+
+- `source_job`: the ID of an earlier ACE Music job that succeeded. The cover follows its score. If you leave out `duration` and `lyrics`, the cover takes them from that job, so it is as long as the original and sings the same words. Send other lyrics to change the words.
+- `score`: an ABC score of your own, for example one you downloaded from a job and then edited. Send `duration` and `lyrics` with it, as for a new song.
+
+```bash
+curl $BASE/v1/music/jobs -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{
+  "model": "acemusic-v1-flash",
+  "task_type": "cover",
+  "source_job": "e66f…",
+  "caption": "Smoky jazz trio, brushed drums, upright bass, gentle male vocal"
+}'
+```
+
+In a test, a cover of a 40-second song took 17 s on the R9700.
+
+The score, the lyrics and the caption together must fit in 64,000 bytes, the most the service reads in one request. A score of a 10-minute song is well below that.
+
+ACE Music can also make a cover of a song it did not make. For that it first needs SheetSage2 to write the song's score. SheetSage2 is a separate download that the image does not include: it is gated on Hugging Face, its weights are for non-commercial use only, and it needs about 6 GB more GPU memory. So toolchest does not take uploaded audio for ACE Music covers. An ACE-Step cover takes an uploaded song.
 
 ## GPU memory { #vram }
 
@@ -141,7 +167,7 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 ## Not supported yet { #not-yet }
 
 - **NVIDIA and Apple GPUs.** The container engine client passes only ROCm devices, and the image is ROCm only.
-- **ACE Music's own features:** songs longer than the API's limits, writing a score first, retaking a song from a point, and covers.
+- **Retaking a song from a point**, and covers of uploaded songs (see [Scores and covers](#covers)).
 - **The ACE-Step-compatible routes** for ACE Music instances.
 - **Docker** has not been tested yet; Podman (rootless) has, on a host install and a container install.
 
