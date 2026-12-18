@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -152,6 +154,9 @@ func (f *fakeAceMusic) serve(w http.ResponseWriter, r *http.Request) {
 	case "mp3":
 		w.Header().Set("Content-Type", "audio/mpeg")
 		w.Write([]byte("MP3DATA"))
+	case "wav":
+		w.Header().Set("Content-Type", "audio/wav")
+		w.Write([]byte("WAVDATA"))
 	case "retake":
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
@@ -272,8 +277,87 @@ func TestAceMusicPick(t *testing.T) {
 	if _, pe := s.pickMusicInstance("nope"); pe == nil || pe.code != "model_not_found" {
 		t.Errorf("unknown model: %v", pe)
 	}
-	if inst, status, _ := s.pickAceStepInstance("acemusic"); status != 0 || inst.ID != "music" {
-		t.Errorf("pickAceStepInstance(acemusic) = %s, %d; want the ACE-Step instance", inst.ID, status)
+	// The ACE-Step routes: a name picks its kind; any other name, or none,
+	// goes to the ACE-Step instance while there is one.
+	for model, want := range map[string]string{"acemusic": "acemusic", "acemusic-v1-flash": "acemusic", "music": "music", "acestep-v15-turbo": "music", "": "music"} {
+		if inst, status, msg := s.pickAceStepInstance(model); status != 0 || inst.ID != want {
+			t.Errorf("pickAceStepInstance(%q) = %s, %d %s; want %s", model, inst.ID, status, msg, want)
+		}
+	}
+	if err := s.gen.DeleteInstance("music"); err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range []string{"acestep-v15-turbo", ""} {
+		if inst, status, msg := s.pickAceStepInstance(model); status != 0 || inst.ID != "acemusic" {
+			t.Errorf("no ACE-Step instance: pickAceStepInstance(%q) = %s, %d %s; want acemusic", model, inst.ID, status, msg)
+		}
+	}
+}
+
+// An official ACE-Step client reaches ACE Music through /release_task,
+// /query_result and /v1/audio when it names the instance.
+func TestAceMusicAceStepRoutes(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	post := func(h http.HandlerFunc, body string) (int, map[string]any) {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h(rec, r)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	code, out := post(s.handleReleaseTask, `{"prompt":"bright folk","lyrics":"la la","audio_duration":30,"time_signature":"3","seed":7,"use_random_seed":false,"thinking":true,"inference_steps":8,"audio_format":"flac","model":"acemusic-v1-flash"}`)
+	if code != http.StatusOK || out["code"] != float64(200) {
+		t.Fatalf("release_task: %d %v", code, out)
+	}
+	task := out["data"].(map[string]any)["task_id"].(string)
+	j := waitMusic(t, s, task, musicSucceeded)
+	if j.InstanceID != "acemusic" {
+		t.Fatalf("ran on %s", j.InstanceID)
+	}
+	f.mu.Lock()
+	body := f.bodies[0]
+	f.mu.Unlock()
+	want := map[string]any{"caption": "bright folk", "lyrics": "la la", "duration": 30.0, "seed": 7.0, "timesignature": 3.0, "streaming": false}
+	if len(body) != len(want) {
+		t.Errorf("body = %v, want %v", body, want)
+	}
+	for k, v := range want {
+		if body[k] != v {
+			t.Errorf("body[%s] = %v, want %v", k, body[k], v)
+		}
+	}
+
+	_, out = post(s.handleQueryResult, `{"task_id_list":["`+task+`"]}`)
+	entry := out["data"].([]any)[0].(map[string]any)
+	var items []map[string]any
+	json.Unmarshal([]byte(entry["result"].(string)), &items)
+	if entry["status"] != float64(1) || len(items) != 1 {
+		t.Fatalf("query_result = %v", entry)
+	}
+	it := items[0]
+	// flac becomes wav, as for ACE-Step.
+	if it["file"] != "/v1/audio?path="+task+".wav" || it["dit_model"] != "acemusic-v1-flash" || it["lm_model"] != "acemusic-v1-flash" ||
+		it["seed_value"] != "42" || it["metas"].(map[string]any)["keyscale"] != "A major" {
+		t.Errorf("result item = %v", it)
+	}
+
+	// Uploaded audio is refused with the ACE Music reason.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	mw.WriteField("prompt", "x")
+	mw.WriteField("task_type", "cover")
+	mw.WriteField("model", "acemusic")
+	part, _ := mw.CreateFormFile("src_audio", "song.mp3")
+	part.Write([]byte("MP3"))
+	mw.Close()
+	r := httptest.NewRequest("POST", "/release_task", &buf)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	s.handleReleaseTask(rec, r)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "use an ACE-Step model") {
+		t.Errorf("cover with src_audio: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -342,7 +426,7 @@ func TestAceMusicV1Model(t *testing.T) {
 		t.Fatal("ACE Music instance not listed")
 	}
 	meta := obj["meta"].(map[string]any)
-	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music cover retake]" {
+	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs music.ace_step]" || fmt.Sprint(meta["tasks"]) != "[text2music cover retake]" {
 		t.Errorf("meta = %v", meta)
 	}
 	// The credit the license asks for, so a client can show it.

@@ -2348,8 +2348,11 @@ components:
         tasks:
           type: array
           items:
-            $ref: "#/components/schemas/MusicTaskType"
-          description: Music only. The `task_type` values this instance runs.
+            type: string
+          description: |
+            Music only. The `task_type` values this instance runs: some of
+            MusicTaskType for ACE-Step; `text2music`, `cover` and `retake`
+            for ACE Music.
         attribution:
           type: object
           required: [text, url]
@@ -3066,7 +3069,12 @@ components:
           description: "`wav` or `flac` give WAV; anything else gives MP3."
         model:
           type: string
-          description: A music instance or set. Optional when only one music instance can take the job. `GET /v1/models?kind=music` lists the choices.
+          description: |
+            A music instance or set, ACE-Step or ACE Music. Any other name
+            (official clients send their own, such as `acestep-v15-turbo`),
+            or none, goes to the only ACE-Step instance, and to the only
+            ACE Music instance when there is no ACE-Step one.
+            `GET /v1/models?kind=music` lists the choices.
         thinking:
           type: boolean
           description: Let ACE-Step's language model rewrite the caption.
