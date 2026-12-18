@@ -18,6 +18,7 @@ const (
 	ProjectLlamaCpp = "llama.cpp"
 	ProjectSDCpp    = "stable-diffusion.cpp"
 	ProjectAceStep  = "acestep.cpp"
+	ProjectAudioCpp = "audio.cpp"
 )
 
 // ForkKind is the Kind of a curated fork's project. Its builds run as
@@ -72,6 +73,9 @@ type Project struct {
 	// mapFlags turns profile flags (GGML_*) into the project's own. nil
 	// means the project reads the GGML_* flags directly.
 	mapFlags func(map[string]string)
+	// programsOnly builds only the Required and Optional programs instead
+	// of every ninja target (see ninjaTargets).
+	programsOnly bool
 	// latestRef picks the ref "latest" builds; listRefs lists the release
 	// tags offered in the ref picker, newest first.
 	latestRef func(ctx context.Context, srcDir string) (string, error)
@@ -149,7 +153,37 @@ func projects() []Project {
 		latestRef:       defaultBranchRef,
 		listRefs:        func(context.Context, string) ([]string, error) { return nil, nil },
 	}
-	out := []Project{llama, sd, ace}
+	// audio.cpp: one engine for many audio models; toolchest runs its
+	// sound-effect models through audiocpp_server. Its CMake reads the
+	// GGML_* backend flags a profile sets as the defaults of its own
+	// ENGINE_ENABLE_* switches, so no flag mapping is needed beyond the
+	// CUDA architectures. The model manager (downloads from the server's
+	// web UI) stays off: toolchest downloads the models, and with it off
+	// the build does not fetch BoringSSL.
+	audiocpp := Project{
+		ID:            ProjectAudioCpp,
+		Kind:          "audiocpp",
+		Repo:          "https://github.com/0xShug0/audio.cpp",
+		CloneDir:      "audio.cpp",
+		Submodules:    true,
+		IDPrefix:      "audiocpp-",
+		BaseCMakeArgs: []string{"-DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF", "-DENGINE_BUILD_EXAMPLES=OFF"},
+		Backends:      gpuOnly,
+		mapFlags:      cudaArchsMapFlags,
+		Required:      BinarySpec{"audiocpp_server", []string{filepath.Join("bin", "audiocpp_server")}},
+		Optional:      []BinarySpec{{"audiocpp_cli", []string{filepath.Join("bin", "audiocpp_cli")}}},
+		// The full tree has hundreds of targets (tests, tools, the GGUF
+		// converter); the two programs alone build in about half the time
+		// (4 instead of 8 minutes on a 5950X, v0.9.8).
+		programsOnly:    true,
+		ReleaseNotesURL: "https://github.com/0xShug0/audio.cpp/releases/tag/{ref}",
+		LatestNotesURL:  "https://github.com/0xShug0/audio.cpp/releases/latest",
+		// Release tags are vX.Y.Z; suffixed ones (v0.9.8-mr3-acemusic) are
+		// side builds and are left out.
+		latestRef: latestVersionTag,
+		listRefs:  listVersionTags,
+	}
+	out := []Project{llama, sd, ace, audiocpp}
 	for _, f := range forks.Curated() {
 		out = append(out, forkProject(llama, f))
 	}
@@ -176,9 +210,10 @@ func forkProject(llama Project, f forks.Fork) Project {
 		latestRef:       defaultBranchRef,
 		listRefs:        func(context.Context, string) ([]string, error) { return nil, nil },
 	}
+	p.programsOnly = true
 	if f.ReleaseTags {
-		p.latestRef = forkLatestRelease
-		p.listRefs = forkListReleases
+		p.latestRef = latestVersionTag
+		p.listRefs = listVersionTags
 		p.LatestNotesURL = f.Repo + "/releases"
 	}
 	if f.ID == "avalon" {
@@ -195,9 +230,9 @@ func forkProject(llama Project, f forks.Fork) Project {
 	return p
 }
 
-// forkLatestRelease is "latest" for a fork that releases under vX.Y.Z
+// latestVersionTag is "latest" for a project that releases under vX.Y.Z
 // tags: the newest tag, or the default branch while there is none.
-func forkLatestRelease(ctx context.Context, srcDir string) (string, error) {
+func latestVersionTag(ctx context.Context, srcDir string) (string, error) {
 	tags, err := listTags(ctx, srcDir, "v")
 	if err != nil {
 		return "", err
@@ -208,8 +243,8 @@ func forkLatestRelease(ctx context.Context, srcDir string) (string, error) {
 	return defaultBranchRef(ctx, srcDir)
 }
 
-// forkListReleases lists a fork's vX.Y.Z release tags, newest first.
-func forkListReleases(ctx context.Context, srcDir string) ([]string, error) {
+// listVersionTags lists a project's vX.Y.Z release tags, newest first.
+func listVersionTags(ctx context.Context, srcDir string) ([]string, error) {
 	return listTags(ctx, srcDir, "v")
 }
 
@@ -217,10 +252,11 @@ func forkListReleases(ctx context.Context, srcDir string) ([]string, error) {
 // A fork builds only the programs the toolchest installs from it: forks
 // add their own tools and benchmarks, and one that does not compile
 // (llamAmpere's bench-aif25v3 builds a CUDA header with the C++
-// compiler) must not fail the build of llama-server. llama.cpp keeps
-// building everything, because its target names change across versions.
+// compiler) must not fail the build of llama-server. audio.cpp builds
+// only its programs too, to save time. llama.cpp keeps building
+// everything, because its target names change across versions.
 func (p Project) ninjaTargets() []string {
-	if !p.IsFork() {
+	if !p.programsOnly {
 		return nil
 	}
 	targets := []string{p.Required.Name}
