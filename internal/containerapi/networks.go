@@ -29,8 +29,14 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
 
 // ConnectNetwork attaches a container to a network. A container that is
 // already on it is not an error.
+//
+// The network gets a gateway priority below the default: Docker 28 and
+// later otherwise may move the container's default route to the new
+// network, which drops the connections the container has open (the
+// request that started the first ACE Music instance, on compute2). Older
+// Docker and Podman ignore the field.
 func (c *Client) ConnectNetwork(ctx context.Context, network, container string) error {
-	body := map[string]any{"Container": container}
+	body := map[string]any{"Container": container, "EndpointConfig": map[string]any{"GwPriority": -1}}
 	err := c.doJSON(ctx, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect", nil, body, nil)
 	if isAlreadyErr(err) {
 		return nil
