@@ -29,7 +29,7 @@ function select(id, value, opts) {
 
 // --- Fork instance form ---
 const fork = select('fork-form-fork', 'avalon', [{ value: 'avalon' }, { value: 'other' }]);
-const aboutAvalon = el('div', { className: 'fork-form-about', dataset: { fork: 'avalon', maxGpus: '2' } });
+const aboutAvalon = el('div', { className: 'fork-form-about', dataset: { fork: 'avalon', maxGpus: '2', hrx: 'true' } });
 const aboutOther = el('div', { className: 'fork-form-about', dataset: { fork: 'other', maxGpus: '1', decensor: 'true' } });
 const gpu = select('fork-form-gpu', '0', [{ value: '0' }, { value: '1' }]);
 const second = select('fork-form-second-gpu', '0', [{ value: '' }, { value: '0' }, { value: '1' }]);
@@ -45,7 +45,9 @@ const set = select('fork-form-set', 'b', [
 const setMissing = el('p', { id: 'fork-form-set-missing' });
 const decensor = el('input', { id: 'fork-form-decensor' });
 const decensorLabel = el('label', { id: 'fork-form-decensor-label' });
-doc.body.appendChild(el('form', { id: 'fork-form' }, [fork, aboutAvalon, aboutOther, set, setMissing, gpu, secondLabel, second, build, decensorLabel, decensor]));
+const hrx = el('input', { id: 'fork-form-hrx' });
+const hrxLabel = el('label', { id: 'fork-form-hrx-label' });
+doc.body.appendChild(el('form', { id: 'fork-form' }, [fork, aboutAvalon, aboutOther, set, setMissing, gpu, secondLabel, second, build, decensorLabel, decensor, hrxLabel, hrx]));
 
 forkFormChanged();
 assert.strictEqual(aboutAvalon.hidden, false, 'the chosen fork\'s notes show');
@@ -54,6 +56,8 @@ assert.strictEqual(secondLabel.hidden, false, 'a fork that can use two GPUs offe
 assert.strictEqual(second.disabled, false);
 assert.strictEqual(decensorLabel.hidden, true, 'a fork without refusal removal hides the switch');
 assert.strictEqual(decensor.disabled, true, 'and does not send it');
+assert.strictEqual(hrxLabel.hidden, false, 'a fork with HRX shows the switch');
+assert.strictEqual(hrx.disabled, false);
 assert.strictEqual(second.options[1].hidden, true, 'the second GPU cannot be the first one');
 assert.strictEqual(second.value, '', 'a second GPU equal to the first is cleared');
 assert.strictEqual(build.options[1].hidden, false, 'the fork\'s own build is offered');
@@ -81,6 +85,8 @@ assert.strictEqual(secondLabel.hidden, true);
 assert.strictEqual(second.disabled, true);
 assert.strictEqual(decensorLabel.hidden, false, 'a fork with refusal removal shows the switch');
 assert.strictEqual(decensor.disabled, false);
+assert.strictEqual(hrxLabel.hidden, true, 'a fork without HRX hides the switch');
+assert.strictEqual(hrx.disabled, true, 'and does not send it');
 assert.strictEqual(build.options[1].hidden, true);
 assert.strictEqual(build.options[2].hidden, false);
 assert.strictEqual(set.value, 'b', 'the fork\'s downloaded set is chosen first');

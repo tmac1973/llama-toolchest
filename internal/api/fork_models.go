@@ -22,6 +22,11 @@ import (
 // use small forks instead of downloading a real one.
 var curatedForks = forks.Curated
 
+// installForkHRX downloads one recorded HRX release into the data folder.
+// A model-set download and an HRX start both call it. Tests replace it
+// so they stay offline.
+var installForkHRX = forks.InstallHRX
+
 // findFork returns the curated fork with the given ID.
 func findFork(id string) (forks.Fork, bool) {
 	for _, f := range curatedForks() {
@@ -467,7 +472,9 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 // handleForkModelDownload starts, or resumes, downloading a fork's model
 // set from the pinned revision of its repo. A file published in another
 // repository is fetched from that file's own pin into the set's folder.
-// Files already in place at their size are kept.
+// Files already in place at their size are kept. An Avalon set also
+// downloads the HRX release recorded for the newest Avalon build; a
+// failure there, or no recorded release, does not stop the set.
 func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request) {
 	store := s.forkStore(w)
 	if store == nil {
@@ -555,10 +562,38 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		// Every file was already there, for example after a restart.
 		s.forkFileDone(f.ID, spec.ID)
 	}
+	if f.HRX {
+		s.downloadForkHRX(f.ID)
+	}
 	slog.Info("fork model set download started", "fork", f.ID, "set", spec.ID, "downloads", len(todo), "revision", spec.Revision)
 	// The downloads list shows the new files without waiting for its poll.
 	w.Header().Set("HX-Trigger", "dlPanelRefresh")
 	s.handleForkModels(w, r)
+}
+
+// downloadForkHRX fetches the HRX release recorded for the newest
+// successful build of forkID. A missing build or record is logged and
+// ignored: the model files are already downloading, and a later start
+// reads the release from the build it launches. The record is read here;
+// the download itself runs in the background, so the response does not
+// wait on it. A failure is only logged.
+func (s *Server) downloadForkHRX(forkID string) {
+	build := s.resolveForkBuild(forkID, "")
+	if build == nil {
+		slog.Warn("HRX runtime not downloaded; build Avalon first so the release can be read from its installer", "fork", forkID)
+		return
+	}
+	spec, err := forks.ReadHRXSpec(filepath.Dir(build.BinaryPath))
+	if err != nil {
+		slog.Warn("HRX runtime not downloaded; this Avalon build has no release from its installer", "fork", forkID, "build", build.ID, "error", err)
+		return
+	}
+	install, dataDir, buildID := installForkHRX, s.cfgCopy().DataDir, build.ID
+	go func() {
+		if err := install(dataDir, spec); err != nil {
+			slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", forkID, "build", buildID, "error", err)
+		}
+	}()
 }
 
 // forkFileDone marks a set complete once every file is in place at its

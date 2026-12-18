@@ -49,8 +49,10 @@ func Args(m Model, inst Instance) []string {
 
 // Env returns the NAME=value lines for an instance: the GPU selector for
 // the backend, set to devices (the instance's GPUs as the backend numbers
-// them, the first one first), then the model's lines, then the
-// instance's. A later line for the same name replaces an earlier one.
+// them, the first one first), then the model's lines, then the HRX
+// runtime when the instance preloads it, then the instance's. A later
+// line for the same name replaces an earlier one, so Extra environment
+// wins over the HRX lines.
 func Env(m Model, inst Instance, backend string, devices []int) []string {
 	var lines []string
 	if v := deviceEnvVar[backend]; v != "" && len(devices) > 0 {
@@ -61,6 +63,9 @@ func Env(m Model, inst Instance, backend string, devices []int) []string {
 		lines = append(lines, v+"="+strings.Join(ids, ","))
 	}
 	lines = append(lines, m.Env...)
+	if m.HRXLib != "" {
+		lines = append(lines, "LD_PRELOAD="+m.HRXLib, "GPU_MAX_HW_QUEUES="+hrxMaxQueues)
+	}
 	lines = append(lines, inst.ExtraEnv...)
 
 	var out []string

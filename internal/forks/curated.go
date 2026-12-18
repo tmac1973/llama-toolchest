@@ -32,6 +32,7 @@ func avalon() Fork {
 		Repo:     "https://github.com/freriadoc/Avalon",
 		Backends: []string{"rocm", "cuda"},
 		MaxGPUs:  2,
+		HRX:      true,
 		Sets:     []SetSpec{avalonSet(), avalonQwen4Set()},
 		License:  "MIT (Avalon); Qwen Community License 1.0 (Qwen3.8-Flash-Next); Apache-2.0 (Qwen4-35B-A3B)",
 		Notes:    "Runs Qwen3.8-Flash-Next or Qwen4-35B-A3B on RDNA3. Qwen3.8-Flash-Next keeps the experts in system RAM on one GPU, or runs on two GPUs as a two-stage pipeline. Tuned on an RX 7900 XT with ROCm 7.2.",

@@ -65,6 +65,12 @@ func forkServerFor(t *testing.T, f forks.Fork) (*Server, *forkFake) {
 	old := curatedForks
 	curatedForks = func() []forks.Fork { return []forks.Fork{f} }
 	t.Cleanup(func() { curatedForks = old })
+	// The test fork is Avalon, which downloads HRX with the set. Leave
+	// that offline; a test that wants the call replaces installForkHRX
+	// after this returns.
+	prevHRX := installForkHRX
+	installForkHRX = func(string, forks.HRXSpec) error { return nil }
+	t.Cleanup(func() { installForkHRX = prevHRX })
 
 	s := newTestServer(t)
 	enableForks(t, s)
