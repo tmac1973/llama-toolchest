@@ -34,6 +34,10 @@ const (
 	// of a Hugging Face repo, one component per file with the file's path
 	// in the repo as its slot; see acemusic.go.
 	KindAceMusic BackendKind = "acemusic"
+	// KindAudioCpp is audio.cpp's audiocpp_server, with one model per set:
+	// sound effects for now (MOSS-SoundEffect, Stable Audio 3). The set's
+	// catalog entry names the audio.cpp model family; see audiocpp.go.
+	KindAudioCpp BackendKind = "audiocpp"
 )
 
 // Component is one file of a model set.

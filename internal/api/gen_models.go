@@ -115,6 +115,8 @@ func catalogTags(kind generation.BackendKind, caps []string) []genTag {
 		add("image", "Makes an image you send larger. It takes no prompt.")
 	case generation.KindVUpscale:
 		add("video", "Makes a video you send larger. It takes no prompt.")
+	case generation.KindAudioCpp:
+		add("text", "Makes sound effects from a prompt.")
 	}
 	if has(generation.CapStartImage) {
 		add("start image", "Can start from an image you give.")
@@ -130,6 +132,26 @@ func catalogTags(kind generation.BackendKind, caps []string) []genTag {
 	}
 	if has("alpha") {
 		add("alpha", "Outputs an alpha channel (transparent backgrounds).")
+	}
+	return tags
+}
+
+// audioCppTags describe an audiocpp catalog set's sound: its format and
+// whether a take is fast. nil for other sets.
+func audioCppTags(m *generation.AudioCppModel) []genTag {
+	if m == nil {
+		return nil
+	}
+	ch := "mono"
+	if m.Channels == 2 {
+		ch = "stereo"
+	}
+	format := fmt.Sprintf("%g kHz %s", float64(m.SampleRate)/1000, ch)
+	tags := []genTag{{format, fmt.Sprintf("Writes WAV files at %d Hz, %s, up to %g s long.", m.SampleRate, ch, m.MaxSeconds)}}
+	if m.FullWindow {
+		tags = append(tags, genTag{"slow", fmt.Sprintf("Each take works on the full %g-second window, however short the sound is: about 30–40 s per take.", m.MaxSeconds)})
+	} else {
+		tags = append(tags, genTag{"fast", "Under a second per take once the model is loaded."})
 	}
 	return tags
 }
@@ -178,6 +200,7 @@ func (s *Server) genModelsView(store *generation.Store) genModelsData {
 	}
 	for _, e := range generation.Catalog() {
 		row := genCatalogRow{CatalogEntry: e, SizeGB: float64(e.TotalBytes()) / 1e9, Tags: catalogTags(e.Kind, e.Capabilities)}
+		row.Tags = append(row.Tags, audioCppTags(e.AudioCpp)...)
 		if generation.SetCanContinue(generation.ModelSet{Kind: e.Kind, Recipe: e.Recipe}) {
 			row.Tags = append(row.Tags, genTag{"continue", "Can continue a video it made. Motion and sound continue. Needs a build with DGL."})
 		}

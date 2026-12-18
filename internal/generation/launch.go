@@ -123,6 +123,10 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
+	if set.Kind == KindAudioCpp {
+		// Phase 03 of the audio.cpp plan (plan/audiocpp-sfx) starts them.
+		return cfg, ErrAudioCppNotYet
+	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)
 	}
@@ -237,7 +241,7 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 // decode for this (R9700, 2026-11-22). The variable is the same for HIP
 // builds, and older builds ignore it. Vulkan's cache is 1 GiB and stays on.
 func sdServerEnv(kind BackendKind, backend string) []string {
-	if kind == KindAce || (backend != "rocm" && backend != "cuda") {
+	if kind == KindAce || kind == KindAudioCpp || (backend != "rocm" && backend != "cuda") {
 		return nil
 	}
 	return []string{"GGML_CUDA_REUSE_BUFFERS=0"}
@@ -255,6 +259,9 @@ type argPaths struct {
 	// UpscalerDir and AceModelsDir are the instance's folders of links for
 	// an upscaler or an ace set.
 	UpscalerDir, AceModelsDir string
+	// AudioCppConfig is the audiocpp_server config file of an audiocpp
+	// instance, which names its model, host and port.
+	AudioCppConfig string
 	// ModelDirs are the --model-dir folders of a video upscaler set, of
 	// an upscaler set on a build with DGL, or of a video set that can keep
 	// and continue videos (SetCanContinue) on a build with DGL.
@@ -338,6 +345,14 @@ func buildArgs(set ModelSet, setArgs, extra []string, p argPaths) (args []string
 		if p.MaxVRAM != "" {
 			add("--max-vram", p.MaxVRAM)
 		}
+	case KindAudioCpp:
+		// audiocpp_server reads its model from a config file that
+		// toolchest writes; its own web UI would skip toolchest's fixes
+		// (whole-second lengths, loudness), so it stays off.
+		add("--config", p.AudioCppConfig)
+		fixed = append(fixed, [2]string{"--no-ui", ""})
+		args = append(args, "--no-ui")
+		args = append(args, extra...)
 	case KindAce:
 		// No --keep-loaded: loading one part at a time peaked at about
 		// 7.2 GB of VRAM and idled at 0.3 GB on the R9700, against about

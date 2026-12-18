@@ -58,6 +58,9 @@ type CatalogEntry struct {
 	// StemTasks is true for an ACE-Step set with a base DiT, which can
 	// run lego, extract and complete. Music sets only.
 	StemTasks bool `json:"stem_tasks,omitempty"`
+	// AudioCpp is an audiocpp set's model: its audio.cpp family, task and
+	// limits. audiocpp sets only.
+	AudioCpp *AudioCppModel `json:"audiocpp,omitempty"`
 }
 
 // Attribution is a credit with a link, such as the "ACE Music" link to
@@ -263,7 +266,7 @@ func hunyuanGGUF(repo, file string) Component {
 // launch settings for Qwen-Image 2.1 Turbo and ACE-Step XL SFT are the
 // ones measured on asmodean on 2026-10-24.
 func Catalog() []CatalogEntry {
-	return []CatalogEntry{
+	return append([]CatalogEntry{
 		// Ming-Image 0.2 is a retrain of 0.1: new DiT, connector and mlp
 		// weights; the same architecture, Ling text model, tokenizer and
 		// VAE. Its text-model GGUF is 0.1's bf16 file with the 0.2
@@ -1022,7 +1025,7 @@ func Catalog() []CatalogEntry {
 			License: "Apache-2.0",
 			Notes:   "Makes a video 2 times larger and restores detail. Each frame is treated on its own by default (about 11 GiB; 81 frames at 832×480 in 4–5 min); a larger window gives smoother motion but needs much more VRAM (window 5: 24 GiB). " + vupscaleNote,
 		},
-	}
+	}, audioCppEntries()...)
 }
 
 // LookupCatalog returns the catalog entry with the given ID.

@@ -65,7 +65,7 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 }
 
 // v1ModelKinds are the meta.kind values /v1/models?kind= accepts.
-var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale"}
+var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale", "sound"}
 
 // handleV1Models returns an OpenAI-compatible model list with meta extensions.
 // ?kind= keeps only the models of one meta.kind.
@@ -124,6 +124,11 @@ func (s *Server) genV1Models() []map[string]any {
 	var out []map[string]any
 	for _, inst := range s.gen.Instances() {
 		if !genServed(inst) {
+			continue
+		}
+		// Sound-effect instances join /v1/models with /v1/sound/jobs
+		// (Phase 04 of plan/audiocpp-sfx).
+		if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindAudioCpp {
 			continue
 		}
 		if obj := s.genV1Model(inst); obj != nil {
@@ -385,6 +390,8 @@ func genKindLabel(k generation.BackendKind) string {
 		return "upscale"
 	case generation.KindVUpscale:
 		return "vupscale"
+	case generation.KindAudioCpp:
+		return "sound"
 	}
 	return "image"
 }

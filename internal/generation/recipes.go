@@ -304,6 +304,8 @@ func ValidateComponents(kind BackendKind, recipe string, comps []Component) erro
 		slots = RecipeSlotSet{Required: VUpscaleSlots}
 	case KindAceMusic:
 		slots = RecipeSlotSet{Required: AceMusicSlots()}
+	case KindAudioCpp:
+		slots = RecipeSlotSet{Required: []string{AudioCppSlot}}
 	default:
 		return fmt.Errorf("unknown backend kind %q", kind)
 	}
@@ -340,6 +342,8 @@ func describeSet(kind BackendKind, recipe string) string {
 		return "a video upscaler set"
 	case KindAceMusic:
 		return "an ACE Music set"
+	case KindAudioCpp:
+		return "an audio.cpp set"
 	case KindVideo:
 		return "video recipe " + recipe
 	}
