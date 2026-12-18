@@ -63,4 +63,11 @@ docker run -d --name acemusic \
   --gpu-memory-utilization 0.3 --kv-cache-memory-bytes 536870912
 ```
 
+Checked on an RTX A4000 (16 GB, driver 595.112.13, Docker 29 with the NVIDIA
+Container Toolkit 1.20.2), with `--gpu-memory-utilization 0.334`, the
+512 MiB KV cache and `ACEMUSIC_AUDIO_VRAM_GIB=4`: the first song was accepted
+190 s after the start; a 30-second song then took 26 s; the card held 5.8 GiB
+when idle and 8.3 GiB at most. With driver 550 (CUDA 12.4) the language model
+does not start ("The NVIDIA driver on your system is too old").
+
 The web page and the `/api/sessions` API are on the published port.
