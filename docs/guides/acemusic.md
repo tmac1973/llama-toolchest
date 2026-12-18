@@ -23,7 +23,7 @@ You can keep both. A request with no `model` goes to ACE-Step first, so name the
 ## What you need { #requirements }
 
 - **An AMD GPU with ROCm, or an NVIDIA GPU**, with at least 16 GiB of VRAM. Toolchest picks the image that fits the machine: `acemusic-rocm` for AMD, `acemusic-cuda` for NVIDIA. An NVIDIA GPU also needs driver 580 or later and the NVIDIA Container Toolkit; see [NVIDIA GPUs](#nvidia). ACE Music does not run on macOS.
-- **A container engine**, Docker or Podman, that toolchest can reach. It is the same access [Radiance](radiance.md#engine-access) uses: on a container install, answer yes when `setup.sh` asks to let llama-toolchest start containers. On a host install, toolchest finds Podman's user socket or Docker's socket on its own.
+- **A container engine**, Docker or Podman, that toolchest can reach. It is the same access [Radiance](radiance.md#engine-access) uses: on a container install, answer yes when `setup.sh` asks to let llama-toolchest start containers (or pass `--radiance-socket`). An NVIDIA machine gets this question too. On a host install, toolchest finds Podman's user socket or Docker's socket on its own.
 - **Generation backends** turned on in Settings (`/settings`).
 - **About 27 GB of disk**: 10.6 GB for the model set and 16 GB for the image (about 10 GB for the CUDA image).
 

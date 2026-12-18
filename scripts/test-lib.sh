@@ -1140,11 +1140,15 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     DOCKER_HOST=unix:///run/user/1000/docker.sock prompt_radiance_socket
     check_eq "radiance rootless docker: socket" "/run/user/1000/docker.sock true" "$ENGINE_SOCKET_HOST $ENGINE_ROOTLESS"
 
-    # Radiance needs AMD GPUs: never on a CUDA install, even with the flag.
+    # ACE Music runs on NVIDIA too: the socket is kept on a CUDA install;
+    # a CPU install never gets it, even with the flag.
     GPU_VENDOR=cuda RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
     prompt_radiance_socket
-    check_eq "radiance: never on CUDA" "false" "$RADIANCE_SOCKET"
-    GPU_VENDOR=rocm
+    check_eq "engine socket: kept on CUDA" "true" "$RADIANCE_SOCKET"
+    GPU_VENDOR=cpu RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
+    prompt_radiance_socket
+    check_eq "engine socket: never on CPU" "false" "$RADIANCE_SOCKET"
+    GPU_VENDOR=rocm RADIANCE_SOCKET=false
 
     # A user's host install with rootful Docker needs the docker group;
     # without it the choice is turned off and the usermod command shown.
