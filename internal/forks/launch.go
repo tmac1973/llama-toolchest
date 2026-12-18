@@ -15,7 +15,8 @@ var deviceEnvVar = map[string]string{
 // Args returns llama-server's arguments for an instance: where to listen,
 // on every address like the router and the generation backends, so its
 // built-in web UI is reachable on the instance port; the model's files,
-// its options, the card preset, then the instance's extra arguments, so a later copy of an
+// its options, refusal removal when the instance has it on, the card
+// preset, then the instance's extra arguments, so a later copy of an
 // option wins.
 func Args(m Model, inst Instance) []string {
 	args := []string{
@@ -33,6 +34,13 @@ func Args(m Model, inst Instance) []string {
 		args = append(args, "--ple", m.PLEPath)
 	}
 	args = append(args, m.Args...)
+	if inst.Decensor {
+		// Bare --decensor makes the model's map once and keeps it.
+		args = append(args, "--decensor")
+		if m.DecensorDir != "" {
+			args = append(args, "--decensor-dir", m.DecensorDir)
+		}
+	}
 	if p := PresetArg(inst); p != "" {
 		args = append(args, "--preset", p)
 	}

@@ -169,12 +169,20 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 		return http.StatusBadRequest, err
 	}
 	inst.AutoStart = r.FormValue("auto_start") == "on" || r.FormValue("auto_start") == "true"
+	inst.Decensor = f.Decensor && (r.FormValue("decensor") == "on" || r.FormValue("decensor") == "true")
 	idle, err := idleStopFromForm(r.FormValue("idle_stop_min"))
 	if err != nil {
 		return http.StatusBadRequest, err
 	}
 	inst.IdleStopMin = idle
 	return 0, nil
+}
+
+// forkDecensorDir is where fork instances keep their --decensor maps:
+// one small file per model, made on the first start with refusal
+// removal on.
+func (s *Server) forkDecensorDir() string {
+	return filepath.Join(s.cfgCopy().DataDir, "cache", "fork-decensor")
 }
 
 // forkRouterModelPrefix marks a router chat model in the instance form's
@@ -650,6 +658,13 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	for _, line := range forks.Env(model, inst, backend, devices) {
 		name, value, _ := strings.Cut(line, "=")
 		env = builder.SetEnv(env, name, value)
+	}
+	if inst.Decensor {
+		// In the data folder, so a container keeps the maps.
+		model.DecensorDir = s.forkDecensorDir()
+		if err := os.MkdirAll(model.DecensorDir, 0o755); err != nil {
+			return nil, fmt.Errorf("making the folder for refusal removal maps: %w", err)
+		}
 	}
 	if err := s.applyDraftVocab(&model, spec, inst, build); err != nil {
 		return nil, err

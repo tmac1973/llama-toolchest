@@ -50,6 +50,43 @@ func TestLlamampereInstancePreset(t *testing.T) {
 	}
 }
 
+// A llamAmpere instance saves its refusal removal switch, and the edit
+// form shows it; a fork without refusal removal never saves it.
+func TestForkInstanceDecensor(t *testing.T) {
+	s, _ := forkInstanceServer(t)
+	if rec := addLlamampere(s, "qwen", url.Values{"set": {"qwen27b-ai3"}, "decensor": {"on"}}); rec.Code != http.StatusOK {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if inst, _ := s.forks.Instance("qwen"); !inst.Decensor {
+		t.Errorf("decensor not saved: %+v", inst)
+	}
+	rec := httptest.NewRecorder()
+	s.handleForkInstanceForm(rec, httptest.NewRequest("GET", "/api/forks/instances/form?id=qwen", nil))
+	if body := rec.Body.String(); !strings.Contains(body, `name="decensor" id="fork-form-decensor" checked`) ||
+		!strings.Contains(body, `data-fork="llamampere" data-max-gpus="2" data-decensor="true"`) {
+		t.Errorf("edit form lacks the checked switch:\n%s", body)
+	}
+	if rec := addLlamampere(s, "plain", url.Values{"set": {"qwen27b-ai3"}}); rec.Code != http.StatusOK {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if inst, _ := s.forks.Instance("plain"); inst.Decensor {
+		t.Errorf("decensor saved with the switch off: %+v", inst)
+	}
+	avalon, _ := forks.Find("avalon")
+	if avalon.Decensor {
+		t.Fatal("test expects Avalon without refusal removal")
+	}
+	form := url.Values{"id": {"av"}, "fork": {"avalon"}, "set": {"iq3ks"}, "gpu": {"1"}, "decensor": {"on"}}
+	rec = httptest.NewRecorder()
+	s.handleForkAddInstance(rec, forkForm("POST", "/", form))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add avalon: %d %s", rec.Code, rec.Body)
+	}
+	if inst, _ := s.forks.Instance("av"); inst.Decensor {
+		t.Errorf("Avalon saved refusal removal: %+v", inst)
+	}
+}
+
 // A llamAmpere instance can run a router chat model: it launches the
 // model's file and projector with the fork's options for any model, and
 // the model cannot be deleted while the instance exists.

@@ -463,16 +463,26 @@
 </dialog>
 <script>
 // The form shows the chosen fork's notes and only its model sets and
-// builds, shows the second GPU only for a fork that can use two, then asks
+// builds, shows the second GPU only for a fork that can use two and
+// refusal removal only for a fork that has it, then asks
 // the server what this machine lacks for it on the chosen GPUs.
 function forkFormChanged() {
     var sel = document.getElementById('fork-form-fork');
     if (!sel) return;
-    var maxGPUs = 1;
+    var maxGPUs = 1, decensor = false;
     document.querySelectorAll('#fork-form .fork-form-about').forEach(function(d) {
         d.hidden = d.dataset.fork !== sel.value;
-        if (!d.hidden) maxGPUs = parseInt(d.dataset.maxGpus, 10) || 1;
+        if (!d.hidden) {
+            maxGPUs = parseInt(d.dataset.maxGpus, 10) || 1;
+            decensor = d.dataset.decensor === 'true';
+        }
     });
+    // Refusal removal only for a fork that has it.
+    var decensorBox = document.getElementById('fork-form-decensor');
+    if (decensorBox) {
+        document.getElementById('fork-form-decensor-label').hidden = !decensor;
+        decensorBox.disabled = !decensor;
+    }
     var second = document.getElementById('fork-form-second-gpu');
     if (second) {
         var label = document.getElementById('fork-form-second-gpu-label');

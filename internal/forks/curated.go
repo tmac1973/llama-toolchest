@@ -544,6 +544,7 @@ func llamampere() Fork {
 		},
 		AnyModel:     true,
 		AnyModelArgs: []string{"--fit", "on", "-fa", "on", "--jinja"},
+		Decensor:     true,
 		License:      "MIT (llamAmpere and the loop adapter of the looped files); Swift Open License 1.0 and Apache 2.0 (Qwen3.8 27B Swift 1.5 files); Apache 2.0 (Inkling 2 Mini, Swift Inkling 2 Mini and Qwen4-35B-A3B files)",
 		Notes:        "Tuned for RTX 30-series (Ampere) cards, 8 to 24 GB. Runs its own Qwen3.8 27B, Inkling 2 Mini and Qwen4-35B-A3B files with card presets, or a downloaded chat model.",
 		Needs: Needs{

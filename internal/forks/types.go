@@ -42,7 +42,11 @@ type Fork struct {
 	// Only the model's files come from the router; none of its settings.
 	AnyModel     bool
 	AnyModelArgs []string
-	License      string
+	// Decensor reports whether the fork can remove refusals at run time
+	// (llamAmpere's --decensor, v0.9.1 and newer). An instance turns it
+	// on with its own Decensor switch.
+	Decensor bool
+	License  string
 	// Notes is one or two sentences on what the fork is for, shown as a
 	// tooltip.
 	Notes string
@@ -142,8 +146,11 @@ type Model struct {
 	DraftPath  string
 	MmprojPath string
 	PLEPath    string
-	Args       []string
-	Env        []string
+	// DecensorDir is where the fork keeps its --decensor maps, for an
+	// instance with Decensor on; "" leaves it to the fork.
+	DecensorDir string
+	Args        []string
+	Env         []string
 }
 
 // SetModel is the launch input of a curated set downloaded to dir. A
@@ -262,6 +269,8 @@ type Instance struct {
 	// ExtraEnv is NAME=value lines for this instance only.
 	ExtraEnv  []string `json:"extra_env,omitempty"`
 	AutoStart bool     `json:"auto_start,omitempty"`
+	// Decensor removes refusals at run time, for a fork with Decensor.
+	Decensor bool `json:"decensor,omitempty"`
 	// IdleStopMin stops the instance after this many minutes with no
 	// requests; 0 never does. A request wakes an instance stopped so.
 	IdleStopMin int `json:"idle_stop_min,omitempty"`
