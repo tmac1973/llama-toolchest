@@ -365,7 +365,10 @@ func (s *Server) submitMusic(inst generation.Instance, req musicRequest) (*music
 			job.Phase = musicPhaseStarting
 		}
 	}
-	if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil {
+	if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindAceMusic {
+		// One model, in folders: /query_result shows the set for both.
+		job.lmModel, job.ditModel = set.ID, set.ID
+	} else if err == nil {
 		for _, c := range set.Components {
 			name := strings.TrimSuffix(filepath.Base(firstNonEmpty(c.Path, c.File)), ".gguf")
 			switch c.Slot {
@@ -830,27 +833,38 @@ func aceStepError(w http.ResponseWriter, status int, detail string) {
 	respondJSONStatus(w, status, map[string]any{"detail": detail})
 }
 
-// pickAceStepInstance applies the compatibility routes' model rule: official
-// clients send their own model names (e.g. acestep-v15-turbo), so a name
-// that matches no instance or set falls back to the only eligible music
-// instance.
+// pickAceStepInstance applies the compatibility routes' model rule. A
+// name of an ACE-Step or ACE Music instance or set picks it. Official
+// clients send their own model names (e.g. acestep-v15-turbo), so any
+// other name, or none, falls back to the only eligible ACE-Step instance,
+// and to the only ACE Music instance when there is no ACE-Step one: the
+// same order as /v1/music/jobs.
 func (s *Server) pickAceStepInstance(model string) (generation.Instance, int, string) {
-	inst, pe := s.pickInstance(model, generation.KindAce)
+	musicKinds := []generation.BackendKind{generation.KindAce, generation.KindAceMusic}
+	if model != "" {
+		for _, kind := range musicKinds {
+			inst, pe := s.pickInstance(model, kind)
+			if pe == nil {
+				return inst, 0, ""
+			}
+			if pe.code != "model_not_found" {
+				return inst, pe.status, pe.msg
+			}
+		}
+	}
+	inst, pe := s.pickInstance("", generation.KindAce)
+	if pe != nil && pe.code == "model_not_found" {
+		inst, pe = s.pickInstance("", generation.KindAceMusic)
+	}
 	if pe == nil {
 		return inst, 0, ""
-	}
-	if pe.code == "model_not_found" && model != "" {
-		inst, pe = s.pickInstance("", generation.KindAce)
-		if pe == nil {
-			return inst, 0, ""
-		}
 	}
 	if pe.status == http.StatusServiceUnavailable {
 		return inst, pe.status, pe.msg
 	}
 	var ids []string
 	for _, i := range s.gen.Instances() {
-		if set, err := s.gen.ModelSet(i.ModelSetID); err == nil && set.Kind == generation.KindAce && i.Enabled {
+		if set, err := s.gen.ModelSet(i.ModelSetID); err == nil && slices.Contains(musicKinds, set.Kind) && i.Enabled {
 			ids = append(ids, i.ID)
 		}
 	}

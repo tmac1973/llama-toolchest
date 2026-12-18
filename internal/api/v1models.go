@@ -158,9 +158,9 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	case generation.KindAce:
 		api = []string{"music.jobs", "music.ace_step"}
 	case generation.KindAceMusic:
-		// ACE Music serves /v1/music/jobs only: the ACE-Step routes stay
-		// with ACE-Step.
-		api = []string{"music.jobs"}
+		// The ACE-Step routes reach ACE Music when the model names it, or
+		// when there is no ACE-Step instance (pickAceStepInstance).
+		api = []string{"music.jobs", "music.ace_step"}
 	case generation.KindVideo:
 		api = []string{"video.jobs", "video.sync"}
 	case generation.KindUpscale:

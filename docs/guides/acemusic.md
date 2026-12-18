@@ -92,9 +92,15 @@ What ACE Music reads from the request:
 | `source_job`, `score` | For a cover: the song or the score to follow. For a retake: the song to start from (`source_job` only). |
 | `retake_from` | For a retake: how many seconds of the source to keep. |
 
-ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses the other `task_type` values, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those. The ACE-Step-compatible routes (`/release_task`, `/query_result`, `/v1/audio`) never use ACE Music.
+ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses the other `task_type` values, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those.
 
-**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
+**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs", "music.ace_step"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
+
+### ACE-Step-compatible routes { #acestep-routes }
+
+Tools written for the official ACE-Step server can use ACE Music through the same routes as ACE-Step: `/release_task` to start a song, `/query_result` to check it, and `/v1/audio` to download it. Set `model` in `/release_task` to the ACE Music instance or set. Such tools send their own model names, such as `acestep-v15-turbo`, which match nothing here. Toolchest then picks the only ACE-Step instance, and ACE Music only when there is no ACE-Step instance.
+
+ACE Music reads `prompt` (or `caption`), `lyrics`, `audio_duration`, `bpm`, `key_scale`, `time_signature`, `seed` and `audio_format` (`flac` gives WAV, as with ACE-Step). It ignores `thinking`, `vocal_language`, `inference_steps` and `guidance_scale`, and refuses uploaded audio and other task types, as on `/v1/music/jobs`. In `/query_result`, `lm_model` and `dit_model` both give the set's name. Covers, retakes and scores have no place in the official API, so they need `/v1/music/jobs`.
 
 **The result.** While the job runs, `phase` goes from `composing` (the model plans the song) to `synthesizing` (it makes the audio) to `saving`. The finished job's `result` has the tempo, key, time signature, seed and real length that the model chose. Its `caption` is the model's own description of the song, which can be long and differ from yours.
 
@@ -195,7 +201,6 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 
 - **NVIDIA and Apple GPUs.** The container engine client passes only ROCm devices, and the image is ROCm only.
 - **Covers of uploaded songs** (see [Scores and covers](#covers)).
-- **The ACE-Step-compatible routes** for ACE Music instances.
 - **Docker** has not been tested yet; Podman (rootless) has, on a host install and a container install.
 
 ## Troubleshooting { #troubleshooting }
