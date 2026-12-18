@@ -158,13 +158,33 @@ func checkAceMusicRequest(q musicRequest, captionField string) (code, msg string
 	return "", ""
 }
 
+// aceMusicBatchMaxSeconds is the longest song made in batch mode
+// (streaming false), where the DiT and the decoder run over the whole
+// song at once after the language model is done. That step's memory grows
+// with the song, and under the 4 GiB audio cap it fits up to about 3
+// minutes: on an R9700 (2026-12-17) a 180-second song took 80 s, and 300,
+// 420 and 600 seconds ran out of memory. Longer songs, and songs whose
+// length the model picks, use streaming mode, which works in 30-second
+// windows and stays under the cap for 600 s, more slowly (a 180-second
+// song took 111 s).
+const aceMusicBatchMaxSeconds = 180
+
+// aceMusicMaxSeconds is the longest song the service makes; it cuts a
+// longer duration to this without a word, so toolchest refuses one.
+const aceMusicMaxSeconds = 600
+
 // aceMusicBody is the POST /api/sessions body for a request. The service
 // finds the vocal language itself, and its sampling defaults are its own
 // tested recipe, so vocal_language, inference_steps, guidance_scale and
-// rewrite_caption are not passed on. The audio is rendered once at the
-// end (streaming false): toolchest only saves the finished song.
+// rewrite_caption are not passed on. Toolchest saves only the finished
+// song either way; the mode decides only how the service gets there
+// (aceMusicBatchMaxSeconds).
 func aceMusicBody(q musicRequest) (map[string]any, error) {
-	body := map[string]any{"caption": q.Caption, "streaming": false}
+	if q.Duration > aceMusicMaxSeconds {
+		return nil, fmt.Errorf("duration %g is more than ACE Music makes; the longest song is %d seconds", q.Duration, aceMusicMaxSeconds)
+	}
+	batch := q.Duration > 0 && q.Duration <= aceMusicBatchMaxSeconds
+	body := map[string]any{"caption": q.Caption, "streaming": !batch}
 	if q.Lyrics != "" {
 		body["lyrics"] = q.Lyrics
 	}

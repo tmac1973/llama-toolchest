@@ -13,9 +13,10 @@ We gave both models the same prompts. ACE Music had clearly better sound: cleane
 | Runs as | A container (`ghcr.io/tmac1973/acemusic-rocm`) | `ace-server`, built on the Builds page |
 | GPUs | AMD (ROCm) only | NVIDIA, AMD, Vulkan, Apple |
 | Tasks | New songs from text | New songs, cover, repaint, lego, extract, complete |
-| Reservation | 10 GiB | 7.5–8 GiB |
+| Reservation | 11 GiB | 7.5–8 GiB |
 | Starting a stopped instance | 65–90 s | A few seconds |
-| A 3-minute song | 86 s (R9700), about 100 s (RX 9070 XT) | 64 s (RTX A4000, XL base) |
+| A 3-minute song | 80–86 s (R9700), about 100 s (RX 9070 XT) | 64 s (RTX A4000, XL base) |
+| Longest song | 10 minutes (301 s to make on the R9700) | – |
 
 You can keep both. A request with no `model` goes to ACE-Step first, so name the ACE Music instance when you want it (see [Make songs](#songs)).
 
@@ -31,7 +32,7 @@ You can keep both. A request with no `model` goes to ACE-Step first, so name the
 1. On Download Models (`/models/browse#generation`), on the *Model sets* tab, download **ACE Music v1 Flash**. It takes the `lm/`, `dit/` and `decoder/` folders and `config.json` from the Hugging Face repo `ACE-Music/ACE-Music-V1-Flash`, at the revision the image was tested with.
 2. On Models (`/models`), on the *Generation* tab, press *New instance*. There is no build to choose: the form shows the image the instance runs. Pick an AMD GPU.
 3. On Server (`/server`), on the *Generation* tab, press *Start*. The first start downloads the image, so it takes a few minutes (see [Starting and stopping](#lifecycle)).
-4. If you like, press *Measure* to check the reservation on your card (see [GPU memory](#vram)). A new instance already has a 10 GiB reservation, so it can take songs without this step.
+4. If you like, press *Measure* to check the reservation on your card (see [GPU memory](#vram)). A new instance already has an 11 GiB reservation, so it can take songs without this step.
 
 The set cannot be copied as a custom set, because the image only knows this one model.
 
@@ -82,7 +83,7 @@ What ACE Music reads from the request:
 | --- | --- |
 | `caption` | Required: the style, instruments, mood and voice. |
 | `lyrics` | With section tags such as `[Verse]` and `[Chorus]`. Leave it out for an instrumental. |
-| `duration` | Seconds, up to 600. Without it the model picks a length. |
+| `duration` | Seconds, up to 600; more is refused. Without it the model picks a length. See [Long songs](#long-songs). |
 | `bpm`, `keyscale` | Replace the tempo and key the model would choose. |
 | `timesignature` | Beats per bar: `4`, or `4/4`, which ACE Music reads as 4. |
 | `seed` | Random when left out. The result gives the seed that was used. |
@@ -96,6 +97,17 @@ ACE Music finds the vocal language itself and uses its own tested sampling setti
 
 **Cancelling** a running job stops the song on the service, and the next job in the GPU's queue starts at once. The service keeps a library of its songs; toolchest deletes each song from it once the job ends, so the instance's folder does not grow.
 
+### Long songs { #long-songs }
+
+ACE Music makes songs of up to 10 minutes. The service can work in two ways, and toolchest picks one by the song's length:
+
+- **Up to 3 minutes (180 s):** batch mode. The language model writes the whole song first, then the DiT and the decoder turn all of it into audio in one step. This is the fastest way: a 3-minute song took 80 s on the R9700.
+- **Longer, or with no `duration`:** streaming mode. The DiT and the decoder work in windows of about 30 s while the language model writes, and the service slows the language model down to keep pace. A 10-minute song took 301 s; a 3-minute song would take 111 s this way.
+
+The one-step audio pass of batch mode needs more memory the longer the song is, and under the 4 GiB cap for the audio models it runs out a little after 3 minutes. Streaming mode stays under the cap at any length. You do not choose the mode; the result is the same kind of file either way.
+
+`duration` is a target, not a promise. The model writes a score for the song first and ends the music where the score ends, and now and then it writes a short one: in one test a 240-second request gave a 29-second song, and the same request with another seed gave 240 s. The job result has both lengths, `planned_duration` (what was asked) and `duration` (what came out), so a client can see this and try again with another seed.
+
 ## GPU memory { #vram }
 
 The service holds its memory from the start, not only while it makes a song:
@@ -103,16 +115,19 @@ The service holds its memory from the start, not only while it makes a song:
 - The language model (vLLM) takes a fixed 5 GiB, plus a 512 MiB cache, whatever the card's size.
 - The DiT and the audio decoder are capped at 4 GiB.
 
-On both test cards the service used about 6.5 GiB when idle and peaked at 8.9 GiB while making a song. A new instance starts with a 10 GiB reservation, which is what Measure suggests on both cards (the peak plus 10%, rounded up to 512 MiB).
+The service uses about 6.5 GiB when idle. While it makes a song, the audio models grow toward their cap, and the longer the song, the closer they get: on the R9700 Measure read a peak of 8.9 GiB with a 30-second song and 9.8 GiB with a 3-minute song. A 10-minute song in streaming mode stayed below that. A new instance starts with an 11 GiB reservation: the 3-minute peak plus 10%, rounded up to 512 MiB.
 
-Toolchest cannot read a container's own VRAM use. So while an ACE Music instance runs, its reservation stands for its use, and **Measure** reads the use of the whole GPU instead. Stop other programs on the card before you measure. Measure makes a 30-second instrumental and replaces the reservation each time, because the memory comes from the launch settings above and not from the song.
+Toolchest cannot read a container's own VRAM use. So while an ACE Music instance runs, its reservation stands for its use, and **Measure** reads the use of the whole GPU instead. Stop other programs on the card before you measure. Measure makes a 3-minute instrumental in batch mode, which takes the audio models to their cap (about 3.5 minutes with the start), and replaces the reservation each time, because the memory comes from the launch settings above and not from the song.
+
+!!! note "Instances from the first ACE Music release"
+    Instances made before this was fixed start with 10 GiB, and Measure then used a 30-second song, which gave 10 GiB too. That is too little for songs of 3 minutes and more. Press *Measure* again, or set 11 GiB by hand.
 
 **Taking turns.** With [take turns](../gpu/taking-turns.md#take-turns) on, an image or video job that needs the room stops the ACE Music instance, and the next song starts it again (about 90 s on the R9700). To keep it running, lock it on the Server page, if the card has room for both.
 
-| Card | Idle | Measured peak | Reservation | 30 s song | 3-minute song |
-| --- | --- | --- | --- | --- | --- |
-| RX 9070 XT, 16 GiB | 6.6 GiB | 9,151 MiB | 10 GiB | – | about 100 s |
-| Radeon AI PRO R9700, 32 GiB | 6.5 GiB | 9,158 MiB | 10 GiB | 46 s | 86 s |
+| Card | Idle | Peak, 30 s song | Peak, 3-minute song | Reservation | 30 s song | 3-minute song | 10-minute song |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| RX 9070 XT, 16 GiB | 6.6 GiB | 9,151 MiB | not measured yet | 11 GiB | – | about 100 s | – |
+| Radeon AI PRO R9700, 32 GiB | 6.5 GiB | 9,158 MiB | 10,044 MiB | 11 GiB | 46 s | 80–86 s | 301 s (398 s with the start) |
 
 ## License and the ACE Music credit { #license }
 
@@ -134,7 +149,7 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 
 **"ACE Music instances run in a container, and no container engine answered."** Toolchest found no engine socket. On a host install, start Podman's socket (`systemctl --user enable --now podman.socket`) or Docker. On a container install, run `setup.sh` again and allow llama-toolchest to start containers.
 
-**"Not enough VRAM on GPU …".** The 10 GiB reservation does not fit next to what else is on the card. Free the card, turn on taking turns, or move the instance to another GPU. The desktop counts too, on a card that drives a screen.
+**"Not enough VRAM on GPU …".** The 11 GiB reservation does not fit next to what else is on the card. Free the card, turn on taking turns, or move the instance to another GPU. The desktop counts too, on a card that drives a screen.
 
 **The instance stays *starting* for a long time.** The first start downloads the image and compiles the GPU kernels, which can take several minutes; the log shows what it is doing. Toolchest gives up after 10 minutes of starting, or at once when the service reports that its models failed to load. The end of the instance's log says why.
 

@@ -540,12 +540,15 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 }
 
 // measureAceMusicRequest is the fixed song an ACE Music instance is
-// measured with. Its memory is set by its launch flags (a fixed share for
-// the LM, a cap for the audio models), so a short instrumental reaches
-// the same peak as a long song and keeps the test run short.
+// measured with. Its memory is bounded by its launch flags (a fixed share
+// for the LM, a 4 GiB cap for the audio models), but the audio models
+// reach their cap only on a long song: on an R9700 Measure read a
+// 9,158 MiB peak with a 30-second song and 10,044 MiB with the longest
+// batch song, 180 s (2026-12-18). Streaming songs, up to 600 s, stayed
+// below that.
 var measureAceMusicRequest = map[string]any{
 	"caption":   "Calm lo-fi hip hop instrumental with soft piano, vinyl crackle and a relaxed drum groove",
-	"duration":  30,
+	"duration":  aceMusicBatchMaxSeconds,
 	"seed":      42,
 	"streaming": false,
 }
