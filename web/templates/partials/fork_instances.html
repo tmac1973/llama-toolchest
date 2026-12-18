@@ -131,7 +131,7 @@
     <label title="Environment variables for this fork server only. One NAME=value per line.">Extra environment
         <textarea name="extra_env" rows="2" placeholder="e.g. GGML_CUDA_MOE_PIN=0">{{.ExtraEnv}}</textarea>
     </label>
-    <label id="fork-form-decensor-label" title="Removes refusals while the model runs. The model files do not change. On the first start the fork makes a small map for the model, which takes up to half a minute; later starts reuse it. Needs llamAmpere v0.9.1 or newer.">
+    <label id="fork-form-decensor-label" title="Removes refusals while the model runs. The model files do not change. On the first start the fork makes a small map for the model. This takes less than half a minute on a 24 GB card, and a few minutes on a smaller card that keeps the experts in system RAM. Later starts reuse the map. Needs llamAmpere v0.9.1 or newer.">
         <input type="checkbox" role="switch" name="decensor" id="fork-form-decensor"{{if and .Editing .Inst.Decensor}} checked{{end}}>
         Remove refusals
     </label>
