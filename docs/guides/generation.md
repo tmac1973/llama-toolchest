@@ -1,6 +1,6 @@
 # Image, video and music generation
 
-Image and video generation (`sd-server` of stable-diffusion.cpp) and music (`ace-server` of acestep.cpp) can run next to llama-server. They are off until you turn them on.
+Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server. They are off until you turn them on.
 
 1. **Turn on** *Generation backends* in Settings (`/settings`).
 2. **Build** stable-diffusion.cpp and/or acestep.cpp on Builds (`/builds`) (ROCm, CUDA, Vulkan in host installs, or Metal on a Mac).
@@ -122,6 +122,15 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 ## ACE Music { #acemusic }
 
 [ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step, with clearly better sound in our tests. It runs on AMD and NVIDIA GPUs, from a container image that toolchest pulls and starts, so it needs Docker or Podman and no build. It makes new songs through `/v1/music/jobs`; covers, repaints and stems stay with ACE-Step. Its license asks for the "ACE Music" credit, and offering music generation to other people needs a separate license. [ACE Music](acemusic.md) has the setup, the request fields, the VRAM figures and the license terms.
+
+## Sound effects { #sound-effects }
+
+Sound effects for games and videos come from [audio.cpp](https://github.com/0xShug0/audio.cpp), a separate engine you build on Builds (`/builds`) like the others. The catalog has two sets, both tagged *sound*:
+
+- **Stable Audio 3 Small-SFX** writes 44.1 kHz stereo and is fast: well under a second per take once loaded, in about 1.6 GiB of VRAM. It sounds the better of the two in our tests. Its license is the Stability AI Community License: it asks for "Powered by Stability AI" where the model is offered, and it is free for commercial use only below USD 1M of yearly revenue, after you register with Stability AI. The model makes noise for lengths that are not whole seconds, so toolchest asks for whole seconds and cuts the clip to the length you wanted.
+- **MOSS-SoundEffect v2** writes 48 kHz mono under Apache-2.0. Every take works on a 30-second window, so even a short sound takes about 30–40 s, with a peak of about 5.5 GiB.
+
+Sound-effect sets come only from the catalog. For now you can download them and save an instance with an audio.cpp build. Starting the instance, and the `/v1/sound/jobs` API, come in a later release.
 
 ## Video upscaling { #video-upscaling }
 

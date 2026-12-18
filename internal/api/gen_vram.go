@@ -1298,6 +1298,11 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		}
 		return nil
 	}
+	if set.Kind == generation.KindAudioCpp {
+		// Phase 03 of plan/audiocpp-sfx measures a take; the instance
+		// cannot start before then.
+		return generation.ErrAudioCppNotYet
+	}
 	if set.Kind == generation.KindAceMusic {
 		_, err := runAceMusicSong(ctx, base, "/api/sessions", measureAceMusicRequest, "mp3", func(string) {}, false)
 		return err

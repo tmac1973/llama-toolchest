@@ -58,6 +58,8 @@ func (m *Manager) Start(id string, kind BackendKind, cfg process.SupervisorConfi
 		label = "ace-server"
 	case KindAceMusic:
 		label = "ACE Music"
+	case KindAudioCpp:
+		label = "audiocpp_server"
 	}
 	return m.Instances.Start(id, label+" "+id, cfg)
 }

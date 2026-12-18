@@ -194,6 +194,8 @@ func TestCatalogReposAllowed(t *testing.T) {
 		"Comfy-Org/SeedVR2",
 		// ACE Music (own community license, not gated; checked 2026-12-17).
 		"ACE-Music/ACE-Music-V1-Flash",
+		// audio.cpp sound-effect sets (not gated; checked 2026-12-18).
+		"audio-cpp/audio.cpp-gguf",
 	}
 	for _, e := range Catalog() {
 		for _, c := range e.Components {

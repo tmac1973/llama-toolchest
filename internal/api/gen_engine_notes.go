@@ -47,6 +47,8 @@ func genNotesSource(kind generation.BackendKind) string {
 		return enginenotes.SourceAceServer
 	case generation.KindAceMusic:
 		return enginenotes.SourceAceMusic
+	case generation.KindAudioCpp:
+		return enginenotes.SourceAudioCpp
 	}
 	return enginenotes.SourceSDServer
 }

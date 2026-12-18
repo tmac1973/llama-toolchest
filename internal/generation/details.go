@@ -68,6 +68,9 @@ const (
 	markerInstance  = "<instance folder>"
 	upscalersFolder = markerInstance + "/upscalers"
 	aceModelsFolder = markerInstance + "/models"
+	// audioCppConfigFile is the audiocpp_server config toolchest writes
+	// for each instance (AudioCppConfigName).
+	audioCppConfigFile = markerInstance + "/" + AudioCppConfigName
 )
 
 // DetailsForSet describes a set on this machine. modelsDir is where a
@@ -112,6 +115,9 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 	if set.Kind == KindAce {
 		d.Program = "ace-server"
 	}
+	if set.Kind == KindAudioCpp {
+		d.Program = "audiocpp_server"
+	}
 	if set.Kind == KindAceMusic {
 		// The files are the slots; the service gets their folder. The
 		// command is the container's (Phase 03 of the ACE Music plan).
@@ -145,7 +151,8 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 		d.Flags = append(d.Flags, FlagDetail{Flag: f[0], Value: f[1], Reason: FlagReason(f[0], f[1], entry)})
 	}
 
-	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, AceModelsDir: aceModelsFolder}
+	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, AceModelsDir: aceModelsFolder,
+		AudioCppConfig: audioCppConfigFile}
 	switch set.Kind {
 	case KindVUpscale:
 		p.ModelDirs = vupscaleModelDirs(set)
@@ -195,6 +202,8 @@ func KindSlots(kind BackendKind, recipe string) RecipeSlotSet {
 		return RecipeSlotSet{Required: VUpscaleSlots}
 	case KindAceMusic:
 		return RecipeSlotSet{Required: AceMusicSlots()}
+	case KindAudioCpp:
+		return RecipeSlotSet{Required: []string{AudioCppSlot}}
 	}
 	if r, ok := ActiveRecipes().Get(recipe); ok && r.Kind == kind {
 		return r.Slots

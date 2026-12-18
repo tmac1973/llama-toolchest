@@ -310,7 +310,11 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			row.BuildLabel = imageShortName(inst.Image)
 		} else if b := s.resolveBackendBuild(string(row.Kind), inst.BuildID); b != nil {
 			row.BuildLabel = b.ID
-			row.WebUIURL, row.WebUINote = s.genWebUILink(b, inst, row.Status.State == process.StateRunning)
+			// audiocpp_server runs with --no-ui: its own page would skip
+			// toolchest's fixes. The Try it dialog takes its place.
+			if row.Kind != generation.KindAudioCpp {
+				row.WebUIURL, row.WebUINote = s.genWebUILink(b, inst, row.Status.State == process.StateRunning)
+			}
 			row.VUpscaleLimited = row.Kind == generation.KindVUpscale && generation.VUpscaleTakesMaxVRAM(*b)
 			if row.Kind == generation.KindVUpscale && !generation.BuildHasDGL(*b) {
 				row.BuildNote = "Build " + b.ID + " has no DGL. Video upscaler sets need stable-diffusion.cpp " + generation.VUpscaleMinBuild + " or newer."
@@ -501,7 +505,7 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	}
 	// Video and upscaler sets run on sd builds, so the sd list covers them
 	// too.
-	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce} {
+	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce, generation.KindAudioCpp} {
 		data.Builds[kind] = s.genBuildsFor(kind)
 	}
 	for _, g := range s.monitor.Current().GPU {
@@ -512,8 +516,8 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	if len(data.Sets) == 0 {
 		data.Missing = append(data.Missing, "a fully downloaded model set (Models page, Generation models)")
 	}
-	if needBuild && len(data.Builds[generation.KindSD]) == 0 && len(data.Builds[generation.KindAce]) == 0 {
-		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp or acestep.cpp build (Builds page)")
+	if needBuild && len(data.Builds[generation.KindSD]) == 0 && len(data.Builds[generation.KindAce]) == 0 && len(data.Builds[generation.KindAudioCpp]) == 0 {
+		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp, acestep.cpp or audio.cpp build (Builds page)")
 	}
 	return data
 }
@@ -806,6 +810,9 @@ func (s *Server) startGenInstance(id string) error {
 	}
 	if s.genMgr.IsMeasuring(id) {
 		return fmt.Errorf("instance %s is being measured", inst.Name)
+	}
+	if set, err := store.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindAudioCpp {
+		return generation.ErrAudioCppNotYet
 	}
 	if inst.ReservedMiB == 0 {
 		return fmt.Errorf("instance %s has no VRAM reservation yet; press Measure to work one out", inst.Name)
