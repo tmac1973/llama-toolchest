@@ -200,9 +200,17 @@ func installHRX(dataDir string, spec HRXSpec, get func(string) (io.ReadCloser, e
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	part := dest + ".part"
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	// Each download writes its own temporary file, so a model-set
+	// download and a start that fetch the same release at once do not
+	// write into one file.
+	f, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.part")
 	if err != nil {
+		return err
+	}
+	part := f.Name()
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		os.Remove(part)
 		return err
 	}
 	h := sha256.New()

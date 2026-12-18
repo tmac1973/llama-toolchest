@@ -56,8 +56,8 @@ func TestInstallHRX(t *testing.T) {
 	if err != nil || !bytes.Equal(got, body) {
 		t.Fatalf("stored %q, %v", got, err)
 	}
-	if _, err := os.Stat(HRXPath(dir, spec) + ".part"); !os.IsNotExist(err) {
-		t.Errorf("partial left behind: %v", err)
+	if parts := hrxParts(t, dir, spec); len(parts) != 0 {
+		t.Errorf("partial left behind: %v", parts)
 	}
 	// A matching file is not fetched again.
 	if err := installHRX(dir, spec, get); err != nil {
@@ -89,9 +89,19 @@ func TestInstallHRX(t *testing.T) {
 	if !bytes.Equal(got, body) {
 		t.Errorf("bad hash replaced the library with %q", got)
 	}
-	if _, err := os.Stat(HRXPath(dir, spec) + ".part"); !os.IsNotExist(err) {
-		t.Errorf("partial left after a bad hash: %v", err)
+	if parts := hrxParts(t, dir, spec); len(parts) != 0 {
+		t.Errorf("partial left after a bad hash: %v", parts)
 	}
+}
+
+// hrxParts lists the temporary download files left next to spec's library.
+func hrxParts(t *testing.T, dir string, spec HRXSpec) []string {
+	t.Helper()
+	parts, err := filepath.Glob(HRXPath(dir, spec) + ".*.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parts
 }
 
 const hrxInstaller = `

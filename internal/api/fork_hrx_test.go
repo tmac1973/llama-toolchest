@@ -14,6 +14,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 func testHRXSpec() forks.HRXSpec {
@@ -63,6 +64,7 @@ func TestAvalonDownloadSkipsHRXWithoutBuild(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
+	waitForkSetComplete(t, s)
 	if called {
 		t.Error("HRX fetched with no recorded release")
 	}
@@ -72,12 +74,13 @@ func TestAvalonDownloadFetchesHRX(t *testing.T) {
 	s, _ := forkServer(t)
 	spec := testHRXSpec()
 	plantHRXBuild(t, s, spec)
-	var got []forks.HRXSpec
+	type call struct {
+		dir  string
+		spec forks.HRXSpec
+	}
+	calls := make(chan call, 2)
 	installForkHRX = func(dir string, spec forks.HRXSpec) error {
-		if dir != s.cfg.DataDir {
-			t.Errorf("dir %s", dir)
-		}
-		got = append(got, spec)
+		calls <- call{dir, spec}
 		return fmt.Errorf("no network")
 	}
 	rec := httptest.NewRecorder()
@@ -85,8 +88,21 @@ func TestAvalonDownloadFetchesHRX(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
-	if len(got) != 1 || got[0] != spec {
-		t.Fatalf("HRX specs %+v, want %+v", got, spec)
+	waitForkSetComplete(t, s)
+	// The HRX download runs in the background; its failure does not
+	// stop the set.
+	select {
+	case got := <-calls:
+		if got.dir != s.cfg.DataDir || got.spec != spec {
+			t.Fatalf("HRX fetched %+v into %s, want %+v into %s", got.spec, got.dir, spec, s.cfg.DataDir)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("HRX never fetched")
+	}
+	select {
+	case got := <-calls:
+		t.Fatalf("HRX fetched twice: %+v", got.spec)
+	default:
 	}
 }
 
@@ -104,6 +120,7 @@ func TestForkWithoutHRXSkipsLibrary(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
+	waitForkSetComplete(t, s)
 	if called {
 		t.Error("HRX downloaded for a fork without it")
 	}
@@ -234,4 +251,14 @@ func assertEnv(t *testing.T, pid int, wants []string) {
 			t.Errorf("process environment lacks %s", want)
 		}
 	}
+}
+
+// waitForkSetComplete waits for the background download to finish, so it
+// does not outlive the test's cleanup.
+func waitForkSetComplete(t *testing.T, s *Server) {
+	t.Helper()
+	testutil.EventuallyMsg(t, func() bool {
+		set, _ := s.forks.ModelSet("avalon", "iq3ks")
+		return set.Complete
+	}, func() string { return "set never completed" })
 }

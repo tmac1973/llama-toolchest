@@ -950,15 +950,15 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 		return
 	}
 	// Avalon's installer names the HRX release. Read it from the source
-	// this build compiled, every time, and keep it with the build.
+	// this build compiled, every time, and keep it with the build. HRX is
+	// optional: an installer the parser cannot read leaves no record, and
+	// an instance with HRX on then refuses to start and says why.
 	if proj.ID == "avalon" {
 		spec, ok, err := forks.RecordHRXSpec(srcDir, outDir)
-		if err != nil {
-			b.finishBuild(result, BuildStatusFailed, "install failed: "+err.Error())
-			sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
-			return
-		}
-		if ok {
+		switch {
+		case err != nil:
+			sendLog(fmt.Sprintf("    WARNING: HRX runtime not recorded: %v", err))
+		case ok:
 			sendLog("    HRX runtime: " + spec.Tag)
 		}
 	}

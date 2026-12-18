@@ -574,7 +574,9 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 // downloadForkHRX fetches the HRX release recorded for the newest
 // successful build of forkID. A missing build or record is logged and
 // ignored: the model files are already downloading, and a later start
-// reads the release from the build it launches.
+// reads the release from the build it launches. The record is read here;
+// the download itself runs in the background, so the response does not
+// wait on it. A failure is only logged.
 func (s *Server) downloadForkHRX(forkID string) {
 	build := s.resolveForkBuild(forkID, "")
 	if build == nil {
@@ -586,9 +588,12 @@ func (s *Server) downloadForkHRX(forkID string) {
 		slog.Warn("HRX runtime not downloaded; this Avalon build has no release from its installer", "fork", forkID, "build", build.ID, "error", err)
 		return
 	}
-	if err := installForkHRX(s.cfgCopy().DataDir, spec); err != nil {
-		slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", forkID, "build", build.ID, "error", err)
-	}
+	install, dataDir, buildID := installForkHRX, s.cfgCopy().DataDir, build.ID
+	go func() {
+		if err := install(dataDir, spec); err != nil {
+			slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", forkID, "build", buildID, "error", err)
+		}
+	}()
 }
 
 // forkFileDone marks a set complete once every file is in place at its
