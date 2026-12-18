@@ -157,7 +157,8 @@ func projects() []Project {
 }
 
 // forkProject is a curated fork's project: built like llama.cpp, from the
-// fork's repo. It builds only "latest", the fork's default branch.
+// fork's repo. It builds "latest", the fork's default branch, or for a
+// fork with ReleaseTags its newest release or one of its releases.
 func forkProject(llama Project, f forks.Fork) Project {
 	p := Project{
 		ID:              f.ID,

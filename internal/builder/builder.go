@@ -1218,6 +1218,9 @@ var releaseTagRE = map[string]*regexp.Regexp{
 	"v": regexp.MustCompile(`^v[0-9]+(\.[0-9]+)*$`),
 }
 
+// IsVersionTag reports whether ref is a vX.Y.Z release tag.
+func IsVersionTag(ref string) bool { return releaseTagRE["v"].MatchString(ref) }
+
 // listTags returns srcDir's release tags of one family ("b" or "v"), newest
 // first.
 func listTags(ctx context.Context, srcDir, family string) ([]string, error) {

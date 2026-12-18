@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -79,8 +80,7 @@ func TestJobsRefuseForkBuilds(t *testing.T) {
 	}
 }
 
-// Forks build only their latest commit, so no fork build is marked
-// untested.
+// A fork build is never marked untested.
 func TestBuildsListDoesNotMarkForkBuilds(t *testing.T) {
 	s := forkBuildsServer(t)
 	req := httptest.NewRequest("GET", "/api/builds", nil)
@@ -156,9 +156,48 @@ func TestTriggerForkBuildGuards(t *testing.T) {
 		t.Errorf("forks off: %d %s", rec.Code, rec.Body)
 	}
 	s.cfg.ForksEnabled = true
-	for _, ref := range []string{"b9000", "origin/feature", "0123456789abcdef0123456789abcdef01234567"} {
+	for _, ref := range []string{"b9000", "v0.9.1", "origin/feature", "0123456789abcdef0123456789abcdef01234567"} {
 		if rec := post(ref); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "latest commit") {
 			t.Errorf("ref %s: %d %s", ref, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A fork with release tags builds its newest release or one it names;
+// a fork without them builds only its latest commit.
+func TestForkBuildRef(t *testing.T) {
+	amp, _ := forks.Find("llamampere")
+	avalon, _ := forks.Find("avalon")
+	if !amp.ReleaseTags || avalon.ReleaseTags {
+		t.Fatal("test expects llamampere with release tags and avalon without")
+	}
+	cases := []struct {
+		f       forks.Fork
+		ref     string
+		want    string
+		wantErr string
+	}{
+		{amp, "", "latest", ""},
+		{amp, "latest", "latest", ""},
+		{amp, "v0.9.1", "v0.9.1", ""},
+		{amp, "v0.8.2.2", "v0.8.2.2", ""},
+		{amp, "b9000", "", "one of its releases"},
+		{amp, "origin/main", "", "one of its releases"},
+		{amp, "v0.9.1; rm -rf /", "", "one of its releases"},
+		{avalon, "", "latest", ""},
+		{avalon, "latest", "latest", ""},
+		{avalon, "v0.9.1", "", "latest commit"},
+	}
+	for _, c := range cases {
+		got, err := forkBuildRef(c.f, c.ref)
+		if c.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("%s %q: err %v, want %q", c.f.ID, c.ref, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%s %q = %q, %v; want %q", c.f.ID, c.ref, got, err, c.want)
 		}
 	}
 }
