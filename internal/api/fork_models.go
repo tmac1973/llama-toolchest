@@ -22,6 +22,11 @@ import (
 // use small forks instead of downloading a real one.
 var curatedForks = forks.Curated
 
+// installForkHRX downloads Avalon's HRX library into the data folder.
+// A model-set download and an HRX start both call it. Tests replace it
+// so they stay offline.
+var installForkHRX = forks.InstallHRX
+
 // findFork returns the curated fork with the given ID.
 func findFork(id string) (forks.Fork, bool) {
 	for _, f := range curatedForks() {
@@ -467,7 +472,8 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 // handleForkModelDownload starts, or resumes, downloading a fork's model
 // set from the pinned revision of its repo. A file published in another
 // repository is fetched from that file's own pin into the set's folder.
-// Files already in place at their size are kept.
+// Files already in place at their size are kept. An Avalon set also
+// downloads the HRX runtime; a failure there does not stop the set.
 func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request) {
 	store := s.forkStore(w)
 	if store == nil {
@@ -554,6 +560,11 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 	if len(todo) == 0 {
 		// Every file was already there, for example after a restart.
 		s.forkFileDone(f.ID, spec.ID)
+	}
+	if f.HRX {
+		if err := installForkHRX(s.cfgCopy().DataDir); err != nil {
+			slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", f.ID, "error", err)
+		}
 	}
 	slog.Info("fork model set download started", "fork", f.ID, "set", spec.ID, "downloads", len(todo), "revision", spec.Revision)
 	// The downloads list shows the new files without waiting for its poll.

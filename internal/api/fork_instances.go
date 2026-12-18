@@ -170,6 +170,10 @@ func (s *Server) forkInstanceFromForm(r *http.Request, store *forks.Store, inst 
 	}
 	inst.AutoStart = r.FormValue("auto_start") == "on" || r.FormValue("auto_start") == "true"
 	inst.Decensor = f.Decensor && (r.FormValue("decensor") == "on" || r.FormValue("decensor") == "true")
+	// A second GPU is saved with the switch on. Start refuses that pair;
+	// dropping the switch here would clear it on every save of a two-GPU
+	// instance.
+	inst.HRX = f.HRX && (r.FormValue("hrx") == "on" || r.FormValue("hrx") == "true")
 	idle, err := idleStopFromForm(r.FormValue("idle_stop_min"))
 	if err != nil {
 		return http.StatusBadRequest, err
@@ -646,6 +650,19 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 		return nil, &forkGPUBusyError{msg: strings.Join(held, " ") + " A fork instance uses each of its GPUs whole; unload or stop them first."}
 	}
 	warnings := forks.CheckNeeds(f, spec, s.forkHostInfo(inst.GPUs(), backend))
+	if err := f.HRXReady(inst, backend, len(inst.GPUs())); err != nil {
+		return nil, err
+	}
+	if inst.HRX {
+		dataDir := s.cfgCopy().DataDir
+		if err := installForkHRX(dataDir); err != nil {
+			return nil, err
+		}
+		if err := forks.BinarySupportsHRX(build.BinaryPath); err != nil {
+			return nil, err
+		}
+		model.HRXLib = forks.HRXPath(dataDir)
+	}
 
 	env := process.BuildEnv(filepath.Dir(build.BinaryPath), nil)
 	// The GPU selector and the instance's own lines must not follow

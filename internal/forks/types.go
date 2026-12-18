@@ -46,7 +46,12 @@ type Fork struct {
 	// (llamAmpere's --decensor, v0.9.1 and newer). An instance turns it
 	// on with its own Decensor switch.
 	Decensor bool
-	License  string
+	// HRX reports whether the fork can run on AMD's experimental HRX
+	// runtime (Avalon's libamdhip64.so.7). An instance turns it on with
+	// its own HRX switch. The library is downloaded with the fork's
+	// model sets, and again at start when it is missing.
+	HRX     bool
+	License string
 	// Notes is one or two sentences on what the fork is for, shown as a
 	// tooltip.
 	Notes string
@@ -149,8 +154,11 @@ type Model struct {
 	// DecensorDir is where the fork keeps its --decensor maps, for an
 	// instance with Decensor on; "" leaves it to the fork.
 	DecensorDir string
-	Args        []string
-	Env         []string
+	// HRXLib is the HRX library to preload, for an instance with HRX
+	// on; "" leaves the ROCm runtime in place.
+	HRXLib string
+	Args   []string
+	Env    []string
 }
 
 // SetModel is the launch input of a curated set downloaded to dir. A
@@ -271,6 +279,9 @@ type Instance struct {
 	AutoStart bool     `json:"auto_start,omitempty"`
 	// Decensor removes refusals at run time, for a fork with Decensor.
 	Decensor bool `json:"decensor,omitempty"`
+	// HRX preloads AMD's HRX runtime, for a fork with HRX. It applies
+	// on the next start.
+	HRX bool `json:"hrx,omitempty"`
 	// IdleStopMin stops the instance after this many minutes with no
 	// requests; 0 never does. A request wakes an instance stopped so.
 	IdleStopMin int `json:"idle_stop_min,omitempty"`

@@ -86,7 +86,7 @@
         </label>
     </div>
     {{- range .Forks}}
-    <div class="fork-form-about" data-fork="{{.ID}}" data-max-gpus="{{.GPULimit}}" data-decensor="{{.Decensor}}">
+    <div class="fork-form-about" data-fork="{{.ID}}" data-max-gpus="{{.GPULimit}}" data-decensor="{{.Decensor}}" data-hrx="{{.HRX}}">
         <p><small>{{.Notes}} License: {{.License}}.</small></p>
         {{- if not .Builds}}
         <p><small><mark>No {{.Name}} build yet.</mark> Build it on the <a href="/builds">Builds</a> page. You can save the instance now and start it later.</small></p>
@@ -134,6 +134,10 @@
     <label id="fork-form-decensor-label" title="Removes refusals while the model runs. The model files do not change. On the first start the fork makes a small map for the model. This takes less than half a minute on a 24 GB card, and a few minutes on a smaller card that keeps the experts in system RAM. Later starts reuse the map. Needs llamAmpere v0.9.1 or newer.">
         <input type="checkbox" role="switch" name="decensor" id="fork-form-decensor"{{if and .Editing .Inst.Decensor}} checked{{end}}>
         Remove refusals
+    </label>
+    <label id="fork-form-hrx-label" title="Preloads AMD's experimental HRX runtime for this Avalon server. The library is downloaded with the model set, or on the next start if it is missing. The server also caps hardware queues at 6, which keeps an idle gfx1100 from sitting at full shader clock. Needs one ROCm GPU and an Avalon build that includes HRX. A second GPU or a CUDA build does not start. Applies on the next start. A line of the same name in Extra environment replaces LD_PRELOAD or GPU_MAX_HW_QUEUES.">
+        <input type="checkbox" role="switch" name="hrx" id="fork-form-hrx"{{if and .Editing .Inst.HRX}} checked{{end}}>
+        HRX runtime
     </label>
     <label>
         <input type="checkbox" role="switch" name="auto_start"{{if and .Editing .Inst.AutoStart}} checked{{end}}>
