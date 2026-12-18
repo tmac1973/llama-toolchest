@@ -88,16 +88,21 @@ What ACE Music reads from the request:
 | `timesignature` | Beats per bar: `4`, or `4/4`, which ACE Music reads as 4. |
 | `seed` | Random when left out. The result gives the seed that was used. |
 | `output_format` | `mp3` (the default, 320 kbps) or `wav` (24-bit). |
-| `task_type` | `text2music` (the default) or `cover`. See [Scores and covers](#covers). |
-| `source_job`, `score` | For a cover: the song or the score to follow. |
+| `task_type` | `text2music` (the default), `cover` (see [Scores and covers](#covers)) or `retake` (see [Retakes](#retake)). |
+| `source_job`, `score` | For a cover: the song or the score to follow. For a retake: the song to start from (`source_job` only). |
+| `retake_from` | For a retake: how many seconds of the source to keep. |
 
 ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses the other `task_type` values, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those. The ACE-Step-compatible routes (`/release_task`, `/query_result`, `/v1/audio`) never use ACE Music.
 
-**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs"]` and `meta.tasks` `["text2music", "cover"]`.
+**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
 
 **The result.** While the job runs, `phase` goes from `composing` (the model plans the song) to `synthesizing` (it makes the audio) to `saving`. The finished job's `result` has the tempo, key, time signature, seed and real length that the model chose. Its `caption` is the model's own description of the song, which can be long and differ from yours.
 
-**Cancelling** a running job stops the song on the service, and the next job in the GPU's queue starts at once. The service keeps a library of its songs; toolchest deletes each song from it once the job ends, so the instance's folder does not grow.
+**Cancelling** a running job stops the song on the service, and the next job in the GPU's queue starts at once.
+
+**The service's library.** The service keeps its own copy of every song it makes, in the instance's folder. Toolchest leaves a finished song there as long as its job exists, so that it can be retaken: 24 hours, or until you delete the job. Then toolchest deletes it from the library too. If the instance is stopped at that time, the song is deleted before the instance's next job. Failed and cancelled songs are deleted at once.
+
+The service keeps each song as raw audio, which is what a retake starts from, so a kept song takes about 0.8 MB per second of music: about 140 MB for a 3-minute song and 470 MB for a 10-minute song. A busy day can add several GB to the instance's folder. To free the space sooner, delete the jobs you no longer need (`DELETE /v1/music/jobs/{id}`).
 
 ### Long songs { #long-songs }
 
@@ -134,6 +139,28 @@ The score, the lyrics and the caption together must fit in 64,000 bytes, the mos
 
 ACE Music can also make a cover of a song it did not make. For that it first needs SheetSage2 to write the song's score. SheetSage2 is a separate download that the image does not include: it is gated on Hugging Face, its weights are for non-commercial use only, and it needs about 6 GB more GPU memory. So toolchest does not take uploaded audio for ACE Music covers. An ACE-Step cover takes an uploaded song.
 
+### Retakes { #retake }
+
+A **retake** keeps the start of an earlier song and writes the rest again: the first verse stays as it is, and the music after it changes. Send `task_type` `retake` with:
+
+- `source_job`: the ID of an earlier ACE Music job that succeeded and still exists.
+- `retake_from`: how many seconds of it to keep. It must be more than 0 and less than the song's length.
+- `seed`, if you like. Without it toolchest picks a random one, so each retake is different.
+
+```bash
+curl $BASE/v1/music/jobs -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{
+  "task_type": "retake",
+  "source_job": "e66f…",
+  "retake_from": 30
+}'
+```
+
+A retake keeps the source's caption, lyrics, length, tempo and key, so it refuses `caption`, `lyrics`, `duration`, `bpm`, `keyscale`, `timesignature` and `score`. It runs on the instance that made the source, because the source is in that instance's library; you can leave out `model`. The service cuts at a whole music token, every 80 ms, so the real cut can be up to 0.08 s earlier than you asked; the result's `retake_from` gives it. A retake is also a song with a score, so you can retake a retake, or make a cover of it.
+
+In a test on the R9700, a retake of a 60-second song that kept 30 s took 18 s, and its first 30 s matched the source. A retake that has to start the instance first takes as long as the start.
+
+If the source song is no longer in the library (for example, the instance was deleted and added again), the job fails and says so. Make the song again.
+
 ## GPU memory { #vram }
 
 The service holds its memory from the start, not only while it makes a song:
@@ -167,7 +194,7 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 ## Not supported yet { #not-yet }
 
 - **NVIDIA and Apple GPUs.** The container engine client passes only ROCm devices, and the image is ROCm only.
-- **Retaking a song from a point**, and covers of uploaded songs (see [Scores and covers](#covers)).
+- **Covers of uploaded songs** (see [Scores and covers](#covers)).
 - **The ACE-Step-compatible routes** for ACE Music instances.
 - **Docker** has not been tested yet; Podman (rootless) has, on a host install and a container install.
 

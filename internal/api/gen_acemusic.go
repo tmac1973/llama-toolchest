@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
@@ -144,14 +145,24 @@ func isAceMusic(inst generation.Instance) bool { return inst.Image != "" }
 func checkAceMusicRequest(q musicRequest, captionField string) (code, msg string) {
 	bad := func(m string) (string, string) { return "bad_request", m }
 	task := q.task()
-	if task != taskText2Music && task != taskCover {
-		return "task_not_supported", "ACE Music does not support " + task + "; it makes songs from text (text2music) and covers from a score (cover)"
+	if task != taskText2Music && task != taskCover && task != taskRetake {
+		return "task_not_supported", "ACE Music does not support " + task + "; it makes songs from text (text2music), covers from a score (cover) and retakes (retake)"
 	}
 	if q.source != nil || q.ref != nil {
 		return "task_not_supported", "ACE Music takes no audio: a cover follows a score, from source_job or score. For a cover of an uploaded song, use an ACE-Step model"
 	}
 	if task == taskText2Music && (q.SourceJob != "" || q.Score != "") {
-		return bad("source_job and score are used by task_type cover")
+		return bad("source_job and score are used by task_type cover and retake")
+	}
+	if task != taskRetake && q.RetakeFrom != nil {
+		return bad("retake_from is used by task_type retake")
+	}
+	if task == taskRetake {
+		// resolveMusicSource checked the rest.
+		if q.retakeSong == "" {
+			return bad("a retake needs source_job: an earlier ACE Music job")
+		}
+		return "", ""
 	}
 	if task == taskCover {
 		if (q.SourceJob == "") == (q.Score == "") {
@@ -240,28 +251,59 @@ func aceMusicBody(q musicRequest) (map[string]any, error) {
 	return body, nil
 }
 
-// resolveMusicSource readies a cover for ACE Music: it takes the score to
-// follow from score, or from the file of the earlier job source_job names.
-// From a job, an empty duration and lyrics also come from it, so the cover
-// is as long as the original and sings its words.
-func (s *Server) resolveMusicSource(q *musicRequest) (code, msg string) {
-	if q.task() != taskCover {
+// aceMusicStart is where a request's song starts on the service, and the
+// body to send there: POST /api/sessions for a new song or a cover, and
+// the source song's retake route for a retake.
+func aceMusicStart(q musicRequest) (path string, body map[string]any, err error) {
+	if q.task() != taskRetake {
+		body, err = aceMusicBody(q)
+		return "/api/sessions", body, err
+	}
+	seed := rand.Int64N(1 << 31)
+	if q.Seed != nil {
+		seed = *q.Seed
+	}
+	return "/api/sessions/" + q.retakeSong + "/retake", map[string]any{"seconds": *q.RetakeFrom, "seed": seed}, nil
+}
+
+// sourceMusicJob returns the finished job source_job names, for a cover
+// or a retake.
+func (s *Server) sourceMusicJob(id, task string) (musicJob, string) {
+	src, ok := s.genMusic.view(id)
+	if !ok {
+		return src, "source_job " + id + " is not a music job here (finished jobs are kept for 24 hours)"
+	}
+	if src.Status != musicSucceeded {
+		return src, "source_job " + id + " is " + src.Status + "; a " + task + " needs a song that succeeded"
+	}
+	return src, ""
+}
+
+// resolveMusicSource readies a cover or a retake for ACE Music on inst.
+// A cover takes the score to follow from score, or from the file of the
+// earlier job source_job names; from a job, an empty duration and lyrics
+// also come from it, so the cover is as long as the original and sings
+// its words. A retake starts from source_job's song in the instance's
+// library, and keeps its caption, lyrics and plan.
+func (s *Server) resolveMusicSource(q *musicRequest, inst generation.Instance) (code, msg string) {
+	bad := func(m string) (string, string) { return "bad_request", m }
+	switch q.task() {
+	case taskRetake:
+		return s.resolveRetake(q, inst)
+	case taskCover:
+	default:
 		return "", ""
 	}
 	if q.SourceJob == "" {
 		q.coverScore = q.Score
 		return "", ""
 	}
-	bad := func(m string) (string, string) { return "bad_request", m }
 	if q.Score != "" {
 		return bad("a cover needs one of source_job or score, not both")
 	}
-	src, ok := s.genMusic.view(q.SourceJob)
-	if !ok {
-		return bad("source_job " + q.SourceJob + " is not a music job here (finished jobs are kept for 24 hours)")
-	}
-	if src.Status != musicSucceeded {
-		return bad("source_job " + q.SourceJob + " is " + src.Status + "; a cover needs a song that succeeded")
+	src, m := s.sourceMusicJob(q.SourceJob, "cover")
+	if m != "" {
+		return bad(m)
 	}
 	if src.scorePath == "" {
 		return bad("source_job " + q.SourceJob + " has no score; only songs that ACE Music made have one")
@@ -280,6 +322,128 @@ func (s *Server) resolveMusicSource(q *musicRequest) (code, msg string) {
 		q.Lyrics = src.Request.Lyrics
 	}
 	return "", ""
+}
+
+func (s *Server) resolveRetake(q *musicRequest, inst generation.Instance) (code, msg string) {
+	bad := func(m string) (string, string) { return "bad_request", m }
+	if q.SourceJob == "" {
+		return bad("a retake needs source_job: the earlier ACE Music job to start from")
+	}
+	if q.RetakeFrom == nil {
+		return bad("a retake needs retake_from: how many seconds of the source to keep")
+	}
+	for name, set := range map[string]bool{
+		"caption": q.Caption != "", "lyrics": q.Lyrics != "", "score": q.Score != "", "duration": q.Duration != 0,
+		"bpm": q.BPM != 0, "keyscale": q.KeyScale != "", "timesignature": q.TimeSignature != "",
+	} {
+		if set {
+			return bad(name + " is not used by a retake, which keeps the source's caption, lyrics and plan; leave it out")
+		}
+	}
+	src, m := s.sourceMusicJob(q.SourceJob, "retake")
+	if m != "" {
+		return bad(m)
+	}
+	if src.serviceSong == "" {
+		return bad("source_job " + q.SourceJob + " cannot be retaken: only ACE Music songs that are still kept on the instance can be")
+	}
+	if src.InstanceID != inst.ID {
+		return bad("source_job " + q.SourceJob + " was made on " + src.InstanceID + ", and a retake runs there: send that model, or leave model out")
+	}
+	length, _ := src.Result["duration"].(float64)
+	if *q.RetakeFrom <= 0 || (length > 0 && *q.RetakeFrom >= length) {
+		return bad(fmt.Sprintf("retake_from must be more than 0 and less than the source's length, %.2f seconds", length))
+	}
+	q.retakeSong = src.serviceSong
+	q.Lyrics = src.Request.Lyrics
+	return "", ""
+}
+
+// isAceMusicNotFound reports whether the service answered that a song
+// does not exist.
+func isAceMusicNotFound(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "http 404") || strings.Contains(m, "not found")
+}
+
+// dropAceMusicSong deletes a removed job's song from the service's
+// library, when its instance runs; cleanAceMusicLibrary catches the rest
+// at the instance's next run.
+func (s *Server) dropAceMusicSong(j musicJob) {
+	if j.serviceSong == "" {
+		return
+	}
+	go func() {
+		inst, err := s.gen.Instance(j.InstanceID)
+		if err != nil || !isAceMusic(inst) || !s.genMgr.IsRunning(inst.ID) {
+			return
+		}
+		deleteAceMusicSong(context.Background(), s.genBaseURL(inst), j.serviceSong)
+	}()
+}
+
+// aceMusicFinal are the song statuses that can be deleted: a song in any
+// other state is being made.
+var aceMusicFinal = []string{"complete", "failed", "stopped", "paused"}
+
+// aceMusicListPages bounds how much of a library is read: 100 pages of 20.
+const aceMusicListPages = 100
+
+// cleanAceMusicLibrary deletes from the instance's library every finished
+// song that no music job holds: songs of jobs pruned or deleted while the
+// instance was stopped, and songs left by a crash. It runs once per run of
+// the instance, before its first job.
+func (s *Server) cleanAceMusicLibrary(ctx context.Context, inst generation.Instance, base string) {
+	started := s.genMgr.Status(inst.ID).StartedAt
+	s.aceMusicCleanedMu.Lock()
+	if s.aceMusicCleaned == nil {
+		s.aceMusicCleaned = map[string]time.Time{}
+	}
+	done := s.aceMusicCleaned[inst.ID].Equal(started)
+	s.aceMusicCleaned[inst.ID] = started
+	s.aceMusicCleanedMu.Unlock()
+	if done {
+		return
+	}
+	keep := map[string]bool{}
+	for _, j := range s.genMusic.list(nil) {
+		if j.InstanceID == inst.ID && j.serviceSong != "" {
+			keep[j.serviceSong] = true
+		}
+	}
+	var drop []string
+	for page := range aceMusicListPages {
+		raw, _, err := getBody(ctx, fmt.Sprintf("%s/api/sessions?sort=oldest&offset=%d", base, page*20))
+		if err != nil {
+			slog.Warn("listing an ACE Music library", "instance", inst.ID, "error", err)
+			return
+		}
+		var list struct {
+			Sessions []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"sessions"`
+			More bool `json:"more"`
+		}
+		if err := json.Unmarshal(raw, &list); err != nil {
+			slog.Warn("reading an ACE Music library", "instance", inst.ID, "error", err)
+			return
+		}
+		for _, song := range list.Sessions {
+			if !keep[song.ID] && slices.Contains(aceMusicFinal, song.Status) {
+				drop = append(drop, song.ID)
+			}
+		}
+		if !list.More {
+			break
+		}
+	}
+	for _, id := range drop {
+		deleteAceMusicSong(ctx, base, id)
+	}
+	if len(drop) > 0 {
+		slog.Info("removed ACE Music songs that no job holds", "instance", inst.ID, "songs", len(drop), "kept", len(keep))
+	}
 }
 
 // beatsPerBar reads a time signature as ACE Music takes it, the beats per
@@ -303,10 +467,14 @@ type aceMusicEvent struct {
 	Message  string         `json:"message"`
 	Seed     *int64         `json:"seed"`
 	Metadata map[string]any `json:"metadata"`
+	// Seconds is, on a fork event, where a retake really cut its source.
+	Seconds *float64 `json:"seconds"`
 }
 
 // aceMusicSong is what the service reported about a finished song.
 type aceMusicSong struct {
+	// id is the song's ID in the service's library.
+	id    string
 	audio []byte
 	// score is the song's ABC score, or empty when the service gave none.
 	score string
@@ -315,14 +483,15 @@ type aceMusicSong struct {
 	plan map[string]any
 }
 
-// runAceMusicSong makes one song on the ACE Music service at base and
-// returns its audio as format ("mp3" or "wav"). onPhase hears
-// musicPhaseSynthesizing when the music stage starts; until then the
-// service plans the song. A cancelled ctx stops the song. The song is
-// deleted from the service's library at the end, whatever the outcome:
-// toolchest keeps its own copy.
-func runAceMusicSong(ctx context.Context, base string, body map[string]any, format string, onPhase func(string)) (aceMusicSong, error) {
-	out, _, err := postJSON(ctx, base+"/api/sessions", body)
+// runAceMusicSong makes one song on the ACE Music service at base,
+// started by posting body to path (aceMusicStart), and returns its audio
+// as format ("mp3" or "wav"). onPhase hears musicPhaseSynthesizing when
+// the music stage starts; until then the service plans the song. A
+// cancelled ctx stops the song. A song that fails or is cancelled is
+// deleted from the service's library; one that completes is kept there
+// when keep is set, so it can be retaken, and deleted otherwise.
+func runAceMusicSong(ctx context.Context, base, path string, body map[string]any, format string, onPhase func(string), keep bool) (song aceMusicSong, err error) {
+	out, _, err := postJSON(ctx, base+path, body)
 	if err != nil {
 		return aceMusicSong{}, err
 	}
@@ -335,9 +504,13 @@ func runAceMusicSong(ctx context.Context, base string, body map[string]any, form
 	id := started.ID
 	// Not tied to ctx, which may have ended.
 	bg := context.WithoutCancel(ctx)
-	defer deleteAceMusicSong(bg, base, id)
+	defer func() {
+		if err != nil || !keep {
+			deleteAceMusicSong(bg, base, id)
+		}
+	}()
 
-	song := aceMusicSong{plan: map[string]any{}}
+	song = aceMusicSong{id: id, plan: map[string]any{}}
 	since, lastErr, synth := 0, "", false
 	for {
 		select {
@@ -370,6 +543,10 @@ func runAceMusicSong(ctx context.Context, base string, body map[string]any, form
 			case "metadata":
 				for k, v := range ev.Metadata {
 					song.plan[k] = v
+				}
+			case "fork":
+				if ev.Seconds != nil {
+					song.plan["retake_from"] = *ev.Seconds
 				}
 			case "lm_progress", "dit", "decoder":
 				if !synth && (ev.Event != "lm_progress" || ev.Stage == "music") {
@@ -460,7 +637,7 @@ func aceMusicResult(q musicRequest, plan map[string]any) map[string]any {
 	if q.Lyrics != "" {
 		result["lyrics"] = q.Lyrics
 	}
-	for _, k := range []string{"caption", "bpm", "duration", "keyscale", "timesignature", "seed"} {
+	for _, k := range []string{"caption", "bpm", "duration", "keyscale", "timesignature", "seed", "retake_from"} {
 		if v, ok := plan[k]; ok {
 			result[k] = v
 		}

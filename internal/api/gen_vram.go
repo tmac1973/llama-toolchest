@@ -1299,7 +1299,7 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		return nil
 	}
 	if set.Kind == generation.KindAceMusic {
-		_, err := runAceMusicSong(ctx, base, measureAceMusicRequest, "mp3", func(string) {})
+		_, err := runAceMusicSong(ctx, base, "/api/sessions", measureAceMusicRequest, "mp3", func(string) {}, false)
 		return err
 	}
 	lm, _, err := runAceJob(ctx, base, "/lm", measureSongRequest, nil)

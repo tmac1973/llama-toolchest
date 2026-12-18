@@ -105,9 +105,14 @@ type musicRequest struct {
 	// of; Score is an ABC score to follow instead. ACE Music only.
 	SourceJob string `json:"source_job,omitempty"`
 	Score     string `json:"score,omitempty"`
+	// RetakeFrom is where a retake of SourceJob starts writing again, in
+	// seconds; what comes before it is kept. ACE Music only.
+	RetakeFrom *float64 `json:"retake_from,omitempty"`
 	// coverScore is the score a cover follows: Score, or SourceJob's score
 	// read from its file when the job is accepted.
-	coverScore  string
+	coverScore string
+	// retakeSong is the service's ID of the song a retake starts from.
+	retakeSong  string
 	source, ref *aceFile
 }
 
@@ -120,6 +125,9 @@ const (
 	taskLego       = "lego"
 	taskExtract    = "extract"
 	taskComplete   = "complete"
+	// taskRetake is ACE Music's: keep the start of an earlier song and
+	// write the rest again. Not an acestep.cpp task.
+	taskRetake = "retake"
 )
 
 var musicTasks = []string{taskText2Music, taskCover, taskCoverNoFSQ, taskRepaint, taskLego, taskExtract, taskComplete}
@@ -167,8 +175,8 @@ func checkMusicRequest(set generation.ModelSet, q musicRequest, captionField str
 	if task != taskExtract && strings.TrimSpace(q.Caption) == "" {
 		return bad(captionField + " is required: a short description of the music")
 	}
-	if q.SourceJob != "" || q.Score != "" {
-		return bad("source_job and score are for ACE Music models; ACE-Step covers take source audio")
+	if q.SourceJob != "" || q.Score != "" || q.RetakeFrom != nil {
+		return bad("source_job, score and retake_from are for ACE Music models; ACE-Step covers take source audio")
 	}
 	if task == taskText2Music && q.source != nil {
 		return bad("source audio is only used by the other tasks; set task_type")
@@ -284,8 +292,11 @@ type musicJob struct {
 	ScoreURL string `json:"score_url,omitempty"`
 
 	// Not shown to clients.
-	audioPath    string
-	scorePath    string
+	audioPath string
+	scorePath string
+	// serviceSong is the ACE Music service's ID of the song, kept in its
+	// library while the job exists, for retakes.
+	serviceSong  string
 	backendJobID string
 	lmModel      string
 	ditModel     string
@@ -296,14 +307,15 @@ func (j musicJob) state() jobState { return j.jobState([]string{j.audioPath, j.s
 // musicJobPrivate is the part of a music job its record keeps that clients
 // do not see.
 type musicJobPrivate struct {
-	AudioPath string `json:"audio_path,omitempty"`
-	ScorePath string `json:"score_path,omitempty"`
-	LMModel   string `json:"lm_model,omitempty"`
-	DiTModel  string `json:"dit_model,omitempty"`
+	AudioPath   string `json:"audio_path,omitempty"`
+	ScorePath   string `json:"score_path,omitempty"`
+	ServiceSong string `json:"service_song,omitempty"`
+	LMModel     string `json:"lm_model,omitempty"`
+	DiTModel    string `json:"dit_model,omitempty"`
 }
 
 func (j musicJob) private() any {
-	return musicJobPrivate{AudioPath: j.audioPath, ScorePath: j.scorePath, LMModel: j.lmModel, DiTModel: j.ditModel}
+	return musicJobPrivate{AudioPath: j.audioPath, ScorePath: j.scorePath, ServiceSong: j.serviceSong, LMModel: j.lmModel, DiTModel: j.ditModel}
 }
 
 func (j musicJob) restored(raw json.RawMessage, now time.Time) (musicJob, error) {
@@ -313,7 +325,7 @@ func (j musicJob) restored(raw json.RawMessage, now time.Time) (musicJob, error)
 			return j, err
 		}
 	}
-	j.audioPath, j.scorePath, j.lmModel, j.ditModel = p.AudioPath, p.ScorePath, p.LMModel, p.DiTModel
+	j.audioPath, j.scorePath, j.serviceSong, j.lmModel, j.ditModel = p.AudioPath, p.ScorePath, p.ServiceSong, p.LMModel, p.DiTModel
 	j.AudioURL, j.ScoreURL = "", "" // musicResponse sets them
 	j.restore(now)
 	return j, nil
@@ -369,10 +381,11 @@ func (s *Server) submitMusic(inst generation.Instance, req musicRequest) (*music
 	return job, nil
 }
 
-// firstPhase is a running job's first phase: a task on source audio has no
-// composing step.
+// firstPhase is a running job's first phase. A task on source audio has
+// no composing step, and neither has a retake, which keeps its source's
+// plan; an ACE Music cover plans its song first.
 func (q musicRequest) firstPhase() string {
-	if q.task() == taskText2Music {
+	if !q.SourceAudio && q.task() != taskRetake {
 		return musicPhaseComposing
 	}
 	return musicPhaseSynthesizing
@@ -445,19 +458,24 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 	}
 
 	var audio []byte
-	var score string
+	var score, serviceSong string
 	var result map[string]any
 	if isAceMusic(inst) {
+		s.cleanAceMusicLibrary(ctx, inst, base)
 		var song aceMusicSong
-		body, err := aceMusicBody(view.Request)
+		path, body, err := aceMusicStart(view.Request)
 		if err == nil {
-			song, err = runAceMusicSong(ctx, base, body, view.Request.ext(), setPhase)
+			song, err = runAceMusicSong(ctx, base, path, body, view.Request.ext(), setPhase, true)
 		}
 		if err != nil {
+			if view.Request.task() == taskRetake && isAceMusicNotFound(err) {
+				err = errors.New("the source song is no longer on this instance (its library was cleared); make it again")
+			}
 			fail("making the song", err)
 			return
 		}
-		audio, score, result = song.audio, song.score, aceMusicResult(view.Request, song.plan)
+		audio, score, serviceSong = song.audio, song.score, song.id
+		result = aceMusicResult(view.Request, song.plan)
 	} else {
 		var step string
 		var err error
@@ -498,10 +516,13 @@ func (s *Server) runMusicJob(ctx context.Context, id string, inst generation.Ins
 			scoreFile = ""
 		}
 	}
-	if !s.genMusic.update(id, func(j *musicJob) { j.audioPath, j.scorePath = file, scoreFile }) {
+	if !s.genMusic.update(id, func(j *musicJob) { j.audioPath, j.scorePath, j.serviceSong = file, scoreFile, serviceSong }) {
 		os.Remove(file) // the job was cancelled and deleted meanwhile
 		if scoreFile != "" {
 			os.Remove(scoreFile)
+		}
+		if serviceSong != "" {
+			deleteAceMusicSong(context.Background(), base, serviceSong)
 		}
 		return
 	}
@@ -701,13 +722,19 @@ func (s *Server) handleMusicCreate(w http.ResponseWriter, r *http.Request) {
 		openAIError(w, http.StatusBadRequest, "invalid_request_error", "bad_request", err.Error())
 		return
 	}
+	if req.task() == taskRetake && req.Model == "" {
+		// A retake runs where its source song is.
+		if src, ok := s.genMusic.view(req.SourceJob); ok {
+			req.Model = src.InstanceID
+		}
+	}
 	inst, pe := s.pickMusicInstance(req.Model)
 	if pe != nil {
 		writeRequestError(w, pe)
 		return
 	}
 	if isAceMusic(inst) {
-		if code, msg := s.resolveMusicSource(&req); code != "" {
+		if code, msg := s.resolveMusicSource(&req, inst); code != "" {
 			openAIError(w, http.StatusBadRequest, "invalid_request_error", code, msg)
 			return
 		}

@@ -2869,16 +2869,18 @@ components:
             chosen before an ACE Music one. `GET /v1/models?kind=music`
             lists the choices.
         task_type:
-          allOf:
-            - $ref: "#/components/schemas/MusicTaskType"
+          type: string
+          enum: [text2music, cover, cover-nofsq, repaint, lego, extract, complete, retake]
           default: text2music
           description: |
-            `text2music` makes a new song. The others work on an uploaded
-            song: `cover` restyles it to the caption (new lyrics optional);
-            `cover-nofsq` stays closer to it; `repaint` redoes a part of
-            it; `lego` adds an instrument, `extract` pulls one out and
-            `complete` fills in the rest. `lego`, `extract` and `complete`
-            need a base model, such as ACE-Step 1.5 XL base.
+            `text2music` makes a new song. On ACE-Step the others work on an
+            uploaded song: `cover` restyles it to the caption (new lyrics
+            optional); `cover-nofsq` stays closer to it; `repaint` redoes a
+            part of it; `lego` adds an instrument, `extract` pulls one out
+            and `complete` fills in the rest. `lego`, `extract` and
+            `complete` need a base model, such as ACE-Step 1.5 XL base.
+            ACE Music takes `text2music`, `cover` (from `source_job` or
+            `score`, no audio) and `retake`, which is ACE Music only.
         caption:
           type: string
           description: What the music sounds like. Required except for `extract`. Used as written unless `rewrite_caption` is set.
@@ -2946,9 +2948,17 @@ components:
         source_job:
           type: string
           description: |
-            ACE Music `cover` only: the ID of an earlier ACE Music job that
-            succeeded. The cover follows its score, and takes its
-            `duration` and `lyrics` when the request leaves them out.
+            ACE Music `cover` and `retake` only: the ID of an earlier ACE
+            Music job that succeeded. A cover follows its score, and takes
+            its `duration` and `lyrics` when the request leaves them out. A
+            retake starts from its song, on the instance that made it, and
+            keeps its caption, lyrics and plan.
+        retake_from:
+          type: number
+          description: |
+            ACE Music `retake` only: the seconds of `source_job`'s song to
+            keep; more than 0 and less than its length. The service cuts at
+            a whole 80 ms music token; `result.retake_from` is the real cut.
         score:
           type: string
           description: |
