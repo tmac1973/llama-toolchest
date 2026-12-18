@@ -86,7 +86,7 @@
         </label>
     </div>
     {{- range .Forks}}
-    <div class="fork-form-about" data-fork="{{.ID}}" data-max-gpus="{{.GPULimit}}">
+    <div class="fork-form-about" data-fork="{{.ID}}" data-max-gpus="{{.GPULimit}}" data-decensor="{{.Decensor}}">
         <p><small>{{.Notes}} License: {{.License}}.</small></p>
         {{- if not .Builds}}
         <p><small><mark>No {{.Name}} build yet.</mark> Build it on the <a href="/builds">Builds</a> page. You can save the instance now and start it later.</small></p>
@@ -130,6 +130,10 @@
     </label>
     <label title="Environment variables for this fork server only. One NAME=value per line.">Extra environment
         <textarea name="extra_env" rows="2" placeholder="e.g. GGML_CUDA_MOE_PIN=0">{{.ExtraEnv}}</textarea>
+    </label>
+    <label id="fork-form-decensor-label" title="Removes refusals while the model runs. The model files do not change. On the first start the fork makes a small map for the model, which takes up to half a minute; later starts reuse it. Needs llamAmpere v0.9.1 or newer.">
+        <input type="checkbox" role="switch" name="decensor" id="fork-form-decensor"{{if and .Editing .Inst.Decensor}} checked{{end}}>
+        Remove refusals
     </label>
     <label>
         <input type="checkbox" role="switch" name="auto_start"{{if and .Editing .Inst.AutoStart}} checked{{end}}>

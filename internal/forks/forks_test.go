@@ -348,6 +348,22 @@ func TestArgs(t *testing.T) {
 	if got := Args(m, inst); slices.Contains(got, "-md") || slices.Contains(got, "--mmproj") {
 		t.Errorf("draft or mmproj given with no file: %q", got)
 	}
+	// Refusal removal comes after the set's options and before the
+	// preset and the instance's own arguments.
+	dec := Instance{Port: 8085, Decensor: true, Preset: "16qwen4", ExtraArgs: []string{"-c", "32768"}}
+	m.DecensorDir = "/data/cache/fork-decensor"
+	want = []string{"--host", "0.0.0.0", "--port", "8085", "-m", "/m/x/model.gguf", "--jinja",
+		"--decensor", "--decensor-dir", "/data/cache/fork-decensor", "--preset", "16qwen4", "-c", "32768"}
+	if got := Args(m, dec); !slices.Equal(got, want) {
+		t.Errorf("decensor args = %q, want %q", got, want)
+	}
+	m.DecensorDir = ""
+	if got := Args(m, dec); !slices.Contains(got, "--decensor") || slices.Contains(got, "--decensor-dir") {
+		t.Errorf("decensor with no dir = %q", got)
+	}
+	if got := Args(m, inst); slices.Contains(got, "--decensor") {
+		t.Errorf("decensor off but passed: %q", got)
+	}
 	set := SetSpec{ModelFileArg: "a/model.gguf", MmprojFileArg: "mmproj.gguf"}
 	if got := SetModel(set, "/d", "/m"); got.Path != "/d/a/model.gguf" || got.MmprojPath != "/d/mmproj.gguf" || got.DraftPath != "" {
 		t.Errorf("SetModel = %+v", got)
@@ -566,7 +582,7 @@ func TestLlamampereCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("llamampere not curated")
 	}
-	if !slices.Equal(f.Backends, []string{"cuda"}) || f.GPULimit() != 2 || !f.AnyModel ||
+	if !slices.Equal(f.Backends, []string{"cuda"}) || f.GPULimit() != 2 || !f.AnyModel || !f.Decensor ||
 		!slices.Equal(f.Needs.CUDAArchs, []string{"sm_86"}) || len(f.Needs.ROCmArchs) != 0 {
 		t.Errorf("fork = %+v", f)
 	}
