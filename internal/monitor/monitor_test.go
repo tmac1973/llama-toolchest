@@ -30,6 +30,12 @@ func TestSubscriberGetsTheLatestSnapshot(t *testing.T) {
 	}
 }
 
+func TestCDIDevice(t *testing.T) {
+	if got := (GPUInfo{Index: 2}).CDIDevice(); got != "nvidia.com/gpu=2" {
+		t.Errorf("CDIDevice = %q", got)
+	}
+}
+
 func TestROCrDevice(t *testing.T) {
 	if got := (GPUInfo{Index: 0, UniqueID: "076bfd618766e98c"}).ROCrDevice(); got != "GPU-076bfd618766e98c" {
 		t.Errorf("with an ID: %q", got)

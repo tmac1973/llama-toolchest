@@ -56,8 +56,13 @@ type CreateSpec struct {
 	// NetworkMode is a network name, "host", "none" or "container:<name>".
 	NetworkMode string
 	// Devices are host device paths, given the same path inside.
-	Devices  []string
-	GroupAdd []string
+	Devices []string
+	// CDIDevices are CDI device names, such as "nvidia.com/gpu=0", which
+	// the engine resolves from the CDI files on its host (Docker 25 and
+	// later, Podman). They are sent as a device request of the "cdi"
+	// driver, which both engines read.
+	CDIDevices []string
+	GroupAdd   []string
 	// SecurityOpt entries: "label=disable", or "seccomp=<profile>".
 	// Docker takes the profile's JSON text; Podman takes the path of a
 	// file on its host, which the Podman service opens.
@@ -91,6 +96,9 @@ func (s CreateSpec) createBody() map[string]any {
 			devs = append(devs, map[string]string{"PathOnHost": d, "PathInContainer": d, "CgroupPermissions": "rwm"})
 		}
 		host["Devices"] = devs
+	}
+	if len(s.CDIDevices) > 0 {
+		host["DeviceRequests"] = []map[string]any{{"Driver": "cdi", "DeviceIDs": s.CDIDevices}}
 	}
 	if len(s.GroupAdd) > 0 {
 		host["GroupAdd"] = s.GroupAdd

@@ -121,7 +121,7 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 			d.Slots = append(d.Slots, SlotDetail{Slot: c.Slot, Label: c.Slot, Required: true,
 				Path: c.Path, Repo: c.Repo, File: c.File, Bytes: c.Bytes, Present: err == nil})
 		}
-		d.Command = "acemusic serve --models /models --backend pytorch --lm-backend vllm (in the container image " + AceMusicImage + ")"
+		d.Command = "acemusic serve --models /models --backend pytorch --lm-backend vllm (in the container image " + AceMusicImageROCm + " on AMD GPUs, " + AceMusicImageCUDA + " on NVIDIA GPUs)"
 		return nil
 	}
 

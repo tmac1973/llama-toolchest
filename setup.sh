@@ -50,9 +50,10 @@ GEN_PORT_START_EXPLICIT="${GEN_PORT_START_EXPLICIT:-false}"
 readonly SECURE_GEN_APP_PORT_START=18081
 readonly SECURE_GEN_DEBUG_INF_PORT=18080
 
-# Radiance (#746): llama-toolchest starts Radiance containers through the
-# container engine's API socket, mounted into its own container by
-# docker-compose.radiance.yml. Opt-in (ROCm installs only), because the
+# Radiance (#746) and ACE Music (#906): llama-toolchest starts their
+# containers through the container engine's API socket, mounted into its own
+# container by docker-compose.radiance.yml. Opt-in (ROCm and CUDA installs
+# only: Radiance runs on AMD GPUs, ACE Music on AMD and NVIDIA), because the
 # socket of a rootful engine gives full control of the machine. Stored in
 # .env as LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 and the host socket path as
 # LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST.
@@ -1007,17 +1008,22 @@ detect_engine_socket() {
     is_socket "$ENGINE_SOCKET_HOST"
 }
 
-# prompt_radiance_socket asks whether llama-toolchest may start Radiance
-# containers, which gives it the engine's socket: mounted into its
-# container, or on a host install named in the unit. ROCm installs only
-# (Radiance runs on AMD GPUs). The default is no; on a re-run the saved
-# choice is the default.
+# prompt_radiance_socket asks whether llama-toolchest may start containers
+# of its own (Radiance and ACE Music on AMD GPUs, ACE Music on NVIDIA),
+# which gives it the engine's socket: mounted into its container, or on a
+# host install named in the unit. ROCm and CUDA installs only. The default
+# is no; on a re-run the saved choice is the default.
 prompt_radiance_socket() {
-    if [[ "$GPU_VENDOR" != "rocm" ]]; then
-        [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance runs only on AMD GPUs, so it is not set up on a ${GPU_VENDOR} install."
-        RADIANCE_SOCKET=false
-        return 0
-    fi
+    local what
+    case "$GPU_VENDOR" in
+        rocm) what="Radiance and ACE Music" ;;
+        cuda) what="ACE Music" ;;
+        *)
+            [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance and ACE Music need AMD or NVIDIA GPUs, so they are not set up on a ${GPU_VENDOR} install."
+            RADIANCE_SOCKET=false
+            return 0
+            ;;
+    esac
     # A host install has not looked for an engine yet: Podman when it is
     # there (rootless is the safer choice), else Docker.
     if [[ "$INSTALL_MODE" == "host" && -z "$CONTAINER_CMD" ]]; then
@@ -1026,7 +1032,7 @@ prompt_radiance_socket() {
         elif need_cmd docker; then
             CONTAINER_CMD=docker
         else
-            [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance instances need Podman or Docker, and neither is installed."
+            [[ "$RADIANCE_SOCKET" == true ]] && warn "${what} instances need Podman or Docker, and neither is installed."
             RADIANCE_SOCKET=false
             return 0
         fi
@@ -1034,10 +1040,16 @@ prompt_radiance_socket() {
     if [[ "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
         detect_engine_socket || true
         echo ""
-        echo -e "${BOLD}Radiance${NC}"
+        echo -e "${BOLD}${what}${NC}"
         echo ""
-        echo "  llama-toolchest can start Radiance, an inference server for AMD"
-        echo "  GPUs, in containers of its own. For that it needs the container"
+        if [[ "$GPU_VENDOR" == "rocm" ]]; then
+            echo "  llama-toolchest can start Radiance (an inference server for AMD"
+            echo "  GPUs) and ACE Music (a music model) in containers of its own."
+        else
+            echo "  llama-toolchest can start ACE Music, a music model, in containers"
+            echo "  of its own (this needs the NVIDIA Container Toolkit)."
+        fi
+        echo "  For that it needs the container"
         if [[ "$INSTALL_MODE" == "host" ]]; then
             echo "  engine's socket (${CONTAINER_CMD})."
         else
@@ -1053,7 +1065,7 @@ prompt_radiance_socket() {
         echo ""
         local def=no
         [[ "$RADIANCE_SOCKET" == true ]] && def=yes
-        if prompt_confirm "Let llama-toolchest start Radiance containers?" "$def"; then
+        if prompt_confirm "Let llama-toolchest start ${what} containers?" "$def"; then
             RADIANCE_SOCKET=true
         else
             RADIANCE_SOCKET=false
@@ -1065,7 +1077,7 @@ prompt_radiance_socket() {
     # member of the docker group, which setup.sh does not grant.
     if [[ "$INSTALL_MODE" == "host" && $EUID -ne 0 && "$CONTAINER_CMD" == "docker" && "$ENGINE_ROOTLESS" != true ]] \
             && ! id -nG | tr ' ' '\n' | grep -qx docker; then
-        warn "Your user is not in the docker group, so llama-toolchest cannot use Docker's socket. Radiance instances are not set up."
+        warn "Your user is not in the docker group, so llama-toolchest cannot use Docker's socket. ${what} instances are not set up."
         log "To allow it (this is root access to this machine), run, then log in again and run setup.sh again:"
         echo "    sudo usermod -aG docker $(id -un)"
         RADIANCE_SOCKET=false
@@ -3171,10 +3183,11 @@ Generation backends (container install):
                            --gen-ports. In secure mode these are Caddy's
                            ports, each behind the admin login.
 
-Radiance (container install, AMD GPUs):
+Radiance and ACE Music (AMD GPUs; ACE Music also NVIDIA):
   --radiance-socket / --no-radiance-socket   Let llama-toolchest start
-                           Radiance containers (or not), by mounting the
-                           container engine's socket into its container.
+                           Radiance and ACE Music containers (or not), by
+                           mounting the container engine's socket into its
+                           container.
                            With rootful Docker or Podman that is root access
                            to this machine; rootless Podman is safer. Without
                            either flag, `install` asks; the default is no.

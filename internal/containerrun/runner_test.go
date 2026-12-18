@@ -28,6 +28,7 @@ type fakeEngine struct {
 	removed  []string
 	lines    []string
 	exit     chan int
+	startErr error
 }
 
 func newFakeEngine(hasImage bool) *fakeEngine {
@@ -60,7 +61,7 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.started = append(f.started, id)
-	return nil
+	return f.startErr
 }
 
 func (f *fakeEngine) Stop(_ context.Context, id string, _ time.Duration) error {
@@ -279,6 +280,30 @@ func TestRunnerContainerExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Stop()
+}
+
+// An engine error at start gets ErrorHint's sentence.
+func TestRunnerErrorHint(t *testing.T) {
+	eng := newFakeEngine(true)
+	eng.startErr = errors.New("unresolvable CDI devices nvidia.com/gpu=2")
+	var healthy atomic.Bool
+	var ex exits
+	var readyCalls atomic.Int32
+	r := New("ACE Music", eng, 50)
+	cfg := testConfig(healthServer(t, &healthy), &ex, &readyCalls)
+	cfg.ErrorHint = func(err error) string {
+		if strings.Contains(err.Error(), "CDI") {
+			return "make the CDI file"
+		}
+		return ""
+	}
+	if err := r.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "failure", func() bool { return r.GetStatus().State == process.StateFailed })
+	if st := r.GetStatus(); !strings.Contains(st.Error, "start container: unresolvable CDI devices nvidia.com/gpu=2; make the CDI file") {
+		t.Errorf("status = %+v", st)
+	}
 }
 
 // A container that never passes its health check fails with that reason

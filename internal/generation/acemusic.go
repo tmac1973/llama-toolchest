@@ -25,10 +25,14 @@ const (
 	// AceMusicRevision is the commit the app downloads, the one the image
 	// was tested with.
 	AceMusicRevision = "24af681c6be59f85cca8213a898de2e0b854ea04"
-	// AceMusicImage is the image new instances run. Built from
-	// containers/acemusic and published to GHCR by the acemusic-image
-	// workflow.
-	AceMusicImage = "ghcr.io/tmac1973/acemusic-rocm:v0.1.2"
+	// AceMusicImageROCm and AceMusicImageCUDA are the images instances
+	// run on AMD and NVIDIA GPUs. Built from containers/acemusic and
+	// published to GHCR by the acemusic-image workflow.
+	AceMusicImageROCm = "ghcr.io/tmac1973/acemusic-rocm:v0.1.2"
+	AceMusicImageCUDA = "ghcr.io/tmac1973/acemusic-cuda:v0.1.2"
+	// aceMusicImagePrefix starts the name of every image of ours, for
+	// either GPU platform.
+	aceMusicImagePrefix = "ghcr.io/tmac1973/acemusic-"
 	// AceMusicAttributionURL is where the "ACE Music" link that the
 	// weights license asks for points.
 	AceMusicAttributionURL = "https://acemusic.ai"
@@ -187,6 +191,52 @@ type AceMusicPlace struct {
 	Models, Data containerapi.Mount
 	// Access adds the GPU devices, groups and security options.
 	Access func(*containerapi.CreateSpec)
+	// Vendor is the machine's GPU vendor (monitor.GPUVendor): it picks
+	// the image and how the GPU is named to the service.
+	Vendor string
+}
+
+// AceMusicImageFor is the image for a machine whose GPUs are vendor
+// (monitor.GPUVendor): the CUDA image on NVIDIA, else the ROCm one.
+func AceMusicImageFor(vendor string) string {
+	if vendor == "nvidia" {
+		return AceMusicImageCUDA
+	}
+	return AceMusicImageROCm
+}
+
+// AceMusicInstanceImage is the image an instance runs on a machine of
+// vendor: the one it stored, unless that is one of ours for the other
+// GPU platform (the instance was saved on another machine, or before
+// the CUDA image existed) or none.
+func AceMusicInstanceImage(stored, vendor string) string {
+	want := AceMusicImageFor(vendor)
+	if stored == "" || (aceMusicPlatform(stored) != "" && aceMusicPlatform(stored) != aceMusicPlatform(want)) {
+		return want
+	}
+	return stored
+}
+
+// aceMusicPlatform is "rocm" or "cuda" for an image of ours
+// ("ghcr.io/tmac1973/acemusic-rocm:v0.1.2"), "" for any other image.
+func aceMusicPlatform(image string) string {
+	rest, ok := strings.CutPrefix(image, aceMusicImagePrefix)
+	if !ok {
+		return ""
+	}
+	platform, _, _ := strings.Cut(rest, ":")
+	return platform
+}
+
+// AceMusicCDIHint explains an engine error about a CDI device: the NVIDIA
+// GPU is given to the container by its CDI name, which needs the NVIDIA
+// Container Toolkit's CDI file on the engine's host. "" for other errors.
+func AceMusicCDIHint(err error) string {
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "cdi") {
+		return ""
+	}
+	return "the container engine has no CDI file for the NVIDIA GPUs: install the NVIDIA Container Toolkit, " +
+		"run sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml on the engine's host, and start the instance again"
 }
 
 // AceMusicLMShare is vLLM's --gpu-memory-utilization for a card of
@@ -213,23 +263,17 @@ func AceMusicSpec(inst Instance, p AceMusicPlace, gpu monitor.GPUInfo) (containe
 	if inst.Port == 0 {
 		return containerapi.CreateSpec{}, fmt.Errorf("instance %s has no port", inst.ID)
 	}
-	image := inst.Image
-	if image == "" {
-		image = AceMusicImage
-	}
+	image := AceMusicInstanceImage(inst.Image, p.Vendor)
 	share, err := AceMusicLMShare(gpu.VRAMTotalMiB)
 	if err != nil {
 		return containerapi.CreateSpec{}, err
 	}
 	cmd := []string{"--gpu-memory-utilization", share, "--kv-cache-memory-bytes", fmt.Sprint(aceMusicKVCacheBytes)}
 	spec := containerapi.CreateSpec{
-		Name:  AceMusicContainerName(inst.ID),
-		Image: image,
-		Cmd:   append(cmd, inst.ExtraArgs...),
-		Env: []string{
-			"ROCR_VISIBLE_DEVICES=" + gpu.ROCrDevice(),
-			fmt.Sprintf("ACEMUSIC_AUDIO_VRAM_GIB=%d", aceMusicAudioVRAMGiB),
-		},
+		Name:        AceMusicContainerName(inst.ID),
+		Image:       image,
+		Cmd:         append(cmd, inst.ExtraArgs...),
+		Env:         []string{fmt.Sprintf("ACEMUSIC_AUDIO_VRAM_GIB=%d", aceMusicAudioVRAMGiB)},
 		Labels:      map[string]string{LabelGenInstance: inst.ID, LabelGenImage: image},
 		Init:        true,
 		NetworkMode: p.Network,
@@ -238,6 +282,12 @@ func AceMusicSpec(inst Instance, p AceMusicPlace, gpu monitor.GPUInfo) (containe
 	}
 	if p.Network == "" {
 		spec.Ports = []containerapi.PortBinding{{HostIP: "127.0.0.1", HostPort: inst.Port, ContainerPort: AceMusicContainerPort}}
+	}
+	// On NVIDIA the container sees only its GPU (its CDI device), so
+	// nothing names it; on AMD the container gets every GPU's device
+	// nodes, and ROCr is told which one to use.
+	if p.Vendor != "nvidia" {
+		spec.Env = append([]string{"ROCR_VISIBLE_DEVICES=" + gpu.ROCrDevice()}, spec.Env...)
 	}
 	if p.Access != nil {
 		p.Access(&spec)

@@ -966,8 +966,9 @@ func Catalog() []CatalogEntry {
 			// Section 3 of the license: shown, as a link, wherever the
 			// model is offered.
 			Attribution: &Attribution{Text: "ACE Music", URL: AceMusicAttributionURL},
-			Notes: "Songs with vocals and lyrics, with better sound than ACE-Step. AMD GPUs only. " +
-				"Runs in a container (" + AceMusicImage + "), so the app needs a container engine. " +
+			Notes: "Songs with vocals and lyrics, with better sound than ACE-Step. AMD and NVIDIA GPUs. " +
+				"Runs in a container (acemusic-rocm or acemusic-cuda), so the app needs a container engine; " +
+				"NVIDIA also needs driver 580 or later and the NVIDIA Container Toolkit. " +
 				"A 3-minute song in about 100 s on an RX 9070 XT, with a peak of about 9.6 GiB of VRAM. " +
 				"The license needs a separate license from TimeDomain to offer music generation to other people as a service.",
 		},

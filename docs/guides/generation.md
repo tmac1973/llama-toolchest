@@ -121,7 +121,7 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 
 ## ACE Music { #acemusic }
 
-[ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step, with clearly better sound in our tests. It runs on AMD GPUs only, from a container image that toolchest pulls and starts, so it needs Docker or Podman and no build. It makes new songs through `/v1/music/jobs`; covers, repaints and stems stay with ACE-Step. Its license asks for the "ACE Music" credit, and offering music generation to other people needs a separate license. [ACE Music](acemusic.md) has the setup, the request fields, the VRAM figures and the license terms.
+[ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step, with clearly better sound in our tests. It runs on AMD and NVIDIA GPUs, from a container image that toolchest pulls and starts, so it needs Docker or Podman and no build. It makes new songs through `/v1/music/jobs`; covers, repaints and stems stay with ACE-Step. Its license asks for the "ACE Music" credit, and offering music generation to other people needs a separate license. [ACE Music](acemusic.md) has the setup, the request fields, the VRAM figures and the license terms.
 
 ## Video upscaling { #video-upscaling }
 

@@ -70,6 +70,20 @@ type Config struct {
 	// process.SupervisorConfig describes.
 	OnReady func()
 	OnExit  func(process.ExitInfo)
+	// ErrorHint, when set, may add a sentence on what to do to an error
+	// the engine gave when it created or started the container; "" adds
+	// nothing.
+	ErrorHint func(error) string
+}
+
+// explain adds ErrorHint's sentence to err.
+func (c Config) explain(err error) error {
+	if c.ErrorHint != nil {
+		if hint := c.ErrorHint(err); hint != "" {
+			return fmt.Errorf("%w; %s", err, hint)
+		}
+	}
+	return err
 }
 
 func (c Config) withDefaults() Config {
@@ -164,7 +178,7 @@ func (r *Runner) launch(cur *run) {
 	}
 	id, cerr := r.eng.Create(cur.ctx, spec)
 	if cerr != nil {
-		err = fmt.Errorf("create container: %w", cerr)
+		err = cur.cfg.explain(fmt.Errorf("create container: %w", cerr))
 		return
 	}
 	r.mu.Lock()
@@ -189,7 +203,7 @@ func (r *Runner) launch(cur *run) {
 		r.broadcast("==> cannot read the container's log: " + lerr.Error())
 	}
 	if serr := r.eng.Start(cur.ctx, id); serr != nil {
-		err = fmt.Errorf("start container: %w", serr)
+		err = cur.cfg.explain(fmt.Errorf("start container: %w", serr))
 		return
 	}
 	r.broadcast("==> " + r.label + " container started")

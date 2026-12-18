@@ -30,19 +30,22 @@ func aceMusicServer(t *testing.T) *Server {
 }
 
 // An ACE Music instance needs no build: it gets the image and a first
-// reservation, on a machine with AMD GPUs; elsewhere it is refused.
+// reservation, on a machine with AMD or NVIDIA GPUs; elsewhere it is
+// refused.
 func TestAceMusicCreateInstance(t *testing.T) {
 	s := aceMusicServer(t)
 	rec := httptest.NewRecorder()
 	// A build sent with the form is ignored.
 	s.handleGenCreateInstance(rec, instanceReq("POST", "/", "", "", url.Values{
 		"model_set": {"acemusic-v1-flash"}, "gpu": {"0"}, "build": {"sd-master-1-abc-vulkan"}}))
-	if s.monitor.GPUVendor() != "rocm" {
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "AMD GPUs only") {
-			t.Errorf("non-AMD machine: %d %s", rec.Code, rec.Body.String())
+	vendor := s.monitor.GPUVendor()
+	if vendor != "rocm" && vendor != "nvidia" {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "AMD and NVIDIA GPUs only") {
+			t.Errorf("machine without AMD or NVIDIA GPUs: %d %s", rec.Code, rec.Body.String())
 		}
 		return
 	}
+	image := generation.AceMusicImageFor(vendor)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 	}
@@ -50,11 +53,11 @@ func TestAceMusicCreateInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inst.BuildID != "" || inst.Image != generation.AceMusicImage || inst.ReservedMiB != generation.AceMusicReservationMiB {
+	if inst.BuildID != "" || inst.Image != image || inst.ReservedMiB != generation.AceMusicReservationMiB {
 		t.Errorf("instance = %+v", inst)
 	}
 	// The row names the image.
-	if !strings.Contains(rec.Body.String(), "acemusic-rocm:") {
+	if !strings.Contains(rec.Body.String(), imageShortName(image)) {
 		t.Errorf("the row does not name the image:\n%s", rec.Body.String())
 	}
 	// No container engine answers in tests.
@@ -65,15 +68,17 @@ func TestAceMusicCreateInstance(t *testing.T) {
 }
 
 func TestCheckImageVendor(t *testing.T) {
-	if err := checkImageVendor("rocm"); err != nil {
-		t.Errorf("rocm refused: %v", err)
+	for _, v := range []string{"rocm", "nvidia"} {
+		if err := checkImageVendor(v); err != nil {
+			t.Errorf("%s refused: %v", v, err)
+		}
 	}
-	for _, v := range []string{"nvidia", "metal", ""} {
+	for _, v := range []string{"metal", ""} {
 		if err := checkImageVendor(v); err == nil {
 			t.Errorf("%q accepted", v)
 		}
 	}
-	if got := imageShortName(generation.AceMusicImage); got != "acemusic-rocm:v0.1.2" {
+	if got := imageShortName(generation.AceMusicImageROCm); got != "acemusic-rocm:v0.1.2" {
 		t.Errorf("imageShortName = %q", got)
 	}
 }
@@ -111,7 +116,7 @@ func mustSet(t *testing.T, s *Server, id string) generation.ModelSet {
 // instance folder above it (seen left behind on asmodean, 2026-12-17).
 func TestAceMusicDeleteRemovesFolders(t *testing.T) {
 	s := aceMusicServer(t)
-	addInstance(t, s, generation.Instance{ID: "am", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImage, Port: 8090, ReservedMiB: 10240})
+	addInstance(t, s, generation.Instance{ID: "am", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImageROCm, Port: 8090, ReservedMiB: 10240})
 	data := generation.AceMusicDataDir(s.cfg.DataDir, "am")
 	if err := os.MkdirAll(filepath.Join(data, "out", "logs"), 0o755); err != nil {
 		t.Fatal(err)

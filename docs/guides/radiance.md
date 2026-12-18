@@ -12,9 +12,11 @@ While the switch is on, toolchest treats Radiance like the generation backends a
 
 ## Give toolchest access to the container engine { #engine-access }
 
-To start Radiance containers, toolchest needs the container engine's API socket: Docker's, or Podman's. On a container install, `setup.sh install` asks once, on machines with AMD GPUs:
+To start Radiance containers, toolchest needs the container engine's API socket: Docker's, or Podman's. [ACE Music](acemusic.md) uses the same access. On a container install, `setup.sh install` asks once, on machines with AMD or NVIDIA GPUs:
 
-> Let llama-toolchest start Radiance containers?
+> Let llama-toolchest start Radiance and ACE Music containers?
+
+On an NVIDIA machine the question names only ACE Music, since Radiance needs AMD GPUs.
 
 The answer is no unless you say yes. With yes, setup.sh finds the socket of the engine it uses, starts Podman's socket unit if it is not running, and adds `docker-compose.radiance.yml` to the compose files (or the same lines to the Quadlet unit). That file mounts the socket into the toolchest container at `/run/llama-toolchest/engine.sock`. The choice and the socket path are saved in `.env` as `LLAMA_TOOLCHEST_RADIANCE_SOCKET=1` and `LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST`, so `rebuild` and `quick` keep it.
 

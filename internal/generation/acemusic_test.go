@@ -1,9 +1,11 @@
 package generation
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
@@ -147,12 +149,61 @@ func TestAceMusicSpec(t *testing.T) {
 
 	// No image recorded: the default one.
 	inst.Image = ""
-	if spec, _ := AceMusicSpec(inst, AceMusicPlace{}, gpu); spec.Image != AceMusicImage {
+	if spec, _ := AceMusicSpec(inst, AceMusicPlace{}, gpu); spec.Image != AceMusicImageROCm {
 		t.Errorf("default image %q", spec.Image)
+	}
+
+	// NVIDIA: the CUDA image, also for an instance saved with the ROCm
+	// one, and no ROCr variable (the container sees only its GPU).
+	nv := AceMusicPlace{Vendor: "nvidia", Access: func(s *containerapi.CreateSpec) { s.CDIDevices = []string{"nvidia.com/gpu=1"} }}
+	for _, stored := range []string{"", AceMusicImageROCm} {
+		inst.Image = stored
+		spec, err := AceMusicSpec(inst, nv, gpu)
+		if err != nil || spec.Image != AceMusicImageCUDA || len(spec.CDIDevices) != 1 {
+			t.Errorf("NVIDIA, stored %q: %+v, %v", stored, spec, err)
+		}
+		if slices.ContainsFunc(spec.Env, func(e string) bool { return strings.HasPrefix(e, "ROCR_") }) || !slices.Contains(spec.Env, "ACEMUSIC_AUDIO_VRAM_GIB=4") {
+			t.Errorf("NVIDIA Env = %v", spec.Env)
+		}
 	}
 	inst.Port = 0
 	if _, err := AceMusicSpec(inst, AceMusicPlace{}, gpu); err == nil {
 		t.Error("no port accepted")
+	}
+}
+
+func TestAceMusicInstanceImage(t *testing.T) {
+	if AceMusicImageFor("nvidia") != AceMusicImageCUDA || AceMusicImageFor("rocm") != AceMusicImageROCm {
+		t.Error("AceMusicImageFor")
+	}
+	for _, c := range []struct{ stored, vendor, want string }{
+		{"", "rocm", AceMusicImageROCm},
+		{"", "nvidia", AceMusicImageCUDA},
+		{AceMusicImageROCm, "rocm", AceMusicImageROCm},
+		{AceMusicImageROCm, "nvidia", AceMusicImageCUDA},
+		{AceMusicImageCUDA, "rocm", AceMusicImageROCm},
+		// Another tag of ours for the right platform is kept; one for
+		// the other platform is replaced.
+		{"ghcr.io/tmac1973/acemusic-cuda:v0.2.0", "nvidia", "ghcr.io/tmac1973/acemusic-cuda:v0.2.0"},
+		{"ghcr.io/tmac1973/acemusic-rocm:v0.2.0", "nvidia", AceMusicImageCUDA},
+		// An image that is not ours is kept as it is.
+		{"example.com/my-acemusic:1", "nvidia", "example.com/my-acemusic:1"},
+	} {
+		if got := AceMusicInstanceImage(c.stored, c.vendor); got != c.want {
+			t.Errorf("AceMusicInstanceImage(%q, %q) = %q, want %q", c.stored, c.vendor, got, c.want)
+		}
+	}
+}
+
+func TestAceMusicCDIHint(t *testing.T) {
+	if h := AceMusicCDIHint(errors.New("start container: unresolvable CDI devices nvidia.com/gpu=2")); !strings.Contains(h, "nvidia-ctk cdi generate") {
+		t.Errorf("CDI hint = %q", h)
+	}
+	if h := AceMusicCDIHint(errors.New(`could not select device driver "cdi" with capabilities: []`)); h == "" {
+		t.Error("no hint for Docker without CDI")
+	}
+	if h := AceMusicCDIHint(errors.New("port is already allocated")); h != "" || AceMusicCDIHint(nil) != "" {
+		t.Errorf("hint for another error: %q", h)
 	}
 }
 
