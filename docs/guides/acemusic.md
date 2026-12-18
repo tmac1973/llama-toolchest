@@ -179,8 +179,8 @@ Toolchest cannot read a container's own VRAM use. So while an ACE Music instance
 
 | Card | Idle | Peak, 30 s song | Peak, 3-minute song | Reservation | 30 s song | 3-minute song | 10-minute song |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| RX 9070 XT, 16 GiB | 6.6 GiB | 9,151 MiB | not measured yet | 11 GiB | – | about 100 s | – |
-| Radeon AI PRO R9700, 32 GiB | 6.5 GiB | 9,158 MiB | 10,044 MiB | 11 GiB | 46 s | 80–86 s | 301 s (398 s with the start) |
+| RX 9070 XT, 16 GiB | 6.6 GiB | 9,151 MiB | 9,898 MiB | 11 GiB | – | 100–103 s | 431 s, start of the instance included |
+| Radeon AI PRO R9700, 32 GiB | 6.5 GiB | 9,158 MiB | 10,044 MiB | 11 GiB | 46 s | 80–87 s | 301 s; 494 s with the start of the instance |
 
 ## License and the ACE Music credit { #license }
 
