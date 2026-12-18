@@ -12,16 +12,72 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 )
 
+func testHRXSpec() forks.HRXSpec {
+	return forks.HRXSpec{
+		Tag:    "hrx-test",
+		SHA256: "eb68267d2f32e2430efddbaf618796f9f52bda0f708b475eea9b594c4008806b",
+		File:   "libamdhip64.so.7",
+		URL:    "https://github.com/freriadoc/Avalon/releases/download/hrx-test/libamdhip64.so.7",
+	}
+}
+
+// plantHRXBuild records a successful Avalon build whose directory holds spec.
+func plantHRXBuild(t *testing.T, s *Server, spec forks.HRXSpec) {
+	t.Helper()
+	dir := filepath.Join(s.cfg.DataDir, "builds", "avalon-hrx")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "llama-server")
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := forks.WriteHRXSpec(dir, spec); err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`[{"id":"avalon-hrx","project":"avalon","profile":"rocm","git_ref":"x","git_sha":"%s","status":"success","binary_path":%q,"commit_count":1}]`, strings.Repeat("a", 40), bin)
+	if err := os.MkdirAll(filepath.Join(s.cfg.DataDir, "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.cfg.DataDir, "config", "builds.json"), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.builder = builder.NewBuilder(s.cfg.DataDir)
+}
+
 // Downloading an Avalon set fetches the HRX library. A failure there
 // does not fail the set download. A fork without HRX does not fetch it.
+func TestAvalonDownloadSkipsHRXWithoutBuild(t *testing.T) {
+	s, _ := forkServer(t)
+	called := false
+	installForkHRX = func(string, forks.HRXSpec) error {
+		called = true
+		return nil
+	}
+	rec := httptest.NewRecorder()
+	s.handleForkModelDownload(rec, withFork(htmxReq("POST", "/", nil), "avalon"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	if called {
+		t.Error("HRX fetched with no recorded release")
+	}
+}
+
 func TestAvalonDownloadFetchesHRX(t *testing.T) {
 	s, _ := forkServer(t)
-	var dirs []string
-	installForkHRX = func(dir string) error {
-		dirs = append(dirs, dir)
+	spec := testHRXSpec()
+	plantHRXBuild(t, s, spec)
+	var got []forks.HRXSpec
+	installForkHRX = func(dir string, spec forks.HRXSpec) error {
+		if dir != s.cfg.DataDir {
+			t.Errorf("dir %s", dir)
+		}
+		got = append(got, spec)
 		return fmt.Errorf("no network")
 	}
 	rec := httptest.NewRecorder()
@@ -29,8 +85,8 @@ func TestAvalonDownloadFetchesHRX(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
-	if len(dirs) != 1 || dirs[0] != s.cfg.DataDir {
-		t.Fatalf("HRX download dirs %v, want %s", dirs, s.cfg.DataDir)
+	if len(got) != 1 || got[0] != spec {
+		t.Fatalf("HRX specs %+v, want %+v", got, spec)
 	}
 }
 
@@ -39,7 +95,7 @@ func TestForkWithoutHRXSkipsLibrary(t *testing.T) {
 	plain.HRX = false
 	s, _ := forkServerFor(t, plain)
 	called := false
-	installForkHRX = func(string) error {
+	installForkHRX = func(string, forks.HRXSpec) error {
 		called = true
 		return nil
 	}
@@ -87,12 +143,17 @@ func TestForkInstanceHRXForm(t *testing.T) {
 // replaces those lines.
 func TestForkInstanceHRXStart(t *testing.T) {
 	s, port := forkInstanceServer(t)
-	lib := forks.HRXPath(s.cfg.DataDir)
-	installForkHRX = func(dir string) error {
-		if err := os.MkdirAll(filepath.Dir(forks.HRXPath(dir)), 0o755); err != nil {
+	spec := testHRXSpec()
+	lib := forks.HRXPath(s.cfg.DataDir, spec)
+	installForkHRX = func(dir string, got forks.HRXSpec) error {
+		if got != spec {
+			t.Errorf("start fetched %+v, want %+v", got, spec)
+		}
+		path := forks.HRXPath(dir, got)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(forks.HRXPath(dir), []byte("not an elf"), 0o644)
+		return os.WriteFile(path, []byte("not an elf"), 0o644)
 	}
 	t.Cleanup(func() { installForkHRX = forks.InstallHRX })
 
@@ -109,6 +170,12 @@ func TestForkInstanceHRXStart(t *testing.T) {
 
 	inst := forks.Instance{ID: "hrx", ForkID: "avalon", SetID: "iq3ks", GPU: 1, Port: port, HRX: true}
 	if err := s.forks.AddInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.startForkInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "installer") {
+		t.Fatalf("build with no recorded release: %v", err)
+	}
+	if err := forks.WriteHRXSpec(s.cfg.DataDir, spec); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.startForkInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "hipHRXSetDeviceEventSink") {

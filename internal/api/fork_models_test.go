@@ -69,7 +69,7 @@ func forkServerFor(t *testing.T, f forks.Fork) (*Server, *forkFake) {
 	// that offline; a test that wants the call replaces installForkHRX
 	// after this returns.
 	prevHRX := installForkHRX
-	installForkHRX = func(string) error { return nil }
+	installForkHRX = func(string, forks.HRXSpec) error { return nil }
 	t.Cleanup(func() { installForkHRX = prevHRX })
 
 	s := newTestServer(t)

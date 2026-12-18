@@ -135,7 +135,7 @@
         <input type="checkbox" role="switch" name="decensor" id="fork-form-decensor"{{if and .Editing .Inst.Decensor}} checked{{end}}>
         Remove refusals
     </label>
-    <label id="fork-form-hrx-label" title="Preloads AMD's experimental HRX runtime for this Avalon server. The library is downloaded with the model set, or on the next start if it is missing. The server also caps hardware queues at 6, which keeps an idle gfx1100 from sitting at full shader clock. Needs one ROCm GPU and an Avalon build that includes HRX. A second GPU or a CUDA build does not start. Applies on the next start. A line of the same name in Extra environment replaces LD_PRELOAD or GPU_MAX_HW_QUEUES.">
+    <label id="fork-form-hrx-label" title="Preloads AMD's experimental HRX runtime for this Avalon server. The library is the release named in that Avalon build's installer, recorded when the build was compiled. It is downloaded with the model set, or on the next start if it is missing. The server also caps hardware queues at 6, which keeps an idle gfx1100 from sitting at full shader clock. Needs one ROCm GPU and an Avalon build that includes HRX. A second GPU or a CUDA build does not start. Applies on the next start. A line of the same name in Extra environment replaces LD_PRELOAD or GPU_MAX_HW_QUEUES.">
         <input type="checkbox" role="switch" name="hrx" id="fork-form-hrx"{{if and .Editing .Inst.HRX}} checked{{end}}>
         HRX runtime
     </label>

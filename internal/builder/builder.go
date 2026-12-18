@@ -24,6 +24,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/broadcast"
+	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/patchsets"
 	"github.com/tmac1973/llama-toolchest/internal/readonly"
 	"github.com/tmac1973/llama-toolchest/internal/redact"
@@ -947,6 +948,19 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 		b.finishBuild(result, BuildStatusFailed, "install failed: "+err.Error())
 		sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
 		return
+	}
+	// Avalon's installer names the HRX release. Read it from the source
+	// this build compiled, every time, and keep it with the build.
+	if proj.ID == "avalon" {
+		spec, ok, err := forks.RecordHRXSpec(srcDir, outDir)
+		if err != nil {
+			b.finishBuild(result, BuildStatusFailed, "install failed: "+err.Error())
+			sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
+			return
+		}
+		if ok {
+			sendLog("    HRX runtime: " + spec.Tag)
+		}
 	}
 
 	// Cleanup temp build dir

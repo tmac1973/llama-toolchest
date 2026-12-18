@@ -655,13 +655,17 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	}
 	if inst.HRX {
 		dataDir := s.cfgCopy().DataDir
-		if err := installForkHRX(dataDir); err != nil {
+		spec, err := forks.ReadHRXSpec(filepath.Dir(build.BinaryPath))
+		if err != nil {
+			return nil, fmt.Errorf("this Avalon build has no HRX release from its installer; build Avalon again: %w", err)
+		}
+		if err := installForkHRX(dataDir, spec); err != nil {
 			return nil, err
 		}
 		if err := forks.BinarySupportsHRX(build.BinaryPath); err != nil {
 			return nil, err
 		}
-		model.HRXLib = forks.HRXPath(dataDir)
+		model.HRXLib = forks.HRXPath(dataDir, spec)
 	}
 
 	env := process.BuildEnv(filepath.Dir(build.BinaryPath), nil)

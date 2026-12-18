@@ -3,38 +3,171 @@ package forks
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 )
 
 // Avalon's experimental HRX runtime, the library its installer downloads
-// when AVALON_HRX=1. The tag, file and hash are that installer's.
+// when AVALON_HRX=1. The release is not pinned here: each Avalon build
+// reads install.sh from the source it compiles and records that release.
 const (
-	hrxTag       = "hrx-avalon-1213"
-	hrxFile      = "libamdhip64.so.7"
-	hrxSHA256    = "eb68267d2f32e2430efddbaf618796f9f52bda0f708b475eea9b594c4008806b"
-	hrxURL       = "https://github.com/freriadoc/Avalon/releases/download/" + hrxTag + "/" + hrxFile
+	// HRXSpecFile is the recorded release, next to the build's llama-server.
+	HRXSpecFile  = "hrx.json"
 	hrxMaxQueues = "6"
 	// hrxSymbol is the HIP entry Avalon looks up to tell HRX from ROCm.
 	// A build without it can hang if the library is preloaded.
 	hrxSymbol = "hipHRXSetDeviceEventSink"
 )
 
-// HRXPath is the HRX library in the data folder.
-func HRXPath(dataDir string) string {
-	return filepath.Join(dataDir, "hrx", hrxTag, hrxFile)
+var (
+	hrxAssign = regexp.MustCompile(`^([A-Z][A-Z0-9_]*)=(.*)$`)
+	hrxFileRe = regexp.MustCompile(`releases/download/\$HRX_TAG/([A-Za-z0-9][A-Za-z0-9._+-]*)`)
+	hrxTagOK  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	hrxFileOK = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+	hrxSHAOK  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// HRXSpec is the HRX library one Avalon build's installer downloads.
+type HRXSpec struct {
+	Tag    string `json:"tag"`
+	SHA256 string `json:"sha256"`
+	URL    string `json:"url"`
+	File   string `json:"file"`
 }
 
-// InstallHRX downloads Avalon's HRX library when the copy in the data
-// folder is missing or its SHA-256 does not match. A matching file is
-// left as it is.
-func InstallHRX(dataDir string) error {
-	return installHRX(dataDir, hrxURL, hrxSHA256, httpGet)
+// HRXPath is the HRX library for spec in the data folder. Each release
+// keeps its own file, so a newer build does not replace an older one's.
+func HRXPath(dataDir string, spec HRXSpec) string {
+	return filepath.Join(dataDir, "hrx", spec.Tag, spec.File)
+}
+
+// ParseHRXInstaller reads the HRX release from an Avalon install.sh.
+// ok is false when the installer does not set HRX_TAG. A tag without a
+// hash, a repository URL, or a file name is an error.
+func ParseHRXInstaller(text string) (spec HRXSpec, ok bool, err error) {
+	vals := map[string]string{}
+	var file string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if m := hrxFileRe.FindStringSubmatch(line); m != nil && file == "" {
+			file = m[1]
+		}
+		m := hrxAssign.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		vals[m[1]] = unquote(strings.TrimSpace(m[2]))
+	}
+	tag := vals["HRX_TAG"]
+	if tag == "" {
+		return HRXSpec{}, false, nil
+	}
+	repo := strings.TrimRight(vals["REPO_URL"], "/")
+	spec = HRXSpec{Tag: tag, SHA256: vals["HRX_SHA256"], File: file, URL: repo + "/releases/download/" + tag + "/" + file}
+	if err := spec.validate(); err != nil {
+		return HRXSpec{}, false, fmt.Errorf("install.sh: %w", err)
+	}
+	return spec, true, nil
+}
+
+func unquote(v string) string {
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		return v[1 : len(v)-1]
+	}
+	return v
+}
+
+func (s HRXSpec) validate() error {
+	switch {
+	case !hrxTagOK.MatchString(s.Tag):
+		return fmt.Errorf("HRX release tag %q", s.Tag)
+	case !hrxFileOK.MatchString(s.File):
+		return fmt.Errorf("HRX file %q", s.File)
+	case !hrxSHAOK.MatchString(s.SHA256):
+		return fmt.Errorf("HRX SHA-256 %q", s.SHA256)
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("HRX URL %q", s.URL)
+	}
+	want := "/releases/download/" + s.Tag + "/" + s.File
+	if !strings.HasSuffix(u.Path, want) {
+		return fmt.Errorf("HRX URL %q", s.URL)
+	}
+	return nil
+}
+
+// RecordHRXSpec reads install.sh in an Avalon checkout and writes the
+// release it names into the build's directory. A checkout whose installer
+// does not set HRX_TAG records nothing. Every build calls this, so the
+// recorded release is the one in the source that was compiled.
+func RecordHRXSpec(srcDir, outDir string) (HRXSpec, bool, error) {
+	text, err := os.ReadFile(filepath.Join(srcDir, "install.sh"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return HRXSpec{}, false, nil
+		}
+		return HRXSpec{}, false, err
+	}
+	spec, ok, err := ParseHRXInstaller(string(text))
+	if err != nil || !ok {
+		return HRXSpec{}, false, err
+	}
+	if err := WriteHRXSpec(outDir, spec); err != nil {
+		return HRXSpec{}, false, err
+	}
+	return spec, true, nil
+}
+
+// WriteHRXSpec stores spec as HRXSpecFile in dir.
+func WriteHRXSpec(dir string, spec HRXSpec) error {
+	if err := spec.validate(); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	return atomicfile.Write(filepath.Join(dir, HRXSpecFile), raw)
+}
+
+// ReadHRXSpec reads the release recorded next to a build's programs.
+func ReadHRXSpec(dir string) (HRXSpec, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, HRXSpecFile))
+	if err != nil {
+		return HRXSpec{}, fmt.Errorf("reading the HRX release recorded for this build: %w", err)
+	}
+	var spec HRXSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return HRXSpec{}, fmt.Errorf("HRX release record: %w", err)
+	}
+	if err := spec.validate(); err != nil {
+		return HRXSpec{}, err
+	}
+	return spec, nil
+}
+
+// InstallHRX downloads spec's library when the copy in the data folder is
+// missing or its SHA-256 does not match. A matching file is left as it is.
+func InstallHRX(dataDir string, spec HRXSpec) error {
+	if err := spec.validate(); err != nil {
+		return err
+	}
+	return installHRX(dataDir, spec, httpGet)
 }
 
 func httpGet(rawURL string) (io.ReadCloser, error) {
@@ -50,15 +183,16 @@ func httpGet(rawURL string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// installHRX fetches url and stores it at HRXPath when the file there
-// does not already have wantSHA. get is httpGet in production and a test
-// server in tests.
-func installHRX(dataDir, rawURL, wantSHA string, get func(string) (io.ReadCloser, error)) error {
-	dest := HRXPath(dataDir)
-	if got, err := fileSHA256(dest); err == nil && got == wantSHA {
+// installHRX fetches spec.URL and stores it at HRXPath when the file
+// there does not already have spec.SHA256. get is httpGet in production
+// and a test server in tests. spec is trusted: InstallHRX validates it,
+// and tests pass a local URL.
+func installHRX(dataDir string, spec HRXSpec, get func(string) (io.ReadCloser, error)) error {
+	dest := HRXPath(dataDir, spec)
+	if got, err := fileSHA256(dest); err == nil && got == spec.SHA256 {
 		return nil
 	}
-	body, err := get(rawURL)
+	body, err := get(spec.URL)
 	if err != nil {
 		return fmt.Errorf("downloading the HRX runtime: %w", err)
 	}
@@ -83,9 +217,9 @@ func installHRX(dataDir, rawURL, wantSHA string, get func(string) (io.ReadCloser
 		return closeErr
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	if sum != wantSHA {
+	if sum != spec.SHA256 {
 		os.Remove(part)
-		return fmt.Errorf("HRX runtime hash is %s, want %s", sum, wantSHA)
+		return fmt.Errorf("HRX runtime hash is %s, want %s", sum, spec.SHA256)
 	}
 	if err := os.Rename(part, dest); err != nil {
 		os.Remove(part)

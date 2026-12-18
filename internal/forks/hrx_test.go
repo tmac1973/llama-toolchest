@@ -32,62 +32,125 @@ func TestInstallHRX(t *testing.T) {
 	var hits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
-		if r.URL.Path != "/"+hrxFile {
+		if r.URL.Path != "/libamdhip64.so.7" {
 			t.Errorf("path %s", r.URL.Path)
 		}
 		w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
+	spec := HRXSpec{Tag: "hrx-test", SHA256: want, File: "libamdhip64.so.7", URL: srv.URL + "/libamdhip64.so.7"}
 	get := func(rawURL string) (io.ReadCloser, error) {
-		if rawURL != srv.URL+"/"+hrxFile {
+		if rawURL != spec.URL {
 			t.Errorf("url %s", rawURL)
 		}
 		return httpGet(rawURL)
 	}
-	if err := installHRX(dir, srv.URL+"/"+hrxFile, want, get); err != nil {
+	if err := installHRX(dir, spec, get); err != nil {
 		t.Fatal(err)
 	}
 	if hits != 1 {
 		t.Fatalf("downloads = %d, want 1", hits)
 	}
-	got, err := os.ReadFile(HRXPath(dir))
+	got, err := os.ReadFile(HRXPath(dir, spec))
 	if err != nil || !bytes.Equal(got, body) {
 		t.Fatalf("stored %q, %v", got, err)
 	}
-	if _, err := os.Stat(HRXPath(dir) + ".part"); !os.IsNotExist(err) {
+	if _, err := os.Stat(HRXPath(dir, spec) + ".part"); !os.IsNotExist(err) {
 		t.Errorf("partial left behind: %v", err)
 	}
 	// A matching file is not fetched again.
-	if err := installHRX(dir, srv.URL+"/"+hrxFile, want, get); err != nil {
+	if err := installHRX(dir, spec, get); err != nil {
 		t.Fatal(err)
 	}
 	if hits != 1 {
 		t.Fatalf("downloads after a match = %d, want 1", hits)
 	}
 	// A different file is replaced.
-	if err := os.WriteFile(HRXPath(dir), []byte("nope"), 0o644); err != nil {
+	if err := os.WriteFile(HRXPath(dir, spec), []byte("nope"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := installHRX(dir, srv.URL+"/"+hrxFile, want, get); err != nil {
+	if err := installHRX(dir, spec, get); err != nil {
 		t.Fatal(err)
 	}
 	if hits != 2 {
 		t.Fatalf("downloads after a mismatch = %d, want 2", hits)
 	}
 	// A bad hash leaves the previous file and removes the partial.
-	if err := installHRX(dir, srv.URL+"/"+hrxFile, "deadbeef", get); err == nil || !strings.Contains(err.Error(), "hash") {
+	bad := spec
+	bad.SHA256 = "deadbeef"
+	if err := installHRX(dir, bad, get); err == nil || !strings.Contains(err.Error(), "hash") {
 		t.Fatalf("bad hash: %v", err)
 	}
 	if hits != 3 {
 		t.Fatalf("downloads for a bad hash = %d, want 3", hits)
 	}
-	got, _ = os.ReadFile(HRXPath(dir))
+	got, _ = os.ReadFile(HRXPath(dir, spec))
 	if !bytes.Equal(got, body) {
 		t.Errorf("bad hash replaced the library with %q", got)
 	}
-	if _, err := os.Stat(HRXPath(dir) + ".part"); !os.IsNotExist(err) {
+	if _, err := os.Stat(HRXPath(dir, spec) + ".part"); !os.IsNotExist(err) {
 		t.Errorf("partial left after a bad hash: %v", err)
+	}
+}
+
+const hrxInstaller = `
+REPO_URL=https://github.com/freriadoc/Avalon
+# HRX_TAG is the release the launcher preloads.
+HRX_TAG=hrx-avalon-1213
+HRX_SHA256=eb68267d2f32e2430efddbaf618796f9f52bda0f708b475eea9b594c4008806b
+curl -fsSL -o "$HRX_LIB.part" "$REPO_URL/releases/download/$HRX_TAG/libamdhip64.so.7"
+`
+
+func TestParseHRXInstaller(t *testing.T) {
+	spec, ok, err := ParseHRXInstaller(hrxInstaller)
+	if err != nil || !ok {
+		t.Fatalf("parse: ok %v, %v", ok, err)
+	}
+	if spec.Tag != "hrx-avalon-1213" || spec.File != "libamdhip64.so.7" ||
+		spec.URL != "https://github.com/freriadoc/Avalon/releases/download/hrx-avalon-1213/libamdhip64.so.7" ||
+		spec.SHA256 != "eb68267d2f32e2430efddbaf618796f9f52bda0f708b475eea9b594c4008806b" {
+		t.Fatalf("spec = %+v", spec)
+	}
+	if _, ok, err := ParseHRXInstaller("REPO_URL=https://github.com/freriadoc/Avalon\n"); err != nil || ok {
+		t.Fatalf("no tag: ok %v, %v", ok, err)
+	}
+	if _, _, err := ParseHRXInstaller("HRX_TAG=hrx-avalon-1213\n"); err == nil {
+		t.Fatal("a tag without a hash and a file was accepted")
+	}
+	quoted := strings.Replace(hrxInstaller, "HRX_TAG=hrx-avalon-1213", `HRX_TAG="hrx-avalon-9999"`, 1)
+	quoted = strings.Replace(quoted, "hrx-avalon-1213/libamdhip64.so.7", "hrx-avalon-9999/libamdhip64.so.7", 1)
+	// The file name is taken from $HRX_TAG in the curl line, not from the tag value.
+	spec, ok, err = ParseHRXInstaller(quoted)
+	if err != nil || !ok || spec.Tag != "hrx-avalon-9999" {
+		t.Fatalf("quoted tag: ok %v, %+v, %v", ok, spec, err)
+	}
+}
+
+func TestRecordHRXSpec(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "install.sh"), []byte(hrxInstaller), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec, ok, err := RecordHRXSpec(src, out)
+	if err != nil || !ok || spec.Tag != "hrx-avalon-1213" {
+		t.Fatalf("record: ok %v, %+v, %v", ok, spec, err)
+	}
+	got, err := ReadHRXSpec(out)
+	if err != nil || got != spec {
+		t.Fatalf("read %+v, %v", got, err)
+	}
+	// A later compile that names another release records that one.
+	next := strings.ReplaceAll(hrxInstaller, "hrx-avalon-1213", "hrx-avalon-9999")
+	if err := os.WriteFile(filepath.Join(src, "install.sh"), []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec, ok, err = RecordHRXSpec(src, out)
+	if err != nil || !ok || spec.Tag != "hrx-avalon-9999" {
+		t.Fatalf("second record: ok %v, %+v, %v", ok, spec, err)
+	}
+	if _, err := ReadHRXSpec(t.TempDir()); err == nil {
+		t.Fatal("a build with no record was accepted")
 	}
 }
 

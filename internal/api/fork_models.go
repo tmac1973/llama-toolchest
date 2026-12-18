@@ -22,7 +22,7 @@ import (
 // use small forks instead of downloading a real one.
 var curatedForks = forks.Curated
 
-// installForkHRX downloads Avalon's HRX library into the data folder.
+// installForkHRX downloads one recorded HRX release into the data folder.
 // A model-set download and an HRX start both call it. Tests replace it
 // so they stay offline.
 var installForkHRX = forks.InstallHRX
@@ -473,7 +473,8 @@ func (s *Server) handleForkModels(w http.ResponseWriter, r *http.Request) {
 // set from the pinned revision of its repo. A file published in another
 // repository is fetched from that file's own pin into the set's folder.
 // Files already in place at their size are kept. An Avalon set also
-// downloads the HRX runtime; a failure there does not stop the set.
+// downloads the HRX release recorded for the newest Avalon build; a
+// failure there, or no recorded release, does not stop the set.
 func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request) {
 	store := s.forkStore(w)
 	if store == nil {
@@ -562,14 +563,32 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		s.forkFileDone(f.ID, spec.ID)
 	}
 	if f.HRX {
-		if err := installForkHRX(s.cfgCopy().DataDir); err != nil {
-			slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", f.ID, "error", err)
-		}
+		s.downloadForkHRX(f.ID)
 	}
 	slog.Info("fork model set download started", "fork", f.ID, "set", spec.ID, "downloads", len(todo), "revision", spec.Revision)
 	// The downloads list shows the new files without waiting for its poll.
 	w.Header().Set("HX-Trigger", "dlPanelRefresh")
 	s.handleForkModels(w, r)
+}
+
+// downloadForkHRX fetches the HRX release recorded for the newest
+// successful build of forkID. A missing build or record is logged and
+// ignored: the model files are already downloading, and a later start
+// reads the release from the build it launches.
+func (s *Server) downloadForkHRX(forkID string) {
+	build := s.resolveForkBuild(forkID, "")
+	if build == nil {
+		slog.Warn("HRX runtime not downloaded; build Avalon first so the release can be read from its installer", "fork", forkID)
+		return
+	}
+	spec, err := forks.ReadHRXSpec(filepath.Dir(build.BinaryPath))
+	if err != nil {
+		slog.Warn("HRX runtime not downloaded; this Avalon build has no release from its installer", "fork", forkID, "build", build.ID, "error", err)
+		return
+	}
+	if err := installForkHRX(s.cfgCopy().DataDir, spec); err != nil {
+		slog.Warn("HRX runtime not downloaded; the model set download continues", "fork", forkID, "build", build.ID, "error", err)
+	}
 }
 
 // forkFileDone marks a set complete once every file is in place at its
