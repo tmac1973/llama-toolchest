@@ -132,6 +132,19 @@ func (p Placement) MountAt(dir, target string, readOnly bool) (containerapi.Moun
 	return m, nil
 }
 
+// NVIDIAAccess returns what a container needs to use one NVIDIA GPU:
+// its CDI device (as CDIDevice names it), and SELinux labels off where
+// the placement needs it. The NVIDIA Container Toolkit's CDI file adds
+// the device nodes and the driver's libraries, so no groups are needed.
+func (p Placement) NVIDIAAccess(device string) func(*containerapi.CreateSpec) {
+	return func(spec *containerapi.CreateSpec) {
+		spec.CDIDevices = []string{device}
+		if p.LabelDisable {
+			spec.SecurityOpt = append(spec.SecurityOpt, "label=disable")
+		}
+	}
+}
+
 // GPUAccess sets what a GPU container needs on spec: the AMD devices,
 // the GPU groups, and SELinux labels off where the placement needs it.
 // Radiance's own seccomp profile is not part of it.

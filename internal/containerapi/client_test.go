@@ -298,6 +298,22 @@ func TestCreateBody(t *testing.T) {
 	}
 }
 
+// CDI devices go in one device request of the "cdi" driver; a spec with
+// none sends no device requests.
+func TestCreateBodyCDIDevices(t *testing.T) {
+	got, _ := json.Marshal(CreateSpec{Image: "i", CDIDevices: []string{"nvidia.com/gpu=2"}}.createBody())
+	if want := `"DeviceRequests":[{"DeviceIDs":["nvidia.com/gpu=2"],"Driver":"cdi"}]`; !strings.Contains(string(got), want) {
+		t.Errorf("create body lacks %s:\n%s", want, got)
+	}
+	if strings.Contains(string(got), `"Devices"`) {
+		t.Errorf("CDI devices also sent as device paths: %s", got)
+	}
+	none, _ := json.Marshal(CreateSpec{Image: "i"}.createBody())
+	if strings.Contains(string(none), "DeviceRequests") {
+		t.Errorf("device requests in a spec without any: %s", none)
+	}
+}
+
 // Published ports go in ExposedPorts and HostConfig.PortBindings; a
 // spec with none sends neither.
 func TestCreateBodyPorts(t *testing.T) {

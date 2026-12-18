@@ -477,7 +477,7 @@ func (s *Server) handleGenInstanceEditForm(w http.ResponseWriter, r *http.Reques
 	if set, err := store.ModelSet(inst.ModelSetID); err == nil {
 		data.TextModelShown = set.TextModelOnCPU()
 		if !set.Kind.UsesBuild() {
-			data.Image = cmp.Or(inst.Image, generation.AceMusicImage)
+			data.Image = generation.AceMusicInstanceImage(inst.Image, s.monitor.GPUVendor())
 		}
 	}
 	respondHTML(w)
@@ -531,7 +531,7 @@ func (s *Server) genFormChoicesFor(data genFormData, set generation.ModelSet) ge
 	data.Builds = map[generation.BackendKind][]builder.BuildResult{kind: data.Builds[kind]}
 	if !set.Kind.UsesBuild() {
 		data.Builds = map[generation.BackendKind][]builder.BuildResult{}
-		data.Image = generation.AceMusicImage
+		data.Image = generation.AceMusicImageFor(s.monitor.GPUVendor())
 	}
 	if !set.Complete {
 		data.Missing = append(data.Missing, "all of "+set.Name+"'s files (the download is not finished)")
@@ -580,7 +580,7 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 			return err
 		}
 	} else {
-		// ACE Music runs from a ROCm image, not a build.
+		// ACE Music runs from an image, not a build.
 		buildID = ""
 		if err := checkImageVendor(s.monitor.GPUVendor()); err != nil {
 			return err
@@ -620,9 +620,7 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	inst.ModelSetID, inst.BuildID, inst.GPU, inst.ExtraArgs = set.ID, buildID, gpu, args
 	inst.TextModelGPU = textGPU
 	if set.Kind == generation.KindAceMusic {
-		if inst.Image == "" {
-			inst.Image = generation.AceMusicImage
-		}
+		inst.Image = generation.AceMusicInstanceImage(inst.Image, s.monitor.GPUVendor())
 		// A first estimate, so the instance can start before Measure.
 		if inst.ReservedMiB == 0 {
 			inst.ReservedMiB = generation.AceMusicReservationMiB
@@ -655,11 +653,11 @@ func (s *Server) checkInstanceBuild(set generation.ModelSet, buildID string) err
 	return generation.CheckGPUVendor(backend, s.monitor.GPUVendor())
 }
 
-// checkImageVendor refuses a machine whose GPUs the ACE Music image
-// cannot use: it is built for ROCm only.
+// checkImageVendor refuses a machine whose GPUs no ACE Music image can
+// use: there are images for ROCm and CUDA only.
 func checkImageVendor(vendor string) error {
-	if vendor != "rocm" {
-		return errors.New("ACE Music runs on AMD GPUs only (its container image is built for ROCm)")
+	if vendor != "rocm" && vendor != "nvidia" {
+		return errors.New("ACE Music runs on AMD and NVIDIA GPUs only (its container images are built for ROCm and CUDA)")
 	}
 	return nil
 }

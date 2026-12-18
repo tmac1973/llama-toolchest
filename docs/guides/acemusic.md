@@ -2,7 +2,7 @@
 
 [ACE Music](https://acemusic.ai) v1 Flash is a music model that llama-toolchest runs next to [ACE-Step](generation.md). It makes songs from a caption and lyrics, in 48 kHz stereo, with vocals in many languages. You send it songs through the same `/v1/music/jobs` API as ACE-Step, and it shares the GPU with your other models in the same way: it has a VRAM reservation, waits its turn in the GPU's job queue, and steps aside when another model needs the room.
 
-Unlike ACE-Step, it is not an acestep.cpp model. It is its own service (a Rust server driving vLLM and PyTorch), and toolchest runs it from a container image instead of building it. That is why it needs an AMD GPU and a container engine.
+Unlike ACE-Step, it is not an acestep.cpp model. It is its own service (a Rust server driving vLLM and PyTorch), and toolchest runs it from a container image instead of building it. That is why it needs an AMD or NVIDIA GPU and a container engine.
 
 ## ACE Music or ACE-Step? { #compare }
 
@@ -10,8 +10,8 @@ We gave both models the same prompts. ACE Music had clearly better sound: cleane
 
 | | ACE Music v1 Flash | ACE-Step 1.5 |
 | --- | --- | --- |
-| Runs as | A container (`ghcr.io/tmac1973/acemusic-rocm`) | `ace-server`, built on the Builds page |
-| GPUs | AMD (ROCm) only | NVIDIA, AMD, Vulkan, Apple |
+| Runs as | A container (`ghcr.io/tmac1973/acemusic-rocm` or `acemusic-cuda`) | `ace-server`, built on the Builds page |
+| GPUs | AMD (ROCm) and NVIDIA (CUDA) | NVIDIA, AMD, Vulkan, Apple |
 | Tasks | New songs from text | New songs, cover, repaint, lego, extract, complete |
 | Reservation | 11 GiB | 7.5–8 GiB |
 | Starting a stopped instance | 65–90 s | A few seconds |
@@ -22,15 +22,15 @@ You can keep both. A request with no `model` goes to ACE-Step first, so name the
 
 ## What you need { #requirements }
 
-- **An AMD GPU with ROCm** and at least 16 GiB of VRAM. The image is built for ROCm only, so toolchest refuses an ACE Music instance on a machine with NVIDIA GPUs. It does not run on macOS.
+- **An AMD GPU with ROCm, or an NVIDIA GPU**, with at least 16 GiB of VRAM. Toolchest picks the image that fits the machine: `acemusic-rocm` for AMD, `acemusic-cuda` for NVIDIA. An NVIDIA GPU also needs driver 580 or later and the NVIDIA Container Toolkit; see [NVIDIA GPUs](#nvidia). ACE Music does not run on macOS.
 - **A container engine**, Docker or Podman, that toolchest can reach. It is the same access [Radiance](radiance.md#engine-access) uses: on a container install, answer yes when `setup.sh` asks to let llama-toolchest start containers. On a host install, toolchest finds Podman's user socket or Docker's socket on its own.
 - **Generation backends** turned on in Settings (`/settings`).
-- **About 27 GB of disk**: 10.6 GB for the model set and 16 GB for the image.
+- **About 27 GB of disk**: 10.6 GB for the model set and 16 GB for the image (about 10 GB for the CUDA image).
 
 ## Set it up { #setup }
 
 1. On Download Models (`/models/browse#generation`), on the *Model sets* tab, download **ACE Music v1 Flash**. It takes the `lm/`, `dit/` and `decoder/` folders and `config.json` from the Hugging Face repo `ACE-Music/ACE-Music-V1-Flash`, at the revision the image was tested with.
-2. On Models (`/models`), on the *Generation* tab, press *New instance*. There is no build to choose: the form shows the image the instance runs. Pick an AMD GPU.
+2. On Models (`/models`), on the *Generation* tab, press *New instance*. There is no build to choose: the form shows the image the instance runs. Pick a GPU.
 3. On Server (`/server`), on the *Generation* tab, press *Start*. The first start downloads the image, so it takes a few minutes (see [Starting and stopping](#lifecycle)).
 4. If you like, press *Measure* to check the reservation on your card (see [GPU memory](#vram)). A new instance already has an 11 GiB reservation, so it can take songs without this step.
 
@@ -52,6 +52,22 @@ After that, a start takes 65 to 90 seconds. A stopped instance starts on its own
 Stopping the instance removes its container and frees all of its VRAM. The container also stops when toolchest stops, and toolchest removes any ACE Music container it finds when it starts, for example one left after a crash. The containers are named `llama-toolchest-acemusic-<instance>`.
 
 The service keeps its compiled kernels in `gen-instances/<instance>/acemusic` in the data folder, so later starts are faster. Toolchest deletes this folder with the instance.
+
+## NVIDIA GPUs { #nvidia }
+
+On a machine with NVIDIA GPUs, the instance runs `ghcr.io/tmac1973/acemusic-cuda`, the same service release built with the CUDA builds of PyTorch and vLLM. It needs two things on the host that runs the container engine:
+
+- **NVIDIA driver 580 or later.** The image uses CUDA 13. With an older driver, such as Debian 13's 550, the service starts, but its language model fails with "The NVIDIA driver on your system is too old", so the warm-up song fails and the instance stops with an error.
+- **The NVIDIA Container Toolkit, with its CDI file.** Toolchest gives the container only the instance's GPU, by its CDI name (`nvidia.com/gpu=<n>`, the number `nvidia-smi` shows). The engine looks that name up in the toolkit's CDI file. Recent toolkit packages write the file at every boot (`/var/run/cdi/nvidia.yaml`); with an older one, write it yourself:
+
+    ```sh
+    sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+    nvidia-ctk cdi list    # shows nvidia.com/gpu=0, nvidia.com/gpu=1, ...
+    ```
+
+  Docker reads CDI files from version 25 on; Podman reads them too. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
+
+Everything else works as on AMD: Measure, the reservation, taking turns, long songs, covers and retakes. On an RTX A4000 (16 GiB) the first start took 190 s after the image pull, the service held 5.8 GiB when idle, and a 30-second song took 26 s with a peak of 8.3 GiB. Docker with NVIDIA has been tested; Podman with NVIDIA has not.
 
 ## Where it runs { #placement }
 
@@ -199,9 +215,10 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 
 ## Not supported yet { #not-yet }
 
-- **NVIDIA and Apple GPUs.** The container engine client passes only ROCm devices, and the image is ROCm only.
+- **Apple GPUs.** The service runs on MLX there, outside a container.
+- **NVIDIA cards under 16 GiB.** The set downloads only the full-size language model; the service's smaller INT8 and INT4 versions are not offered.
 - **Covers of uploaded songs** (see [Scores and covers](#covers)).
-- **Docker** has not been tested yet; Podman (rootless) has, on a host install and a container install.
+- **Docker with AMD and Podman with NVIDIA** have not been tested yet. Podman (rootless) with AMD has, on a host install and a container install, and so has Docker with NVIDIA on a container install.
 
 ## Troubleshooting { #troubleshooting }
 
@@ -210,5 +227,9 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 **"Not enough VRAM on GPU …".** The 11 GiB reservation does not fit next to what else is on the card. Free the card, turn on taking turns, or move the instance to another GPU. The desktop counts too, on a card that drives a screen.
 
 **The instance stays *starting* for a long time.** The first start downloads the image and compiles the GPU kernels, which can take several minutes; the log shows what it is doing. Toolchest gives up after 10 minutes of starting, or at once when the service reports that its models failed to load. The end of the instance's log says why.
+
+**"…CDI devices…" when the instance starts on NVIDIA.** The engine could not find the GPU's CDI name. Install the NVIDIA Container Toolkit and write its CDI file (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`), then start the instance again. See [NVIDIA GPUs](#nvidia).
+
+**"The NVIDIA driver on your system is too old" in the instance's log.** The CUDA image needs driver 580 or later. Update the driver on the host and restart it.
 
 **A container is left after a crash.** Toolchest removes it when it starts. To remove it by hand: `podman rm -f llama-toolchest-acemusic-<instance>` (or `docker rm -f`).

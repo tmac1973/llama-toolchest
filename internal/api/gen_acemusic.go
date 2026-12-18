@@ -46,7 +46,18 @@ func (s *Server) launchAceMusic(inst generation.Instance, set generation.ModelSe
 	if err != nil {
 		return err
 	}
-	place := generation.AceMusicPlace{Access: p.GPUAccess}
+	gpu, ok := s.gpuInfo(inst.GPU)
+	if !ok {
+		return fmt.Errorf("GPU %d not found", inst.GPU)
+	}
+	vendor := s.monitor.GPUVendor()
+	place := generation.AceMusicPlace{Access: p.GPUAccess, Vendor: vendor}
+	if vendor == "nvidia" {
+		place.Access = p.NVIDIAAccess(gpu.CDIDevice())
+	}
+	if image := generation.AceMusicInstanceImage(inst.Image, vendor); image != inst.Image {
+		slog.Info("ACE Music instance runs the image for this machine's GPUs", "instance", inst.ID, "stored", inst.Image, "image", image)
+	}
 	if p.Mode == radiance.PlaceContainer {
 		if err := s.radianceMgr.PrepareNetwork(ctx, p.SelfName); err != nil {
 			return err
@@ -67,10 +78,6 @@ func (s *Server) launchAceMusic(inst generation.Instance, set generation.ModelSe
 	if place.Data, err = p.MountAt(dataDir, "/data", false); err != nil {
 		return err
 	}
-	gpu, ok := s.gpuInfo(inst.GPU)
-	if !ok {
-		return fmt.Errorf("GPU %d not found", inst.GPU)
-	}
 	spec, err := generation.AceMusicSpec(inst, place, gpu)
 	if err != nil {
 		return err
@@ -82,6 +89,7 @@ func (s *Server) launchAceMusic(inst generation.Instance, set generation.ModelSe
 		HealthReady:   generation.AceMusicReady,
 		HealthTimeout: generation.AceMusicHealthTimeout,
 		StopTimeout:   generation.AceMusicStopTimeout,
+		ErrorHint:     generation.AceMusicCDIHint,
 	}
 	cfg.OnReady, cfg.OnExit = s.genNotesHooks(inst, set.Kind, imageShortName(spec.Image))
 	eng := s.engine

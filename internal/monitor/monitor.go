@@ -58,6 +58,13 @@ func (g GPUInfo) ROCrDevice() string {
 	return strconv.Itoa(g.Index)
 }
 
+// CDIDevice names an NVIDIA GPU for a container engine: the NVIDIA
+// Container Toolkit's CDI name "nvidia.com/gpu=<index>". Its index is
+// the driver's (nvidia-smi's), which Index is on NVIDIA machines.
+func (g GPUInfo) CDIDevice() string {
+	return "nvidia.com/gpu=" + strconv.Itoa(g.Index)
+}
+
 // PCIeLink is what a card's connection to the CPU can carry: the
 // narrowest and slowest link on the way, which is all the card can use.
 // It decides how fast the GPUs exchange data when one model is split

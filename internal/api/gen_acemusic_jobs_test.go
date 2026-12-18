@@ -181,7 +181,7 @@ func aceMusicJobServer(t *testing.T, mode string) (*Server, *fakeAceMusic) {
 		t.Fatal(err)
 	}
 	f := newFakeAceMusic(t, mode)
-	addInstance(t, s, generation.Instance{ID: "acemusic", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImage,
+	addInstance(t, s, generation.Instance{ID: "acemusic", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImageROCm,
 		Port: (&fakeBackend{srv: f.srv}).port(t), Enabled: true, ReservedMiB: 10240})
 	bin := filepath.Join(t.TempDir(), "fake")
 	os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755)

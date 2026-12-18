@@ -50,7 +50,7 @@ func TestAceMusicCreateInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inst.BuildID != "" || inst.Image != generation.AceMusicImage || inst.ReservedMiB != generation.AceMusicReservationMiB {
+	if inst.BuildID != "" || inst.Image != generation.AceMusicImageROCm || inst.ReservedMiB != generation.AceMusicReservationMiB {
 		t.Errorf("instance = %+v", inst)
 	}
 	// The row names the image.
@@ -65,15 +65,17 @@ func TestAceMusicCreateInstance(t *testing.T) {
 }
 
 func TestCheckImageVendor(t *testing.T) {
-	if err := checkImageVendor("rocm"); err != nil {
-		t.Errorf("rocm refused: %v", err)
+	for _, v := range []string{"rocm", "nvidia"} {
+		if err := checkImageVendor(v); err != nil {
+			t.Errorf("%s refused: %v", v, err)
+		}
 	}
-	for _, v := range []string{"nvidia", "metal", ""} {
+	for _, v := range []string{"metal", ""} {
 		if err := checkImageVendor(v); err == nil {
 			t.Errorf("%q accepted", v)
 		}
 	}
-	if got := imageShortName(generation.AceMusicImage); got != "acemusic-rocm:v0.1.2" {
+	if got := imageShortName(generation.AceMusicImageROCm); got != "acemusic-rocm:v0.1.2" {
 		t.Errorf("imageShortName = %q", got)
 	}
 }
@@ -111,7 +113,7 @@ func mustSet(t *testing.T, s *Server, id string) generation.ModelSet {
 // instance folder above it (seen left behind on asmodean, 2026-12-17).
 func TestAceMusicDeleteRemovesFolders(t *testing.T) {
 	s := aceMusicServer(t)
-	addInstance(t, s, generation.Instance{ID: "am", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImage, Port: 8090, ReservedMiB: 10240})
+	addInstance(t, s, generation.Instance{ID: "am", ModelSetID: "acemusic-v1-flash", Image: generation.AceMusicImageROCm, Port: 8090, ReservedMiB: 10240})
 	data := generation.AceMusicDataDir(s.cfg.DataDir, "am")
 	if err := os.MkdirAll(filepath.Join(data, "out", "logs"), 0o755); err != nil {
 		t.Fatal(err)

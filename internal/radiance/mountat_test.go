@@ -57,3 +57,19 @@ func TestGPUAccess(t *testing.T) {
 		t.Errorf("Docker: %+v", spec)
 	}
 }
+
+// NVIDIA: the CDI device only, no device paths or groups, and labels off
+// where the placement turns them off.
+func TestNVIDIAAccess(t *testing.T) {
+	var spec containerapi.CreateSpec
+	Placement{GroupAdd: []string{"989"}, KeepGroups: true}.NVIDIAAccess("nvidia.com/gpu=2")(&spec)
+	if len(spec.CDIDevices) != 1 || spec.CDIDevices[0] != "nvidia.com/gpu=2" || len(spec.Devices) != 0 ||
+		len(spec.GroupAdd) != 0 || spec.Annotations != nil || len(spec.SecurityOpt) != 0 {
+		t.Errorf("NVIDIA: %+v", spec)
+	}
+	spec = containerapi.CreateSpec{}
+	Placement{LabelDisable: true}.NVIDIAAccess("nvidia.com/gpu=0")(&spec)
+	if len(spec.SecurityOpt) != 1 || spec.SecurityOpt[0] != "label=disable" {
+		t.Errorf("NVIDIA with SELinux: %+v", spec)
+	}
+}
