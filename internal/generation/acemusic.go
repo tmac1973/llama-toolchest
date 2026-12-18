@@ -35,8 +35,9 @@ const (
 	// AceMusicLicenseURL is the weights license.
 	AceMusicLicenseURL = "https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE"
 	// AceMusicReservationMiB is an instance's reservation until Measure:
-	// a 9.6 GiB peak on an RX 9070 XT, rounded up.
-	AceMusicReservationMiB = 10240
+	// what Measure set on an R9700 with its 3-minute song (peak 10,044
+	// MiB, the audio models at their cap, plus 10%, rounded up to 512 MiB).
+	AceMusicReservationMiB = 11264
 )
 
 // aceMusicFiles are the files of the repo the service loads (lm/, dit/,

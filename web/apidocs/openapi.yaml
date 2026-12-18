@@ -2856,7 +2856,8 @@ components:
           type: number
           description: |
             Target length in seconds. ACE-Step can make a song shorter or
-            longer than this; `result.duration` is the real length.
+            longer than this; `result.duration` is the real length. ACE
+            Music makes up to 600 seconds and refuses more.
         bpm:
           type: integer
         keyscale:

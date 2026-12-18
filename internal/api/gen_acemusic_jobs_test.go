@@ -220,6 +220,23 @@ func TestAceMusicRefusals(t *testing.T) {
 	}
 }
 
+// Songs up to aceMusicBatchMaxSeconds go in batch mode; longer ones, and
+// ones whose length the model picks, stream. More than 600 s is refused.
+func TestAceMusicBodyMode(t *testing.T) {
+	for dur, stream := range map[float64]bool{30: false, 180: false, 180.5: true, 600: true, 0: true} {
+		body, err := aceMusicBody(musicRequest{Caption: "x", Duration: dur})
+		if err != nil {
+			t.Fatalf("duration %g: %v", dur, err)
+		}
+		if body["streaming"] != stream {
+			t.Errorf("duration %g: streaming = %v, want %v", dur, body["streaming"], stream)
+		}
+	}
+	if _, err := aceMusicBody(musicRequest{Caption: "x", Duration: 601}); err == nil || !strings.Contains(err.Error(), "600 seconds") {
+		t.Errorf("601 s: %v", err)
+	}
+}
+
 func TestBeatsPerBar(t *testing.T) {
 	for in, want := range map[string]int{"4": 4, "3/4": 3, " 6/8 ": 6, "12": 12} {
 		if got, err := beatsPerBar(in); err != nil || got != want {
@@ -270,7 +287,7 @@ func TestAceMusicMeasureSong(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.bodies) != 1 || f.bodies[0]["duration"] != 30.0 || f.bodies[0]["streaming"] != false {
+	if len(f.bodies) != 1 || f.bodies[0]["duration"] != 180.0 || f.bodies[0]["streaming"] != false {
 		t.Errorf("measure song = %v", f.bodies)
 	}
 	if d := measureTimeout(generation.KindAceMusic, 0); d < 15*time.Minute {
