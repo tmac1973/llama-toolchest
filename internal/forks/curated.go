@@ -239,7 +239,7 @@ func qwen4Set(id, name, repo, revision string, model ModelFile, drafter bool) Se
 
 // qwen4Notes is the part of every Qwen4 set's notes about the shared
 // files.
-const qwen4Notes = " Takes images. The N-gram table (--ple, 21.8 GB, read from the disk as needed) and the vision file are shared by all Qwen4 sets and download once."
+const qwen4Notes = " Takes images. The N-gram table (--ple, 21.8 GB, read from the disk as needed) and the vision file are shared by all Qwen4 sets and download once. Needs llamAmpere v0.8.2.2 or newer."
 
 // loopedNotes describes llamAmpere's looped Qwen3.8 27B files.
 const loopedNotes = "Qwen3.8 27B (Swift 1.5 fine-tune) with a loop adapter: layers 24 to 39 run three times per token, about 40% slower. No quality gain is measured yet. LLAMA_LOOP_PASSES=1 or 2 in Extra environment makes it faster."
@@ -456,7 +456,7 @@ func llamampere() Fork {
 				DraftFileArg:     "Inkling-2-Mini-ATX-Drafter-Q8_0.gguf",
 				MmprojFileArg:    inklingMmproj,
 				SamplingDefaults: inklingSampling,
-				Notes:            "Inkling 2 Mini on the GPU, with its drafter. Smaller than the 5.4 bpw file, which leaves room for more context or another program on the card. Takes images.",
+				Notes:            "Inkling 2 Mini on the GPU, with its drafter. Smaller than the 5.4 bpw file, which leaves room for more context or another program on the card. Takes images. Needs llamAmpere v0.8 or newer.",
 				Presets: []Preset{
 					{Name: "24ink", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
 				},
@@ -478,7 +478,7 @@ func llamampere() Fork {
 				MmprojFileArg: inklingMmproj,
 				// UkisAI's recommended sampling for Swift Inkling 2 Mini.
 				SamplingDefaults: map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 20},
-				Notes:            "Swift Inkling 2 Mini (UkisAI's fine-tune that thinks in fewer tokens) on the GPU, with a drafter matched to it. Takes images.",
+				Notes:            "Swift Inkling 2 Mini (UkisAI's fine-tune that thinks in fewer tokens) on the GPU, with a drafter matched to it. Takes images. Needs llamAmpere v0.8 or newer.",
 				Presets: []Preset{
 					{Name: "24ink", Label: "24 GB card", MinVRAMMiB: 23000, Headless: true},
 				},
