@@ -15,7 +15,7 @@ We gave both models the same prompts. ACE Music had clearly better sound: cleane
 | Tasks | New songs from text | New songs, cover, repaint, lego, extract, complete |
 | Reservation | 11 GiB | 7.5–8 GiB |
 | Starting a stopped instance | 65–90 s | A few seconds |
-| A 3-minute song | 80–86 s (R9700), about 100 s (RX 9070 XT) | 64 s (RTX A4000, XL base) |
+| A 3-minute song | 80–86 s (R9700), about 100 s (RX 9070 XT), about 120 s (RTX A4000) | 64 s (RTX A4000, XL base) |
 | Longest song | 10 minutes (301 s to make on the R9700) | – |
 
 You can keep both. A request with no `model` goes to ACE-Step first, so name the ACE Music instance when you want it (see [Make songs](#songs)).
@@ -42,12 +42,12 @@ The first start pulls the image (about 5.4 GB to download). The instance's log s
 
 After that, a start takes 65 to 90 seconds. A stopped instance starts on its own when a song request arrives, so the first song after a stop waits that long.
 
-| | RX 9070 XT (16 GiB) | Radeon AI PRO R9700 (32 GiB) |
-| --- | --- | --- |
-| Image pull | – | 90 s |
-| First start, after the pull | – | about 3.5 min |
-| Start | 65 s | 89 s |
-| Stop | 6 s | 9 s |
+| | RX 9070 XT (16 GiB) | Radeon AI PRO R9700 (32 GiB) | RTX A4000 (16 GiB) |
+| --- | --- | --- | --- |
+| Image pull | – | 90 s | 146 s |
+| First start, after the pull | – | about 3.5 min | about 3 min |
+| Start | 65 s | 89 s | 78 s |
+| Stop | 6 s | 9 s | – |
 
 Stopping the instance removes its container and frees all of its VRAM. The container also stops when toolchest stops, and toolchest removes any ACE Music container it finds when it starts, for example one left after a crash. The containers are named `llama-toolchest-acemusic-<instance>`.
 
@@ -67,7 +67,7 @@ On a machine with NVIDIA GPUs, the instance runs `ghcr.io/tmac1973/acemusic-cuda
 
   Docker reads CDI files from version 25 on; Podman reads them too. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
 
-Everything else works as on AMD: Measure, the reservation, taking turns, long songs, covers and retakes. On an RTX A4000 (16 GiB) the first start took 190 s after the image pull, the service held 5.8 GiB when idle, and a 30-second song took 26 s with a peak of 8.3 GiB. Docker with NVIDIA has been tested; Podman with NVIDIA has not.
+Everything else works as on AMD: Measure, the reservation, taking turns, long songs, covers, retakes and the ACE-Step routes. On an RTX A4000 (16 GiB) Measure read a peak of 8.6 GiB and set a 10 GiB reservation; the figures are in [GPU memory](#vram). One difference: a retake keeps the start of the song a little less exactly than on AMD. The kept part differed from the source by 12–14% of its level on the A4000, against 1–6% on the Radeon cards. You hear the same music, but the files are not the same. Docker with NVIDIA has been tested; Podman with NVIDIA has not.
 
 ## Where it runs { #placement }
 
@@ -203,6 +203,7 @@ Toolchest cannot read a container's own VRAM use. So while an ACE Music instance
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | RX 9070 XT, 16 GiB | 6.6 GiB | 9,151 MiB | 9,898 MiB | 11 GiB | – | 100–103 s | 431 s, start of the instance included |
 | Radeon AI PRO R9700, 32 GiB | 6.5 GiB | 9,158 MiB | 10,044 MiB | 11 GiB | 46 s | 80–87 s | 301 s; 494 s with the start of the instance |
+| RTX A4000, 16 GiB | 5.8 GiB | 8,491 MiB | 8,853 MiB | 10 GiB | 26 s | 120–158 s | 563 s, start of the instance included |
 
 ## License and the ACE Music credit { #license }
 
