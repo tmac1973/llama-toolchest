@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,18 +24,29 @@ import (
 )
 
 // fakeAceMusic is a stand-in ACE Music service with the session API:
-// POST /api/sessions starts a song, its events end in mode ("complete",
-// "failed", or "hold" until it is stopped), and the library deletes it.
+// POST /api/sessions (or a song's retake route) starts a song, its events
+// end in mode ("complete", "failed", or "hold" until it is stopped), the
+// library lists the songs and deletes them.
 type fakeAceMusic struct {
 	srv     *httptest.Server
 	mu      sync.Mutex
 	mode    string
-	status  string
+	songs   map[string]*fakeSong
+	order   []string // oldest first
+	next    int
 	bodies  []map[string]any
+	retakes []map[string]any // each retake body, with the source as "source"
 	stops   int
 	deleted []string
 }
 
+type fakeSong struct {
+	status string
+	// cut is a retake's real cut, in seconds; nil for a new song.
+	cut *float64
+}
+
+// fakeSongID is the first song's ID; later ones count up.
 const fakeSongID = "71e7e6b03f0445e683e8959004475084"
 
 // fakeScore is the ABC score of every fake song.
@@ -40,7 +54,7 @@ const fakeScore = "X:1\nM:4/4\nL:1/8\nK:C\nCDEF GABc|"
 
 func newFakeAceMusic(t *testing.T, mode string) *fakeAceMusic {
 	t.Helper()
-	f := &fakeAceMusic{mode: mode}
+	f := &fakeAceMusic{mode: mode, songs: map[string]*fakeSong{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	old := aceMusicPoll
@@ -49,53 +63,103 @@ func newFakeAceMusic(t *testing.T, mode string) *fakeAceMusic {
 	return f
 }
 
+// addSongLocked puts a song in the library and returns its ID.
+func (f *fakeAceMusic) addSongLocked(status string, cut *float64) string {
+	id := fakeSongID
+	if f.next > 0 {
+		id = fmt.Sprintf("%032d", f.next)
+	}
+	f.next++
+	f.songs[id] = &fakeSong{status: status, cut: cut}
+	f.order = append(f.order, id)
+	return id
+}
+
+// library returns the IDs of the songs in the library.
+func (f *fakeAceMusic) library() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.order)
+}
+
 func (f *fakeAceMusic) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	song := "/api/sessions/" + fakeSongID
 	switch {
 	case r.URL.Path == "/api/info":
 		w.Write([]byte(`{"readiness":"ready"}`))
+		return
 	case r.Method == "POST" && r.URL.Path == "/api/sessions":
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		f.bodies = append(f.bodies, body)
-		f.status = "running"
-		fmt.Fprintf(w, `{"id":%q,"status":"running"}`, fakeSongID)
-	case r.URL.Path == song+"/events":
-		events := []string{
-			`{"seq":1,"event":"status","status":"running","seed":42}`,
-			`{"seq":2,"event":"metadata","metadata":{"bpm":118,"keyscale":"A major","timesignature":4,"duration":30,"language":"en","caption":"bright folk"}}`,
-			`{"seq":3,"event":"lm_progress","stage":"music","tokens":100}`,
+		fmt.Fprintf(w, `{"id":%q,"status":"running"}`, f.addSongLocked("running", nil))
+		return
+	case r.Method == "GET" && r.URL.Path == "/api/sessions":
+		// 20 songs a page, as the service lists them.
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		var page []string
+		for i := offset; i < len(f.order) && i < offset+20; i++ {
+			page = append(page, fmt.Sprintf(`{"id":%q,"status":%q}`, f.order[i], f.songs[f.order[i]].status))
 		}
-		switch {
-		case f.status == "stopped":
-		case f.mode == "complete":
-			f.status = "complete"
-			events = append(events, `{"seq":4,"event":"status","status":"complete","samples":1440000}`)
-		case f.mode == "failed":
-			f.status = "failed"
-			events = append(events, `{"seq":4,"event":"error","message":"decoder ran out of memory"}`)
-		}
-		fmt.Fprintf(w, `{"events":[%s],"status":%q}`, strings.Join(events, ","), f.status)
-	case r.URL.Path == song:
-		fmt.Fprintf(w, `{"id":%q,"status":%q}`, fakeSongID, f.status)
-	case r.Method == "POST" && r.URL.Path == song+"/stop":
-		f.stops++
-		f.status = "stopped"
-		w.Write([]byte(`{}`))
-	case r.Method == "POST" && r.URL.Path == song+"/score":
-		fmt.Fprintf(w, `{"abc":%q,"source":"song","seconds":30.0}`, fakeScore)
-	case r.URL.Path == song+"/mp3":
-		w.Header().Set("Content-Type", "audio/mpeg")
-		w.Write([]byte("MP3DATA"))
+		fmt.Fprintf(w, `{"sessions":[%s],"more":%t}`, strings.Join(page, ","), offset+20 < len(f.order))
+		return
 	case r.Method == "POST" && r.URL.Path == "/api/library":
 		var body struct{ Action, ID string }
 		json.NewDecoder(r.Body).Decode(&body)
 		if body.Action == "delete_song" {
 			f.deleted = append(f.deleted, body.ID)
+			delete(f.songs, body.ID)
+			f.order = slices.DeleteFunc(f.order, func(o string) bool { return o == body.ID })
 		}
 		w.Write([]byte(`{}`))
+		return
+	}
+	id, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/sessions/"), "/")
+	song, ok := f.songs[id]
+	if !strings.HasPrefix(r.URL.Path, "/api/sessions/") || !ok {
+		http.Error(w, `{"error":"Not found"}`, http.StatusNotFound)
+		return
+	}
+	switch action {
+	case "events":
+		events := []string{
+			`{"seq":1,"event":"status","status":"running","seed":42}`,
+			`{"seq":2,"event":"metadata","metadata":{"bpm":118,"keyscale":"A major","timesignature":4,"duration":30,"language":"en","caption":"bright folk"}}`,
+			`{"seq":3,"event":"lm_progress","stage":"music","tokens":100}`,
+		}
+		if song.cut != nil {
+			events = append(events, fmt.Sprintf(`{"seq":3,"event":"fork","source":"x","seconds":%g}`, *song.cut))
+		}
+		switch {
+		case song.status == "stopped":
+		case f.mode == "complete":
+			song.status = "complete"
+			events = append(events, `{"seq":4,"event":"status","status":"complete","samples":1440000}`)
+		case f.mode == "failed":
+			song.status = "failed"
+			events = append(events, `{"seq":4,"event":"error","message":"decoder ran out of memory"}`)
+		}
+		fmt.Fprintf(w, `{"events":[%s],"status":%q}`, strings.Join(events, ","), song.status)
+	case "":
+		fmt.Fprintf(w, `{"id":%q,"status":%q}`, id, song.status)
+	case "stop":
+		f.stops++
+		song.status = "stopped"
+		w.Write([]byte(`{}`))
+	case "score":
+		fmt.Fprintf(w, `{"abc":%q,"source":"song","seconds":30.0}`, fakeScore)
+	case "mp3":
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte("MP3DATA"))
+	case "retake":
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		body["source"] = id
+		f.retakes = append(f.retakes, body)
+		secs, _ := body["seconds"].(float64)
+		cut := math.Floor(secs/0.08) * 0.08 // whole 80 ms music tokens
+		fmt.Fprintf(w, `{"id":%q,"status":"queued"}`, f.addSongLocked("running", &cut))
 	default:
 		http.NotFound(w, r)
 	}
@@ -107,6 +171,7 @@ func aceMusicJobServer(t *testing.T, mode string) (*Server, *fakeAceMusic) {
 	t.Helper()
 	s, _ := musicServer(t)
 	s.inContainerFn = func() bool { return false }
+	s.genMusic.onRemove = s.dropAceMusicSong
 	if err := s.gen.AddModelSet(generation.ModelSet{ID: "acemusic-v1-flash", Name: "ACE Music v1 Flash", Kind: generation.KindAceMusic, CatalogID: "acemusic-v1-flash", Complete: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +220,9 @@ func TestAceMusicJobSucceeds(t *testing.T) {
 	if j.Result["bpm"] != 118.0 || j.Result["keyscale"] != "A major" || j.Result["vocal_language"] != "en" || j.Result["seed"] != int64(42) || j.Result["lyrics"] != "la la" {
 		t.Errorf("result = %v", j.Result)
 	}
-	if len(f.deleted) != 1 || f.deleted[0] != fakeSongID {
-		t.Errorf("deleted from the library: %v", f.deleted)
+	// The song stays in the library for retakes while the job exists.
+	if len(f.deleted) != 0 || j.serviceSong != fakeSongID {
+		t.Errorf("deleted from the library: %v; job's song %q", f.deleted, j.serviceSong)
 	}
 }
 
@@ -276,7 +342,7 @@ func TestAceMusicV1Model(t *testing.T) {
 		t.Fatal("ACE Music instance not listed")
 	}
 	meta := obj["meta"].(map[string]any)
-	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music cover]" {
+	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs]" || fmt.Sprint(meta["tasks"]) != "[text2music cover retake]" {
 		t.Errorf("meta = %v", meta)
 	}
 	// The credit the license asks for, so a client can show it.
@@ -302,6 +368,10 @@ func TestAceMusicMeasureSong(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.bodies) != 1 || f.bodies[0]["duration"] != 180.0 || f.bodies[0]["streaming"] != false {
 		t.Errorf("measure song = %v", f.bodies)
+	}
+	// Measure keeps nothing in the library.
+	if len(f.deleted) != 1 || len(f.order) != 0 {
+		t.Errorf("measure song left in the library: deleted %v, library %v", f.deleted, f.order)
 	}
 	if d := measureTimeout(generation.KindAceMusic, 0); d < 15*time.Minute {
 		t.Errorf("measure timeout = %s", d)
@@ -399,5 +469,101 @@ func TestAceMusicCoverFromScore(t *testing.T) {
 	big, _ := json.Marshal(map[string]any{"model": "acemusic", "caption": "x", "task_type": "cover", "score": strings.Repeat("CDEF|", 14000)})
 	if rec := postMusic(s, string(big)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "at most 64000") {
 		t.Errorf("long score: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A retake starts from the source job's song on its instance (no model
+// needed), keeps its lyrics, and reports the service's real cut.
+func TestAceMusicRetake(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	src := createdID(t, postMusic(s, `{"model":"acemusic","caption":"bright folk","lyrics":"la la"}`))
+	waitMusic(t, s, src, musicSucceeded)
+	id := createdID(t, postMusic(s, `{"task_type":"retake","source_job":"`+src+`","retake_from":10.03,"seed":5}`))
+	j := waitMusic(t, s, id, musicSucceeded)
+	f.mu.Lock()
+	retakes, bodies := slices.Clone(f.retakes), len(f.bodies)
+	f.mu.Unlock()
+	if len(retakes) != 1 || retakes[0]["source"] != fakeSongID || retakes[0]["seconds"] != 10.03 || retakes[0]["seed"] != 5.0 || len(retakes[0]) != 3 {
+		t.Errorf("retake bodies = %v", retakes)
+	}
+	if bodies != 1 {
+		t.Errorf("the retake also started %d new songs", bodies-1)
+	}
+	if cut, _ := j.Result["retake_from"].(float64); math.Abs(cut-10.0) > 1e-9 {
+		t.Errorf("result retake_from = %v, want the cut, 10.0", j.Result["retake_from"])
+	}
+	if j.InstanceID != "acemusic" || j.Request.Lyrics != "la la" || j.serviceSong == "" || j.serviceSong == fakeSongID {
+		t.Errorf("job = %s, lyrics %q, song %q", j.InstanceID, j.Request.Lyrics, j.serviceSong)
+	}
+	// Past the end of the source, and a source ACE-Step made.
+	if rec := postMusic(s, `{"task_type":"retake","source_job":"`+src+`","retake_from":30}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "30.00 seconds") {
+		t.Errorf("retake_from at the end: %d %s", rec.Code, rec.Body.String())
+	}
+	ace := createdID(t, postMusic(s, `{"model":"music","caption":"x"}`))
+	waitMusic(t, s, ace, musicSucceeded)
+	if rec := postMusic(s, `{"model":"acemusic","task_type":"retake","source_job":"`+ace+`","retake_from":3}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cannot be retaken") {
+		t.Errorf("retake of an ACE-Step job: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A retake whose source left the library fails with a clear message.
+func TestAceMusicRetakeGone(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	src := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	waitMusic(t, s, src, musicSucceeded)
+	f.mu.Lock()
+	delete(f.songs, fakeSongID)
+	f.mu.Unlock()
+	id := createdID(t, postMusic(s, `{"task_type":"retake","source_job":"`+src+`","retake_from":5}`))
+	if j := waitMusic(t, s, id, musicFailed); !strings.Contains(j.Error, "no longer on this instance") {
+		t.Errorf("error = %q", j.Error)
+	}
+}
+
+// Deleting a job deletes its song from the running instance's library.
+func TestAceMusicSongDroppedWithJob(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	id := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	waitMusic(t, s, id, musicSucceeded)
+	if !s.genMusic.remove(id) {
+		t.Fatal("job not removed")
+	}
+	testutil.Eventually(t, func() bool { return len(f.library()) == 0 }, "the deleted job's song is still in the library")
+}
+
+// Before an instance's first job, its library loses every finished song
+// that no job holds, over several pages; songs being made, and songs of
+// live jobs, stay. It runs once per run of the instance.
+func TestAceMusicLibraryCleanup(t *testing.T) {
+	s, f := aceMusicJobServer(t, "complete")
+	f.mu.Lock()
+	busy := f.addSongLocked("running", nil)
+	for range 25 {
+		f.addSongLocked("complete", nil)
+	}
+	f.addSongLocked("failed", nil)
+	f.mu.Unlock()
+	first := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	j := waitMusic(t, s, first, musicSucceeded)
+	if lib := f.library(); len(lib) != 2 || lib[0] != busy || lib[1] != j.serviceSong {
+		t.Fatalf("library after the first job = %v, want %s and %s", lib, busy, j.serviceSong)
+	}
+	// Later jobs of the same run leave the library alone.
+	f.mu.Lock()
+	orphan := f.addSongLocked("complete", nil)
+	f.mu.Unlock()
+	waitMusic(t, s, createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`)), musicSucceeded)
+	if !slices.Contains(f.library(), orphan) {
+		t.Error("the library was cleaned again in the same run")
+	}
+	// A new run cleans it again, and keeps both jobs' songs.
+	s.aceMusicCleanedMu.Lock()
+	delete(s.aceMusicCleaned, "acemusic")
+	s.aceMusicCleanedMu.Unlock()
+	third := createdID(t, postMusic(s, `{"model":"acemusic","caption":"x"}`))
+	waitMusic(t, s, third, musicSucceeded)
+	lib := f.library()
+	if slices.Contains(lib, orphan) || !slices.Contains(lib, j.serviceSong) || !slices.Contains(lib, busy) || len(lib) != 4 {
+		t.Errorf("library after a new run = %v", lib)
 	}
 }

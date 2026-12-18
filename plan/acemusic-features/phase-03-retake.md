@@ -27,3 +27,13 @@ A client can keep the start of an earlier ACE Music song and have the rest writt
 ## Done when
 
 On one machine, a retake of a song made before an instance stop and start succeeds and keeps the requested seconds, and the library holds only live jobs' songs.
+
+## Result (asmodean R9700, 2026-12-18)
+
+- Source A, 60 s with lyrics, as WAV: succeeded (147 s with the start).
+- Retake of A at 30 s, seed 43: succeeded in 18 s, `retake_from` 30, same tempo and key, 59.96 s long. Over the first 29.5 s the mean difference to A was 4% of the signal level (decoding again); after 31 s the music differs.
+- Library after A and B: both. After deleting job B: only A.
+- Song C made, instance stopped, job C deleted while stopped. Retake of A at 15 s with no `model`: it started the instance and succeeded (123 s); the cut was 14.96 s (whole 80 ms tokens). The library then held A and the new song: C's song was removed before the job.
+- Retake of that retake at 20 s: succeeded in 25 s.
+- `caption` on a retake: refused.
+- Disk: a kept song takes about 0.8 MB per second of music (47 MB for 60 s: the raw audio twice, for retakes). The docs say so.

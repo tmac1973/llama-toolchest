@@ -201,7 +201,7 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		}
 	}
 	if set.Kind == generation.KindAceMusic {
-		meta["tasks"] = []string{taskText2Music, taskCover}
+		meta["tasks"] = []string{taskText2Music, taskCover, taskRetake}
 	}
 	// attribution is the credit the model's license asks a client to show
 	// where people make or play its output: text linked to url.

@@ -210,6 +210,10 @@ type Server struct {
 	genQueue *generation.Queue
 	// genMusic holds the music jobs, kept on disk across restarts.
 	genMusic jobStore[musicJob]
+	// aceMusicCleaned is, per ACE Music instance, the start time of the
+	// run whose library was last cleaned (cleanAceMusicLibrary).
+	aceMusicCleaned   map[string]time.Time
+	aceMusicCleanedMu sync.Mutex
 	// genImageJobs holds the image jobs, kept on disk across restarts.
 	genImageJobs jobStore[imageJob]
 	// genVideoJobs holds the video jobs, kept on disk across restarts,
@@ -569,6 +573,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.forkMgr = forks.NewManager()
 	s.genVideoJobs.max = videoJobMax
 	s.genVUpscaleJobs.max = videoJobMax
+	s.genMusic.onRemove = s.dropAceMusicSong
 	s.genQueue = generation.NewQueue()
 	s.gen = generation.Load(cfg.DataDir)
 	s.forks = forks.Load(cfg.DataDir)

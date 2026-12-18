@@ -163,6 +163,9 @@ type jobStore[T jobRecord[T]] struct {
 	// onUpdate, when set, sees a copy of each job after every update.
 	// Tests use it to record the phases a job goes through.
 	onUpdate func(T)
+	// onRemove, when set, sees each job as it is deleted or pruned, with
+	// the store locked: it must not call back into the store.
+	onRemove func(T)
 	// max is how many finished jobs are kept; zero means jobMax.
 	max int
 
@@ -374,6 +377,9 @@ func (m *jobStore[T]) update(id string, fn func(*T)) bool {
 // removeLocked drops a job, its output files and its record. The caller
 // holds m.mu and drops the ID from m.order.
 func (m *jobStore[T]) removeLocked(id string) {
+	if m.onRemove != nil {
+		m.onRemove(*m.jobs[id])
+	}
 	for _, f := range (*m.jobs[id]).state().files {
 		if f != "" {
 			os.Remove(f)
