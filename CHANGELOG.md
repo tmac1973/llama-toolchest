@@ -1,5 +1,43 @@
 # Changelog
 
+## [2.75.0](https://github.com/tmac1973/llama-toolchest/compare/v2.74.1...v2.75.0) (2026-12-18)
+
+
+### Features
+
+* **acemusic:** ROCm container image for the ACE Music service ([#923](https://github.com/tmac1973/llama-toolchest/issues/923)) ([a7d80cb](https://github.com/tmac1973/llama-toolchest/commit/a7d80cb667a3adb62b84c30fac903207a26be737))
+* **forks:** a Remove refusals switch for llamAmpere instances ([#946](https://github.com/tmac1973/llama-toolchest/issues/946)) ([#947](https://github.com/tmac1973/llama-toolchest/issues/947)) ([71a08db](https://github.com/tmac1973/llama-toolchest/commit/71a08db014490de2b0abc421e4dd3827353123e2))
+* **forks:** add llamAmpere's Qwen3.8 27B AI5, Inkling 4.4 bpw and Swift Inkling sets ([#935](https://github.com/tmac1973/llama-toolchest/issues/935)) ([#936](https://github.com/tmac1973/llama-toolchest/issues/936)) ([0a54f1a](https://github.com/tmac1973/llama-toolchest/commit/0a54f1a14942037b70ef3938580a350060b313de))
+* **forks:** add llamAmpere's Qwen4-35B-A3B sets with a shared --ple table ([#930](https://github.com/tmac1973/llama-toolchest/issues/930)) ([#933](https://github.com/tmac1973/llama-toolchest/issues/933)) ([142411b](https://github.com/tmac1973/llama-toolchest/commit/142411ba2296503258853b274cdfed7c71237e9c))
+* **forks:** add llamAmpere's standard Swift Qwen4-35B-A3B set ([#938](https://github.com/tmac1973/llama-toolchest/issues/938)) ([#939](https://github.com/tmac1973/llama-toolchest/issues/939)) ([8a36a19](https://github.com/tmac1973/llama-toolchest/commit/8a36a19d16266143fb9bd7a16b96d4e0886de36c))
+* **generation:** ACE Music v1 Flash set and instance kind ([#932](https://github.com/tmac1973/llama-toolchest/issues/932)) ([a6e8100](https://github.com/tmac1973/llama-toolchest/commit/a6e8100feffa91faab9fd6205301d101b11f4a1d)), refs [#906](https://github.com/tmac1973/llama-toolchest/issues/906)
+* **generation:** keep ACE Music scores and make covers from a score ([#945](https://github.com/tmac1973/llama-toolchest/issues/945)) ([3b26e15](https://github.com/tmac1973/llama-toolchest/commit/3b26e152099a429e68d3f09881d7439acac7cb4c))
+* **generation:** let the ACE-Step routes reach ACE Music ([#951](https://github.com/tmac1973/llama-toolchest/issues/951)) ([94779be](https://github.com/tmac1973/llama-toolchest/commit/94779be8c17c6ab0839fb3bbeb97dec3717e81cf))
+* **generation:** retake ACE Music songs from a point ([#948](https://github.com/tmac1973/llama-toolchest/issues/948)) ([6862bb7](https://github.com/tmac1973/llama-toolchest/commit/6862bb786c26ab5bb9ddc81146286f44a40d8662))
+* **generation:** run ACE Music on NVIDIA GPUs ([#954](https://github.com/tmac1973/llama-toolchest/issues/954)) ([731ce9b](https://github.com/tmac1973/llama-toolchest/commit/731ce9bbb344b5caf83a207cfc3d4335307ecaf3))
+* **generation:** run music jobs and Measure on ACE Music instances ([#937](https://github.com/tmac1973/llama-toolchest/issues/937)) ([94b8aaf](https://github.com/tmac1973/llama-toolchest/commit/94b8aafb9da1b9f8585566ec4bda5d9c7244d9ea)), refs [#906](https://github.com/tmac1973/llama-toolchest/issues/906)
+* **generation:** start ACE Music instances as containers ([#934](https://github.com/tmac1973/llama-toolchest/issues/934)) ([c1470fd](https://github.com/tmac1973/llama-toolchest/commit/c1470fdfa332d0dea4ed519afe9d597e2411759d)), refs [#906](https://github.com/tmac1973/llama-toolchest/issues/906)
+* **process:** run an instance as a container behind the Runner interface ([#929](https://github.com/tmac1973/llama-toolchest/issues/929)) ([69fe0c0](https://github.com/tmac1973/llama-toolchest/commit/69fe0c012d6423696c10609f87b11522deb01d4d))
+* **radiance:** clearer model buttons, load from the card, fleet state fix ([#909](https://github.com/tmac1973/llama-toolchest/issues/909)) ([9e13cbd](https://github.com/tmac1973/llama-toolchest/commit/9e13cbdbb55dca5134eedf8f3952d231f0d6ab7a))
+* **radiance:** download the files a model's serve settings name ([#911](https://github.com/tmac1973/llama-toolchest/issues/911)) ([5ba65ec](https://github.com/tmac1973/llama-toolchest/commit/5ba65ecfaa5799668c67acdea2d34ade46db1ea6))
+* **radiance:** Update button for downloaded Radiance models ([#910](https://github.com/tmac1973/llama-toolchest/issues/910)) ([6e3d1b1](https://github.com/tmac1973/llama-toolchest/commit/6e3d1b1b3f373d983e3d0bb8cf083b07d00557e6))
+* recognize decision models served on /v1/systemone ([#916](https://github.com/tmac1973/llama-toolchest/issues/916)) ([#925](https://github.com/tmac1973/llama-toolchest/issues/925)) ([17c69cd](https://github.com/tmac1973/llama-toolchest/commit/17c69cd4cde6ee30b50ce4d5725b5ab4d0ce61a3))
+* **router:** wait for the model's process to exit on unload ([#917](https://github.com/tmac1973/llama-toolchest/issues/917)) ([#926](https://github.com/tmac1973/llama-toolchest/issues/926)) ([0bae4b4](https://github.com/tmac1973/llama-toolchest/commit/0bae4b4ce0e685cad85bcb8c9bf80e74d9c544e7))
+* **speech:** add a Reverb-TTS speech card ([#915](https://github.com/tmac1973/llama-toolchest/issues/915)) ([#924](https://github.com/tmac1973/llama-toolchest/issues/924)) ([9e8db55](https://github.com/tmac1973/llama-toolchest/commit/9e8db554550c76c803aa9c92f6c124bed4773b38))
+* **vision:** image token limit setting for llama.cpp's default image cap ([#919](https://github.com/tmac1973/llama-toolchest/issues/919)) ([#928](https://github.com/tmac1973/llama-toolchest/issues/928)) ([c632c50](https://github.com/tmac1973/llama-toolchest/commit/c632c500296bda6ed6396917b91543ce6b7bd18a))
+
+
+### Bug Fixes
+
+* **builds:** let llamAmpere build one of its release tags ([#943](https://github.com/tmac1973/llama-toolchest/issues/943)) ([83bea99](https://github.com/tmac1973/llama-toolchest/commit/83bea9948b979433c5464c6f1b765405cd7d1919))
+* **generation:** make ACE Music songs over 3 minutes and measure a long song ([#944](https://github.com/tmac1973/llama-toolchest/issues/944)) ([949b40c](https://github.com/tmac1973/llama-toolchest/commit/949b40c060b615a7025cf1f06ab86e2596c5016d))
+* **models:** label PTQ1_0 files right, and count their weights on the CPU ([#927](https://github.com/tmac1973/llama-toolchest/issues/927)) ([0295726](https://github.com/tmac1973/llama-toolchest/commit/029572656f94f03b934a7941c09f2a5dc6f0fc1c))
+* **models:** run PTQ1_0 models on one GPU ([#931](https://github.com/tmac1973/llama-toolchest/issues/931)) ([fcf58bb](https://github.com/tmac1973/llama-toolchest/commit/fcf58bb584cc20e30e93238d6da1f1058fd0c5eb))
+* **radiance:** show no peer-to-peer only when Radiance says so ([#912](https://github.com/tmac1973/llama-toolchest/issues/912)) ([e09c67d](https://github.com/tmac1973/llama-toolchest/commit/e09c67dc4768972c9db81a5a06f98ce30af56f2d))
+* **settings:** say generation backends in the take-turns switch text ([#907](https://github.com/tmac1973/llama-toolchest/issues/907)) ([9774b9d](https://github.com/tmac1973/llama-toolchest/commit/9774b9d6bbb506cae7c21219f060ee45879f918c))
+* **settings:** stop passing --ui-agent to llama.cpp b13110 and later ([#914](https://github.com/tmac1973/llama-toolchest/issues/914)) ([#922](https://github.com/tmac1973/llama-toolchest/issues/922)) ([dd032f0](https://github.com/tmac1973/llama-toolchest/commit/dd032f0c9b8890af8f05fe61abd98403e5c32dc4))
+* turn off llama.cpp's draft buffer sharing, and count it right when a user turns it on ([#921](https://github.com/tmac1973/llama-toolchest/issues/921)) ([6d28ed2](https://github.com/tmac1973/llama-toolchest/commit/6d28ed29eb5d014dea5b2787ff89c207f915648a))
+
 ## [2.74.1](https://github.com/tmac1973/llama-toolchest/compare/v2.74.0...v2.74.1) (2026-12-13)
 
 
