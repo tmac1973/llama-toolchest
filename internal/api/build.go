@@ -375,6 +375,24 @@ type buildDuplicateData struct {
 	ID, Project, Profile, GitRef, Tag string
 }
 
+// forkBuildRef is the ref a build of fork f checks out for the ref the
+// user chose. A fork moves too fast to pin, so it builds "latest". A fork
+// that releases under vX.Y.Z tags can also build one of its releases: a
+// model set can need a newer release than the one built before, and the
+// ref picker lists the releases.
+func forkBuildRef(f forks.Fork, ref string) (string, error) {
+	if ref == "" || ref == "latest" {
+		return "latest", nil
+	}
+	if f.ReleaseTags {
+		if !builder.IsVersionTag(ref) {
+			return "", fmt.Errorf("%s builds its newest release or one of its releases (for example v1.2.3), not %q", f.Name, ref)
+		}
+		return ref, nil
+	}
+	return "", fmt.Errorf("%s builds only its latest commit", f.Name)
+}
+
 func (s *Server) handleTriggerBuild(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Project string `json:"project"`
@@ -446,12 +464,12 @@ func (s *Server) handleTriggerBuild(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("the %s fork is switched off in Settings", f.Name), http.StatusConflict)
 			return
 		}
-		// A fork builds only its latest commit: it moves too fast to pin.
-		if req.GitRef != "" && req.GitRef != "latest" {
-			http.Error(w, fmt.Sprintf("%s builds only its latest commit", f.Name), http.StatusBadRequest)
+		ref, err := forkBuildRef(f, req.GitRef)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		req.GitRef = "latest"
+		req.GitRef = ref
 	}
 	if patched {
 		// A patch set builds one of its releases, by tag, or its newest
