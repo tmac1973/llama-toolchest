@@ -1,13 +1,14 @@
 name: acemusic-image
 
-# Builds the ACE Music v1 Flash service image (containers/acemusic) and pushes
-# it to GHCR as ghcr.io/<owner>/acemusic-rocm:<ACE Music release>. Issue #906.
+# Builds an ACE Music v1 Flash service image (containers/acemusic) and pushes
+# it to GHCR as ghcr.io/<owner>/acemusic-<variant>:<ACE Music release>, where
+# the variant is rocm (Dockerfile) or cuda (Dockerfile.cuda). Issue #906.
 #
 # Manual only: run it from the Actions tab when ACE Music has a new release
 # (or the Dockerfile changes). The tag is the ACE Music git tag, so one pinned
 # image exists per release, the way Radiance pins its image tags.
 #
-# The image is large (the ROCm PyTorch wheel bundles its own ROCm SDK), and a
+# The images are large (the PyTorch wheels bundle their own ROCm or CUDA), and a
 # standard runner has about 14 GB of free disk. The first step removes the
 # runner's preinstalled toolchains we do not need, which frees about 30 GB.
 
@@ -18,6 +19,11 @@ on:
         description: "ACE Music git tag to build (e.g. v0.1.2)"
         required: true
         default: "v0.1.2"
+      variant:
+        description: "GPU platform of the image"
+        type: choice
+        options: [rocm, cuda]
+        default: rocm
       push:
         description: "Push the image to GHCR"
         type: boolean
@@ -31,7 +37,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/acemusic-rocm
+      IMAGE: ghcr.io/${{ github.repository_owner }}/acemusic-${{ inputs.variant }}
     steps:
       - name: Free runner disk
         run: |
@@ -47,10 +53,17 @@ jobs:
 
       - name: Build
         run: |
-          docker build \
+          if [ "${{ inputs.variant }}" = cuda ]; then
+            file=containers/acemusic/Dockerfile.cuda
+            desc="ACE Music v1 Flash service for NVIDIA GPUs (CUDA), for llama-toolchest"
+          else
+            file=containers/acemusic/Dockerfile
+            desc="ACE Music v1 Flash service for AMD GPUs (ROCm), for llama-toolchest"
+          fi
+          docker build -f "$file" \
             --build-arg ACEMUSIC_REF="${{ inputs.acemusic_ref }}" \
             --label org.opencontainers.image.source="${{ github.server_url }}/${{ github.repository }}" \
-            --label org.opencontainers.image.description="ACE Music v1 Flash service for AMD GPUs (ROCm), for llama-toolchest" \
+            --label org.opencontainers.image.description="$desc" \
             --label org.opencontainers.image.licenses="Apache-2.0" \
             -t "$IMAGE:${{ inputs.acemusic_ref }}" \
             containers/acemusic

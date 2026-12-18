@@ -1,0 +1,85 @@
+# ACE Music v1 Flash service for NVIDIA GPUs (CUDA), issue #906.
+#
+# The same service release as the ROCm image (Dockerfile), with the Python
+# environment from the service's own lock file for Linux: PyTorch and vLLM
+# from PyPI, which are CUDA 13 builds and bring their own CUDA libraries. The
+# host needs an NVIDIA driver for CUDA 13 (580 or later) and the NVIDIA
+# Container Toolkit; no CUDA toolkit is needed in the image or on the host.
+# It holds no model weights: mount the model directory at /models.
+#
+# Build:  docker build -f containers/acemusic/Dockerfile.cuda \
+#             -t acemusic-cuda:v0.1.2 containers/acemusic
+# Run:    see containers/acemusic/README.md
+
+ARG ACEMUSIC_REF=v0.1.2
+
+# --- Stage 1: the Rust service ---------------------------------------------
+FROM docker.io/library/rust:1-trixie AS service
+ARG ACEMUSIC_REF
+RUN git clone --depth 1 --branch "${ACEMUSIC_REF}" \
+        https://github.com/ACE-Music/ACE-Music-V1-Flash.git /src
+WORKDIR /src
+RUN cargo build --release --locked \
+ && install -D target/release/acemusic /out/bin/acemusic \
+ && rm -rf target .git \
+ && mv /src /out/acemusic
+
+# --- Stage 2: the Python environment ----------------------------------------
+FROM docker.io/library/debian:trixie-slim AS env
+ARG PYTHON_VERSION=3.12
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+ENV UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_LINK_MODE=copy \
+    UV_NO_CACHE=1
+
+COPY --from=service /out/acemusic /opt/acemusic
+WORKDIR /opt/acemusic
+# The service's Linux NVIDIA recipe (docs/INSTALL.md), from its lock file.
+RUN uv sync --frozen --python "${PYTHON_VERSION}" --extra pytorch --extra vllm
+
+# Split the environment over several layers: a registry layer must stay
+# under 10 GB (GHCR's limit).
+RUN set -e; sp=$(cd /opt/acemusic/.venv && echo lib/python*/site-packages); \
+    cd /opt/acemusic/.venv/$sp; \
+    part() { n=$1; shift; d=/parts/$n/opt/acemusic/.venv/$sp; mkdir -p "$d"; mv "$@" "$d/"; }; \
+    part 1 nvidia; \
+    part 2 torch; \
+    part 3 vllm triton; \
+    du -sh /parts/* /opt/acemusic/.venv
+
+# --- Stage 3: runtime --------------------------------------------------------
+FROM docker.io/library/debian:trixie-slim
+
+# gcc + libc headers: Triton builds its kernels' launchers at run time.
+# socat: the service binds 127.0.0.1 only, so the entrypoint forwards the
+# container port to it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev socat \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=env /opt/python /opt/python
+COPY --from=env /parts/1/ /
+COPY --from=env /parts/2/ /
+COPY --from=env /parts/3/ /
+COPY --from=env /opt/acemusic /opt/acemusic
+COPY --from=service /out/bin/acemusic /opt/acemusic/.venv/bin/acemusic
+COPY entrypoint.sh /usr/local/bin/acemusic-entrypoint
+
+# The same fixed choices as the ROCm image: toolchest sizes vLLM itself, so
+# the service's own choice from the card's memory is off. HOME holds the
+# Triton and vLLM caches: mount /data to keep them.
+# NVIDIA_* tell the NVIDIA Container Toolkit what to mount when the GPU is
+# given with Docker's --gpus; a CDI device mounts the same by itself.
+ENV ACEMUSIC_PYTHON=/opt/acemusic/.venv/bin/python \
+    ACEMUSIC_AUTO_CONFIG=0 \
+    ACEMUSIC_LOW_VRAM=1 \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    HOME=/data/home \
+    PATH=/opt/acemusic/.venv/bin:${PATH}
+
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/acemusic-entrypoint"]
