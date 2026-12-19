@@ -210,6 +210,8 @@ type Server struct {
 	genQueue *generation.Queue
 	// genMusic holds the music jobs, kept on disk across restarts.
 	genMusic jobStore[musicJob]
+	// genSound holds the sound-effect jobs, kept on disk across restarts.
+	genSound jobStore[soundJob]
 	// aceMusicCleaned is, per ACE Music instance, the start time of the
 	// run whose library was last cleaned (cleanAceMusicLibrary).
 	aceMusicCleaned   map[string]time.Time
@@ -524,6 +526,7 @@ func (s *Server) SetVersion(v string) { s.version = v }
 // fires SIGKILL. Generation jobs stop being saved first (jobStore.close).
 func (s *Server) Shutdown() {
 	s.genMusic.close()
+	s.genSound.close()
 	s.genImageJobs.close()
 	s.genVideoJobs.close()
 	s.genVUpscaleJobs.close()
@@ -1282,6 +1285,11 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/music/jobs/{id}/audio", s.handleMusicAudio)
 		r.Get("/music/jobs/{id}/score", s.handleMusicScore)
 		r.Delete("/music/jobs/{id}", s.handleMusicDelete)
+		r.Post("/sound/jobs", s.handleSoundCreate)
+		r.Get("/sound/jobs", s.handleSoundList)
+		r.Get("/sound/jobs/{id}", s.handleSoundGet)
+		r.Get("/sound/jobs/{id}/takes/{n}/audio", s.handleSoundTakeAudio)
+		r.Delete("/sound/jobs/{id}", s.handleSoundDelete)
 		// The official ACE-Step server's audio download path.
 		r.Get("/audio", s.handleAceStepAudio)
 		// llama-server's realtime voice sessions (WebSocket).

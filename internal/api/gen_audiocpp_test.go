@@ -209,18 +209,3 @@ func TestAudioCppKindLabels(t *testing.T) {
 		t.Error("tags for a set that is not audio.cpp")
 	}
 }
-
-// Sound instances stay out of /v1/models until /v1/sound/jobs exists.
-func TestAudioCppNotInV1Models(t *testing.T) {
-	s := audioCppServer(t)
-	inst := generation.Instance{ID: "sfx", Name: "sfx", ModelSetID: "stable-audio-3-small-sfx", BuildID: "audiocpp-v0.9.8-vulkan",
-		Enabled: true, ReservedMiB: 2048, Port: 8090}
-	if err := s.gen.AddInstance(inst); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range s.genV1Models() {
-		if m["id"] == "sfx" {
-			t.Errorf("listed: %+v", m)
-		}
-	}
-}

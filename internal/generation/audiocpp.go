@@ -48,6 +48,12 @@ type AudioCppModel struct {
 	// window, however short the sound asked for: MOSS-SoundEffect does,
 	// so a 1-second take costs as much as a 30-second one.
 	FullWindow bool `json:"full_window,omitempty"`
+	// StepsOption is the model's request option for its step count, and
+	// DefaultSteps and DefaultGuidance the model's own defaults for steps
+	// and guidance_scale (audio.cpp v0.9.8).
+	StepsOption     string  `json:"steps_option"`
+	DefaultSteps    int     `json:"default_steps"`
+	DefaultGuidance float64 `json:"default_guidance"`
 }
 
 // AudioCppConfigName is the file name of the audiocpp_server config that
@@ -97,7 +103,8 @@ func audioCppEntries() []CatalogEntry {
 				File: "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf", Bytes: 4001175520,
 			}},
 			AudioCpp: &AudioCppModel{Family: "moss_soundeffect", Task: AudioCppTaskSFX,
-				SampleRate: 48000, Channels: 1, MinSeconds: 0.1, MaxSeconds: 30, FullWindow: true},
+				SampleRate: 48000, Channels: 1, MinSeconds: 0.1, MaxSeconds: 30, FullWindow: true,
+				StepsOption: "num_steps", DefaultSteps: 100, DefaultGuidance: 4},
 			License:    "Apache-2.0",
 			LicenseURL: "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0",
 			Notes: "Sound effects from a prompt in English or Chinese: 48 kHz mono, up to 30 s. " +
@@ -113,7 +120,8 @@ func audioCppEntries() []CatalogEntry {
 				File: "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf", Bytes: 1683576512,
 			}},
 			AudioCpp: &AudioCppModel{Family: "stable_audio", Task: AudioCppTaskSFX,
-				SampleRate: 44100, Channels: 2, MinSeconds: 0.1, MaxSeconds: 30, WholeSeconds: true},
+				SampleRate: 44100, Channels: 2, MinSeconds: 0.1, MaxSeconds: 30, WholeSeconds: true,
+				StepsOption: "num_inference_steps", DefaultSteps: 8, DefaultGuidance: 1},
 			License:    "Stability AI Community License",
 			LicenseURL: StabilityLicenseURL,
 			// Section IV.a of the license: "Powered by Stability AI" shown

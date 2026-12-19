@@ -12,6 +12,7 @@ const (
 	genUnitImage   = "image"
 	genUnitVideo   = "video"
 	genUnitSong    = "song"
+	genUnitSound   = "sound"
 	genUnitUpscale = "upscale"
 )
 
