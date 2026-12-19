@@ -551,6 +551,13 @@ func TestMusicTaskRefusals(t *testing.T) {
 	if code, msg := checkMusicRequest(turbo, musicRequest{Caption: "x", TaskType: "lego", Track: "drums", source: src}, "caption"); code != "task_not_supported" {
 		t.Errorf("lego on turbo: %s %s", code, msg)
 	}
+	// ACE-Step would cut a longer song to 600 seconds without a word.
+	if code, msg := checkMusicRequest(turbo, musicRequest{Caption: "x", Duration: aceStepMaxSeconds + 1}, "caption"); code != "bad_request" || !strings.Contains(msg, "longest song") {
+		t.Errorf("long song: %s %s", code, msg)
+	}
+	if code, msg := checkMusicRequest(turbo, musicRequest{Caption: "x", Duration: aceStepMaxSeconds}, "caption"); code != "" {
+		t.Errorf("longest song refused: %s %s", code, msg)
+	}
 
 	audio := map[string]string{"audio": "SRC"}
 	for _, c := range []struct {

@@ -429,6 +429,16 @@ func TestAceMusicV1Model(t *testing.T) {
 	if meta["kind"] != "music" || fmt.Sprint(meta["api"]) != "[music.jobs music.ace_step]" || fmt.Sprint(meta["tasks"]) != "[text2music cover retake]" {
 		t.Errorf("meta = %v", meta)
 	}
+	// What a client needs to pick between music models: no uploads, a
+	// score, the longest song and the largest body.
+	for field, want := range map[string]any{"uploads": false, "score": true, "max_duration": aceMusicMaxSeconds, "max_request_bytes": aceMusicBodyLimit} {
+		if meta[field] != want {
+			t.Errorf("meta.%s = %v, want %v", field, meta[field], want)
+		}
+	}
+	if v, ok := meta["min_duration"]; ok {
+		t.Errorf("meta.min_duration = %v, want none", v)
+	}
 	// The credit the license asks for, so a client can show it.
 	if a, ok := meta["attribution"].(*generation.Attribution); !ok || a.Text != "ACE Music" || a.URL != "https://acemusic.ai" {
 		t.Errorf("attribution = %#v", meta["attribution"])
