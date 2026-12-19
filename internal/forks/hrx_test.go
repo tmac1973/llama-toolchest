@@ -230,7 +230,7 @@ func TestBinarySupportsHRX(t *testing.T) {
 
 func TestEnvHRX(t *testing.T) {
 	m := Model{Env: []string{"A=1"}, HRXLib: "/data/hrx/libamdhip64.so.7"}
-	got := Env(m, Instance{}, "rocm", []int{1})
+	got := Env(m, Instance{}, "rocm", []int{1}, nil)
 	want := []string{
 		"HIP_VISIBLE_DEVICES=1", "A=1",
 		"LD_PRELOAD=/data/hrx/libamdhip64.so.7", "GPU_MAX_HW_QUEUES=" + hrxMaxQueues,
@@ -240,7 +240,7 @@ func TestEnvHRX(t *testing.T) {
 	}
 	// Extra environment replaces either HRX line and keeps its place.
 	over := Instance{ExtraEnv: []string{"LD_PRELOAD=/other", "GPU_MAX_HW_QUEUES=4", "B=2"}}
-	got = Env(m, over, "rocm", []int{0})
+	got = Env(m, over, "rocm", []int{0}, nil)
 	want = []string{
 		"HIP_VISIBLE_DEVICES=0", "A=1",
 		"LD_PRELOAD=/other", "GPU_MAX_HW_QUEUES=4", "B=2",
@@ -249,7 +249,7 @@ func TestEnvHRX(t *testing.T) {
 		t.Errorf("override env = %v, want %v", got, want)
 	}
 	plain := Model{Env: []string{"A=1"}}
-	got = Env(plain, Instance{}, "rocm", []int{1})
+	got = Env(plain, Instance{}, "rocm", []int{1}, nil)
 	if !slices.Equal(got, []string{"HIP_VISIBLE_DEVICES=1", "A=1"}) {
 		t.Errorf("no HRX env = %v", got)
 	}

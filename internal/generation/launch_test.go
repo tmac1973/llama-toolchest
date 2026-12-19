@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
@@ -58,6 +59,20 @@ func TestLaunchSpecSD(t *testing.T) {
 	}
 	if v, n := envValue(cfg.Env, "HIP_VISIBLE_DEVICES"); v != "1" || n != 1 {
 		t.Errorf("HIP_VISIBLE_DEVICES = %q (%d entries), want exactly 1", v, n)
+	}
+	// A known unique id replaces the ordinal, for HIP and for ROCr.
+	cfg, err = LaunchSpec(inst, mingSet(), build, "0.0.0.0", data, LaunchOptions{GPUs: []monitor.GPUInfo{
+		{Index: 0, UniqueID: "944c357c72884a05"},
+		{Index: 1, UniqueID: "8f420d8c3158e729"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, n := envValue(cfg.Env, "HIP_VISIBLE_DEVICES"); v != "GPU-8f420d8c3158e729" || n != 1 {
+		t.Errorf("HIP_VISIBLE_DEVICES = %q (%d entries), want the GPU 1 id", v, n)
+	}
+	if v, n := envValue(cfg.Env, "ROCR_VISIBLE_DEVICES"); v != "GPU-8f420d8c3158e729" || n != 1 {
+		t.Errorf("ROCR_VISIBLE_DEVICES = %q (%d entries), want the GPU 1 id", v, n)
 	}
 	if cfg.HealthURL != "http://127.0.0.1:8081/v1/models" || cfg.BinaryPath != build.BinaryPath {
 		t.Errorf("health %q binary %q", cfg.HealthURL, cfg.BinaryPath)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
@@ -19,6 +20,9 @@ type LaunchOptions struct {
 	// instance's reservation: a measured test run uses the room the card
 	// can give the instance. ace-server takes no memory limit.
 	MaxVRAMMiB int
+	// GPUs is the monitor's list. A ROCm launch names its card by unique
+	// id when the list has one for the instance's GPU.
+	GPUs []monitor.GPUInfo
 }
 
 // sdMaxVRAM is sd-server's --max-vram for an instance: the test run's room,
@@ -221,7 +225,21 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 	// rule: a stray HIP_VISIBLE_DEVICES around toolchest would put the
 	// backend on the wrong GPU.
 	if envVar != "" {
-		env = builder.SetEnv(env, envVar, strconv.Itoa(models.BackendDeviceIndex(backend, inst.GPU)))
+		value := strconv.Itoa(models.BackendDeviceIndex(backend, inst.GPU))
+		if backend == "rocm" {
+			id := ""
+			for _, g := range opts.GPUs {
+				if g.Index == inst.GPU {
+					id = g.UniqueID
+					break
+				}
+			}
+			if sel, ok := models.ROCmDeviceList([]string{id}); ok {
+				value = sel
+				env = builder.SetEnv(env, "ROCR_VISIBLE_DEVICES", sel)
+			}
+		}
+		env = builder.SetEnv(env, envVar, value)
 	}
 
 	cfg.BinaryPath = build.BinaryPath

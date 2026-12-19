@@ -839,6 +839,9 @@ func (s *Server) launchGenInstance(inst generation.Instance, set generation.Mode
 	if build == nil {
 		return fmt.Errorf("there is no successful %s build to run %s", kindProject(set.Kind), inst.Name)
 	}
+	if opts.GPUs == nil && s.monitor != nil {
+		opts.GPUs = s.monitor.Current().GPU
+	}
 	cfg, err := generation.LaunchSpec(inst, set, *build, genListenHost, s.cfg.DataDir, opts)
 	if err != nil {
 		return err

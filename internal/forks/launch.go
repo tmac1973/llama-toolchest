@@ -3,6 +3,8 @@ package forks
 import (
 	"strconv"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // deviceEnvVar is the variable that limits a fork instance to its GPUs,
@@ -53,14 +55,27 @@ func Args(m Model, inst Instance) []string {
 // runtime when the instance preloads it, then the instance's. A later
 // line for the same name replaces an earlier one, so Extra environment
 // wins over the HRX lines.
-func Env(m Model, inst Instance, backend string, devices []int) []string {
+//
+// ids are the KFD unique ids of devices, in the same order, empty when
+// the monitor has none. On ROCm, when every id is present, the selector
+// is GPU-<id> for HIP_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES, so the
+// process opens the cards the instance reserved. devices stay the
+// ordinals when an id is missing.
+func Env(m Model, inst Instance, backend string, devices []int, ids []string) []string {
 	var lines []string
 	if v := deviceEnvVar[backend]; v != "" && len(devices) > 0 {
-		ids := make([]string, len(devices))
-		for i, d := range devices {
-			ids[i] = strconv.Itoa(d)
+		if backend == "rocm" && len(ids) == len(devices) {
+			if sel, ok := models.ROCmDeviceList(ids); ok {
+				lines = append(lines, v+"="+sel, "ROCR_VISIBLE_DEVICES="+sel)
+			}
 		}
-		lines = append(lines, v+"="+strings.Join(ids, ","))
+		if len(lines) == 0 {
+			ids := make([]string, len(devices))
+			for i, d := range devices {
+				ids[i] = strconv.Itoa(d)
+			}
+			lines = append(lines, v+"="+strings.Join(ids, ","))
+		}
 	}
 	lines = append(lines, m.Env...)
 	if m.HRXLib != "" {

@@ -25,3 +25,23 @@ func TestDeviceIndicesForConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestROCmDeviceList(t *testing.T) {
+	got, ok := ROCmDeviceList([]string{"8f420d8c3158e729"})
+	if !ok || got != "GPU-8f420d8c3158e729" {
+		t.Errorf("one = %q ok=%v", got, ok)
+	}
+	got, ok = ROCmDeviceList([]string{"8f420d8c3158e729", "944c357c72884a05"})
+	if !ok || got != "GPU-8f420d8c3158e729,GPU-944c357c72884a05" {
+		t.Errorf("two = %q ok=%v", got, ok)
+	}
+	if _, ok := ROCmDeviceList(nil); ok {
+		t.Error("an empty list was named")
+	}
+	if _, ok := ROCmDeviceList([]string{"abc"}); ok {
+		t.Error("a short id was named")
+	}
+	if _, ok := ROCmDeviceList([]string{"8F420D8C3158E729"}); ok {
+		t.Error("an upper-case id was named")
+	}
+}

@@ -676,7 +676,17 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	for _, gpu := range inst.GPUs() {
 		devices = append(devices, models.BackendDeviceIndex(backend, gpu))
 	}
-	for _, line := range forks.Env(model, inst, backend, devices) {
+	ids := make([]string, len(devices))
+	if s.monitor != nil {
+		byIndex := map[int]string{}
+		for _, g := range s.monitor.Current().GPU {
+			byIndex[g.Index] = g.UniqueID
+		}
+		for i, gpu := range inst.GPUs() {
+			ids[i] = byIndex[gpu]
+		}
+	}
+	for _, line := range forks.Env(model, inst, backend, devices, ids) {
 		name, value, _ := strings.Cut(line, "=")
 		env = builder.SetEnv(env, name, value)
 	}
