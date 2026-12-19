@@ -47,6 +47,8 @@ func TestServerPageEngineTabs(t *testing.T) {
 		// Only the open-tab check of each poll trigger: the rest of the
 		// condition is the panel's own business.
 		`id="panel-generation"`, `[engineTabs.isOpen('generation')`,
+		// The Generation tab's Add instance button opens the Models page tab.
+		`<a href="/models#generation" role="button" class="outline"`,
 		`id="panel-radiance"`, `[engineTabs.isOpen('radiance')`,
 		`id="panel-fork-avalon"`, `[engineTabs.isOpen('fork-avalon')`,
 		`class="log-panel instance-log" data-engine="generation"`, `class="log-panel instance-log" data-engine="radiance"`,

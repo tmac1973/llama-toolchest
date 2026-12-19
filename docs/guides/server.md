@@ -7,7 +7,7 @@ The top of the page is shared by every engine: [Available Models](#available-mod
 There is one tab for each engine that is on:
 
 - **llama.cpp** is always there. It holds the [Server card](#server-card), the [Engine notes](#engine-notes) and the [Server Logs](#server-logs).
-- **Generation** lists the [generation instances](generation.md) (image, video, music and upscale).
+- **Generation** lists the [generation instances](generation.md) (image, video, music and upscale). Its **Add instance** button opens the Generation tab of the Models page, where each model set has a *New instance* button.
 - **Radiance** lists the [Radiance instances](radiance.md#instances).
 - Each [fork](forks.md) in use has its own tab, named after the fork, with its instances. A fork is in use when it has an instance or a downloaded model set. To add the first instance of another fork, press **+ Fork** at the end of the tab bar; the fork then gets its tab.
 - **Endpoints** lists the [external endpoints](endpoints.md) and their model names, when at least one is set up. Change them in Settings.
