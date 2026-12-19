@@ -337,7 +337,10 @@ func TestRadianceUpdateAddsCompanionFiles(t *testing.T) {
 		t.Fatalf("apply: %d %s", rec.Code, rec.Body)
 	}
 	testutil.Eventually(t, func() bool {
-		return f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" && f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}`
+		// The files land before the job is marked done, and a check
+		// while it still says "downloading" is refused with 409.
+		return f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" && f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}` &&
+			f.s.radianceDownloadView(radianceTarget{Repo: companionRepo, File: "ds.rad"}).State != "downloading"
 	}, "companion files not downloaded")
 	if n := f.count(companionRepo + "/ds.rad"); n != 0 {
 		t.Errorf("the unchanged model was fetched %d times", n)

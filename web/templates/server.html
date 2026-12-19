@@ -406,7 +406,10 @@
         </div>
         {{- else if eq .Kind "generation"}}
         <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
-            <p class="engine-panel-about"><small>Image, video, music and sound-effect servers (stable-diffusion.cpp, acestep.cpp, audio.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small></p>
+            <div class="engine-panel-head">
+                <small>Image, video, music and sound-effect servers (stable-diffusion.cpp, acestep.cpp, audio.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small>
+                <a href="/models#generation" role="button" class="outline" title="Opens the Generation tab on the Models page. Press New instance next to a model set there.">Add instance</a>
+            </div>
             <div id="engine-notes-generation" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=generation"
                  hx-trigger="load, every 10s [engineTabs.isOpen('generation')], engineNotesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">
                 <div class="engine-notes" data-level="quiet" data-sig="loading">
@@ -415,7 +418,6 @@
             </div>
             <div id="gen-instances" hx-get="/api/gen/instances"
                  hx-trigger="load, every 5s [engineTabs.isOpen('generation') &amp;&amp; !genInstancesBusy()], genInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
-            <p class="engine-panel-about"><small>To add an instance, use the New instance button next to a model set on the <a href="/models#generation">Models</a> page, on the Generation tab.</small></p>
             {{template "instance_log_panel" .}}
         </div>
         {{- else if eq .Kind "radiance"}}
