@@ -201,9 +201,19 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		if slices.Contains(tasks, taskLego) {
 			meta["tracks"] = musicTracks
 		}
+		// uploads: takes audio and ref_audio parts. score: a cover takes
+		// an ABC score and jobs keep one. Every music model reports both,
+		// so a client can tell "no" from an older toolchest.
+		meta["uploads"], meta["score"] = true, false
+		meta["max_duration"] = aceStepMaxSeconds
 	}
 	if set.Kind == generation.KindAceMusic {
 		meta["tasks"] = []string{taskText2Music, taskCover, taskRetake}
+		meta["uploads"], meta["score"] = false, true
+		meta["max_duration"] = aceMusicMaxSeconds
+		// max_request_bytes is the largest body the service reads; the
+		// caption, lyrics and score together must fit in it.
+		meta["max_request_bytes"] = aceMusicBodyLimit
 	}
 	if m, ok := generation.AudioCppModelFor(set); ok {
 		// What a /v1/sound/jobs request may ask of this model.

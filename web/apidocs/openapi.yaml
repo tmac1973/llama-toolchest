@@ -2503,6 +2503,35 @@ components:
             Music only. The `task_type` values this instance runs: some of
             MusicTaskType for ACE-Step; `text2music`, `cover` and `retake`
             for ACE Music.
+        uploads:
+          type: boolean
+          description: |
+            Music only. True when the model takes an uploaded song, as
+            `audio` (the source of a cover, repaint, lego, extract or
+            complete) or `ref_audio` (a style reference): true for
+            ACE-Step, false for ACE Music. Every music instance has it, so
+            a missing field means an older toolchest.
+        score:
+          type: boolean
+          description: |
+            Music only. True when a `cover` takes an ABC `score` and each
+            job keeps one at `/v1/music/jobs/{id}/score`: true for ACE
+            Music, false for ACE-Step. Every music instance has it.
+        max_duration:
+          type: number
+          description: |
+            Music only. The longest song, in seconds, that `duration` may
+            ask for; a longer one is refused with HTTP 400. 600 for both
+            ACE-Step and ACE Music. Toolchest knows of no shortest song,
+            so there is no `min_duration`.
+          examples: [600]
+        max_request_bytes:
+          type: integer
+          description: |
+            ACE Music only. The largest request body the service reads, in
+            bytes; the caption, lyrics and score together must fit. A
+            longer request is refused with HTTP 400.
+          examples: [64000]
         attribution:
           type: object
           required: [text, url]

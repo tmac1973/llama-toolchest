@@ -148,6 +148,16 @@ const musicUploadLimit = 128 << 20
 // musicJSONLimit bounds a JSON music request, which carries no audio.
 const musicJSONLimit = 1 << 20
 
+// aceStepMaxSeconds is the longest song ACE-Step makes. Its language
+// model cuts a longer duration to 600 seconds without a word (acestep.cpp
+// metadata-fsm.h), so toolchest refuses one. On an R9700 (2026-12-18,
+// XL SFT, 50 steps) every length from 30 to 600 seconds peaked at about
+// 7.1 GiB, inside the 8 GiB reservation: the VAE decodes in tiles. A
+// 600-second request can still end sooner (514 s in that test), because
+// the language model chose to end the song. There is no shortest: a
+// 5-second song worked.
+const aceStepMaxSeconds = 600
+
 // aceTasks returns the tasks a music set can run: every one on a base DiT,
 // all but stemTasks on turbo or SFT (see ModelSet.HasStemTasks).
 func aceTasks(set generation.ModelSet) []string {
@@ -177,6 +187,9 @@ func checkMusicRequest(set generation.ModelSet, q musicRequest, captionField str
 	}
 	if q.SourceJob != "" || q.Score != "" || q.RetakeFrom != nil {
 		return bad("source_job, score and retake_from are for ACE Music models; ACE-Step covers take source audio")
+	}
+	if q.Duration > aceStepMaxSeconds {
+		return bad(fmt.Sprintf("duration %g is more than ACE-Step makes; the longest song is %d seconds", q.Duration, aceStepMaxSeconds))
 	}
 	if task == taskText2Music && q.source != nil {
 		return bad("source audio is only used by the other tasks; set task_type")

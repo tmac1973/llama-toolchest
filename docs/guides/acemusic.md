@@ -112,6 +112,17 @@ ACE Music finds the vocal language itself and uses its own tested sampling setti
 
 **Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs", "music.ace_step"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
 
+**Telling the two apart.** Every music instance in `/v1/models` says what it takes, so a client with a list of music models can send each request to the first one that can do it:
+
+| Field | ACE Music | ACE-Step | Meaning |
+|---|---|---|---|
+| `meta.uploads` | `false` | `true` | Takes an uploaded song, as `audio` (the source of a cover, repaint, lego, extract or complete) or `ref_audio` (a style reference). |
+| `meta.score` | `true` | `false` | A `cover` takes an ABC `score`, and each job keeps one at `/v1/music/jobs/{id}/score`. |
+| `meta.max_duration` | `600` | `600` | The longest song, in seconds. A longer `duration` is refused. Toolchest knows of no shortest song for either model, so there is no `min_duration`. |
+| `meta.max_request_bytes` | `64000` | (none) | The largest body the ACE Music service reads. The caption, lyrics and score together must fit. |
+
+Toolchest versions before these fields came in leave them out, so treat a missing field as "unknown", not as "no".
+
 ### ACE-Step-compatible routes { #acestep-routes }
 
 Tools written for the official ACE-Step server can use ACE Music through the same routes as ACE-Step: `/release_task` to start a song, `/query_result` to check it, and `/v1/audio` to download it. Set `model` in `/release_task` to the ACE Music instance or set. Such tools send their own model names, such as `acestep-v15-turbo`, which match nothing here. Toolchest then picks the only ACE-Step instance, and ACE Music only when there is no ACE-Step instance.

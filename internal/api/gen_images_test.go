@@ -438,10 +438,11 @@ func TestV1ModelsMetaAPI(t *testing.T) {
 	// The fields only some kinds have, as fmt.Sprint shows them; "<nil>"
 	// is a field left out.
 	extra := map[string]map[string]string{
-		"ming":   {"max_edit_images": "<nil>", "scale": "<nil>", "tracks": "<nil>", "measuring": "true"},
-		"klein":  {"max_edit_images": "10", "scale": "<nil>", "tracks": "<nil>", "measuring": "false"},
-		"music":  {"max_edit_images": "<nil>", "tracks": fmt.Sprint(musicTracks), "measuring": "false"},
-		"esrgan": {"max_edit_images": "<nil>", "scale": "4", "measuring": "false"},
+		"ming":  {"max_edit_images": "<nil>", "scale": "<nil>", "tracks": "<nil>", "measuring": "true", "uploads": "<nil>", "max_duration": "<nil>"},
+		"klein": {"max_edit_images": "10", "scale": "<nil>", "tracks": "<nil>", "measuring": "false"},
+		"music": {"max_edit_images": "<nil>", "tracks": fmt.Sprint(musicTracks), "measuring": "false",
+			"uploads": "true", "score": "false", "max_duration": fmt.Sprint(aceStepMaxSeconds), "min_duration": "<nil>", "max_request_bytes": "<nil>"},
+		"esrgan": {"max_edit_images": "<nil>", "scale": "4", "measuring": "false", "uploads": "<nil>", "score": "<nil>"},
 	}
 	for _, m := range out.Data {
 		for field, w := range extra[m.ID] {
