@@ -67,6 +67,10 @@ func newTestServer(t *testing.T) *Server {
 		testWakeHold: 100 * time.Millisecond,
 	}
 	s.pages = s.parseTemplates()
+	// A scan starts a preset backfill that writes the registry. Wait for
+	// it before t.TempDir removes the directory (cleanups run last-in,
+	// first-out, so this runs first).
+	t.Cleanup(s.presetBackfills.Wait)
 	return s
 }
 

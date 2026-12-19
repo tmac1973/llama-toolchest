@@ -311,7 +311,7 @@ func (s *Server) downloadPreset(w http.ResponseWriter, r *http.Request, curated 
 func (s *Server) scanModels() int {
 	found := s.registry.ScanModels()
 	if found > 0 {
-		go s.backfillPresets()
+		s.startPresetBackfill()
 		s.placeEmbeddingModels()
 	}
 	return found
