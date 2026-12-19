@@ -57,16 +57,21 @@ func Args(m Model, inst Instance) []string {
 // wins over the HRX lines.
 //
 // ids are the KFD unique ids of devices, in the same order, empty when
-// the monitor has none. On ROCm, when every id is present, the selector
-// is GPU-<id> for HIP_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES, so the
-// process opens the cards the instance reserved. devices stay the
-// ordinals when an id is missing.
+// the monitor has none. On ROCm, when every id is present,
+// ROCR_VISIBLE_DEVICES is GPU-<id> in that order and HIP_VISIBLE_DEVICES
+// is 0,1,… for the same list. ROCr then shows the process only those
+// cards, so HIP ordinal 0 is the first id. Older HIP does not accept
+// the GPU- name. devices stay the monitor ordinals when an id is missing.
 func Env(m Model, inst Instance, backend string, devices []int, ids []string) []string {
 	var lines []string
 	if v := deviceEnvVar[backend]; v != "" && len(devices) > 0 {
 		if backend == "rocm" && len(ids) == len(devices) {
 			if sel, ok := models.ROCmDeviceList(ids); ok {
-				lines = append(lines, v+"="+sel, "ROCR_VISIBLE_DEVICES="+sel)
+				ordinals := make([]string, len(devices))
+				for i := range devices {
+					ordinals[i] = strconv.Itoa(i)
+				}
+				lines = append(lines, v+"="+strings.Join(ordinals, ","), "ROCR_VISIBLE_DEVICES="+sel)
 			}
 		}
 		if len(lines) == 0 {

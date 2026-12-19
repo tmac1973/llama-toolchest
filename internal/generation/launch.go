@@ -20,8 +20,9 @@ type LaunchOptions struct {
 	// instance's reservation: a measured test run uses the room the card
 	// can give the instance. ace-server takes no memory limit.
 	MaxVRAMMiB int
-	// GPUs is the monitor's list. A ROCm launch names its card by unique
-	// id when the list has one for the instance's GPU.
+	// GPUs is the monitor's list. A ROCm launch selects its card by unique
+	// id (ROCR_VISIBLE_DEVICES) when the list has one, and
+	// HIP_VISIBLE_DEVICES is 0 for that one card.
 	GPUs []monitor.GPUInfo
 }
 
@@ -235,7 +236,8 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 				}
 			}
 			if sel, ok := models.ROCmDeviceList([]string{id}); ok {
-				value = sel
+				// ROCr has filtered the process to this one card.
+				value = "0"
 				env = builder.SetEnv(env, "ROCR_VISIBLE_DEVICES", sel)
 			}
 		}

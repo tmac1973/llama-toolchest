@@ -391,15 +391,14 @@ func TestEnv(t *testing.T) {
 	}
 }
 
-// With KFD unique ids, a ROCm launch names those cards. HIP's ordinals
-// are not the monitor indices.
+// With KFD unique ids, ROCR names those cards and HIP sees them as 0, 1, …
 func TestEnvROCmIdentity(t *testing.T) {
 	one := []string{"8f420d8c3158e729"}
 	both := []string{"8f420d8c3158e729", "944c357c72884a05"}
 	m := Model{Env: []string{"A=1"}}
 	got := Env(m, Instance{}, "rocm", []int{1}, one)
 	want := []string{
-		"HIP_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
+		"HIP_VISIBLE_DEVICES=0",
 		"ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
 		"A=1",
 	}
@@ -407,7 +406,7 @@ func TestEnvROCmIdentity(t *testing.T) {
 		t.Errorf("one GPU = %v, want %v", got, want)
 	}
 	got = Env(m, Instance{}, "rocm", []int{1, 0}, both)
-	if got[0] != "HIP_VISIBLE_DEVICES=GPU-8f420d8c3158e729,GPU-944c357c72884a05" ||
+	if got[0] != "HIP_VISIBLE_DEVICES=0,1" ||
 		got[1] != "ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729,GPU-944c357c72884a05" {
 		t.Errorf("two GPUs = %v", got)
 	}
@@ -415,10 +414,10 @@ func TestEnvROCmIdentity(t *testing.T) {
 	if got := Env(m, Instance{}, "rocm", []int{1}, []string{"abc"}); got[0] != "HIP_VISIBLE_DEVICES=1" || len(got) != 2 {
 		t.Errorf("bad id = %v", got)
 	}
-	// Extra environment still replaces the selector.
-	over := Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=0"}}
+	// Extra environment still replaces HIP and leaves the ROCr name.
+	over := Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=3"}}
 	got = Env(m, over, "rocm", []int{1}, one)
-	if got[0] != "HIP_VISIBLE_DEVICES=0" || got[1] != "ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729" {
+	if got[0] != "HIP_VISIBLE_DEVICES=3" || got[1] != "ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729" {
 		t.Errorf("override = %v", got)
 	}
 	// CUDA keeps ordinals. The AMD ids are not CUDA names.
@@ -428,7 +427,7 @@ func TestEnvROCmIdentity(t *testing.T) {
 	hrx := Model{HRXLib: "/data/hrx/libamdhip64.so.7"}
 	got = Env(hrx, Instance{}, "rocm", []int{1}, one)
 	want = []string{
-		"HIP_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
+		"HIP_VISIBLE_DEVICES=0",
 		"ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
 		"LD_PRELOAD=/data/hrx/libamdhip64.so.7",
 		"GPU_MAX_HW_QUEUES=" + hrxMaxQueues,

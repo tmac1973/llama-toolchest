@@ -60,7 +60,7 @@ func TestLaunchSpecSD(t *testing.T) {
 	if v, n := envValue(cfg.Env, "HIP_VISIBLE_DEVICES"); v != "1" || n != 1 {
 		t.Errorf("HIP_VISIBLE_DEVICES = %q (%d entries), want exactly 1", v, n)
 	}
-	// A known unique id replaces the ordinal, for HIP and for ROCr.
+	// A known unique id selects the card for ROCr. HIP then sees that one card as 0.
 	cfg, err = LaunchSpec(inst, mingSet(), build, "0.0.0.0", data, LaunchOptions{GPUs: []monitor.GPUInfo{
 		{Index: 0, UniqueID: "944c357c72884a05"},
 		{Index: 1, UniqueID: "8f420d8c3158e729"},
@@ -68,8 +68,8 @@ func TestLaunchSpecSD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, n := envValue(cfg.Env, "HIP_VISIBLE_DEVICES"); v != "GPU-8f420d8c3158e729" || n != 1 {
-		t.Errorf("HIP_VISIBLE_DEVICES = %q (%d entries), want the GPU 1 id", v, n)
+	if v, n := envValue(cfg.Env, "HIP_VISIBLE_DEVICES"); v != "0" || n != 1 {
+		t.Errorf("HIP_VISIBLE_DEVICES = %q (%d entries), want 0 for the one card ROCr kept", v, n)
 	}
 	if v, n := envValue(cfg.Env, "ROCR_VISIBLE_DEVICES"); v != "GPU-8f420d8c3158e729" || n != 1 {
 		t.Errorf("ROCR_VISIBLE_DEVICES = %q (%d entries), want the GPU 1 id", v, n)
