@@ -52,9 +52,12 @@ type Server struct {
 	configPath string // path the cfg was loaded from; saveConfig writes back here
 	version    string // injected by main via SetVersion; "" = dev build
 	pages      map[string]*template.Template
-	router     chi.Router
-	builder    *builder.Builder
-	hfClient   *huggingface.Client
+	// presetBackfills counts running backfillPresets goroutines, so a
+	// test can wait for them before its data directory is removed.
+	presetBackfills sync.WaitGroup
+	router          chi.Router
+	builder         *builder.Builder
+	hfClient        *huggingface.Client
 	// llm asks a locally served model for structured answers
 	// (autoconfigure); see helper_model.go.
 	llm *llmcall.Client
@@ -622,7 +625,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	}
 	// Fetch sampling presets for models that have never been attempted —
 	// pre-existing registry records and files ScanModels just found.
-	go s.backfillPresets()
+	s.startPresetBackfill()
 	if n := s.registry.AutoDetectMMProj(); n > 0 {
 		slog.Info("auto-detected mmproj files", "count", n)
 	}

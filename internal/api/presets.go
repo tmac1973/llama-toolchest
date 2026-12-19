@@ -62,6 +62,16 @@ func (s *Server) backfillPresets() {
 	}
 }
 
+// startPresetBackfill runs backfillPresets in a goroutine that
+// presetBackfills counts.
+func (s *Server) startPresetBackfill() {
+	s.presetBackfills.Add(1)
+	go func() {
+		defer s.presetBackfills.Done()
+		s.backfillPresets()
+	}()
+}
+
 // presetBackfillPause waits between two models of the backfill: 1–3 s, so
 // the upstream services see a slow trickle. A var so tests need not wait.
 var presetBackfillPause = func() {
