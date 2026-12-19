@@ -270,10 +270,12 @@ func (f Fork) HRXReady(inst Instance, backend string, gpuCount int) error {
 }
 
 // BinarySupportsHRX reports whether a llama-server build contains
-// Avalon's HRX hooks. Preloading the library onto a build without them
-// can hang, so start refuses that build.
+// Avalon's HRX hooks. The hook is a dlsym name. Avalon compiles it into
+// libggml-hip, which sits next to llama-server, so the executable alone
+// does not show it. Preloading the library onto a build without the
+// hook can hang, so start refuses that build.
 func BinarySupportsHRX(path string) error {
-	ok, err := fileContains(path, hrxSymbol)
+	ok, err := buildContains(path, hrxSymbol)
 	if err != nil {
 		return fmt.Errorf("reading the build for HRX support: %w", err)
 	}
@@ -281,6 +283,41 @@ func BinarySupportsHRX(path string) error {
 		return fmt.Errorf("this build has no HRX support (it does not contain %s); build Avalon again", hrxSymbol)
 	}
 	return nil
+}
+
+// buildContains reports whether the executable or a shared library next
+// to it holds needle. Versioned libraries are regular files; the soname
+// links point at those files and are not read again.
+func buildContains(path, needle string) (bool, error) {
+	ok, err := fileContains(path, needle)
+	if err != nil || ok {
+		return ok, err
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return false, err
+	}
+	base := filepath.Base(path)
+	for _, e := range entries {
+		name := e.Name()
+		if name == base || !sharedLibraryName(name) {
+			continue
+		}
+		if e.Type()&os.ModeSymlink != 0 || !e.Type().IsRegular() {
+			continue
+		}
+		ok, err = fileContains(filepath.Join(filepath.Dir(path), name), needle)
+		if err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+// sharedLibraryName reports a lib*.so* file, including a versioned name
+// such as libggml-hip.so.0.28.0.
+func sharedLibraryName(name string) bool {
+	return strings.HasPrefix(name, "lib") && strings.Contains(name, ".so")
 }
 
 // fileContains reports whether path holds needle. The read keeps the
