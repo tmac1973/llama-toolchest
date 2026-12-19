@@ -73,11 +73,15 @@ type radianceModelView struct {
 	// Context is the entry's context in tokens (0: Radiance's default);
 	// Fits is the most its KV cache can hold, as Radiance last reported
 	// it (0: not seen). FitsAtLeast: more may fit (radianceFitCapped).
-	// FitsAbout: estimated from one failed start.
+	// FitsAbout: estimated from one failed start. Follows: the cache is
+	// short by about Gap tokens at every context (radianceCacheFollows),
+	// so a smaller context does not help.
 	Context     int64
 	Fits        int64
 	FitsAtLeast bool
 	FitsAbout   bool
+	Follows     bool
+	Gap         int64
 }
 
 // ContextShort and FitsShort are Context and Fits as "256K".
@@ -157,7 +161,8 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 		}
 		for _, m := range inst.Models {
 			fit := s.radianceFits.get(inst, m)
-			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
+			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx,
+				Follows: radianceFollowsAt(m, fit), Gap: fit.Gap()})
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -301,14 +306,22 @@ type radianceEntryView struct {
 	// Fits is the most context the entry's KV cache held at its last
 	// load with these settings; 0 when not seen. FitsAtLeast: more may
 	// fit (radianceFitCapped). FitsAbout: estimated from one failed
-	// start.
+	// start. Follows and Gap: as in radianceModelView.
 	Fits        int64
 	FitsAtLeast bool
 	FitsAbout   bool
+	Follows     bool
+	Gap         int64
 }
 
 // ContextK is the context field's value: K tokens, "" for the default.
 func (e radianceEntryView) ContextK() string { return contextK(int64(e.MaxModelLen)) }
+
+// ShortAtEveryContext reports whether the cache is short of this
+// context by a gap that a smaller context does not close (Follows).
+func (e radianceEntryView) ShortAtEveryContext() bool {
+	return e.Follows && e.Fits > 0 && e.Fits < int64(e.MaxModelLen)
+}
 
 // FitsK is Fits in whole K tokens, rounded down: what Use puts in.
 func (e radianceEntryView) FitsK() int64 { return e.Fits / 1024 }
@@ -370,7 +383,8 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
 		fit := s.radianceFits.get(inst, m)
-		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx})
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx,
+			Follows: radianceFollowsAt(m, fit), Gap: fit.Gap()})
 	}
 	for _, st := range radiance.CuratedModels() {
 		v.Curated = append(v.Curated, radianceCuratedView{Curated: st, Downloaded: v.hasFile(st.Entry.File)})

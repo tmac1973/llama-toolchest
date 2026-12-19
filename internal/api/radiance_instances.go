@@ -450,6 +450,7 @@ func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 			}
 			for _, m := range inst.Models {
 				rm, listed := st.Models[m.Name]
+				rm.MaxModelLen = s.radianceHeldContext(inst, m, rm.MaxModelLen)
 				out = append(out, endpointModel{Name: m.Name, Kind: upstreamRadiance, Radiance: inst, Remote: rm, Listed: listed})
 			}
 		}

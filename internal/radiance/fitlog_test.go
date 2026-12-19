@@ -62,7 +62,7 @@ func TestFitScannerKVGroup(t *testing.T) {
 	s := newFitScanner(Instance{Models: []ModelEntry{{Name: "a", MaxModelLen: 524288}, {Name: "b", MaxModelLen: 8192}}}, nil)
 	// A tag names the model, and the smallest group wins.
 	fit, ok := s.line("W[a] kv group 'attn' holds 412160 tokens but the context limit is 524288, so a prompt longer than 412160 tokens is refused")
-	if !ok || fit.Model != "a" || fit.Tokens != 412160 || fit.Approx {
+	if !ok || fit.Model != "a" || fit.Tokens != 412160 || fit.Context != 524288 || fit.Approx {
 		t.Fatalf("got %+v %v", fit, ok)
 	}
 	if fit, _ := s.line("W[a] kv group 'idx' holds 500000 tokens but the context limit is 524288"); fit.Tokens != 412160 {
@@ -72,6 +72,20 @@ func TestFitScannerKVGroup(t *testing.T) {
 	s = newFitScanner(Instance{Models: []ModelEntry{{Name: "a"}, {Name: "b"}}}, nil)
 	if _, ok := s.line("W kv group 'attn' holds 4096 tokens but the context limit is 8192"); ok {
 		t.Error("an unattributed line gave a fit")
+	}
+}
+
+// A reload changes the models without a new run: use makes the lines
+// name the models of the config Radiance read last.
+func TestFitScannerUse(t *testing.T) {
+	s := newFitScanner(Instance{Models: []ModelEntry{{Name: "a"}, {Name: "b"}}}, nil)
+	line := "W[c] kv group 'attn' holds 4096 tokens but the context limit is 8192"
+	if _, ok := s.line(line); ok {
+		t.Fatal("a model the run does not have gave a fit")
+	}
+	s.use(Instance{Models: []ModelEntry{{Name: "a"}, {Name: "c", MaxModelLen: 8192}}})
+	if fit, ok := s.line(line); !ok || fit.Model != "c" || fit.Tokens != 4096 || fit.Context != 8192 {
+		t.Errorf("got %+v %v", fit, ok)
 	}
 }
 

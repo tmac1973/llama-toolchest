@@ -477,6 +477,35 @@ func TestReloadKeepsAdoption(t *testing.T) {
 	}
 }
 
+// After a reload the log is read with the reloaded config: a model the
+// reload added gets its fit, for the instance as reloaded.
+func TestReloadReadsLogWithNewConfig(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	type got struct {
+		inst Instance
+		fit  Fit
+	}
+	fits := make(chan got, 4)
+	r.m.SetFitHook(func(inst Instance, fit Fit) { fits <- got{inst, fit} })
+	inst := testInstance(0)
+	cid := r.start(inst)
+	r.waitState("main", process.StateRunning)
+	inst.Models = append(inst.Models, ModelEntry{Name: "m2", File: "o--r/m2.rad", TP: 1, MaxModelLen: 8192})
+	if err := r.m.Reload(context.Background(), inst, r.p); err != nil {
+		t.Fatal(err)
+	}
+	r.eng.Emit(cid, "W[m2] kv group 'attn' holds 4096 tokens but the context limit is 8192")
+	select {
+	case g := <-fits:
+		if g.fit.Model != "m2" || g.fit.Tokens != 4096 || len(g.inst.Models) != 2 {
+			t.Errorf("got %+v", g)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no fit for the reloaded model")
+	}
+}
+
 func TestStopAll(t *testing.T) {
 	r := newRig(t)
 	r.up.Store(true)

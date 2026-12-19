@@ -74,6 +74,50 @@ type radianceFit struct {
 	// Approx: estimated from one failed start (radiance.Fit), so likely a
 	// little more than fits.
 	Approx bool
+	// Context and LogTokens are the context limit the log last said the
+	// cache was short of, and what the cache held then (0: no such line).
+	// /metrics readings keep them.
+	Context   int64
+	LogTokens int64
+	// Follows: two loads at different contexts, with the same settings,
+	// were both short, and the cache grew or shrank with the context
+	// (radianceCacheFollows). A smaller context then gives a smaller
+	// cache, not one that fits.
+	Follows bool
+}
+
+// Gap is how many tokens of the context the cache did not hold at its
+// last short load.
+func (f radianceFit) Gap() int64 {
+	if f.Context <= f.LogTokens {
+		return 0
+	}
+	return f.Context - f.LogTokens
+}
+
+// radianceCacheFollows reports whether two short loads, a then b, show
+// a cache that Radiance sizes from the context: it moved with the
+// context, by at least half as much. Radiance then sizes the model's
+// share of the card for the context it is given and comes out short by
+// about the same amount each time (seen: 9.2K tokens at every context
+// from 1010K down to 983K), so lowering the context never closes it.
+func radianceCacheFollows(a, b radianceFit) bool {
+	if a.Approx || b.Approx || a.Gap() == 0 || b.Gap() == 0 {
+		return false
+	}
+	dc := b.Context - a.Context
+	dt := b.LogTokens - a.LogTokens
+	if dc == 0 || dt == 0 || (dc > 0) != (dt > 0) {
+		return false
+	}
+	return 2*absInt64(dt) >= absInt64(dc)
+}
+
+func absInt64(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // radianceFits are the fits seen since toolchest started, by instance
@@ -118,11 +162,21 @@ func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
-	got := parseKVMaxTokens(bufio.NewScanner(resp.Body))
+	s.radianceReadFitsFrom(inst, parseKVMaxTokens(bufio.NewScanner(resp.Body)))
+}
+
+// radianceReadFitsFrom keeps the cache sizes got from /metrics, by
+// model name. The log's marks for the same settings stay.
+func (s *Server) radianceReadFitsFrom(inst radiance.Instance, got map[string]int64) {
 	now := time.Now()
 	for _, m := range inst.Models {
 		if n := got[m.Name]; n > 0 {
-			s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Tokens: n, Key: radianceFitKey(inst, m), Seen: now})
+			id, key := radianceFitID(inst.ID, m.Name), radianceFitKey(inst, m)
+			fit := radianceFit{Tokens: n, Key: key, Seen: now}
+			if prev, ok := s.radianceFits.m.Get(id); ok && prev.Key == key {
+				fit.Context, fit.LogTokens, fit.Follows = prev.Context, prev.LogTokens, prev.Follows
+			}
+			s.radianceFits.put(id, fit)
 		}
 	}
 }
@@ -131,11 +185,43 @@ func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 // (radiance.Manager's fit hook), for the instance as it ran.
 func (s *Server) radianceFitFromLog(inst radiance.Instance, fit radiance.Fit) {
 	for _, m := range inst.Models {
-		if m.Name == fit.Model {
-			s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Tokens: fit.Tokens, Key: radianceFitKey(inst, m), Seen: time.Now(), Approx: fit.Approx})
-			return
+		if m.Name != fit.Model {
+			continue
 		}
+		id := radianceFitID(inst.ID, m.Name)
+		next := radianceFit{Tokens: fit.Tokens, Key: radianceFitKey(inst, m), Seen: time.Now(), Approx: fit.Approx,
+			Context: fit.Context, LogTokens: fit.Tokens}
+		if prev, ok := s.radianceFits.m.Get(id); ok && prev.Key == next.Key {
+			if prev.Context == next.Context {
+				// Another KV group of the same load, or a load at the
+				// same context again.
+				next.Follows = prev.Follows
+			} else {
+				next.Follows = radianceCacheFollows(prev, next)
+			}
+		}
+		s.radianceFits.put(id, next)
+		return
 	}
+}
+
+// radianceFollowsAt is fit.Follows for the entry m as it is now: the
+// mark is for the context it was seen at.
+func radianceFollowsAt(m radiance.ModelEntry, fit radianceFit) bool {
+	return fit.Follows && fit.Context == int64(m.MaxModelLen)
+}
+
+// radianceHeldContext is the context a running model's cache holds,
+// for clients: Radiance lists max-model-len even when its cache holds
+// less, and refuses the longer prompts. limit is what Radiance lists.
+// It is limit unless the last load of the entry, with its current
+// settings and at this limit, said the cache was short.
+func (s *Server) radianceHeldContext(inst radiance.Instance, m radiance.ModelEntry, limit int) int {
+	fit := s.radianceFits.get(inst, m)
+	if limit <= 0 || fit.Approx || fit.Context != int64(limit) || fit.Tokens <= 0 || fit.Tokens >= int64(limit) {
+		return limit
+	}
+	return int(fit.Tokens)
 }
 
 // parseKVMaxTokens picks radiance:kv_cache_max_tokens out of Prometheus
@@ -212,6 +298,11 @@ func (s *Server) radianceContextWarnings(inst radiance.Instance) []string {
 	for _, m := range inst.Models {
 		fit := s.radianceFits.get(inst, m)
 		if fit.Tokens == 0 || m.MaxModelLen == 0 || int64(m.MaxModelLen) <= fit.Tokens {
+			continue
+		}
+		if radianceFollowsAt(m, fit) {
+			out = append(out, fmt.Sprintf("Model %s: the cache holds about %d fewer tokens than the context at every context tried, so a smaller context does not make it fit. Prompts up to %s work, and clients see that limit in /v1/models.",
+				m.Name, fit.Gap(), contextKShort(fit.Tokens)))
 			continue
 		}
 		about := ""

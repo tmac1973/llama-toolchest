@@ -45,12 +45,14 @@ var (
 )
 
 // Fit is a model's fit read from a run's log: the most context its KV
-// cache can hold with the instance as it ran. Approx: from one start's
-// numbers, so likely a little more than fits.
+// cache can hold with the instance as it ran. Context is the context
+// limit it was short of. Approx: from one start's numbers, so likely a
+// little more than fits.
 type Fit struct {
-	Model  string
-	Tokens int64
-	Approx bool
+	Model   string
+	Tokens  int64
+	Context int64
+	Approx  bool
 }
 
 // FitKey is what decides how much of the card a model's KV cache gets:
@@ -100,6 +102,13 @@ func newFitScanner(inst Instance, memo *fitMemo) *fitScanner {
 	return &fitScanner{inst: inst, memo: memo, models: inst.Models, found: map[string]int64{}}
 }
 
+// use makes inst the instance the next lines are read with: a reload
+// changes the models and their settings without a new run.
+func (s *fitScanner) use(inst Instance) {
+	s.inst = inst
+	s.models = inst.Models
+}
+
 // line reads one log line. When it gives a model's fit, it returns it
 // (at least 1 token: a cache that cannot hold even a short context still
 // says so).
@@ -125,7 +134,11 @@ func (s *fitScanner) line(l string) (Fit, bool) {
 		if err != nil {
 			return Fit{}, false
 		}
-		fit.Tokens = n
+		limit, err := strconv.ParseInt(m[2], 10, 64)
+		if err != nil {
+			return Fit{}, false
+		}
+		fit.Tokens, fit.Context = n, limit
 	} else {
 		return Fit{}, false
 	}
@@ -152,14 +165,14 @@ func (s *fitScanner) expertsShort(entry ModelEntry, m []string) (Fit, bool) {
 	room := float64(kvOne + left - need) // the most one sequence's cache can be
 	// All of the cache priced as context: more than fits, since part of
 	// it is fixed.
-	fit := Fit{Tokens: int64(room / float64(kvOne) * float64(ctx)), Approx: true}
+	fit := Fit{Tokens: int64(room / float64(kvOne) * float64(ctx)), Context: ctx, Approx: true}
 	obs := fitObs{key: FitKey(s.inst, entry), ctx: ctx, kvOne: kvOne}
 	prev, ok := s.memo.swap(s.inst.ID+"/"+entry.Name, obs)
 	if ok && prev.key == obs.key && prev.ctx != ctx && prev.kvOne != kvOne {
 		perToken := float64(kvOne-prev.kvOne) / float64(ctx-prev.ctx)
 		fixed := float64(kvOne) - perToken*float64(ctx)
 		if perToken > 0 && fixed >= 0 {
-			fit = Fit{Tokens: int64((room - fixed) / perToken)}
+			fit = Fit{Tokens: int64((room - fixed) / perToken), Context: ctx}
 		}
 	}
 	return fit, true
