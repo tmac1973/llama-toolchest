@@ -3,6 +3,8 @@ package forks
 import (
 	"strconv"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // deviceEnvVar is the variable that limits a fork instance to its GPUs,
@@ -53,14 +55,32 @@ func Args(m Model, inst Instance) []string {
 // runtime when the instance preloads it, then the instance's. A later
 // line for the same name replaces an earlier one, so Extra environment
 // wins over the HRX lines.
-func Env(m Model, inst Instance, backend string, devices []int) []string {
+//
+// ids are the KFD unique ids of devices, in the same order, empty when
+// the monitor has none. On ROCm, when every id is present,
+// ROCR_VISIBLE_DEVICES is GPU-<id> in that order and HIP_VISIBLE_DEVICES
+// is 0,1,… for the same list. ROCr then shows the process only those
+// cards, so HIP ordinal 0 is the first id. Older HIP does not accept
+// the GPU- name. devices stay the monitor ordinals when an id is missing.
+func Env(m Model, inst Instance, backend string, devices []int, ids []string) []string {
 	var lines []string
 	if v := deviceEnvVar[backend]; v != "" && len(devices) > 0 {
-		ids := make([]string, len(devices))
-		for i, d := range devices {
-			ids[i] = strconv.Itoa(d)
+		if backend == "rocm" && len(ids) == len(devices) {
+			if sel, ok := models.ROCmDeviceList(ids); ok {
+				ordinals := make([]string, len(devices))
+				for i := range devices {
+					ordinals[i] = strconv.Itoa(i)
+				}
+				lines = append(lines, v+"="+strings.Join(ordinals, ","), "ROCR_VISIBLE_DEVICES="+sel)
+			}
 		}
-		lines = append(lines, v+"="+strings.Join(ids, ","))
+		if len(lines) == 0 {
+			ids := make([]string, len(devices))
+			for i, d := range devices {
+				ids[i] = strconv.Itoa(d)
+			}
+			lines = append(lines, v+"="+strings.Join(ids, ","))
+		}
 	}
 	lines = append(lines, m.Env...)
 	if m.HRXLib != "" {

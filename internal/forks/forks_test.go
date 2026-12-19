@@ -329,7 +329,7 @@ func TestAvalonLaunchUnchanged(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("args =\n%q\nwant\n%q", got, want)
 	}
-	if env := Env(SetModel(set, "/m/avalon", "/m"), inst, "rocm", []int{1}); !slices.Equal(env,
+	if env := Env(SetModel(set, "/m/avalon", "/m"), inst, "rocm", []int{1}, nil); !slices.Equal(env,
 		[]string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0"}) {
 		t.Errorf("env = %v", env)
 	}
@@ -373,21 +373,67 @@ func TestArgs(t *testing.T) {
 func TestEnv(t *testing.T) {
 	m := Model{Env: []string{"GGML_CUDA_MOE_PIN=1", "A=1"}}
 	inst := Instance{ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0", "B=2"}}
-	got := Env(m, inst, "rocm", []int{1})
+	got := Env(m, inst, "rocm", []int{1}, nil)
 	want := []string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0", "A=1", "B=2"}
 	if !slices.Equal(got, want) {
 		t.Errorf("rocm env = %v, want %v", got, want)
 	}
-	if got := Env(m, Instance{}, "cuda", []int{0}); got[0] != "CUDA_VISIBLE_DEVICES=0" {
+	if got := Env(m, Instance{}, "cuda", []int{0}, nil); got[0] != "CUDA_VISIBLE_DEVICES=0" {
 		t.Errorf("cuda env = %v", got)
 	}
 	// Two GPUs: both visible, the first one first.
-	if got := Env(m, Instance{}, "rocm", []int{2, 0}); got[0] != "HIP_VISIBLE_DEVICES=2,0" {
+	if got := Env(m, Instance{}, "rocm", []int{2, 0}, nil); got[0] != "HIP_VISIBLE_DEVICES=2,0" {
 		t.Errorf("two-GPU env = %v", got)
 	}
 	// An instance can also replace the GPU selector.
-	if got := Env(m, Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=0"}}, "rocm", []int{1}); got[0] != "HIP_VISIBLE_DEVICES=0" {
+	if got := Env(m, Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=0"}}, "rocm", []int{1}, nil); got[0] != "HIP_VISIBLE_DEVICES=0" {
 		t.Errorf("selector not replaced: %v", got)
+	}
+}
+
+// With KFD unique ids, ROCR names those cards and HIP sees them as 0, 1, …
+func TestEnvROCmIdentity(t *testing.T) {
+	one := []string{"8f420d8c3158e729"}
+	both := []string{"8f420d8c3158e729", "944c357c72884a05"}
+	m := Model{Env: []string{"A=1"}}
+	got := Env(m, Instance{}, "rocm", []int{1}, one)
+	want := []string{
+		"HIP_VISIBLE_DEVICES=0",
+		"ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
+		"A=1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("one GPU = %v, want %v", got, want)
+	}
+	got = Env(m, Instance{}, "rocm", []int{1, 0}, both)
+	if got[0] != "HIP_VISIBLE_DEVICES=0,1" ||
+		got[1] != "ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729,GPU-944c357c72884a05" {
+		t.Errorf("two GPUs = %v", got)
+	}
+	// A short id is not a ROCr name, so the ordinal stays.
+	if got := Env(m, Instance{}, "rocm", []int{1}, []string{"abc"}); got[0] != "HIP_VISIBLE_DEVICES=1" || len(got) != 2 {
+		t.Errorf("bad id = %v", got)
+	}
+	// Extra environment still replaces HIP and leaves the ROCr name.
+	over := Instance{ExtraEnv: []string{"HIP_VISIBLE_DEVICES=3"}}
+	got = Env(m, over, "rocm", []int{1}, one)
+	if got[0] != "HIP_VISIBLE_DEVICES=3" || got[1] != "ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729" {
+		t.Errorf("override = %v", got)
+	}
+	// CUDA keeps ordinals. The AMD ids are not CUDA names.
+	if got := Env(m, Instance{}, "cuda", []int{1}, one); got[0] != "CUDA_VISIBLE_DEVICES=1" || len(got) != 2 {
+		t.Errorf("cuda = %v", got)
+	}
+	hrx := Model{HRXLib: "/data/hrx/libamdhip64.so.7"}
+	got = Env(hrx, Instance{}, "rocm", []int{1}, one)
+	want = []string{
+		"HIP_VISIBLE_DEVICES=0",
+		"ROCR_VISIBLE_DEVICES=GPU-8f420d8c3158e729",
+		"LD_PRELOAD=/data/hrx/libamdhip64.so.7",
+		"GPU_MAX_HW_QUEUES=" + hrxMaxQueues,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("HRX = %v, want %v", got, want)
 	}
 }
 

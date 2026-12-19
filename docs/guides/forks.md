@@ -126,7 +126,7 @@ Avalon can run Qwen3.8-Flash-Next on two GPUs. This section is about that set. Q
 - While the second GPU finishes one part of the prompt, the first GPU starts the next one. Each GPU copies the experts it needs over its own PCIe link. This makes long prompts much faster.
 - Generation speed stays about the same as on one GPU.
 
-The fork sees only the two GPUs of the instance, in the order you chose them. The first GPU gets the first layers. Both GPUs must be empty when the instance starts, and both stay reserved while it runs.
+The fork sees only the GPUs of the instance, in the order you chose them. On ROCm those cards are named by their unique id (`ROCR_VISIBLE_DEVICES` set to `GPU-` plus that id) and `HIP_VISIBLE_DEVICES` is `0`, `1`, … in that same order, because HIP's own device numbers are not the numbers in the GPU list. The first GPU gets the first layers. Both GPUs must be empty when the instance starts, and both stay reserved while it runs.
 
 Tested on two RX 7900 XTX cards (ROCm) and on NVIDIA pairs. To change the pipeline, use these settings:
 

@@ -294,8 +294,47 @@ func DeviceList(backend string, gpus []int) string {
 // enumerates in rocm-smi's order. Kept as one function so the router's
 // device lists and the generation backends' device variables cannot
 // drift apart.
+//
+// A ROCm process that is limited to particular cards does not use this
+// number for HIP_VISIBLE_DEVICES. That process gets ROCR_VISIBLE_DEVICES
+// from ROCmDeviceList, and HIP ordinals 0, 1, … of the filtered list.
 func BackendDeviceIndex(backend string, gpu int) int {
 	return gpu
+}
+
+// ROCmDeviceList names cards for ROCR_VISIBLE_DEVICES. ids are KFD
+// unique ids, 16 lower-case hex digits, in the order the process should
+// see the cards. The result is GPU-<id>,GPU-<id>. HIP_VISIBLE_DEVICES
+// stays 0, 1, … of that list: once ROCr has filtered the cards, ordinal
+// 0 is the first id, and older HIP does not accept a GPU- name. ok is
+// false when the list is empty or any id is not 16 lower-case hex
+// digits, and the caller keeps the monitor ordinal it already used.
+func ROCmDeviceList(ids []string) (string, bool) {
+	if len(ids) == 0 {
+		return "", false
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		name, ok := rocmIdentity(id)
+		if !ok {
+			return "", false
+		}
+		names[i] = name
+	}
+	return strings.Join(names, ","), true
+}
+
+// rocmIdentity is ROCr's name for a KFD unique id.
+func rocmIdentity(id string) (string, bool) {
+	if len(id) != 16 {
+		return "", false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return "", false
+		}
+	}
+	return "GPU-" + id, true
 }
 
 // gpuPlacementParams returns the flags that place a model onto its GPUs,
