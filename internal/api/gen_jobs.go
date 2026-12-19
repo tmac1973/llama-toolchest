@@ -474,6 +474,7 @@ func (s *Server) openGenJobs() {
 		outDir string
 	}{
 		{"music", s.genMusic.open, s.musicDir()},
+		{"sound", s.genSound.open, s.soundDir()},
 		{"images", s.genImageJobs.open, s.imageDir()},
 		{"videos", s.genVideoJobs.open, s.videoDir()},
 		{"vupscale", s.genVUpscaleJobs.open, s.vupscaleDir()},
@@ -519,6 +520,7 @@ func (s *Server) clearVUpscaleWork() {
 func (s *Server) watchGenJobs() {
 	prune := func(now time.Time) {
 		s.genMusic.prune(now)
+		s.genSound.prune(now)
 		s.genImageJobs.prune(now)
 		s.genVideoJobs.prune(now)
 		s.genVUpscaleJobs.prune(now)

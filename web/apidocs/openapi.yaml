@@ -47,7 +47,7 @@ info:
 
     ## Jobs
 
-    Image, video and music jobs share one life cycle. A job is `queued`
+    Image, video, music and sound jobs share one life cycle. A job is `queued`
     while it waits for its GPU (one generation job runs on a GPU at a
     time), `running` while it has the GPU, and then `succeeded`, `failed`
     or `cancelled`. `phase` says what a waiting or running job is doing.
@@ -71,7 +71,7 @@ tags:
   - name: Models
     description: |
       Every model this server offers: the LLMs (chat) and the generation
-      models (image, video, music and upscale). Use these IDs as `model`
+      models (image, video, music, upscale and sound). Use these IDs as `model`
       in any request.
   - name: LLM
     description: |
@@ -95,6 +95,10 @@ tags:
     description: Video jobs. Video takes minutes, so use the jobs route for anything but a quick test.
   - name: Music
     description: Music jobs with ACE-Step, from a caption or from an uploaded song.
+  - name: Sound
+    description: |
+      Sound effects with audio.cpp (Stable Audio 3 Small-SFX,
+      MOSS-SoundEffect v2): one or more takes of a prompt, each a WAV.
   - name: ACE-Step compatible
     description: |
       The routes of the official ACE-Step 1.5 server, for tools written
@@ -137,7 +141,7 @@ paths:
             is listed.
           schema:
             type: string
-            enum: [text, image, video, music, upscale, vupscale]
+            enum: [text, image, video, music, upscale, vupscale, sound]
       responses:
         "200":
           description: The model list.
@@ -1519,6 +1523,152 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/sound/jobs:
+    post:
+      tags: [Sound]
+      operationId: createSoundJob
+      summary: Create a sound job
+      description: |
+        Makes `takes` takes of the prompt, one after another, each with
+        its own seed (`seed`, `seed + 1`, …). Each take's status is set as
+        it finishes, so its WAV can be downloaded while the others are
+        made. A failed take fails the job; the takes made before it stay.
+
+        Stable Audio 3 makes noise for lengths that are not whole seconds
+        (audio.cpp issue 1780), so toolchest asks it for the next whole
+        second and cuts the WAV to `duration`. Every take is cut to
+        `duration`. With `normalize` (the default) each take is scaled so
+        that its peak is -1 dBFS.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SoundRequest"
+            example:
+              model: stable-audio-3-small-sfx
+              prompt: Metal sword swing and impact on a wooden shield
+              duration: 2
+              takes: 4
+              seed: 11
+      responses:
+        "202":
+          $ref: "#/components/responses/JobAccepted"
+        "400":
+          description: |
+            `bad_request` (not JSON, or an unknown field), `missing_prompt`,
+            `prompt_too_long`, `bad_duration`, `bad_takes`, `bad_seed`,
+            `bad_steps`, `bad_guidance_scale`, `model_required` or
+            `not_sound_model` (`model` names another kind of instance).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GenNotFound"
+        "429":
+          $ref: "#/components/responses/QueueFull"
+        "503":
+          $ref: "#/components/responses/BackendUnavailable"
+    get:
+      tags: [Sound]
+      operationId: listSoundJobs
+      summary: List sound jobs
+      description: Newest first. At most 200 finished jobs are kept.
+      parameters:
+        - $ref: "#/components/parameters/StatusFilter"
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object:
+                    const: list
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SoundJob"
+        "400":
+          $ref: "#/components/responses/BadStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GenNotFound"
+
+  /v1/sound/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [Sound]
+      operationId: getSoundJob
+      summary: Get a sound job
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SoundJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+    delete:
+      tags: [Sound]
+      operationId: deleteSoundJob
+      summary: Cancel or delete a sound job
+      description: |
+        A job that has not finished is cancelled: a waiting job leaves the
+        queue, and a running one stops before its next take. The takes
+        already made stay. The cancelled job stays listed; a second DELETE
+        removes it. A finished job is deleted with its WAVs.
+      responses:
+        "204":
+          description: Cancelled, or deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+
+  /v1/sound/jobs/{id}/takes/{n}/audio:
+    get:
+      tags: [Sound]
+      operationId: getSoundTakeAudio
+      summary: Download a take
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - name: n
+          in: path
+          required: true
+          description: The take's `index`, from 0.
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: The take, a 16-bit PCM WAV. Range requests are supported.
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`job_not_found`, or `take_not_found`: the job has no take `n`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/NotReady"
+
   /release_task:
     post:
       tags: [ACE-Step compatible]
@@ -2242,7 +2392,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [image, video, music, upscale, vupscale]
+          enum: [image, video, music, upscale, vupscale, sound]
         model_set:
           type: string
           description: The model set's ID, which also works as `model`.
@@ -2334,7 +2484,7 @@ components:
           type: array
           items:
             type: string
-            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step]
+            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step, sound.jobs]
           description: |
             The routes that serve this instance: `images.sync`
             (`/v1/images/generations`), `images.jobs`, `images.edits`,
@@ -2342,8 +2492,8 @@ components:
             form; listed with `images.edits`, and missing on versions that
             took only JSON jobs), `images.upscale` (`/v1/images/upscale`,
             upscaler instances only), `video.jobs`, `video.sync`
-            (`/v1/videos/generations`), `music.jobs` and `music.ace_step`
-            (the ACE-Step compatible routes). Versions before this field
+            (`/v1/videos/generations`), `music.jobs`, `music.ace_step`
+            (the ACE-Step compatible routes) and `sound.jobs`. Versions before this field
             existed had only the synchronous image routes and music jobs.
         tasks:
           type: array
@@ -2366,8 +2516,36 @@ components:
           description: |
             The credit the model's license asks for, as `text` linked to
             `url`. Show it where people make or play the model's output.
-            Left out when the model asks for none. Today only ACE Music
-            sets have it.
+            Left out when the model asks for none. Today ACE Music
+            ("ACE Music") and Stable Audio 3 ("Powered by Stability AI")
+            have it.
+        duration:
+          type: object
+          description: Sound only. The `duration` range a sound job takes, in seconds.
+          properties:
+            min:
+              type: number
+              examples: [0.1]
+            max:
+              type: number
+              examples: [30]
+        sample_rate:
+          type: integer
+          description: Sound only. The WAV's sample rate (44100 for Stable Audio 3, 48000 for MOSS).
+        channels:
+          type: integer
+          description: Sound only. 2 (stereo) for Stable Audio 3, 1 (mono) for MOSS.
+        max_takes:
+          type: integer
+          description: Sound only. The most `takes` one job may have (8).
+        defaults:
+          type: object
+          description: Sound only. The model's own `steps` and `guidance_scale`, used when a job gives none.
+          properties:
+            steps:
+              type: integer
+            guidance_scale:
+              type: number
         tracks:
           type: array
           items:
@@ -3011,6 +3189,106 @@ components:
               type: string
               description: Only on `succeeded` jobs that have a score (ACE Music songs).
               examples: [/v1/music/jobs/3f9c0a12b4d5e6f7/score]
+
+    SoundRequest:
+      type: object
+      required: [prompt]
+      additionalProperties: false
+      properties:
+        model:
+          type: string
+          description: A sound-effect instance or model set. May be left out when there is only one.
+        prompt:
+          type: string
+          maxLength: 2000
+          description: The sound to make. Stable Audio 3 takes English; MOSS takes English or Chinese.
+        negative_prompt:
+          type: string
+          maxLength: 2000
+          description: What to keep out of the sound.
+        duration:
+          type: number
+          minimum: 0.1
+          maximum: 30
+          default: 3
+          description: Seconds, rounded to 0.1 s. A MOSS take costs the same whatever its length.
+        takes:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 1
+        seed:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+          description: The first take's seed; take n has `seed + n`. Left out, a random seed is picked and reported in the job.
+        normalize:
+          type: boolean
+          default: true
+          description: Scale each take so that its peak is -1 dBFS.
+        steps:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Sampling steps. The model's default (`meta.defaults.steps`) when left out.
+        guidance_scale:
+          type: number
+          minimum: 0
+          maximum: 20
+          description: The model's default (`meta.defaults.guidance_scale`) when left out.
+
+    SoundJob:
+      allOf:
+        - $ref: "#/components/schemas/JobBase"
+        - type: object
+          required: [model_set, prompt, duration, seed, normalize, takes]
+          properties:
+            phase:
+              type: string
+              enum: [queued, starting, generating]
+              description: Left out once the job has finished.
+            model_set:
+              type: string
+            prompt:
+              type: string
+            negative_prompt:
+              type: string
+            duration:
+              type: number
+            seed:
+              type: integer
+              description: The first take's seed, also when it was picked at random.
+            normalize:
+              type: boolean
+            steps:
+              type: integer
+            guidance_scale:
+              type: number
+            takes:
+              type: array
+              items:
+                type: object
+                required: [index, seed, status]
+                properties:
+                  index:
+                    type: integer
+                  seed:
+                    type: integer
+                  status:
+                    type: string
+                    enum: [queued, running, succeeded, failed, cancelled]
+                  seconds:
+                    type: number
+                    description: The WAV's length.
+                  peak_db:
+                    type: number
+                    description: The WAV's peak in dBFS (-1 with `normalize`).
+                  error:
+                    type: string
+                  audio_url:
+                    type: string
+                    description: Only on `succeeded` takes.
+                    examples: [/v1/sound/jobs/3f9c0a12b4d5e6f7/takes/0/audio]
 
     AceError:
       type: object

@@ -16,9 +16,14 @@ import (
 
 // audioCppTake is one sound to make on an audiocpp instance.
 type audioCppTake struct {
-	Text    string
-	Seconds float64
-	Seed    int64
+	Text     string
+	Negative string
+	Seconds  float64
+	Seed     int64
+	// Steps and Guidance are left to the model's defaults when zero and
+	// nil.
+	Steps    int
+	Guidance *float64
 }
 
 // audioCppTakeBody is the /v1/tasks/run body for a take of the set's
@@ -26,16 +31,20 @@ type audioCppTake struct {
 // the one the model is asked for (RequestSeconds), which for Stable Audio
 // 3 is the next whole second; the caller cuts the clip back.
 func audioCppTakeBody(setID string, m generation.AudioCppModel, t audioCppTake) map[string]any {
-	return map[string]any{
-		"model": setID,
-		"request": map[string]any{
-			"text": t.Text,
-			"options": map[string]string{
-				"duration_sec": strconv.FormatFloat(m.RequestSeconds(t.Seconds), 'f', -1, 64),
-				"seed":         strconv.FormatInt(t.Seed, 10),
-			},
-		},
+	opts := map[string]string{
+		"duration_sec": strconv.FormatFloat(m.RequestSeconds(t.Seconds), 'f', -1, 64),
+		"seed":         strconv.FormatInt(t.Seed, 10),
 	}
+	if t.Negative != "" {
+		opts["negative_prompt"] = t.Negative
+	}
+	if t.Steps > 0 && m.StepsOption != "" {
+		opts[m.StepsOption] = strconv.Itoa(t.Steps)
+	}
+	if t.Guidance != nil {
+		opts["guidance_scale"] = strconv.FormatFloat(*t.Guidance, 'f', -1, 64)
+	}
+	return map[string]any{"model": setID, "request": map[string]any{"text": t.Text, "options": opts}}
 }
 
 // runAudioCppTake posts one take to an audiocpp instance and returns the

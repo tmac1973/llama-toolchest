@@ -126,11 +126,6 @@ func (s *Server) genV1Models() []map[string]any {
 		if !genServed(inst) {
 			continue
 		}
-		// Sound-effect instances join /v1/models with /v1/sound/jobs
-		// (Phase 04 of plan/audiocpp-sfx).
-		if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindAudioCpp {
-			continue
-		}
 		if obj := s.genV1Model(inst); obj != nil {
 			out = append(out, obj)
 		}
@@ -172,6 +167,8 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		api = []string{"images.upscale"}
 	case generation.KindVUpscale:
 		api = []string{"video.upscale.jobs"}
+	case generation.KindAudioCpp:
+		api = []string{"sound.jobs"}
 	}
 	meta := map[string]any{
 		"kind":         kind,
@@ -207,6 +204,13 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	}
 	if set.Kind == generation.KindAceMusic {
 		meta["tasks"] = []string{taskText2Music, taskCover, taskRetake}
+	}
+	if m, ok := generation.AudioCppModelFor(set); ok {
+		// What a /v1/sound/jobs request may ask of this model.
+		meta["duration"] = map[string]float64{"min": m.MinSeconds, "max": m.MaxSeconds}
+		meta["sample_rate"], meta["channels"] = m.SampleRate, m.Channels
+		meta["max_takes"] = soundMaxTakes
+		meta["defaults"] = map[string]any{"steps": m.DefaultSteps, "guidance_scale": m.DefaultGuidance}
 	}
 	// attribution is the credit the model's license asks a client to show
 	// where people make or play its output: text linked to url.
