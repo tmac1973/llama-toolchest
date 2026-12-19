@@ -811,9 +811,6 @@ func (s *Server) startGenInstance(id string) error {
 	if s.genMgr.IsMeasuring(id) {
 		return fmt.Errorf("instance %s is being measured", inst.Name)
 	}
-	if set, err := store.ModelSet(inst.ModelSetID); err == nil && set.Kind == generation.KindAudioCpp {
-		return generation.ErrAudioCppNotYet
-	}
 	if inst.ReservedMiB == 0 {
 		return fmt.Errorf("instance %s has no VRAM reservation yet; press Measure to work one out", inst.Name)
 	}

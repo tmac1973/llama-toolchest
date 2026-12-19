@@ -58,6 +58,9 @@ type SetDetails struct {
 	// RecipeWarning says why the active recipe list cannot run the set's
 	// recipe; empty when it can.
 	RecipeWarning string `json:"recipe_warning,omitempty"`
+	// ConfigFile is the config file toolchest writes for each instance,
+	// with markers; audiocpp sets only.
+	ConfigFile string `json:"config_file,omitempty"`
 }
 
 // The markers the command shows for values each instance sets itself.
@@ -117,6 +120,10 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 	}
 	if set.Kind == KindAudioCpp {
 		d.Program = "audiocpp_server"
+		var err error
+		if d.ConfigFile, err = audioCppConfigPreview(set); err != nil {
+			return err
+		}
 	}
 	if set.Kind == KindAceMusic {
 		// The files are the slots; the service gets their folder. The

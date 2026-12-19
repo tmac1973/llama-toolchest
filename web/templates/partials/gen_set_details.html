@@ -51,6 +51,12 @@
 </ul>
 {{- end}}
 
+{{- with .ConfigFile}}
+<h6 style="margin-bottom:0.25rem;">Config file</h6>
+<p><small>Toolchest writes this file in the instance's folder at each start. Values in &lt;angle brackets&gt; are set for each instance.</small></p>
+<pre style="white-space:pre-wrap;word-break:break-all;margin-bottom:0.25rem;"><code>{{.}}</code></pre>
+{{- end}}
+
 <h6 style="margin-bottom:0.25rem;">Command</h6>
 <pre style="white-space:pre-wrap;word-break:break-all;margin-bottom:0.25rem;"><code>{{.Command}}</code></pre>
 <p><button type="button" class="outline secondary" style="padding:0.1rem 0.6rem;font-size:0.8rem;"

@@ -1,8 +1,12 @@
 package generation
 
 import (
-	"errors"
+	"encoding/json"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 // audio.cpp (github.com/0xShug0/audio.cpp) runs many audio models behind
@@ -45,10 +49,6 @@ type AudioCppModel struct {
 	// so a 1-second take costs as much as a 30-second one.
 	FullWindow bool `json:"full_window,omitempty"`
 }
-
-// ErrAudioCppNotYet refuses to start or measure an audiocpp instance
-// until Phase 03 of plan/audiocpp-sfx teaches toolchest to run them.
-var ErrAudioCppNotYet = errors.New("audio.cpp instances are not supported yet: this version can download the sets and save an instance, but not start or measure it")
 
 // AudioCppConfigName is the file name of the audiocpp_server config that
 // toolchest writes in each audiocpp instance's folder.
@@ -124,4 +124,104 @@ func audioCppEntries() []CatalogEntry {
 				"Free for commercial use below USD 1M yearly revenue; commercial users must register with Stability AI.",
 		},
 	}
+}
+
+// audioCppBackends maps a build profile's backend to audiocpp_server's
+// "backend" value.
+var audioCppBackends = map[string]string{"rocm": "hip", "cuda": "cuda", "vulkan": "vulkan", "metal": "metal"}
+
+// AudioCppServerConfig is the audiocpp_server config file toolchest
+// writes for an instance (app/server/config.cpp in audio.cpp v0.9.8).
+type AudioCppServerConfig struct {
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	Backend string `json:"backend"`
+	// Device is the GPU index the server sees. The device variable
+	// (deviceEnvVar) leaves it only the instance's GPU, so it is 0.
+	Device int `json:"device"`
+	// LazyLoad false loads the model before the server listens, so the
+	// health check passes only once the model is ready, and the first take
+	// is not slow.
+	LazyLoad        bool `json:"lazy_load"`
+	MaxLoadedModels int  `json:"max_loaded_models"`
+	// UI is false: the server's own page would skip toolchest's fixes.
+	UI     bool                  `json:"ui"`
+	Models []AudioCppServerModel `json:"models"`
+}
+
+// AudioCppServerModel is one model of an audiocpp_server config.
+type AudioCppServerModel struct {
+	ID     string `json:"id"`
+	Family string `json:"family"`
+	Path   string `json:"path"`
+	// Task is audio.cpp's task: "gen" for sound effects.
+	Task string `json:"task"`
+	Mode string `json:"mode"`
+}
+
+// audioCppTasks maps a toolchest task to audio.cpp's.
+var audioCppTasks = map[string]string{AudioCppTaskSFX: "gen"}
+
+// AudioCppConfig returns the audiocpp_server config of an instance of an
+// audiocpp set, on a build with the given profile backend. The model's id
+// is the set's ID, which requests name.
+func AudioCppConfig(set ModelSet, backend, host string, port int) (AudioCppServerConfig, error) {
+	m, ok := AudioCppModelFor(set)
+	if !ok {
+		return AudioCppServerConfig{}, fmt.Errorf("model set %s is not an audio.cpp set from the catalog", set.ID)
+	}
+	b, ok := audioCppBackends[backend]
+	if !ok {
+		return AudioCppServerConfig{}, fmt.Errorf("audio.cpp instances need a rocm, cuda, vulkan or metal build, not %s", backend)
+	}
+	var path string
+	for _, c := range set.Components {
+		if c.Slot == AudioCppSlot {
+			path = c.Path
+		}
+	}
+	if path == "" {
+		return AudioCppServerConfig{}, fmt.Errorf("model set %s has no %q file", set.ID, AudioCppSlot)
+	}
+	return AudioCppServerConfig{
+		Host: host, Port: port, Backend: b, MaxLoadedModels: 1,
+		Models: []AudioCppServerModel{{ID: set.ID, Family: m.Family, Path: path, Task: audioCppTasks[m.Task], Mode: "offline"}},
+	}, nil
+}
+
+// writeAudioCppConfig writes cfg as the instance's config file and
+// returns its path.
+func writeAudioCppConfig(dir string, cfg AudioCppServerConfig) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, AudioCppConfigName)
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// audioCppConfigPreview is the config file of an instance of set as the
+// Details dialog shows it, with markers for the values each instance sets.
+func audioCppConfigPreview(set ModelSet) (string, error) {
+	cfg, err := AudioCppConfig(set, "rocm", markerHost, 0)
+	if err != nil {
+		return "", err
+	}
+	// No HTML escaping: the markers keep their angle brackets.
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(cfg); err != nil {
+		return "", err
+	}
+	s := strings.Replace(strings.TrimSpace(buf.String()), `"port": 0`, `"port": `+markerPort, 1)
+	s = strings.Replace(s, `"backend": "hip"`, `"backend": "<hip, cuda, vulkan or metal, from the build>"`, 1)
+	return s, nil
 }

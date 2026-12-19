@@ -1,7 +1,11 @@
 package generation
 
 import (
-	"errors"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,9 +108,8 @@ func TestAudioCppKindSwitches(t *testing.T) {
 	}
 }
 
-// The Details dialog shows the command Phase 03 will run; starting one
-// is refused until then.
-func TestAudioCppDetailsAndLaunch(t *testing.T) {
+// The Details dialog shows the command and the config file.
+func TestAudioCppDetails(t *testing.T) {
 	e, _ := LookupCatalog("stable-audio-3-small-sfx")
 	d, err := DetailsForCatalog(e, "/models")
 	if err != nil {
@@ -120,9 +123,66 @@ func TestAudioCppDetailsAndLaunch(t *testing.T) {
 			t.Errorf("%s has no reason", f.Flag)
 		}
 	}
-	set := ModelSet{ID: e.ID, Kind: KindAudioCpp, CatalogID: e.ID, Complete: true}
-	_, err = LaunchSpec(Instance{ID: "sfx", Port: 8090}, set, builder.BuildResult{ID: "audiocpp-v0.9.8-rocm", Profile: "rocm"}, "", t.TempDir(), LaunchOptions{})
-	if !errors.Is(err, ErrAudioCppNotYet) {
-		t.Errorf("launch = %v", err)
+	for _, want := range []string{`"port": <port>`, `"host": "<listen address>"`, `"backend": "<hip, cuda, vulkan or metal, from the build>"`,
+		`"family": "stable_audio"`, `"task": "gen"`, `"id": "stable-audio-3-small-sfx"`, `"lazy_load": false`, `"ui": false`, "/models/"} {
+		if !strings.Contains(d.ConfigFile, want) {
+			t.Errorf("config preview lacks %s:\n%s", want, d.ConfigFile)
+		}
+	}
+}
+
+// An audiocpp instance runs audiocpp_server with a config file toolchest
+// writes: the instance's host and port, the build's backend, one model.
+func TestAudioCppLaunchSpec(t *testing.T) {
+	e, _ := LookupCatalog("moss-soundeffect-v2")
+	set := ModelSet{ID: e.ID, Kind: KindAudioCpp, CatalogID: e.ID, Complete: true,
+		Components: []Component{{Slot: AudioCppSlot, Path: "/models/moss.gguf"}}}
+	for backend, want := range map[string]struct{ name, env string }{
+		"rocm":   {"hip", "HIP_VISIBLE_DEVICES=1"},
+		"cuda":   {"cuda", "CUDA_VISIBLE_DEVICES=1"},
+		"vulkan": {"vulkan", "GGML_VK_VISIBLE_DEVICES="},
+	} {
+		dir := t.TempDir()
+		inst := Instance{ID: "sfx", Port: 8090, GPU: 1, ExtraArgs: []string{"--threads", "4"}}
+		build := builder.BuildResult{ID: "audiocpp-v0.9.8-" + backend, Profile: backend, BinaryPath: "/b/audiocpp_server"}
+		cfg, err := LaunchSpec(inst, set, build, "127.0.0.1", dir, LaunchOptions{})
+		if err != nil {
+			t.Fatalf("%s: %v", backend, err)
+		}
+		path := filepath.Join(InstanceDir(dir, "sfx"), AudioCppConfigName)
+		if got := strings.Join(cfg.Args, " "); got != "--config "+path+" --no-ui --threads 4" {
+			t.Errorf("%s args = %q", backend, got)
+		}
+		if cfg.BinaryPath != "/b/audiocpp_server" || cfg.HealthURL != "http://127.0.0.1:8090/health" || cfg.Name != "audiocpp_server:sfx" {
+			t.Errorf("%s: %+v", backend, cfg)
+		}
+		if !slices.ContainsFunc(cfg.Env, func(v string) bool { return strings.HasPrefix(v, want.env) }) {
+			t.Errorf("%s env lacks %s: %v", backend, want.env, cfg.Env)
+		}
+		if slices.ContainsFunc(cfg.Env, func(v string) bool { return strings.HasPrefix(v, "GGML_CUDA_REUSE_BUFFERS") }) {
+			t.Errorf("%s env has the sd-server buffer variable", backend)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got AudioCppServerConfig
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		wantCfg := AudioCppServerConfig{Host: "127.0.0.1", Port: 8090, Backend: want.name, MaxLoadedModels: 1,
+			Models: []AudioCppServerModel{{ID: e.ID, Family: "moss_soundeffect", Path: "/models/moss.gguf", Task: "gen", Mode: "offline"}}}
+		if !reflect.DeepEqual(got, wantCfg) {
+			t.Errorf("%s config = %+v", backend, got)
+		}
+	}
+	// A CPU build or a set that is not from the catalog cannot run.
+	if _, err := LaunchSpec(Instance{ID: "sfx", Port: 8090}, set, builder.BuildResult{ID: "b", Profile: "cpu"}, "", t.TempDir(), LaunchOptions{}); err == nil {
+		t.Error("cpu build accepted")
+	}
+	custom := set
+	custom.CatalogID = ""
+	if _, err := AudioCppConfig(custom, "rocm", "h", 1); err == nil {
+		t.Error("custom set accepted")
 	}
 }

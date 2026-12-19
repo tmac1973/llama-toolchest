@@ -123,10 +123,6 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
-	if set.Kind == KindAudioCpp {
-		// Phase 03 of the audio.cpp plan (plan/audiocpp-sfx) starts them.
-		return cfg, ErrAudioCppNotYet
-	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)
 	}
@@ -189,6 +185,15 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 			return cfg, err
 		}
 		cfg.Name, cfg.HealthURL = "ace-server:"+inst.ID, base+"/health"
+	case KindAudioCpp:
+		ac, err := AudioCppConfig(set, backend, host, inst.Port)
+		if err != nil {
+			return cfg, err
+		}
+		if p.AudioCppConfig, err = writeAudioCppConfig(InstanceDir(dataDir, inst.ID), ac); err != nil {
+			return cfg, err
+		}
+		cfg.Name, cfg.HealthURL = "audiocpp_server:"+inst.ID, base+"/health"
 	case KindVUpscale:
 		if !BuildHasDGL(build) {
 			return cfg, fmt.Errorf("video upscaler sets need stable-diffusion.cpp %s or newer (DGL); build %s is older. Build a newer stable-diffusion.cpp on the Builds page, or pick a newer build for this instance", VUpscaleMinBuild, build.ID)

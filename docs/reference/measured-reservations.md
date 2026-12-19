@@ -32,6 +32,8 @@ October 2026, sd.cpp `master-1015`, acestep.cpp `de858d8`. Video figures are for
 | ACE-Step 1.5 XL SFT | Music | 8.0 GiB | – |  |  |  |
 | ACE-Step 1.5 turbo | Music | – | 7.5 GiB |  | ~13 s per 60 s song (A4000) |  |
 | [ACE Music](https://acemusic.ai) v1 Flash | Music | 11.0 GiB (peak 9.8) | AMD only | 3-minute instrumental | 46 s per 30 s song, 80 s per 3-minute song, 301 s per 10-minute song | Runs in a container. The peak is the whole GPU's. A 30-second song peaks about 0.9 GiB lower, on the R9700 and on a 16 GiB RX 9070 XT alike. ROCm 10, December 2026. See [ACE Music](../guides/acemusic.md#vram) |
+| Stable Audio 3 Small-SFX | Sound effects | 2.0 GiB (peak 1.5) | Not measured | 30 s take | ~1.2 s per 2 s take, warm | audio.cpp v0.9.8, ROCm 10.2, December 2026 |
+| MOSS-SoundEffect v2 | Sound effects | 6.0 GiB (peak 5.3) | Not measured | 30 s take | ~31 s per take of any length, warm | Every take works on the full 30-second window. About 37 s per take on the A4000 in a test outside toolchest. audio.cpp v0.9.8, ROCm 10.2, December 2026 |
 | Real-ESRGAN x4plus | Upscales images 4× | 1.0 GiB | – | 1024² test image | ~13 s for 768² to 3072² | No prompt. A PNG result keeps the input's transparency on DGL builds |
 | RelayVSR ×2 | Upscales video 2× | 10.5–12.0 GiB | 9.5–10.5 GiB | 81 frames, 832×480, window 16 | 81 frames: ~70 s (R9700), ~30 s (A4000) | 33 frames at 832×480 peaked at 6.8 GiB on the A4000: longer clips need more |
 | RelayVSR ×4 | Upscales video 4× | 27.3 GiB (capped) | 12.0 GiB at 512×288 | 81 frames, 832×480, window 16 | 81 frames: ~5 min (R9700); 33 frames at 512×288: ~25 s (A4000) | 832×480 does not fit a 16 GiB card: measure at 512×288 there |

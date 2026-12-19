@@ -1,14 +1,20 @@
 package api
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/enginenotes"
@@ -75,8 +81,90 @@ func TestAudioCppCreateInstance(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "No web UI") {
 		t.Errorf("the row offers a web UI:\n%s", rec.Body.String())
 	}
-	if err := s.startGenInstance(inst.ID); !errors.Is(err, generation.ErrAudioCppNotYet) {
+	// Like ace, it waits for Measure before it can start.
+	if err := s.startGenInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "press Measure") {
 		t.Errorf("start = %v", err)
+	}
+}
+
+// fakeAudioCpp answers /v1/tasks/run with handle, and records each body.
+func fakeAudioCpp(t *testing.T, handle func(w http.ResponseWriter, body map[string]any)) (*httptest.Server, *[]map[string]any) {
+	t.Helper()
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tasks/run" || r.Method != "POST" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		bodies = append(bodies, body)
+		handle(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &bodies
+}
+
+func TestRunAudioCppTake(t *testing.T) {
+	sa3, _ := generation.LookupCatalog("stable-audio-3-small-sfx")
+	wav := []byte("RIFF....WAVEfmt ")
+	srv, bodies := fakeAudioCpp(t, func(w http.ResponseWriter, body map[string]any) {
+		if body["request"].(map[string]any)["text"] == "bad" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"duration_sec must be positive","type":"invalid_request"}}`))
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"audio": base64.StdEncoding.EncodeToString(wav)})
+	})
+	got, err := runAudioCppTake(context.Background(), srv.URL, sa3.ID, *sa3.AudioCpp, audioCppTake{Text: "sword hit", Seconds: 1.5, Seed: 7})
+	if err != nil || string(got) != string(wav) {
+		t.Fatalf("take = %q, %v", got, err)
+	}
+	// Stable Audio 3 is asked for whole seconds; options are strings.
+	want := map[string]any{"model": sa3.ID, "request": map[string]any{"text": "sword hit",
+		"options": map[string]any{"duration_sec": "2", "seed": "7"}}}
+	if !reflect.DeepEqual((*bodies)[0], want) {
+		t.Errorf("body = %v", (*bodies)[0])
+	}
+	if _, err := runAudioCppTake(context.Background(), srv.URL, sa3.ID, *sa3.AudioCpp, audioCppTake{Text: "bad", Seconds: 1}); err == nil ||
+		err.Error() != "audiocpp_server: duration_sec must be positive" {
+		t.Errorf("error answer: %v", err)
+	}
+}
+
+// A cancelled take returns the context's error without waiting for the
+// server.
+func TestRunAudioCppTakeCancel(t *testing.T) {
+	release := make(chan struct{})
+	srv, _ := fakeAudioCpp(t, func(w http.ResponseWriter, _ map[string]any) { <-release })
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+	_, err := runAudioCppTake(ctx, srv.URL, "x", generation.AudioCppModel{}, audioCppTake{Text: "t", Seconds: 1})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Measure makes one take of the model's longest length.
+func TestAudioCppMeasureTake(t *testing.T) {
+	s := audioCppServer(t)
+	srv, bodies := fakeAudioCpp(t, func(w http.ResponseWriter, _ map[string]any) {
+		w.Write([]byte(`{"audio":"UklGRg=="}`))
+	})
+	port, _ := strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
+	inst := generation.Instance{ID: "sfx", ModelSetID: "stable-audio-3-small-sfx", Port: port}
+	if err := s.runMeasureGeneration(context.Background(), inst, mustSet(t, s, "stable-audio-3-small-sfx"), generation.VideoSize{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	opts := (*bodies)[0]["request"].(map[string]any)["options"].(map[string]any)
+	if len(*bodies) != 1 || opts["duration_sec"] != "30" || opts["seed"] != "0" {
+		t.Errorf("measure bodies = %v", *bodies)
+	}
+	if got := measureTimeout(generation.KindAudioCpp, 0); got != 10*time.Minute {
+		t.Errorf("timeout = %v", got)
 	}
 }
 
