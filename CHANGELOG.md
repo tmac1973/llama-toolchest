@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.76.0](https://github.com/tmac1973/llama-toolchest/compare/v2.75.0...v2.76.0) (2026-12-19)
+
+
+### Features
+
+* **builder:** build audio.cpp for sound effects ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#959](https://github.com/tmac1973/llama-toolchest/issues/959)) ([ddbd7cf](https://github.com/tmac1973/llama-toolchest/commit/ddbd7cf7770ccb7c773e4ebf163564c58d5a1797))
+* **forks:** download Avalon's HRX runtime and offer it on an instance ([#956](https://github.com/tmac1973/llama-toolchest/issues/956)) ([e09299e](https://github.com/tmac1973/llama-toolchest/commit/e09299e35e50c7dadd0622361c78869d684daa6f))
+* **generation:** sound-effect jobs at /v1/sound/jobs ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#963](https://github.com/tmac1973/llama-toolchest/issues/963)) ([ffbc48a](https://github.com/tmac1973/llama-toolchest/commit/ffbc48a907e227499392e7b24ebc9cb060f1c43a))
+* **generation:** sound-effect sets for audio.cpp ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#960](https://github.com/tmac1973/llama-toolchest/issues/960)) ([a08f197](https://github.com/tmac1973/llama-toolchest/commit/a08f197512e7536e7fa4080a42c8fb203435706b))
+* **generation:** start and measure audio.cpp instances ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#962](https://github.com/tmac1973/llama-toolchest/issues/962)) ([fc84043](https://github.com/tmac1973/llama-toolchest/commit/fc84043b1ac5296d8725f098c290bad9f6350a3e))
+* **generation:** Try it dialog for sound-effect instances ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#964](https://github.com/tmac1973/llama-toolchest/issues/964)) ([9aabc36](https://github.com/tmac1973/llama-toolchest/commit/9aabc36d36c2ec10e1eb25c49506e3d96ae99c6b))
+* **ui:** Add instance button on the Server page Generation tab ([#968](https://github.com/tmac1973/llama-toolchest/issues/968)) ([72bec66](https://github.com/tmac1973/llama-toolchest/commit/72bec6655f7d2ef001af9f4f7b634e8c9021d378))
+
+
+### Bug Fixes
+
+* **generation:** measure fast sound sets when the GPU hides process memory ([#955](https://github.com/tmac1973/llama-toolchest/issues/955)) ([#965](https://github.com/tmac1973/llama-toolchest/issues/965)) ([486567f](https://github.com/tmac1973/llama-toolchest/commit/486567f9c78f99e600c3d5799f86d7169afecc17))
+* **generation:** use the new size of the Qwen-Image-Edit 2511 Q4 file ([#961](https://github.com/tmac1973/llama-toolchest/issues/961)) ([ff2bc50](https://github.com/tmac1973/llama-toolchest/commit/ff2bc507ac044f91188b2cf104c1f53949d1e6df))
+
 ## [2.75.0](https://github.com/tmac1973/llama-toolchest/compare/v2.74.1...v2.75.0) (2026-12-18)
 
 
