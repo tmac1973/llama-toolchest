@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,8 +35,11 @@ const NetworkName = "llama-toolchest-radiance"
 const (
 	LabelInstance = "llama-toolchest.instance"
 	LabelConfig   = "llama-toolchest.config"
-	LabelImage    = "llama-toolchest.image"
-	LabelGPUs     = "llama-toolchest.gpus"
+	// LabelEnv is a hash of the instance's extra environment, so a
+	// changed one is found on adopt. It is absent when there is none.
+	LabelEnv   = "llama-toolchest.env"
+	LabelImage = "llama-toolchest.image"
+	LabelGPUs  = "llama-toolchest.gpus"
 	// LabelCheck marks a throwaway --check container.
 	LabelCheck = "llama-toolchest.check"
 )
@@ -246,6 +250,16 @@ func ConfigHash(config []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// EnvHash is the hash a container's environment label carries; "" for
+// no extra environment.
+func EnvHash(env []string) string {
+	if len(env) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join(env, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
 // BuildSpec returns the container spec of an instance, and the config
 // file it reads (which the caller writes before creating the container).
 func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi.CreateSpec, []byte, error) {
@@ -269,10 +283,12 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		Name:  ContainerName(inst.ID),
 		Image: inst.Image,
 		Cmd:   []string{"--config", ConfigPath(p.DataDir, inst.ID)},
-		Env: []string{
-			APIKeyEnv + "=" + inst.APIKey,
-			"ROCR_VISIBLE_DEVICES=" + devs,
-		},
+		// The instance's own variables come first, so the ones toolchest
+		// sets win even in a store edited by hand.
+		Env: append(slices.Clone(inst.Env),
+			APIKeyEnv+"="+inst.APIKey,
+			"ROCR_VISIBLE_DEVICES="+devs,
+		),
 		Labels: map[string]string{
 			LabelInstance: inst.ID,
 			LabelConfig:   ConfigHash(config),
@@ -286,6 +302,9 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		MemlockUnlimited: true,
 		Mounts:           mounts,
 		StopTimeout:      int(stopTimeout.Seconds()),
+	}
+	if h := EnvHash(inst.Env); h != "" {
+		spec.Labels[LabelEnv] = h
 	}
 	if p.KeepGroups {
 		spec.Annotations = map[string]string{keepGroupsAnnotation: "1"}

@@ -182,6 +182,9 @@ func TestBuildSpec(t *testing.T) {
 	if spec.Labels[LabelConfig] != ConfigHash(config) || spec.Labels[LabelInstance] != "main" || spec.Labels[LabelImage] != "radiance:1" {
 		t.Errorf("labels %v", spec.Labels)
 	}
+	if _, ok := spec.Labels[LabelEnv]; ok {
+		t.Errorf("env label with no extra env: %v", spec.Labels)
+	}
 	if spec.Name != "llama-toolchest-radiance-main" || spec.NetworkMode != NetworkName || !spec.Init || !spec.MemlockUnlimited || spec.StopTimeout != 60 {
 		t.Errorf("spec %+v", spec)
 	}
@@ -217,6 +220,17 @@ func TestBuildSpec(t *testing.T) {
 	if !strings.HasPrefix(spec.SecurityOpt[0], `seccomp={`) || !strings.Contains(spec.SecurityOpt[0], `"io_uring_setup"`) {
 		t.Errorf("docker security opts %.80v", spec.SecurityOpt)
 	}
+
+	// Extra variables come first, so toolchest's own win.
+	inst.Env = []string{"RADIANCE_DS41_CHAIN=1"}
+	spec, _, _ = BuildSpec(inst, p, r.gpus)
+	if len(spec.Env) != 3 || spec.Env[0] != "RADIANCE_DS41_CHAIN=1" || !strings.HasPrefix(spec.Env[1], "RADIANCE_API_KEY=") {
+		t.Errorf("env with extra %v", spec.Env)
+	}
+	if spec.Labels[LabelEnv] != EnvHash(inst.Env) || spec.Labels[LabelEnv] == "" || strings.Contains(spec.Labels[LabelEnv], "CHAIN") {
+		t.Errorf("env label %q", spec.Labels[LabelEnv])
+	}
+	inst.Env = nil
 
 	inst.GPUs = []int{0, 5}
 	if _, _, err := BuildSpec(inst, p, r.gpus); err == nil || !strings.Contains(err.Error(), "GPU 5") {
@@ -613,5 +627,32 @@ func TestSELinuxEnforcing(t *testing.T) {
 	}
 	if selinuxEnforcing(filepath.Join(dir, "missing")) {
 		t.Error("no SELinux: enforcing")
+	}
+}
+
+func TestAdoptMismatchEnv(t *testing.T) {
+	r := newRig(t)
+	inst := testInstance(0)
+	inst.Env = []string{"RADIANCE_DS41_CHAIN=1"}
+	spec, _, err := BuildSpec(inst, r.p, r.gpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := r.m.adoptMismatch(inst, spec.Labels, r.p, r.gpus); why != "" {
+		t.Errorf("same env: %q", why)
+	}
+	for _, env := range [][]string{nil, {"RADIANCE_DS41_CHAIN=0"}} {
+		other := inst
+		other.Env = env
+		if why := r.m.adoptMismatch(other, spec.Labels, r.p, r.gpus); why != "environment changed" {
+			t.Errorf("env %q: %q", env, why)
+		}
+	}
+	// A container from before extra variables has no env label, and an
+	// instance with none still matches it.
+	inst.Env = nil
+	spec, _, _ = BuildSpec(inst, r.p, r.gpus)
+	if why := r.m.adoptMismatch(inst, spec.Labels, r.p, r.gpus); why != "" {
+		t.Errorf("no env: %q", why)
 	}
 }

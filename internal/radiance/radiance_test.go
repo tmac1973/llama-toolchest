@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -136,6 +137,12 @@ func TestValidateInstance(t *testing.T) {
 		{"tp above GPUs", mod(func(i *Instance) { i.Models[0].TP = 2 }), "tp must be from 1 to 1"},
 		{"negative context", mod(func(i *Instance) { i.Models[0].MaxModelLen = -1 }), "may not be negative"},
 		{"model YAML broken", mod(func(i *Instance) { i.Models[0].ExtraYAML = "a: [" }), "model inkling-2-mini YAML"},
+		{"env without =", mod(func(i *Instance) { i.Env = []string{"RADIANCE_DS41_CHAIN"} }), "NAME=value"},
+		{"env bad name", mod(func(i *Instance) { i.Env = []string{"1X=1"} }), "may not start with a digit"},
+		{"env sets the key", mod(func(i *Instance) { i.Env = []string{"RADIANCE_API_KEY=x"} }), "RADIANCE_API_KEY may not be set"},
+		{"env moves GPUs", mod(func(i *Instance) { i.Env = []string{"HIP_VISIBLE_DEVICES=1"} }), "chooses the GPUs"},
+		{"env twice", mod(func(i *Instance) { i.Env = []string{"A=1", "A=2"} }), "set twice"},
+		{"env line break", mod(func(i *Instance) { i.Env = []string{"A=1\nB=2"} }), "line breaks"},
 	}
 	for _, c := range cases {
 		err := validateInstance(c.inst)
@@ -148,6 +155,7 @@ func TestValidateInstance(t *testing.T) {
 		i.Models[0].TP = 2
 		i.ExtraYAML = "memory:\n  gpu-headroom-mib: 300\n"
 		i.Models = append(i.Models, ModelEntry{Name: "asr", File: "Qwen--Qwen3-ASR-1.7B", TP: 1})
+		i.Env = []string{"RADIANCE_DS41_CHAIN=1", "EMPTY=", "WITH_EQUALS=a=b"}
 	})
 	if err := validateInstance(ok); err != nil {
 		t.Errorf("a valid two-GPU instance: %v", err)
@@ -306,5 +314,16 @@ func TestWriteConfigCuratedNeeds(t *testing.T) {
 	}
 	if got, _ := WriteConfig(inkling(), "0.0.0.0", 8000, "/m"); strings.Contains(string(got), "kernels") {
 		t.Errorf("an instance without such a model got kernels:\n%s", got)
+	}
+}
+
+func TestParseEnv(t *testing.T) {
+	got := ParseEnv("RADIANCE_DS41_CHAIN=1\r\n\n  # a note\n SPACED = keep \nWITH_EQUALS=a=b\nNO_EQUALS\n")
+	want := []string{"RADIANCE_DS41_CHAIN=1", "SPACED= keep ", "WITH_EQUALS=a=b", "NO_EQUALS"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ParseEnv = %q; want %q", got, want)
+	}
+	if got := ParseEnv(" \n"); got != nil {
+		t.Errorf("blank text = %q", got)
 	}
 }

@@ -199,6 +199,9 @@ func validateInstance(inst Instance) error {
 			return fmt.Errorf("instance YAML may not set %q: llama-toolchest sets it", k)
 		}
 	}
+	if err := validateEnv(inst.Env); err != nil {
+		return err
+	}
 	if len(inst.Models) == 0 {
 		return errors.New("add at least one model")
 	}
@@ -232,6 +235,55 @@ func Validate(inst Instance) error {
 		inst.APIKey = "unset"
 	}
 	return validateInstance(inst)
+}
+
+// reservedEnv are the variables toolchest sets on a Radiance container
+// itself, or that would move it to other GPUs than the instance's.
+var reservedEnv = []string{APIKeyEnv, "ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "GPU_DEVICE_ORDINAL", "CUDA_VISIBLE_DEVICES"}
+
+// envNamePattern is a portable environment variable name.
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateEnv checks an instance's extra environment variables.
+func validateEnv(env []string) error {
+	seen := map[string]bool{}
+	for _, kv := range env {
+		name, value, ok := strings.Cut(kv, "=")
+		switch {
+		case !ok:
+			return fmt.Errorf("environment variable %q needs the form NAME=value", kv)
+		case !envNamePattern.MatchString(name):
+			return fmt.Errorf("environment variable name %q may only have letters, digits and '_', and may not start with a digit", name)
+		case slices.Contains(reservedEnv, name):
+			return fmt.Errorf("environment variable %s may not be set: llama-toolchest sets it or it chooses the GPUs", name)
+		case seen[name]:
+			return fmt.Errorf("environment variable %s is set twice", name)
+		case strings.ContainsAny(value, "\r\n\x00"):
+			return fmt.Errorf("environment variable %s: the value may not have line breaks", name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
+// ParseEnv reads environment variables from text, one NAME=value per
+// line. Blank lines and lines that start with # are skipped, and spaces
+// around the name are dropped; the value is kept as written.
+func ParseEnv(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if t := strings.TrimSpace(line); t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(line, "=")
+		if !ok {
+			out = append(out, strings.TrimSpace(line))
+			continue
+		}
+		out = append(out, strings.TrimSpace(name)+"="+value)
+	}
+	return out
 }
 
 // validFile checks a model file path relative to <models>/rad/.

@@ -47,6 +47,10 @@ type Instance struct {
 	// ExtraYAML is top-level YAML merged into the configuration
 	// (memory, scheduler, kernels...). It may not set server or cards.
 	ExtraYAML string `json:"extra_yaml,omitempty"`
+	// Env holds extra environment variables for the container, each
+	// "KEY=value", such as "RADIANCE_DS41_CHAIN=1" from a model card.
+	// It may not set the variables toolchest sets (reservedEnv).
+	Env []string `json:"env,omitempty"`
 	// Models are the model entries the instance serves.
 	Models []ModelEntry `json:"models"`
 }
@@ -79,6 +83,7 @@ func ContainerName(id string) string { return "llama-toolchest-radiance-" + id }
 func (inst Instance) clone() Instance {
 	inst.GPUs = slices.Clone(inst.GPUs)
 	inst.Models = slices.Clone(inst.Models)
+	inst.Env = slices.Clone(inst.Env)
 	return inst
 }
 

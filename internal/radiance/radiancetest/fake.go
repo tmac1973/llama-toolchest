@@ -30,6 +30,8 @@ type FakeEngine struct {
 	// CheckExit and CheckLogs are a --check container's result.
 	CheckExit int
 	CheckLogs []string
+	// CheckEnv is the environment of the last --check container.
+	CheckEnv []string
 }
 
 type fakeCtr struct {
@@ -147,6 +149,7 @@ func (f *FakeEngine) Start(_ context.Context, id string) error {
 	}
 	c.running, c.started = true, time.Now()
 	if c.spec.Labels["llama-toolchest.check"] != "" {
+		f.CheckEnv = c.spec.Env
 		c.history = f.CheckLogs
 		c.running = false
 		c.exit <- f.CheckExit
