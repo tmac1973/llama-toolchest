@@ -158,6 +158,14 @@ What fits can be moved:
 
 A dense model whose context does not fit still starts: it refuses a prompt longer than its cache, and stops a reply that grows past it. A model with experts does not start at all.
 
+A model that starts with a cache a little short of its context gets the same treatment, so `/v1/models` lists the context its cache holds, not the one you set. Clients then never send a prompt that Radiance would refuse.
+
+#### When a smaller context does not help { #context-gap }
+
+Radiance gives each model a share of the card sized for the context it is set to. That share can come out short by the same amount at every context. On two R9700 cards, Qwen4-35B-A3B at about 1M tokens was short by about 9,200 tokens each time: at 1010K the cache held 1001K, and at 983K it held 974K. Lowering the context to what fits only makes the share smaller, and the next load is short again.
+
+Toolchest sees this when two loads with the same settings but different contexts are both short and the cache moves with the context. Then the table shows **…K usable** in place of the red **only …K fits**, the Edit dialog offers no **Use** button, and its tooltip says a smaller context does not help. The model works for prompts up to the usable figure, and clients see that figure. The rest of the context is lost, which is under 1% in the case above. Radiance's log suggests a larger `host-pool-mib` to give the cache that room. That moves experts off the card, which makes generation slower, and it is not tested yet whether it closes the gap.
+
 Saving a running instance applies the change:
 
 - a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running;

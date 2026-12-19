@@ -91,7 +91,11 @@ type instance struct {
 
 // run is one container's life, from start or adoption to its end.
 type run struct {
-	inst        Instance
+	inst Instance
+	// config is the instance as Radiance last read it: inst at the
+	// start, then what a Reload gave it. The log's fits are for it.
+	// Guarded by the instance's mu.
+	config      Instance
 	containerID string
 	cancel      context.CancelFunc
 	// stopping is set when the stop was asked for.
@@ -232,7 +236,7 @@ func (m *Manager) begin(inst Instance) (*instance, *run, error) {
 		in.mu.Unlock()
 		return nil, nil, fmt.Errorf("Radiance instance %s is already %s", inst.ID, s)
 	}
-	r := &run{inst: inst}
+	r := &run{inst: inst, config: inst}
 	in.run = r
 	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: time.Now()}}
 	in.mu.Unlock()
@@ -362,8 +366,12 @@ var logLevelTag = regexp.MustCompile(`^[A-Z](\[[^\]]*\])?$`)
 func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 	fits := newFitScanner(r.inst, &m.fits)
 	for line := range ch {
+		in.mu.Lock()
+		config := r.config
+		in.mu.Unlock()
+		fits.use(config)
 		if fit, ok := fits.line(line); ok && m.fitHook != nil {
-			m.fitHook(r.inst, fit)
+			m.fitHook(config, fit)
 		}
 		in.mu.Lock()
 		r.tail = append(r.tail, line)
@@ -544,18 +552,45 @@ func (m *Manager) Reload(ctx context.Context, inst Instance, p Placement) error 
 	if err := SaveConfig(p.DataDir, inst.ID, config); err != nil {
 		return err
 	}
+	// Radiance loads the changed models while it answers, so their log
+	// lines can come before the answer: the log is read with the new
+	// config from now on, and with the old one again if it is refused.
+	restore := m.setConfig(inst)
 	resp, err := m.Do(ctx, inst, p, http.MethodPost, "/admin/reload")
 	if err != nil {
+		restore()
 		return fmt.Errorf("reload Radiance: %w", err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode/100 != 2 {
+		restore()
 		return fmt.Errorf("Radiance refused the reload (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	writeServed(p.DataDir, inst.ID, ConfigHash(config))
 	m.logf(inst.ID)("Reloaded the config")
 	return nil
+}
+
+// setConfig makes inst the config the running container's log is read
+// with, and returns the function that puts the one before it back.
+func (m *Manager) setConfig(inst Instance) (restore func()) {
+	in := m.instance(inst.ID)
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	r := in.run
+	if r == nil {
+		return func() {}
+	}
+	old := r.config
+	r.config = inst
+	return func() {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		if in.run == r {
+			r.config = old
+		}
+	}
 }
 
 // Adopt runs once at startup. A running container whose instance still
@@ -632,7 +667,7 @@ func (m *Manager) adopt(ctx context.Context, inst Instance, cid string, p Placem
 		return err
 	}
 	in := m.instance(inst.ID)
-	r := &run{inst: inst, containerID: info.ID}
+	r := &run{inst: inst, config: inst, containerID: info.ID}
 	in.mu.Lock()
 	in.run = r
 	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: info.StartedAt}, ContainerID: info.ID}
