@@ -169,6 +169,14 @@ func New(interval time.Duration) *Monitor {
 	}
 }
 
+// NewWithBackend is New with the GPU backend given instead of detected;
+// nil means no GPUs. Tests use it to feed the monitor GPU readings.
+func NewWithBackend(interval time.Duration, gpu GPUBackend) *Monitor {
+	m := New(interval)
+	m.gpu = gpu
+	return m
+}
+
 // Start begins polling in the background.
 func (m *Monitor) Start() {
 	// Collect once immediately

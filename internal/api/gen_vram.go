@@ -846,11 +846,24 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 		}
 	}()
 	runErr := s.runMeasureGeneration(ctx, inst, set, size, editImages)
+	runEnded := time.Now()
 	// Read before the Stop below, which leaves every backend stopped: a
 	// stopped one now was stopped by the user, not by a crash.
 	userStopped := s.genMgr.Status(id).State == process.StateStopped
 	close(stop)
 	<-sampled
+	if runErr == nil && abortErr == nil && !procOK {
+		// With no per-process reading, the peak comes from the monitor's
+		// whole-GPU reading, taken every few seconds. A fast run can fall
+		// between two readings: Stable Audio 3 on an RTX A4000 started,
+		// loaded and made its 30-second test take in 3.6 s, and Measure saw
+		// nothing (NVIDIA in a container hides the backend's PID). The
+		// backend still holds its weights and buffers, so one reading taken
+		// after the run, before it stops, sees them.
+		if used, ok := s.gpuUsedAfter(inst.GPU, runEnded, measureFreshReadingWait); ok {
+			gpuPeak = max(gpuPeak, used-baseline)
+		}
+	}
 	peak, perProcess := gpuPeak, procOK
 	if procOK {
 		peak = procPeak
@@ -1230,6 +1243,35 @@ func (s *Server) gpuBusyPercent(gpu int) (int, bool) {
 }
 
 // gpuUsedMiB is the monitor's current used-VRAM reading for a GPU.
+// measureFreshReadingWait is how long Measure waits for a monitor reading
+// taken after its test run: a little more than the monitor's interval.
+const measureFreshReadingWait = 10 * time.Second
+
+// gpuUsedAfter waits up to timeout for a monitor reading taken after t,
+// and returns gpu's used VRAM from it. ok is false when none came, or the
+// reading has no such GPU.
+func (s *Server) gpuUsedAfter(gpu int, t time.Time, timeout time.Duration) (int, bool) {
+	ch := s.monitor.Subscribe()
+	defer s.monitor.Unsubscribe(ch)
+	deadline := time.After(timeout)
+	for {
+		select {
+		case m := <-ch:
+			if !m.Timestamp.After(t) {
+				continue // the snapshot Subscribe starts with, or an older one
+			}
+			for _, g := range m.GPU {
+				if g.Index == gpu {
+					return g.VRAMUsedMiB, true
+				}
+			}
+			return 0, false
+		case <-deadline:
+			return 0, false
+		}
+	}
+}
+
 func (s *Server) gpuUsedMiB(gpu int) int {
 	for _, g := range s.monitor.Current().GPU {
 		if g.Index == gpu {
