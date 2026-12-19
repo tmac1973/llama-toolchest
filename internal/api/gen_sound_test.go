@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -382,5 +383,84 @@ func TestSoundV1Models(t *testing.T) {
 		if fmt.Sprint(meta[k]) != fmt.Sprint(v) {
 			t.Errorf("meta[%s] = %v, want %v", k, meta[k], v)
 		}
+	}
+}
+
+// The Try it dialog's routes run a job on the instance in the path,
+// whatever model the body names, and give audio URLs under /api. They
+// need no API key, like the rest of the UI.
+func TestSoundTryItRoutes(t *testing.T) {
+	s, f := soundServer(t)
+	s.cfg.APIKey = "secret"
+	router := s.buildRouter()
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := do("POST", "/api/gen/instances/sfx1/sound", `{"model":"sfx0","prompt":"door creak","duration":1,"takes":2,"seed":5}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	var acc struct{ ID string }
+	json.Unmarshal(rec.Body.Bytes(), &acc)
+	j := waitSound(t, s, acc.ID, jobSucceeded)
+	if j.ModelSet != "moss-soundeffect-v2" {
+		t.Errorf("job ran on %s, want the path's instance sfx1 (MOSS)", j.ModelSet)
+	}
+	if reqs := f.requests(); len(reqs) != 2 || reqs[0]["model"] != "moss-soundeffect-v2" {
+		t.Errorf("audio.cpp requests %v", reqs)
+	}
+	rec = do("GET", "/api/gen/sound/jobs/"+acc.ID, "")
+	var got soundJob
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body)
+	}
+	want := "/api/gen/sound/jobs/" + acc.ID + "/takes/1/audio"
+	if len(got.Takes) != 2 || got.Takes[1].AudioURL != want {
+		t.Fatalf("takes %+v, want take 1 at %s", got.Takes, want)
+	}
+	if rec = do("GET", want, ""); rec.Code != 200 || rec.Header().Get("Content-Type") != "audio/wav" {
+		t.Errorf("take audio: %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if rec = do("DELETE", "/api/gen/sound/jobs/"+acc.ID, ""); rec.Code != http.StatusNoContent {
+		t.Errorf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if rec = do("GET", "/api/gen/sound/jobs/"+acc.ID, ""); rec.Code != http.StatusNotFound {
+		t.Errorf("deleted job: %d, want 404", rec.Code)
+	}
+	// Another site's page cannot start a job through the UI route.
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/gen/instances/sfx0/sound", strings.NewReader(`{"prompt":"x"}`))
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cross-site create: %d, want 403", rec.Code)
+	}
+}
+
+// A measured sound instance's row has Try it, with the model's limits,
+// note and credit for the dialog; other rows have none.
+func TestSoundTryItButton(t *testing.T) {
+	s, _ := soundServer(t)
+	rec := httptest.NewRecorder()
+	s.handleGenInstances(rec, instanceReq("GET", "/", "", "", nil))
+	out := html.UnescapeString(rec.Body.String())
+	if n := strings.Count(out, `onclick="soundTry.open(this)"`); n != 2 {
+		t.Fatalf("%d Try it buttons, want 2:\n%s", n, out)
+	}
+	for _, want := range []string{
+		`data-id="sfx0"`, `"max_takes":8`, `"text":"Powered by Stability AI"`,
+		`"note":"Each take takes about 30–40 s, whatever its length."`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rows lack %s", want)
+		}
+	}
+	if strings.Count(out, `"note"`) != 1 {
+		t.Errorf("only MOSS has the speed note")
 	}
 }

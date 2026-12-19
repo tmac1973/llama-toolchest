@@ -380,11 +380,17 @@ func (s *Server) cancelSound(id string) bool {
 }
 
 // soundResponse is a job as the /v1/sound/jobs routes return it.
-func soundResponse(j soundJob) soundJob {
+func soundResponse(j soundJob) soundJob { return soundResponseAt("/v1/sound/jobs/", j) }
+
+// soundUIPrefix is where the Server page's Try it dialog reads jobs.
+const soundUIPrefix = "/api/gen/sound/jobs/"
+
+// soundResponseAt is a job with each made take's audio_url under prefix.
+func soundResponseAt(prefix string, j soundJob) soundJob {
 	j.Takes = append([]soundTake(nil), j.Takes...)
 	for i := range j.Takes {
 		if t := &j.Takes[i]; t.Status == jobSucceeded {
-			t.AudioURL = "/v1/sound/jobs/" + j.ID + "/takes/" + strconv.Itoa(t.Index) + "/audio"
+			t.AudioURL = prefix + j.ID + "/takes/" + strconv.Itoa(t.Index) + "/audio"
 		}
 	}
 	return j
@@ -400,6 +406,12 @@ func (s *Server) soundJobRoutes() jobRoutes[soundJob] {
 // --- /v1/sound/jobs ---------------------------------------------------------
 
 func (s *Server) handleSoundCreate(w http.ResponseWriter, r *http.Request) {
+	s.createSound(w, r, "")
+}
+
+// createSound submits a sound job. A non-empty instID (the Try it dialog's
+// route) replaces the request's model.
+func (s *Server) createSound(w http.ResponseWriter, r *http.Request, instID string) {
 	if !s.genEnabled() {
 		writeNotEnabled(w, "sound")
 		return
@@ -410,6 +422,9 @@ func (s *Server) handleSoundCreate(w http.ResponseWriter, r *http.Request) {
 	if err := dec.Decode(&req); err != nil {
 		openAIError(w, http.StatusBadRequest, "invalid_request_error", "bad_request", "the body is not valid JSON: "+err.Error())
 		return
+	}
+	if instID != "" {
+		req.Model = instID
 	}
 	inst, pe := s.pickSoundInstance(req.Model)
 	if pe != nil {
@@ -474,4 +489,44 @@ func (s *Server) handleSoundTakeAudio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%s-%d.wav", j.ModelSet, j.ID, n)))
 	http.ServeFile(w, r, t.path)
+}
+
+// --- Try it dialog (/api, no API key, like the rest of the UI) --------------
+
+// handleGenSoundCreate is the Try it dialog's Make sounds: a sound job on
+// instance {id}.
+func (s *Server) handleGenSoundCreate(w http.ResponseWriter, r *http.Request) {
+	s.createSound(w, r, chi.URLParam(r, "id"))
+}
+
+// handleGenSoundGet is handleSoundGet with the audio URLs under /api.
+func (s *Server) handleGenSoundGet(w http.ResponseWriter, r *http.Request) {
+	if j, ok := s.soundJobRoutes().jobOr404(w, chi.URLParam(r, "id")); ok {
+		respondJSON(w, soundResponseAt(soundUIPrefix, j))
+	}
+}
+
+// soundTryInfo is what an audio.cpp row's Try it button gives the dialog.
+type soundTryInfo struct {
+	MinSeconds  float64                 `json:"min_seconds"`
+	MaxSeconds  float64                 `json:"max_seconds"`
+	MaxTakes    int                     `json:"max_takes"`
+	Note        string                  `json:"note,omitempty"`
+	Attribution *generation.Attribution `json:"attribution,omitempty"`
+}
+
+// soundTryJSON is the Try it dialog's data for an audio.cpp set, or ""
+// for a set that is not a sound-effect set from the catalog.
+func soundTryJSON(set generation.ModelSet) string {
+	m, ok := generation.AudioCppModelFor(set)
+	if !ok {
+		return ""
+	}
+	info := soundTryInfo{MinSeconds: m.MinSeconds, MaxSeconds: m.MaxSeconds, MaxTakes: soundMaxTakes,
+		Attribution: generation.SetAttribution(set)}
+	if m.FullWindow {
+		info.Note = "Each take takes about 30–40 s, whatever its length."
+	}
+	b, _ := json.Marshal(info)
+	return string(b)
 }

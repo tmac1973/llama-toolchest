@@ -104,6 +104,9 @@
                 {{- else}}
                     <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/gen/instances/{{$id}}/start" hx-target="#gen-instances" data-error-label="Not started">Start</button>
                 {{- end}}
+                {{- if and .SoundJSON .Enabled .ReservedMiB (not .Measuring)}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;white-space:nowrap;" data-id="{{$id}}" data-name="{{.Name}}" data-sound="{{.SoundJSON}}" onclick="soundTry.open(this)" title="Make sound effects with this instance, play them and download them. Starts the instance if it is stopped.">Try it</button>
+                {{- end}}
                 {{- template "instance_menu_open" .Name}}
                 {{- if $active}}
                         <li><button type="button" class="menu-item" hx-post="/api/gen/instances/{{$id}}/restart" hx-target="#gen-instances" data-error-label="Not restarted">Restart</button></li>

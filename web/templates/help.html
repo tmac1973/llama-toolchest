@@ -63,7 +63,7 @@
         <a href="#model-config">Model config</a>
         <a href="#search-hf">Download Models</a>
         <a href="#benchmarks">Benchmarks</a>
-        <a href="#generation">Image, video and music</a>
+        <a href="#generation">Image, video, music and sound</a>
         <a href="#forks">llama.cpp forks</a>
         <a href="#endpoints">External endpoints</a>
         <a href="#radiance">Radiance</a>
@@ -156,8 +156,8 @@
     <p>Jobs and Quick Benchmark can also measure fork instances and Radiance models, with speed tests only. The job starts a stopped instance and stops it again after its cells. <a class="help-more" href="{{docsURL "guides/benchmarks#fork-and-radiance-models"}}" target="_blank" rel="noopener">More in the docs</a></p>
     <p class="help-more"><a href="{{docsURL "guides/benchmarks"}}" target="_blank" rel="noopener">More in the docs</a>: the presets, sweeps, and how to read each score.</p>
 
-    <h2 id="generation">Image, video and music generation</h2>
-    <p>Image and video (<code>sd-server</code>) and music (<code>ace-server</code>) run next to llama-server. Turn on <em>Generation backends</em> in <a href="/settings#engines">Settings → Engines</a>, build the backend, get a model set, create an instance, and measure it.</p>
+    <h2 id="generation">Image, video, music and sound generation</h2>
+    <p>Image and video (<code>sd-server</code>), music (<code>ace-server</code>) and sound effects (<code>audiocpp_server</code>) run next to llama-server. Turn on <em>Generation backends</em> in <a href="/settings#engines">Settings → Engines</a>, build the backend, get a model set, create an instance, and measure it.</p>
     <p class="help-more"><a href="{{docsURL "guides/generation"}}" target="_blank" rel="noopener">More in the docs</a>: model sets, custom sets, and each step.</p>
     <p>The recipe list of a custom set comes from the newest stable-diffusion.cpp build. An instance starts only on a build that knows its set's recipe. A new set's launch arguments start from the recipe's defaults. <a class="help-more" href="{{docsURL "guides/generation#recipes"}}" target="_blank" rel="noopener">More in the docs</a></p>
     <p>LTX and Wan2.2 S2V videos with sound need <code>ffmpeg</code>. The container images include it. On a host install, install it where llama-toolchest runs. Without it, these jobs and their Measure do not start. <a class="help-more" href="{{docsURL "guides/generation#ffmpeg"}}" target="_blank" rel="noopener">More in the docs</a></p>
@@ -168,6 +168,8 @@
     <h3 id="acemusic">ACE Music</h3>
     <p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash is a second music model, for AMD and NVIDIA GPUs. It runs in a container that toolchest starts, so it needs Docker or Podman and no build. It makes new songs through <code>/v1/music/jobs</code> and the ACE-Step routes, and keeps a score for each song. A cover follows the score of an earlier song, and a retake keeps the start of one and writes the rest again. Covers of uploaded songs, repaints and stems stay with ACE-Step. A request with no model goes to ACE-Step first, so name the ACE Music instance. <a class="help-more" href="{{docsURL "guides/acemusic"}}" target="_blank" rel="noopener">More in the docs</a></p>
     <p>Its license asks for the "ACE Music" link where people make or play its music. To offer music generation to other people, for example through your music API, you need a separate license from TimeDomain. <a class="help-more" href="{{docsURL "guides/acemusic#license"}}" target="_blank" rel="noopener">More in the docs</a></p>
+    <h3 id="sound-effects">Sound effects</h3>
+    <p>Sound effects (Stable Audio 3 Small-SFX and MOSS-SoundEffect v2) run on <code>audiocpp_server</code> from audio.cpp. Build audio.cpp, download a set, add an instance and measure it. Then press <em>Try it</em> on the instance's row to make takes, play them and download them as WAV. Clients use <code>/v1/sound/jobs</code>. Stable Audio 3 asks for "Powered by Stability AI" where people make sounds with it. <a class="help-more" href="{{docsURL "guides/sound-effects"}}" target="_blank" rel="noopener">More in the docs</a></p>
     <h3 id="generation-vram">Measured reservations</h3>
     <p>Measure records the peak VRAM of one test job; the reservation is that plus 10%, and the planner keeps it free. The docs list what each catalog set needed on two test cards. <a class="help-more" href="{{docsURL "gpu/reservations#what"}}" target="_blank" rel="noopener">More in the docs</a> · <a href="{{docsURL "reference/measured-reservations"}}" target="_blank" rel="noopener">Measured reservations</a></p>
     <p>Most sets run the text model on the CPU to save VRAM. In an instance's Edit dialog, set <em>Text model</em> to GPU to make it faster. This helps most for edits with more than one image. It needs about 5 GiB more VRAM, so measure the instance again. <a class="help-more" href="{{docsURL "gpu/reservations#te-gpu"}}" target="_blank" rel="noopener">More in the docs</a></p>
