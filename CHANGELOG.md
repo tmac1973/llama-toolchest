@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.77.0](https://github.com/tmac1973/llama-toolchest/compare/v2.76.0...v2.77.0) (2026-12-19)
+
+
+### Features
+
+* **api:** report uploads, score and song length for music models ([#969](https://github.com/tmac1973/llama-toolchest/issues/969)) ([#971](https://github.com/tmac1973/llama-toolchest/issues/971)) ([148d430](https://github.com/tmac1973/llama-toolchest/commit/148d430aa5f4d722ff2747cc6e77428ef5306147))
+* **radiance:** per-instance environment variables ([#974](https://github.com/tmac1973/llama-toolchest/issues/974)) ([#976](https://github.com/tmac1973/llama-toolchest/issues/976)) ([bd2bd6b](https://github.com/tmac1973/llama-toolchest/commit/bd2bd6b0cd8bb2f62cd6e240d1c37048d05ef31f))
+
+
+### Bug Fixes
+
+* **forks:** find Avalon's HRX hook in the library next to llama-server ([#970](https://github.com/tmac1973/llama-toolchest/issues/970)) ([dfd104e](https://github.com/tmac1973/llama-toolchest/commit/dfd104e614e44ad1f4898019e2ee5e31dc332f09))
+* **forks:** name ROCm GPUs by their unique id ([#972](https://github.com/tmac1973/llama-toolchest/issues/972)) ([fb09ae1](https://github.com/tmac1973/llama-toolchest/commit/fb09ae120bd87b1cb97077c70242e68f6f7a0e46))
+* **radiance:** report the context a short cache holds, and stop the shrinking loop ([#975](https://github.com/tmac1973/llama-toolchest/issues/975)) ([cfb0afe](https://github.com/tmac1973/llama-toolchest/commit/cfb0afe7c67b306f3b3b83c61bd1d332cfedb6cf))
+
 ## [2.76.0](https://github.com/tmac1973/llama-toolchest/compare/v2.75.0...v2.76.0) (2026-12-19)
 
 
