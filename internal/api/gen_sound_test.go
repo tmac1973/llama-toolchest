@@ -332,6 +332,11 @@ func TestSoundJobsPruneAndRestore(t *testing.T) {
 	}
 	id := createdID(t, postSound(s, `{"model":"sfx0","prompt":"x","takes":2,"seed":3}`))
 	j := waitSound(t, s, id, jobSucceeded)
+	// The status changes in memory before its record is written. The
+	// writer takes saveMu before it lets go of mu, so once view saw the
+	// new status, taking saveMu waits for the write to finish.
+	s.genSound.saveMu.Lock()
+	s.genSound.saveMu.Unlock()
 
 	var again jobStore[soundJob]
 	if err := again.open(records, s.soundDir(), time.Now()); err != nil {
