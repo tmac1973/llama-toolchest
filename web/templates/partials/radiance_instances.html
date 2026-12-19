@@ -187,6 +187,11 @@
         <summary title="YAML merged into Radiance's config file: memory, scheduler, defaults... llama-toolchest sets server and cards itself.">Instance YAML</summary>
         <textarea name="extra_yaml" rows="4" placeholder="memory:&#10;  gpu-headroom-mib: 160">{{.Inst.ExtraYAML}}</textarea>
     </details>
+    <details{{if .Inst.Env}} open{{end}}>
+        <summary title="Extra environment variables for the container, one NAME=value per line. Some model cards ask for one. A change restarts the instance.">Environment</summary>
+        <textarea name="env" rows="2" placeholder="RADIANCE_DS41_CHAIN=1">{{range .Inst.Env}}{{.}}
+{{end}}</textarea>
+    </details>
     <div hx-post="/api/radiance/instances/warnings" hx-trigger="load, change from:#radiance-edit-form" hx-include="#radiance-edit-form" hx-target="this" hx-swap="innerHTML" id="radiance-warnings"></div>
     <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
 </form>

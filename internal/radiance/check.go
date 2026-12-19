@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,7 +64,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 		Name:        name,
 		Image:       inst.Image,
 		Cmd:         []string{"--config", checkPath, "--check"},
-		Env:         []string{APIKeyEnv + "=check"},
+		Env:         append(slices.Clone(inst.Env), APIKeyEnv+"=check"),
 		Labels:      map[string]string{LabelCheck: inst.ID},
 		Init:        true,
 		NetworkMode: "none",

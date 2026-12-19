@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -303,6 +304,23 @@ func TestRadianceEditRunningInstance(t *testing.T) {
 	}
 	if inst, _ := s.radiance.Instance("main"); inst.APIKey != "remote-key" {
 		t.Errorf("key changed: %q", inst.APIKey)
+	}
+
+	// The environment changes: asked to restart, and the check ran with it.
+	withEnv := radianceForm("2.4.1", "0")
+	withEnv["env"] = []string{"RADIANCE_DS41_CHAIN=1\n"}
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", withEnv))
+	if !strings.Contains(rec.Body.String(), "Restart main now to apply? Its models unload.") {
+		t.Errorf("env restart question: %s", rec.Body)
+	}
+	if inst, _ := s.radiance.Instance("main"); !slices.Equal(inst.Env, []string{"RADIANCE_DS41_CHAIN=1"}) {
+		t.Errorf("saved env %q", inst.Env)
+	}
+	if !slices.Contains(eng.CheckEnv, "RADIANCE_DS41_CHAIN=1") {
+		t.Errorf("check env %q", eng.CheckEnv)
+	}
+	if body := radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String(); !strings.Contains(body, "RADIANCE_DS41_CHAIN=1\n</textarea>") {
+		t.Errorf("dialog does not show the env:\n%s", body)
 	}
 
 	// The GPUs change: asked to restart.

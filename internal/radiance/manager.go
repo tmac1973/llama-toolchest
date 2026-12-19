@@ -656,6 +656,8 @@ func (m *Manager) adoptMismatch(inst Instance, labels map[string]string, p Place
 		return "GPUs changed"
 	case served != spec.Labels[LabelConfig]:
 		return "config changed"
+	case labels[LabelEnv] != spec.Labels[LabelEnv]:
+		return "environment changed"
 	}
 	return ""
 }

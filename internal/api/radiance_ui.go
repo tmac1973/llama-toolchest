@@ -452,6 +452,7 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 		AllowIOURing: r.FormValue("allow_io_uring") == "on",
 		AutoStart:    r.FormValue("auto_start") == "on",
 		ExtraYAML:    strings.TrimSpace(r.FormValue("extra_yaml")),
+		Env:          radiance.ParseEnv(r.FormValue("env")),
 	}
 	idle, err := idleStopFromForm(r.FormValue("idle_stop_min"))
 	if err != nil {
@@ -749,11 +750,12 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 }
 
 // radianceNeedsRestart reports whether a running instance must restart
-// to apply a change, rather than reload: its GPUs, port, io_uring, or
-// memory.queue-reserve, which Radiance reads only at start (upstream's
-// docs/MULTIMODEL.md). Image changes replace the container anyway.
+// to apply a change, rather than reload: its GPUs, port, io_uring, its
+// environment (a new container), or memory.queue-reserve, which Radiance
+// reads only at start (upstream's docs/MULTIMODEL.md). Image changes
+// replace the container anyway.
 func radianceNeedsRestart(old, now radiance.Instance) bool {
-	if !slices.Equal(old.GPUs, now.GPUs) || old.Port != now.Port || old.AllowIOURing != now.AllowIOURing {
+	if !slices.Equal(old.GPUs, now.GPUs) || old.Port != now.Port || old.AllowIOURing != now.AllowIOURing || !slices.Equal(old.Env, now.Env) {
 		return true
 	}
 	return queueReserve(old.ExtraYAML) != queueReserve(now.ExtraYAML)
