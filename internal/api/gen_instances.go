@@ -55,6 +55,9 @@ type genInstanceRow struct {
 	Limit         generation.VideoSize `json:"video_limit,omitzero"`
 	LimitMeasured bool                 `json:"video_limit_measured,omitempty"`
 	VideoJSON     string               `json:"-"`
+	// SoundJSON is what a sound-effect instance's Try it dialog offers
+	// (soundTryJSON); empty for other kinds.
+	SoundJSON string `json:"-"`
 	// VUpscaleJSON is what a video upscaler's Measure dialog offers.
 	VUpscaleJSON string `json:"-"`
 	// VUpscaleLimited is true when a video upscaler's build runs it
@@ -301,6 +304,9 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			row.Limit, row.LimitMeasured = generation.VideoLimit(inst, set)
 			room, haveRoom := s.genRoomMiB(inst)
 			row.VideoJSON = videoMeasureJSON(set, inst, room, haveRoom)
+		}
+		if set := sets[inst.ModelSetID]; set.Kind == generation.KindAudioCpp {
+			row.SoundJSON = soundTryJSON(set)
 		}
 		if set := sets[inst.ModelSetID]; set.Kind == generation.KindVUpscale {
 			row.VUpscaleJSON = vupscaleMeasureJSON(set, inst)

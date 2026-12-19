@@ -125,12 +125,9 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 
 ## Sound effects { #sound-effects }
 
-Sound effects for games and videos come from [audio.cpp](https://github.com/0xShug0/audio.cpp), a separate engine you build on Builds (`/builds`) like the others. The catalog has two sets, both tagged *sound*:
+Sound effects for games and videos come from [audio.cpp](https://github.com/0xShug0/audio.cpp), a separate engine you build on Builds (`/builds`) like the others. The catalog has two sets, both tagged *sound*: **Stable Audio 3 Small-SFX**, fast and the better-sounding of the two in our tests, and **MOSS-SoundEffect v2**, slower but under Apache-2.0. Sound-effect sets come only from the catalog. An instance runs `audiocpp_server` with a config file that toolchest writes into the instance's folder at each start; *Details* shows both the command and the file.
 
-- **Stable Audio 3 Small-SFX** writes 44.1 kHz stereo and is fast: well under a second per take once loaded, in about 1.6 GiB of VRAM. It sounds the better of the two in our tests. Its license is the Stability AI Community License: it asks for "Powered by Stability AI" where the model is offered, and it is free for commercial use only below USD 1M of yearly revenue, after you register with Stability AI. The model makes noise for lengths that are not whole seconds, so toolchest asks for whole seconds and cuts the clip to the length you wanted.
-- **MOSS-SoundEffect v2** writes 48 kHz mono under Apache-2.0. Every take works on a 30-second window, so even a short sound takes about 30–40 s, with a peak of about 5.5 GiB.
-
-Sound-effect sets come only from the catalog. An instance runs `audiocpp_server` with a config file that toolchest writes into the instance's folder at each start; *Details* shows both the command and the file. The server loads the model before it answers its health check, so the first take is not slow, and its own web page stays off. Press *Measure* before the first start: it makes one 30-second take and sets the reservation from it. Make sounds through [`/v1/sound/jobs`](../api.md#generation-api): one job makes up to eight takes of a prompt, each with its own seed, so you can pick the best. Each take is cut to the length you asked for and, unless you turn `normalize` off, scaled to peak at -1 dBFS, which also lifts the quiet takes MOSS sometimes makes.
+A measured instance has a *Try it* button on the Server page for making, playing and downloading takes, and clients use [`/v1/sound/jobs`](../api.md#generation-api). [Sound effects](sound-effects.md) has the setup, the dialog, prompt tips and the licenses.
 
 ## Video upscaling { #video-upscaling }
 

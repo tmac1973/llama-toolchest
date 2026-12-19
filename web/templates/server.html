@@ -406,7 +406,7 @@
         </div>
         {{- else if eq .Kind "generation"}}
         <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
-            <p class="engine-panel-about"><small>Image, video and music servers (stable-diffusion.cpp, acestep.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small></p>
+            <p class="engine-panel-about"><small>Image, video, music and sound-effect servers (stable-diffusion.cpp, acestep.cpp, audio.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small></p>
             <div id="engine-notes-generation" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=generation"
                  hx-trigger="load, every 10s [engineTabs.isOpen('generation')], engineNotesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">
                 <div class="engine-notes" data-level="quiet" data-sig="loading">
@@ -1349,4 +1349,6 @@ document.body.addEventListener('forkInstancesChanged', function(e) {
     </article>
 </dialog>
 <script src="/static/traffic.js"></script>
+{{template "sound_try_dialog"}}
+<script src="/static/sound-try.js"></script>
 {{end}}

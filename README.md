@@ -13,6 +13,7 @@ It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp)
 - **[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)** for image and video generation, image editing and upscaling.
 - **[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)** for music.
 - **[ACE Music](https://acemusic.ai)** v1 Flash for music on AMD and NVIDIA GPUs, run in a container and served through `/v1/music/jobs`.
+- **[audio.cpp](https://github.com/0xShug0/audio.cpp)** for sound effects with Stable Audio 3 Small-SFX (Powered by Stability AI) and MOSS-SoundEffect v2, served through `/v1/sound/jobs`.
 - **External endpoints**: any OpenAI-compatible server you run yourself, routed through the same address and API key.
 
 The engines share the GPUs. Toolchest decides what can load, what has to make room, and which card each one runs on.
@@ -364,7 +365,7 @@ A few things to know:
 
 ## Architecture
 
-A single Go binary serves the web UI and the `/v1` proxy, and supervises the engines: the llama-server router, fork instances, and the sd-server and ace-server generation backends run as subprocesses; Radiance and ACE Music instances run in containers that toolchest starts through the container engine. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
+A single Go binary serves the web UI and the `/v1` proxy, and supervises the engines: the llama-server router, fork instances, and the sd-server, ace-server and audiocpp_server generation backends run as subprocesses; Radiance and ACE Music instances run in containers that toolchest starts through the container engine. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
 
 ```
 cmd/

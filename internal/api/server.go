@@ -1113,6 +1113,12 @@ func (s *Server) buildRouter() chi.Router {
 			r.Put("/{id}/reservation", s.handleGenSetReservation)
 			r.Post("/{id}/{action}", s.handleGenInstanceAction)
 			r.Get("/{id}/logs", s.handleGenInstanceLogs)
+			r.Post("/{id}/sound", s.handleGenSoundCreate)
+		})
+		r.Route("/gen/sound/jobs/{id}", func(r chi.Router) {
+			r.Get("/", s.handleGenSoundGet)
+			r.Delete("/", s.handleSoundDelete)
+			r.Get("/takes/{n}/audio", s.handleSoundTakeAudio)
 		})
 		r.Get("/gen/queue/history", s.handleGenQueueHistory)
 		r.Get("/gen/banner", s.handleGenBanner)
