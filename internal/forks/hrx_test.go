@@ -220,8 +220,30 @@ func TestBinarySupportsHRX(t *testing.T) {
 	if err := os.WriteFile(path, []byte("no hrx here"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A note beside the executable is not a library, so it does not count.
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(hrxSymbol), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := BinarySupportsHRX(path); err == nil || !strings.Contains(err.Error(), hrxSymbol) {
 		t.Errorf("build without the symbol: %v", err)
+	}
+	// The live Avalon layout: llama-server is a small launcher and the
+	// hook is in the versioned HIP library. Soname links point at it.
+	lib := filepath.Join(dir, "libggml-hip.so.0.28.0")
+	libPad := bytes.Repeat([]byte("b"), 64*1024-4)
+	if err := os.WriteFile(lib, append(libPad, []byte(hrxSymbol)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "libggml-cpu.so.0.28.0"), []byte("cpu"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []string{"libggml-hip.so", "libggml-hip.so.0"} {
+		if err := os.Symlink("libggml-hip.so.0.28.0", filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := BinarySupportsHRX(path); err != nil {
+		t.Fatal(err)
 	}
 	if err := BinarySupportsHRX(filepath.Join(dir, "missing")); err == nil {
 		t.Error("missing build reported HRX support")

@@ -198,16 +198,14 @@ func TestForkInstanceHRXStart(t *testing.T) {
 	if _, err := s.startForkInstance(inst.ID); err == nil || !strings.Contains(err.Error(), "hipHRXSetDeviceEventSink") {
 		t.Fatalf("build without HRX: %v", err)
 	}
-	bin := filepath.Join(s.cfg.DataDir, "llama-server")
-	f, err := os.OpenFile(bin, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
+	// llama-server stays a launcher. Avalon keeps the hook in libggml-hip.
+	libPath := filepath.Join(s.cfg.DataDir, "libggml-hip.so.0.28.0")
+	if err := os.WriteFile(libPath, []byte("hipHRXSetDeviceEventSink\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.WriteString("\n# hipHRXSetDeviceEventSink\n"); err != nil {
-		f.Close()
+	if err := os.Symlink("libggml-hip.so.0.28.0", filepath.Join(s.cfg.DataDir, "libggml-hip.so")); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
 	if _, err := s.startForkInstance(inst.ID); err != nil {
 		t.Fatal(err)
 	}

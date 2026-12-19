@@ -116,7 +116,7 @@ Downloading an Avalon model set also downloads the release recorded for the newe
 
 *HRX runtime* in the instance dialog preloads that library (`LD_PRELOAD`) and sets `GPU_MAX_HW_QUEUES=6`. The queue cap keeps an idle gfx1100 from sitting at full shader clock. Avalon's own launcher leaves the cap at 7, and that cap still pegs the card under HRX (Avalon issues 13, 67 and 167). A line of the same name in *Extra environment* replaces either value. If you set `LD_PRELOAD` yourself, that value is used instead of the HRX library, so include the library path in it when you also need another preload. The switch applies on the next start. Saving it does not change a server that is already running.
 
-HRX needs a ROCm build of Avalon that contains `hipHRXSetDeviceEventSink`, and one GPU. A CUDA build, a second GPU, or an older Avalon build refuses to start and says why. HRX is measured on one gfx1100. It is not used with two GPUs. Leave `GGML_CUDA_HRX_ALL_QUEUES` unset.
+HRX needs a ROCm build of Avalon that contains `hipHRXSetDeviceEventSink` in `llama-server` or in a shared library next to it, and one GPU. A CUDA build, a second GPU, or an older Avalon build refuses to start and says why. HRX is measured on one gfx1100. It is not used with two GPUs. Leave `GGML_CUDA_HRX_ALL_QUEUES` unset.
 
 ## Avalon on two GPUs { #two-gpus }
 
