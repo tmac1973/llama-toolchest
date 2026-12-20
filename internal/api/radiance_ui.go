@@ -722,7 +722,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		fail(err)
 		return
 	}
-	s.endpointProber.Forget(radianceKey(saved.ID))
+	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved))
 	msg, ask := "Saved.", false
 	if editing && s.radianceActive(saved.ID) {
 		switch {
@@ -747,6 +747,24 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 	}
 	set(func() { job.Phase, job.Message, job.AskRestart, job.done = "done", msg, ask, time.Now() })
+}
+
+// radianceChangedModels names the models of old whose context Radiance
+// may now list differently: those whose entry changed or is gone, or all
+// of them when the instance's GPUs or top-level YAML changed (memory
+// settings change how much cache each model gets). The prober drops what
+// it remembers of them, so a model that is cold after the save does not
+// keep its old context in /v1/models.
+func radianceChangedModels(old, now radiance.Instance) []string {
+	all := !slices.Equal(old.GPUs, now.GPUs) || old.ExtraYAML != now.ExtraYAML
+	var names []string
+	for _, m := range old.Models {
+		i := slices.IndexFunc(now.Models, func(n radiance.ModelEntry) bool { return n.Name == m.Name })
+		if all || i < 0 || now.Models[i] != m {
+			names = append(names, m.Name)
+		}
+	}
+	return names
 }
 
 // radianceNeedsRestart reports whether a running instance must restart

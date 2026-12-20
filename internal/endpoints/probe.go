@@ -171,3 +171,16 @@ func (p *Prober) Forget(id string) {
 	delete(p.last, id)
 	delete(p.key, id)
 }
+
+// ForgetModels is Forget, and it also drops the remembered details of
+// the named models. Use it when their config changed: a model listed
+// cold after the change then shows no context size, not its old one.
+func (p *Prober) ForgetModels(id string, names []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.last, id)
+	delete(p.key, id)
+	for _, name := range names {
+		delete(p.full[id], name)
+	}
+}
