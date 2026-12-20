@@ -480,6 +480,9 @@ type radianceInstanceJSON struct {
 	radiance.Instance
 	APIKey string          `json:"api_key,omitempty"`
 	Status radiance.Status `json:"status"`
+	// Message says how an edit was applied to a running instance; only
+	// PUT sets it.
+	Message string `json:"message,omitempty"`
 }
 
 func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJSON {
@@ -609,8 +612,8 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 }
 
 // handleRadianceEditInstance replaces an instance from a JSON body. An
-// empty key keeps the stored one. A running instance keeps running with
-// its old config until it is restarted (Phase 08 reloads or restarts it).
+// empty key keeps the stored one. It is checked, saved and applied as the
+// dialog does it (runRadianceSave).
 func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceAPIReady(w, r) {
 		return
@@ -621,29 +624,55 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	}
 	inst, err := decodeRadianceInstance(r)
 	inst.ID = chi.URLParam(r, "id")
+	var old radiance.Instance
 	if err == nil {
 		// No port in the body keeps the instance's own.
-		var old radiance.Instance
 		if old, err = s.radiance.Instance(inst.ID); err == nil {
 			// Only the lock and unlock actions change the lock.
 			inst.Locked = old.Locked
+			if inst.APIKey == "" {
+				inst.APIKey = old.APIKey
+			}
+			// Roll back goes to the image before this edit, as from the dialog.
+			inst.PrevImage = old.PrevImage
+			if inst.Image != old.Image {
+				inst.PrevImage = old.Image
+			}
 			raw := portText(inst.Port)
 			inst.Port = old.Port
 			err = s.radiancePort(&inst, raw)
 		}
 	}
+	var p radiance.Placement
 	if err == nil {
 		err = s.checkRadianceInstance(inst)
 	}
 	if err == nil {
-		inst, err = s.radiance.Update(inst)
+		p, err = s.radiancePlacement(r.Context())
 	}
 	if err != nil {
 		writeRadianceError(w, r, err)
 		return
 	}
-	s.endpointProber.Forget(radianceKey(inst.ID))
-	respondJSON(w, s.radianceInstanceView(inst))
+	// The same check, save and apply as the dialog: a running instance
+	// reloads its config, or restarts on a new image.
+	job := &radianceSaveJob{}
+	s.runRadianceSave(job, inst, old, true, p)
+	if job.Err != "" {
+		writeRadianceError(w, r, errors.New(job.Err))
+		return
+	}
+	saved, err := s.radiance.Instance(inst.ID)
+	if err != nil {
+		writeRadianceError(w, r, err)
+		return
+	}
+	view := s.radianceInstanceView(saved)
+	view.Message = job.Message
+	if job.AskRestart {
+		view.Message = "Saved. Restart the instance to apply the change."
+	}
+	respondJSON(w, view)
 }
 
 // handleRadianceDeleteInstance removes a stopped instance and its config

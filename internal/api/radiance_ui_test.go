@@ -605,3 +605,59 @@ func TestRadianceLoadFromCard(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestRadianceChangedModels(t *testing.T) {
+	a := radiance.ModelEntry{Name: "a", File: "o--r/a.rad", TP: 1, MaxModelLen: 65536}
+	b := radiance.ModelEntry{Name: "b", File: "o--r/b.rad", TP: 1}
+	old := radiance.Instance{ID: "main", GPUs: []int{0}, Models: []radiance.ModelEntry{a, b}}
+
+	now := old
+	now.Models = []radiance.ModelEntry{{Name: "a", File: "o--r/a.rad", TP: 1, MaxModelLen: 131072}, b}
+	if got := radianceChangedModels(old, now); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("context change: %v", got)
+	}
+	now.Models = []radiance.ModelEntry{a}
+	if got := radianceChangedModels(old, now); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("removed model: %v", got)
+	}
+	now.Models = []radiance.ModelEntry{a, b}
+	now.ExtraYAML = "memory:\n  queue-reserve: 2\n"
+	if got := radianceChangedModels(old, now); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("YAML change: %v", got)
+	}
+	if got := radianceChangedModels(radiance.Instance{}, old); got != nil {
+		t.Errorf("new instance: %v", got)
+	}
+}
+
+// PUT from the JSON API applies the change as the dialog does: a running
+// instance reloads its config, and the answer says so.
+func TestRadianceJSONEditReloads(t *testing.T) {
+	s, _, fake := radianceUIServer(t)
+	if _, err := s.radiance.Add(radiance.Instance{ID: "main", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil)
+	waitRadianceState(t, s, "main", process.StateRunning)
+
+	body := `{"gpus":[0],"image":"stilldeadcode/radiance:2.4.1",
+		"models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1,"max_model_len":131072}]}`
+	rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"message":"Saved. Radiance reloaded its config."`) {
+		t.Errorf("PUT: %d %s", rec.Code, rec.Body)
+	}
+	if !fake.saw("POST /admin/reload") {
+		t.Error("no reload")
+	}
+	if inst, _ := s.radiance.Instance("main"); inst.APIKey != "remote-key" || inst.Models[0].MaxModelLen != 131072 {
+		t.Errorf("saved %+v", inst)
+	}
+
+	// The GPUs change: saved, and the answer asks for a restart.
+	body = strings.Replace(body, `"gpus":[0]`, `"gpus":[0,1]`, 1)
+	rec = radianceAPI(s, "PUT", "/api/radiance/instances/main", body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Restart the instance to apply the change.") {
+		t.Errorf("GPU change: %d %s", rec.Code, rec.Body)
+	}
+}

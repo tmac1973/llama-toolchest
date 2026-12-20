@@ -173,6 +173,8 @@ Saving a running instance applies the change:
 - a change to the GPUs, to io_uring, to the [environment](#dialog) or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
 - a new image replaces the container straight away.
 
+The same rules apply to an edit through the [API](#api). You never need a restart just to change a model's context: the reload picks it up, and `/v1/models` lists the new context as soon as Radiance does. Radiance lists a cold or parked model without its context, so toolchest normally fills in the one it saw at the model's last load. After a save that changes a model, or the instance's GPUs or YAML, toolchest forgets that figure, and the model shows no context until it loads again rather than an old one.
+
 ## Radiance models { #models }
 
 Radiance loads its own `.rad` files, and for some models a checkpoint folder: a Hugging Face repo with a `config.json` and `safetensors` files, such as Qwen3-ASR or a reranker. toolchest downloads both into `<models>/rad/<Owner>--<repo>/`. The LLM list never shows them, and they do not run on llama-server.
@@ -223,7 +225,7 @@ Scripts can manage instances through a small JSON API:
 |---|---|
 | `GET /api/radiance/instances` | Lists the instances with their state. API keys are never shown. |
 | `POST /api/radiance/instances` | Adds an instance from a JSON body: `id`, `gpus`, `image`, `models` (each with `name`, `file` relative to `<models>/rad/`, and `tp`), and optionally `env`, a list of `NAME=value` strings. A random API key is made for it. |
-| `PUT /api/radiance/instances/<id>` | Replaces an instance. A body without `api_key` keeps the old key. A running one keeps its old settings until it restarts. Unlike the dialog, it does not run `radiance --check`. |
+| `PUT /api/radiance/instances/<id>` | Replaces an instance. A body without `api_key` keeps the old key. Like the dialog, it pulls the image, runs `radiance --check`, and applies the change to a running instance: a reload, or a restart on a new image. A change that needs a restart is saved but not applied, and `message` in the answer says to restart. |
 | `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
 | `POST /api/radiance/instances/<id>/load?model=<name>` | Asks a running instance to load one of its models now. Answers `202` at once; the load goes on in the background, and Radiance parks another model if it needs the room. |

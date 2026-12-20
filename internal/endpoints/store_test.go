@@ -288,3 +288,30 @@ func TestEndpointServes(t *testing.T) {
 		t.Error("a disabled endpoint serves")
 	}
 }
+
+// ForgetModels drops the status and the remembered details of the named
+// models only: a changed model listed cold shows no context, not its old
+// one, and the others keep theirs.
+func TestProberForgetModels(t *testing.T) {
+	answer := `{"data":[{"id":"a","state":"resident","max_model_len":65536},{"id":"b","state":"resident","max_model_len":32768}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	p := Prober{Client: srv.Client()}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	p.Status(context.Background(), ep)
+
+	p.ForgetModels("r", []string{"a"})
+	if _, ok := p.Last("r"); ok {
+		t.Error("ForgetModels kept the status")
+	}
+	answer = `{"data":[{"id":"a","state":"cold"},{"id":"b","state":"cold"}]}`
+	st := p.Status(context.Background(), ep)
+	if a := st.Models["a"]; a.MaxModelLen != 0 {
+		t.Errorf("changed model kept its old context: %+v", a)
+	}
+	if b := st.Models["b"]; b.MaxModelLen != 32768 {
+		t.Errorf("unchanged model lost its context: %+v", b)
+	}
+}
