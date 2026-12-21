@@ -207,12 +207,12 @@ func (m *Model) Decides() bool {
 	return m.DecisionType != ""
 }
 
-// UnderstandsAudio reports whether the model understands speech: it reads
-// audio and answers it (transcription, voice chat). A text-to-speech model
-// also reads audio, but only as a voice sample to copy, so it does not
-// count.
+// UnderstandsAudio reports whether the model understands audio: it reads
+// audio and answers it (transcription, voice chat, or a decision about
+// it on /v1/systemone). A text-to-speech model also reads audio, but
+// only as a voice sample to copy, so it does not count.
 func (m *Model) UnderstandsAudio(cfg *ModelConfig) bool {
-	return m.Projector(cfg).Audio && m.CanChat(cfg)
+	return m.Projector(cfg).Audio && (m.CanChat(cfg) || (m.Kind() == KindChat && m.Decides()))
 }
 
 // Modalities returns what the model reads and makes, in the shape of
