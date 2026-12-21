@@ -531,7 +531,8 @@ func (s *Server) handleIncompleteDiscard(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	s.downloader.DismissFailed(safeName + "--" + huggingface.SafeFileID(filename))
+	// A download's ID names the first shard of a split set.
+	s.downloader.DismissFailed(safeName + "--" + huggingface.SafeFileID(models.ExpandShards(filename)[0]))
 	slog.Info("discarded incomplete download", "model", modelID, "filename", filename, "files_removed", removed)
 
 	// Empty response so the per-row target clears; the panel re-polls and drops
