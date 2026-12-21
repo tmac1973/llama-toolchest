@@ -630,6 +630,25 @@ func TestRadianceChangedModels(t *testing.T) {
 	}
 }
 
+// Only a new file or a removed model drops a model's capabilities; a
+// context or YAML change keeps them.
+func TestRadianceReplacedModels(t *testing.T) {
+	a := radiance.ModelEntry{Name: "a", File: "o--r/a.rad", TP: 1}
+	b := radiance.ModelEntry{Name: "b", File: "o--r/b.rad", TP: 1}
+	old := radiance.Instance{ID: "main", GPUs: []int{0}, Models: []radiance.ModelEntry{a, b}}
+
+	now := old
+	now.ExtraYAML = "memory:\n  queue-reserve: 2\n"
+	now.Models = []radiance.ModelEntry{{Name: "a", File: "o--r/a.rad", TP: 1, MaxModelLen: 131072}, b}
+	if got := radianceReplacedModels(old, now); got != nil {
+		t.Errorf("context and YAML change: %v", got)
+	}
+	now.Models = []radiance.ModelEntry{{Name: "a", File: "o--r/other.rad", TP: 1}}
+	if got := radianceReplacedModels(old, now); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("new file and removed model: %v", got)
+	}
+}
+
 // PUT from the JSON API applies the change as the dialog does: a running
 // instance reloads its config, and the answer says so.
 func TestRadianceJSONEditReloads(t *testing.T) {

@@ -722,7 +722,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		fail(err)
 		return
 	}
-	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved))
+	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved), radianceReplacedModels(old, saved))
 	msg, ask := "Saved.", false
 	if editing && s.radianceActive(saved.ID) {
 		switch {
@@ -761,6 +761,20 @@ func radianceChangedModels(old, now radiance.Instance) []string {
 	for _, m := range old.Models {
 		i := slices.IndexFunc(now.Models, func(n radiance.ModelEntry) bool { return n.Name == m.Name })
 		if all || i < 0 || now.Models[i] != m {
+			names = append(names, m.Name)
+		}
+	}
+	return names
+}
+
+// radianceReplacedModels names the models of old whose file changed or
+// that are gone from now. The prober drops all it remembers of them, the
+// capabilities too: another file can be another kind of model.
+func radianceReplacedModels(old, now radiance.Instance) []string {
+	var names []string
+	for _, m := range old.Models {
+		i := slices.IndexFunc(now.Models, func(n radiance.ModelEntry) bool { return n.Name == m.Name })
+		if i < 0 || now.Models[i].File != m.File {
 			names = append(names, m.Name)
 		}
 	}

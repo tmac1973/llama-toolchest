@@ -584,6 +584,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.gen = generation.Load(cfg.DataDir)
 	s.forks = forks.Load(cfg.DataDir)
 	s.endpoints = endpoints.Load(cfg.DataDir)
+	s.endpointProber.Path = filepath.Join(cfg.DataDir, "cache", "endpoint-models.json")
 	s.initRadiance(cfg.DataDir)
 	s.removeAceMusicLeftovers()
 	for _, reason := range s.storeNotices(true) {

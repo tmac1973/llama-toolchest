@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 )
 
 // RemoteModel is one entry of an endpoint's own /v1/models list. Only
@@ -94,6 +98,11 @@ const statusTTL = 10 * time.Second
 // older than statusTTL.
 type Prober struct {
 	Client *http.Client
+	// Path, when set, is the file that keeps the models' remembered
+	// details across restarts, such as <data>/cache/endpoint-models.json.
+	// Radiance lists a cold model without its capabilities, so without
+	// the file a model not loaded since the start shows no vision.
+	Path string
 
 	mu   sync.Mutex
 	last map[string]Status
@@ -101,10 +110,48 @@ type Prober struct {
 	// probed again at once.
 	key map[string]string
 	// full keeps each model's last entry that had its details, by
-	// endpoint ID then model ID. Radiance lists a cold or parked model
-	// with its state only, so the context size and capabilities come
-	// from when it was last loaded.
+	// endpoint ID then model ID, with no state. Radiance lists a cold or
+	// parked model with its state only, so the context size and
+	// capabilities come from when it was last loaded.
 	full map[string]map[string]RemoteModel
+}
+
+// initLocked makes the maps and reads the remembered details from Path
+// on first use. A missing or unreadable file gives none: each model's
+// details come back the next time it is loaded.
+func (p *Prober) initLocked() {
+	if p.last != nil {
+		return
+	}
+	p.last, p.key, p.full = map[string]Status{}, map[string]string{}, map[string]map[string]RemoteModel{}
+	if p.Path == "" {
+		return
+	}
+	data, err := os.ReadFile(p.Path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("cannot read the remembered model details", "path", p.Path, "error", err)
+		}
+		return
+	}
+	if err := json.Unmarshal(data, &p.full); err != nil || p.full == nil {
+		slog.Warn("remembered model details unreadable, starting empty", "path", p.Path, "error", err)
+		p.full = map[string]map[string]RemoteModel{}
+	}
+}
+
+// saveLocked writes the remembered details to Path, when it is set.
+func (p *Prober) saveLocked() {
+	if p.Path == "" {
+		return
+	}
+	data, err := json.MarshalIndent(p.full, "", "  ")
+	if err == nil {
+		err = atomicfile.Write(p.Path, data)
+	}
+	if err != nil {
+		slog.Warn("cannot save the remembered model details", "path", p.Path, "error", err)
+	}
 }
 
 // Status returns the endpoint's status, probing when the last result is
@@ -112,6 +159,7 @@ type Prober struct {
 func (p *Prober) Status(ctx context.Context, e Endpoint) Status {
 	k := e.BaseURL + "\x00" + e.APIKey
 	p.mu.Lock()
+	p.initLocked()
 	st, ok := p.last[e.ID]
 	fresh := ok && p.key[e.ID] == k && time.Since(st.At) < statusTTL
 	p.mu.Unlock()
@@ -124,9 +172,6 @@ func (p *Prober) Status(ctx context.Context, e Endpoint) Status {
 	}
 	st = Probe(ctx, client, e)
 	p.mu.Lock()
-	if p.last == nil {
-		p.last, p.key, p.full = map[string]Status{}, map[string]string{}, map[string]map[string]RemoteModel{}
-	}
 	p.fillDetailsLocked(e.ID, st)
 	p.last[e.ID], p.key[e.ID] = st, k
 	p.mu.Unlock()
@@ -144,22 +189,31 @@ func (p *Prober) Last(id string) (st Status, ok bool) {
 
 // fillDetailsLocked gives each model of st that is listed without a
 // context size the details it had when last listed with one, and keeps
-// the details of those that have them.
+// the details of those that have them. It saves the details when they
+// changed.
 func (p *Prober) fillDetailsLocked(id string, st Status) {
 	known := p.full[id]
 	if known == nil {
 		known = map[string]RemoteModel{}
 		p.full[id] = known
 	}
+	changed := false
 	for name, m := range st.Models {
 		if m.MaxModelLen > 0 {
-			known[name] = m
+			keep := m
+			keep.State = ""
+			if old, ok := known[name]; !ok || old != keep {
+				known[name], changed = keep, true
+			}
 			continue
 		}
 		if old, ok := known[name]; ok {
 			m.MaxModelLen, m.Capabilities = old.MaxModelLen, old.Capabilities
 			st.Models[name] = m
 		}
+	}
+	if changed {
+		p.saveLocked()
 	}
 }
 
@@ -172,15 +226,47 @@ func (p *Prober) Forget(id string) {
 	delete(p.key, id)
 }
 
-// ForgetModels is Forget, and it also drops the remembered details of
-// the named models. Use it when their config changed: a model listed
-// cold after the change then shows no context size, not its old one.
-func (p *Prober) ForgetModels(id string, names []string) {
+// ForgetEndpoint is Forget, and it also drops the remembered details of
+// all the endpoint's models. Use it when the endpoint is deleted.
+func (p *Prober) ForgetEndpoint(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.initLocked()
 	delete(p.last, id)
 	delete(p.key, id)
-	for _, name := range names {
-		delete(p.full[id], name)
+	if _, ok := p.full[id]; ok {
+		delete(p.full, id)
+		p.saveLocked()
+	}
+}
+
+// ForgetModels is Forget, and it also drops remembered details of named
+// models. Use it when their config changed. Of the models in contextOf
+// it drops the context size only: a model listed cold after the change
+// then shows no context size, not its old one, but keeps its
+// capabilities, which a new context does not change. Of the models in
+// allOf (a new file, or no longer in the config) it drops everything.
+func (p *Prober) ForgetModels(id string, contextOf, allOf []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.initLocked()
+	delete(p.last, id)
+	delete(p.key, id)
+	known := p.full[id]
+	changed := false
+	for _, name := range contextOf {
+		if m, ok := known[name]; ok && m.MaxModelLen != 0 {
+			m.MaxModelLen = 0
+			known[name], changed = m, true
+		}
+	}
+	for _, name := range allOf {
+		if _, ok := known[name]; ok {
+			delete(known, name)
+			changed = true
+		}
+	}
+	if changed {
+		p.saveLocked()
 	}
 }
