@@ -320,6 +320,9 @@
                    min="1" max="65536" placeholder="2048 (default)">
         </label>
     </div>
+    {{if .OneBatch}}
+    <small style="display:block;margin-bottom:0.75rem;">This decision model reads the whole request in one micro-batch: the state, the files and all the questions. A request that is larger than Micro-batch fails. It starts at 2048. Lower it only to save VRAM.</small>
+    {{end}}
 
     {{if .HasBuiltinVision}}
     <div class="grid">
