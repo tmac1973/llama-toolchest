@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // fakeGPUs reports one GPU, index 1, whose used VRAM the test sets.
@@ -26,9 +27,8 @@ func TestGPUUsedAfterWaitsForAFreshReading(t *testing.T) {
 	mon.Start()
 	t.Cleanup(mon.Stop)
 	s := &Server{monitor: mon}
-	for mon.Current().Timestamp.IsZero() {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Eventually(t, func() bool { return !mon.Current().Timestamp.IsZero() },
+		"the monitor took no first reading")
 
 	// The backend loads its model after the last reading.
 	gpus.used.Store(1700)
