@@ -974,7 +974,7 @@ func (s *Server) Router() http.Handler {
 
 func (s *Server) buildRouter() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
+	r.Use(requestLogger)
 	r.Use(middleware.Recoverer)
 	r.Use(crossOriginProtection)
 	r.Use(middleware.Compress(5))

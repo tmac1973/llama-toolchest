@@ -191,7 +191,7 @@ llama_port: 8080            # Port for llama-server inference
 external_url: ""            # Public URL for link generation (e.g. http://myserver:3000)
 hf_token: ""                # HuggingFace token for gated downloads
 api_key: ""                 # Bearer token for /v1 proxy (empty = no auth)
-log_level: "info"
+log_level: "info"           # debug also logs each web request; info logs 4xx, warn 5xx
 active_build: ""            # Active llama.cpp build ID
 models_max: 1               # Max simultaneously loaded models (0 = unlimited)
 eviction: off               # What unloads when a model needs room: off (by count),
