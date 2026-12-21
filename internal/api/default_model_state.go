@@ -1,13 +1,10 @@
 package api
 
 import (
-	"encoding/json"
-	"log/slog"
-	"os"
 	"sync"
 	"time"
 
-	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
 // defaultModelState remembers the chat model used last, so the virtual
@@ -34,17 +31,7 @@ type lastChatModel struct {
 // unreadable file gives an empty state: the next chat request fills it.
 func loadDefaultModelState(path string) *defaultModelState {
 	s := &defaultModelState{path: path}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("default model state unreadable, starting empty", "path", path, "error", err)
-		}
-		return s
-	}
-	if err := json.Unmarshal(data, &s.last); err != nil {
-		slog.Warn("default model state unreadable, starting empty", "path", path, "error", err)
-		s.last = lastChatModel{}
-	}
+	jsonstore.LoadBestEffort(path, &s.last, "default model state unreadable, starting empty")
 	return s
 }
 
@@ -67,12 +54,6 @@ func (s *defaultModelState) note(id string, fork bool, at time.Time) {
 	if !changed {
 		return
 	}
-	data, err := json.MarshalIndent(s.last, "", "  ")
-	if err == nil {
-		s.writes++
-		err = atomicfile.Write(s.path, data)
-	}
-	if err != nil {
-		slog.Warn("default model state not saved", "path", s.path, "error", err)
-	}
+	s.writes++
+	jsonstore.SaveBestEffort(s.path, s.last, 0o644, "default model state not saved")
 }

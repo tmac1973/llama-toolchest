@@ -9,6 +9,11 @@
 // and refuses to save, so that nothing overwrites the file on disk. The
 // model registry and the build records use the same guard (package
 // readonly).
+//
+// SaveBestEffort and LoadBestEffort are for the small state files that
+// the app can lose (the running downloads, the remembered endpoint
+// model details, the default model): no schema guard, and a failure is
+// logged and the app goes on, empty.
 package jsonstore
 
 import (

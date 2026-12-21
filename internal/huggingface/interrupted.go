@@ -1,7 +1,6 @@
 package huggingface
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
@@ -130,13 +130,7 @@ func (d *Downloader) saveRunningLocked() {
 		return
 	}
 	slices.SortFunc(list.Downloads, func(a, b Interrupted) int { return strings.Compare(a.ID, b.ID) })
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err == nil {
-		err = atomicfile.Write(d.runningPath, data)
-	}
-	if err != nil {
-		slog.Warn("saving the running downloads list", "path", d.runningPath, "error", err)
-	}
+	jsonstore.SaveBestEffort(d.runningPath, list, 0o644, "saving the running downloads list")
 }
 
 // Interrupted reads the downloads that were running when toolchest
@@ -147,19 +141,13 @@ func (d *Downloader) Interrupted() []Interrupted {
 	if d.runningPath == "" {
 		return nil
 	}
-	data, err := os.ReadFile(d.runningPath)
-	if errors.Is(err, os.ErrNotExist) {
+	const msg = "the running downloads list cannot be read; no download starts again"
+	var list runningList
+	if !jsonstore.LoadBestEffort(d.runningPath, &list, msg) {
 		return nil
 	}
-	var list runningList
-	if err == nil {
-		err = json.Unmarshal(data, &list)
-	}
-	if err == nil && list.Version != runningVersion {
-		err = fmt.Errorf("version %d, want %d", list.Version, runningVersion)
-	}
-	if err != nil {
-		slog.Warn("the running downloads list cannot be read; no download starts again", "path", d.runningPath, "error", err)
+	if list.Version != runningVersion {
+		slog.Warn(msg, "path", d.runningPath, "error", fmt.Errorf("version %d, want %d", list.Version, runningVersion))
 		return nil
 	}
 	return list.Downloads
