@@ -1568,6 +1568,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/GenNotFound"
+        "413":
+          description: "`too_large`: the request is larger than 64 KiB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/QueueFull"
         "503":

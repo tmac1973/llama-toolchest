@@ -288,6 +288,11 @@ func TestSoundRefusals(t *testing.T) {
 			t.Errorf("%.60s: %d %s, want %q", body, rec.Code, rec.Body.String(), want)
 		}
 	}
+	// A body over soundJSONLimit is 413, not "not valid JSON".
+	big := `{"model":"sfx0","prompt":"` + strings.Repeat("a", soundJSONLimit) + `"}`
+	if rec := postSound(s, big); rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "larger than 64 KiB") {
+		t.Errorf("oversize body: %d %s, want 413", rec.Code, rec.Body)
+	}
 	s.cfg.GenerationEnabled = false
 	if rec := postSound(s, `{"model":"sfx0","prompt":"x"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("with generation off: %d", rec.Code)

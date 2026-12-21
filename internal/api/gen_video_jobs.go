@@ -177,14 +177,10 @@ type videoInput struct {
 func readVideoInput(r *http.Request) (videoInput, *requestError) {
 	var in videoInput
 	r.Body = http.MaxBytesReader(nil, r.Body, maxImageRequestBytes)
-	tooLarge := func(err error) bool {
-		var mbe *http.MaxBytesError
-		return errors.As(err, &mbe)
-	}
 	if isMultipartForm(r) {
 		if err := r.ParseMultipartForm(multipartMemory); err != nil {
-			if tooLarge(err) {
-				return in, tooLargeError()
+			if isTooLarge(err) {
+				return in, tooLargeError(maxImageRequestBytes)
 			}
 			return in, badRequest("bad_request", "reading the form: %v", err)
 		}
@@ -229,8 +225,8 @@ func readVideoInput(r *http.Request) (videoInput, *requestError) {
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		if tooLarge(err) {
-			return in, tooLargeError()
+		if isTooLarge(err) {
+			return in, tooLargeError(maxImageRequestBytes)
 		}
 		return in, badRequest("bad_request", "reading the request: %v", err)
 	}
