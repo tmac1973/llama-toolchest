@@ -129,6 +129,10 @@ type Downloader struct {
 	// downloader finishes, worked out as the file is written.
 	hashes *filehash.Store
 
+	// linger is how long a finished download stays in the active map,
+	// so late subscribers can read its last status. Tests shorten it.
+	linger time.Duration
+
 	mu     sync.Mutex
 	active map[string]*download
 	// expected maps a file's final path to the SHA-256 the host gave for
@@ -155,6 +159,7 @@ func NewDownloader(dataDir, modelsDir, token string) *Downloader {
 		providers: make(map[string]Provider),
 		expected:  make(map[string]string),
 		sizes:     make(map[string]int64),
+		linger:    30 * time.Second,
 	}
 	d.providers[modelsource.SourceHuggingFace] = Provider{
 		URL:         func(modelID, filename string) string { return hfDownloadURL(modelID, filename) },
@@ -363,6 +368,10 @@ func (d *Downloader) start(source, modelID, revision, filename string, expectedB
 }
 
 func (d *Downloader) startDl(source, modelID, revision, filename string, expectedBytes int64, idPrefix, destRoot, destDir string, onDone FileDoneFunc) (string, error) {
+	// Any shard of a split GGUF starts the whole set, so every shard maps
+	// to the set's first shard: one ID, one download. Without this, two
+	// shards of one set start two downloads that write the same files.
+	filename = models.ExpandShards(filename)[0]
 	// Create a stable download ID — replace all slashes to keep it URL-safe
 	safeName := models.SafeModelID(modelID)
 	// The local name, so the ID matches the model ID the file is
@@ -540,23 +549,11 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 	// which otherwise races whoever is cleaning the directory up.
 	if ctx.Err() != nil {
 		dl.broadcast(DownloadStatus{ID: downloadID, ModelID: modelID, Filename: filename, Status: "cancelled"})
-		go func() {
-			time.Sleep(30 * time.Second)
-			d.mu.Lock()
-			delete(d.active, downloadID)
-			d.mu.Unlock()
-		}()
+		go d.forgetLater(downloadID, dl)
 		return
 	}
-	defer func() {
-		// Keep in active map briefly so late subscribers can see final status
-		go func() {
-			time.Sleep(30 * time.Second)
-			d.mu.Lock()
-			delete(d.active, downloadID)
-			d.mu.Unlock()
-		}()
-	}()
+	// Keep in active map briefly so late subscribers can see final status
+	defer func() { go d.forgetLater(downloadID, dl) }()
 
 	sendProgress := func(status DownloadStatus) {
 		dl.broadcast(status)
@@ -657,6 +654,19 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 	} else if d.onComplete != nil {
 		d.onComplete(source, downloadID, modelID, models.LocalGGUFName(filenames[0]), totalDownloaded)
 	}
+}
+
+// forgetLater removes a finished download from the active map after the
+// linger time. It removes the entry only if it is still this download: a
+// restart of the same file inside the linger time puts a new entry under
+// the same ID, and that one must stay.
+func (d *Downloader) forgetLater(downloadID string, dl *download) {
+	time.Sleep(d.linger)
+	d.mu.Lock()
+	if d.active[downloadID] == dl {
+		delete(d.active, downloadID)
+	}
+	d.mu.Unlock()
 }
 
 // fetchCombinedSize does HEAD requests to get the total size of all shard files.
