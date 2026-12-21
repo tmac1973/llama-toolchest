@@ -212,7 +212,7 @@ func (s *Server) startRadianceUpdate(t radianceTarget, changed []updateFile) err
 		// onDone keeps the file out of the LLM registry, as in
 		// startRadianceDownload.
 		id, err := s.downloader.StartTo(modelsource.SourceHuggingFace, t.Repo, f.Path, root, f.Size,
-			func(p string, n int64) { slog.Info("radiance model file updated", "path", p, "bytes", n) })
+			radianceUpdated, encodeDownloadOwner(downloadOwner{Kind: ownerRadianceUpdate, Target: &t}))
 		if err != nil && id == "" {
 			return fmt.Errorf("starting %s: %w", f.Path, err)
 		}

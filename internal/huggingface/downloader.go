@@ -72,6 +72,13 @@ type download struct {
 	// StartToAt. For a sharded download it is the size of all shards
 	// together.
 	expectedBytes int64
+
+	// rec is how to start this download again after a restart, and
+	// running is true until run ends. While running, rec is in the
+	// list of running downloads on disk (see interrupted.go). Guarded
+	// by Downloader.mu.
+	rec     Interrupted
+	running bool
 }
 
 func (dl *download) broadcast(status DownloadStatus) {
@@ -148,6 +155,11 @@ type Downloader struct {
 	// again. The download itself leaves active 30 seconds after it ends;
 	// without this its error would go with it.
 	failed map[string]DownloadStatus
+
+	// runningPath is the file that lists the running downloads, so that
+	// they can start again after a restart (see interrupted.go). Empty
+	// keeps no list.
+	runningPath string
 }
 
 func NewDownloader(dataDir, modelsDir, token string) *Downloader {
@@ -160,6 +172,9 @@ func NewDownloader(dataDir, modelsDir, token string) *Downloader {
 		expected:  make(map[string]string),
 		sizes:     make(map[string]int64),
 		linger:    30 * time.Second,
+	}
+	if dataDir != "" {
+		d.runningPath = filepath.Join(dataDir, runningFileName)
 	}
 	d.providers[modelsource.SourceHuggingFace] = Provider{
 		URL:         func(modelID, filename string) string { return hfDownloadURL(modelID, filename) },
@@ -277,7 +292,7 @@ func (d *Downloader) SetOnComplete(fn CompletionFunc) {
 // Start returns, before the download goroutine has done its own HEAD. Pass 0
 // when the size is unknown.
 func (d *Downloader) Start(ctx context.Context, source, modelID, filename string, expectedBytes int64) (string, error) {
-	return d.start(source, modelID, "", filename, expectedBytes, "", "", nil)
+	return d.startDl(startReq{source: source, modelID: modelID, filename: filename, expectedBytes: expectedBytes})
 }
 
 // StartTo downloads one file into <destRoot>/<models.SafeModelID(modelID)>/<filename>
@@ -287,8 +302,12 @@ func (d *Downloader) Start(ctx context.Context, source, modelID, filename string
 // starts with "gen--" so it never collides with an LLM download. If the
 // file is already downloading, StartTo returns that download's ID with an
 // error and adds onDone to it, so it is still called when the file is done.
-func (d *Downloader) StartTo(source, modelID, filename, destRoot string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
-	return d.start(source, modelID, "", filename, expectedBytes, "gen--", destRoot, onDone)
+//
+// owner is the caller's note of who gets the file. It is kept with the
+// download, and Interrupted gives it back after a restart, so the caller
+// can make onDone again (see Resume).
+func (d *Downloader) StartTo(source, modelID, filename, destRoot string, expectedBytes int64, onDone FileDoneFunc, owner string) (string, error) {
+	return d.StartToAt(source, modelID, "", filename, destRoot, expectedBytes, onDone, owner)
 }
 
 // StartToAt is StartTo from one revision of the repository (a commit
@@ -296,8 +315,9 @@ func (d *Downloader) StartTo(source, modelID, filename, destRoot string, expecte
 // after the repository changes. Sources that cannot name a revision use
 // their default branch. A sharded GGUF named by any shard downloads all
 // its shards, as with Start.
-func (d *Downloader) StartToAt(source, modelID, revision, filename, destRoot string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
-	return d.start(source, modelID, revision, filename, expectedBytes, "gen--", destRoot, onDone)
+func (d *Downloader) StartToAt(source, modelID, revision, filename, destRoot string, expectedBytes int64, onDone FileDoneFunc, owner string) (string, error) {
+	return d.startDl(startReq{source: source, modelID: modelID, revision: revision, filename: filename, expectedBytes: expectedBytes,
+		idPrefix: "gen--", destRoot: destRoot, onDone: onDone, owner: owner})
 }
 
 // StartInto downloads one file from a repository into destDir itself,
@@ -305,18 +325,19 @@ func (d *Downloader) StartToAt(source, modelID, revision, filename, destRoot str
 // downloader's completion callback. It is how a vision projector
 // published in another repository is saved beside the model that uses it.
 // The download ID starts with "mmproj--".
-func (d *Downloader) StartInto(source, modelID, filename, destDir string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
-	return d.StartIntoAt(source, modelID, "", filename, destDir, expectedBytes, onDone)
+func (d *Downloader) StartInto(source, modelID, filename, destDir string, expectedBytes int64, onDone FileDoneFunc, owner string) (string, error) {
+	return d.StartIntoAt(source, modelID, "", filename, destDir, expectedBytes, onDone, owner)
 }
 
 // StartIntoAt is StartInto from one revision of the repository (a commit
 // SHA). A pinned draft head published in another repository is saved
 // beside the model that uses it, at the commit the set was tested with.
-func (d *Downloader) StartIntoAt(source, modelID, revision, filename, destDir string, expectedBytes int64, onDone FileDoneFunc) (string, error) {
+func (d *Downloader) StartIntoAt(source, modelID, revision, filename, destDir string, expectedBytes int64, onDone FileDoneFunc, owner string) (string, error) {
 	if destDir == "" {
 		return "", errors.New("no destination folder")
 	}
-	return d.startDl(source, modelID, revision, filename, expectedBytes, "mmproj--", "", destDir, onDone)
+	return d.startDl(startReq{source: source, modelID: modelID, revision: revision, filename: filename, expectedBytes: expectedBytes,
+		idPrefix: "mmproj--", destDir: destDir, onDone: onDone, owner: owner})
 }
 
 // FilePath is where StartTo puts a file.
@@ -363,15 +384,24 @@ func (d *Downloader) DismissFailed(downloadID string) bool {
 	return ok
 }
 
-func (d *Downloader) start(source, modelID, revision, filename string, expectedBytes int64, idPrefix, destRoot string, onDone FileDoneFunc) (string, error) {
-	return d.startDl(source, modelID, revision, filename, expectedBytes, idPrefix, destRoot, "", onDone)
+// startReq is what a download is started with. onDone and owner go
+// together: owner is the note from which the caller can make onDone
+// again after a restart.
+type startReq struct {
+	source, modelID, revision, filename string
+	expectedBytes                       int64
+	idPrefix, destRoot, destDir         string
+	onDone                              FileDoneFunc
+	owner                               string
 }
 
-func (d *Downloader) startDl(source, modelID, revision, filename string, expectedBytes int64, idPrefix, destRoot, destDir string, onDone FileDoneFunc) (string, error) {
+func (d *Downloader) startDl(req startReq) (string, error) {
+	source, modelID, revision, expectedBytes := req.source, req.modelID, req.revision, req.expectedBytes
+	idPrefix, destRoot, destDir, onDone := req.idPrefix, req.destRoot, req.destDir, req.onDone
 	// Any shard of a split GGUF starts the whole set, so every shard maps
 	// to the set's first shard: one ID, one download. Without this, two
 	// shards of one set start two downloads that write the same files.
-	filename = models.ExpandShards(filename)[0]
+	filename := models.ExpandShards(req.filename)[0]
 	// Create a stable download ID — replace all slashes to keep it URL-safe
 	safeName := models.SafeModelID(modelID)
 	// The local name, so the ID matches the model ID the file is
@@ -386,6 +416,10 @@ func (d *Downloader) startDl(source, modelID, revision, filename string, expecte
 		if s := existing.last(); s.Status == "downloading" {
 			if onDone != nil {
 				existing.onDone = append(existing.onDone, onDone)
+			}
+			if req.owner != "" && !slices.Contains(existing.rec.Owners, req.owner) {
+				existing.rec.Owners = append(existing.rec.Owners, req.owner)
+				d.saveRunningLocked()
 			}
 			d.mu.Unlock()
 			return downloadID, errors.New("download already in progress")
@@ -421,6 +455,8 @@ func (d *Downloader) startDl(source, modelID, revision, filename string, expecte
 	if onDone != nil {
 		dl.onDone = []FileDoneFunc{onDone}
 	}
+	dl.rec = d.interruptedRecord(downloadID, req, filename)
+	dl.running = true
 	// Seed the status so PendingBytes counts this download immediately,
 	// before run() reports its first progress tick.
 	dl.broadcast(DownloadStatus{
@@ -431,6 +467,7 @@ func (d *Downloader) startDl(source, modelID, revision, filename string, expecte
 		Status:     "downloading",
 	})
 	d.active[downloadID] = dl
+	d.saveRunningLocked()
 	d.mu.Unlock()
 
 	go d.run(dlCtx, source, downloadID, modelID, filename, dl)
@@ -543,6 +580,9 @@ func (d *Downloader) Cancel(downloadID string) error {
 
 func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filename string, dl *download) {
 	defer close(dl.done)
+	// However it ends (complete, paused, cancelled or failed), it is no
+	// longer a download to start again after a restart.
+	defer d.stopRunning(dl)
 	// Cancelled before we ever ran (pause immediately after resume, or a
 	// test's admission-only Start): report the terminal status and exit
 	// without side effects — in particular before the MkdirAll below,
@@ -574,15 +614,7 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 
 	// Setup directory under the configured models dir (which may live
 	// outside dataDir if ModelsDir is set), or the download's own root.
-	safeName := models.SafeModelID(modelID)
-	root := d.modelsDir
-	if dl.destRoot != "" {
-		root = dl.destRoot
-	}
-	modelDir := filepath.Join(root, safeName)
-	if dl.destDir != "" {
-		modelDir = dl.destDir
-	}
+	modelDir := d.modelDir(modelID, dl.destRoot, dl.destDir)
 	if err := os.MkdirAll(modelDir, 0o755); err != nil {
 		fail(filename, fmt.Sprintf("creating model directory: %v", err))
 		return

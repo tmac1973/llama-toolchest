@@ -50,7 +50,13 @@ Changes waiting for a server restart. Click to restart; it asks first, since a r
 
 ## Downloads card { #downloads-card }
 
-One row per download: *Pause*, *Resume* or *Discard* (deletes the partial files). A split model is one download: a request for any of its shards downloads every shard, under the ID of the first one. Interrupted downloads come back paused after a restart. A failed download shows its error until you click *Dismiss*, start it again or discard it. A file that ends at a size other than the one expected is a failure too: toolchest deletes it. The error also goes to the log, and `GET /api/hf/downloads` lists the download with `"status": "failed"` and its `error` until it is dismissed (`DELETE /api/hf/download/{id}`). A restart forgets failed downloads.
+One row per download: *Pause*, *Resume* or *Discard* (deletes the partial files). A split model is one download: a request for any of its shards downloads every shard, under the ID of the first one. A failed download shows its error until you click *Dismiss*, start it again or discard it. A file that ends at a size other than the one expected is a failure too: toolchest deletes it. The error also goes to the log, and `GET /api/hf/downloads` lists the download with `"status": "failed"` and its `error` until it is dismissed (`DELETE /api/hf/download/{id}`). A restart forgets failed downloads.
+
+### After a restart { #downloads-restart }
+
+A download that was running when toolchest stopped (an update, a container restart, a reboot) starts again by itself a few seconds after toolchest starts, from the data already on disk. This covers every kind of download: models from search and the curated tabs, projectors, model updates, generation sets, fork sets and Radiance models. A set checks which of its files are already in place and downloads only the rest. The log has a line for each download that starts again.
+
+A paused download stays paused. If a download fails when it starts again, for example because the repository is now gated or gone, it shows under *Incomplete downloads* with its error, and toolchest does not try it again. The same happens when the feature it belongs to is now off in Settings. Toolchest keeps the list of running downloads in `downloads-running.json` in the data folder.
 
 ## `incomplete`, orphan { #incomplete-orphan }
 

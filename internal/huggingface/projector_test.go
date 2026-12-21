@@ -183,7 +183,7 @@ func TestStartIntoSavesInTheGivenFolder(t *testing.T) {
 	dest := filepath.Join(dir, "models", "a--M-i1-GGUF")
 
 	done := make(chan string, 1)
-	id, err := d.StartInto("fake", "a/M-GGUF", "M.mmproj-Q8_0.gguf", dest, 9, func(path string, _ int64) { done <- path })
+	id, err := d.StartInto("fake", "a/M-GGUF", "M.mmproj-Q8_0.gguf", dest, 9, func(path string, _ int64) { done <- path }, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestStartIntoAtUsesTheRevision(t *testing.T) {
 	done := make(chan string, 1)
 	if _, err := d.StartIntoAt("fake", "ggml-org/Qwen4-GGUF", "abc123", "mtp.gguf", dest, 9, func(path string, _ int64) {
 		done <- path
-	}); err != nil {
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {

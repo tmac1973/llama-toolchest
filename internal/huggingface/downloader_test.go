@@ -96,7 +96,7 @@ func TestStartToOwnRootAndCallback(t *testing.T) {
 
 	done := make(chan string, 1)
 	id, err := d.StartTo("fake", "inclusionAI/Ming-Image-0.1-Design", "mllm/tokenizer.json", gen, int64(len(body)),
-		func(path string, size int64) { done <- path })
+		func(path string, size int64) { done <- path }, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,12 +190,12 @@ func TestStartToSharedFileCallsEveryCallback(t *testing.T) {
 
 	first, second := make(chan string, 1), make(chan string, 1)
 	id1, err := d.StartTo("fake", "Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", gen, int64(len(body)),
-		func(path string, _ int64) { first <- path })
+		func(path string, _ int64) { first <- path }, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	id2, err := d.StartTo("fake", "Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", gen, int64(len(body)),
-		func(path string, _ int64) { second <- path })
+		func(path string, _ int64) { second <- path }, "")
 	if err == nil || id2 != id1 {
 		t.Fatalf("second StartTo = %q, %v; want the running download %q and an error", id2, err, id1)
 	}
@@ -260,7 +260,7 @@ func TestCancelMidTransfer(t *testing.T) {
 
 	id, err := d.StartTo("fake", "org/repo", "big.safetensors", gen, size, func(string, int64) {
 		t.Error("onDone called for a cancelled download")
-	})
+	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

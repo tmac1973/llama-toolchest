@@ -1,0 +1,230 @@
+package huggingface
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/models"
+)
+
+// runningFileName is the file in the data dir that lists the downloads
+// that are running. A download is in it from its start until it ends in
+// any way: complete, paused, cancelled or failed. What is still in it
+// when toolchest starts was stopped by a restart, and Interrupted gives
+// it back so it can start again. A paused download is not in it, so it
+// stays paused.
+const runningFileName = "downloads-running.json"
+
+// runningVersion is the version of the file's format.
+const runningVersion = 1
+
+// Interrupted is one download as it was started, so it can be started
+// again after a restart.
+type Interrupted struct {
+	ID            string `json:"id"`
+	Source        string `json:"source,omitempty"`
+	ModelID       string `json:"model_id"`
+	Revision      string `json:"revision,omitempty"`
+	Filename      string `json:"filename"`
+	ExpectedBytes int64  `json:"expected_bytes,omitempty"`
+	IDPrefix      string `json:"id_prefix,omitempty"`
+	DestRoot      string `json:"dest_root,omitempty"`
+	DestDir       string `json:"dest_dir,omitempty"`
+	// Owners are the callers' notes of who gets the file (see StartTo).
+	// None for a download that goes to the downloader's completion
+	// callback (Start).
+	Owners []string `json:"owners,omitempty"`
+	// Files are the sizes and SHA-256 sums the caller set with ExpectSize
+	// and ExpectSHA256 for the download's files, by final path.
+	Files []InterruptedFile `json:"files,omitempty"`
+}
+
+// InterruptedFile is what a file of an interrupted download is checked
+// against.
+type InterruptedFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+type runningList struct {
+	Version   int           `json:"version"`
+	Downloads []Interrupted `json:"downloads"`
+}
+
+// modelDir is the folder a download saves its files in.
+func (d *Downloader) modelDir(modelID, destRoot, destDir string) string {
+	if destDir != "" {
+		return destDir
+	}
+	root := d.modelsDir
+	if destRoot != "" {
+		root = destRoot
+	}
+	return filepath.Join(root, models.SafeModelID(modelID))
+}
+
+// interruptedRecord is how to start req again. filename is the name
+// after shard expansion. Called with d.mu held.
+func (d *Downloader) interruptedRecord(downloadID string, req startReq, filename string) Interrupted {
+	rec := Interrupted{
+		ID:            downloadID,
+		Source:        req.source,
+		ModelID:       req.modelID,
+		Revision:      req.revision,
+		Filename:      filename,
+		ExpectedBytes: req.expectedBytes,
+		IDPrefix:      req.idPrefix,
+		DestRoot:      req.destRoot,
+		DestDir:       req.destDir,
+	}
+	if req.owner != "" {
+		rec.Owners = []string{req.owner}
+	}
+	dir := d.modelDir(req.modelID, req.destRoot, req.destDir)
+	for _, fn := range models.ExpandShards(filename) {
+		p := filepath.Join(dir, models.LocalGGUFName(fn))
+		size, sha := d.sizes[p], d.expected[p]
+		if size > 0 || sha != "" {
+			rec.Files = append(rec.Files, InterruptedFile{Path: p, Size: size, SHA256: sha})
+		}
+	}
+	return rec
+}
+
+// stopRunning takes a download that has ended off the running list.
+func (d *Downloader) stopRunning(dl *download) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if dl.running {
+		dl.running = false
+		d.saveRunningLocked()
+	}
+}
+
+// saveRunningLocked writes the running list: every download that is
+// running now. Called with d.mu held, after each change to it. A write
+// that fails is logged; the downloads go on.
+func (d *Downloader) saveRunningLocked() {
+	if d.runningPath == "" {
+		return
+	}
+	var list runningList
+	list.Version = runningVersion
+	for _, dl := range d.active {
+		if dl.running {
+			list.Downloads = append(list.Downloads, dl.rec)
+		}
+	}
+	if len(list.Downloads) == 0 {
+		if err := os.Remove(d.runningPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("removing the running downloads list", "path", d.runningPath, "error", err)
+		}
+		return
+	}
+	slices.SortFunc(list.Downloads, func(a, b Interrupted) int { return strings.Compare(a.ID, b.ID) })
+	data, err := json.MarshalIndent(list, "", "  ")
+	if err == nil {
+		err = atomicfile.Write(d.runningPath, data)
+	}
+	if err != nil {
+		slog.Warn("saving the running downloads list", "path", d.runningPath, "error", err)
+	}
+}
+
+// Interrupted reads the downloads that were running when toolchest
+// stopped. Call it once at start, before any download starts: the first
+// start writes the list again with only the downloads running then. A
+// list that cannot be read is logged and gives none.
+func (d *Downloader) Interrupted() []Interrupted {
+	if d.runningPath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(d.runningPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var list runningList
+	if err == nil {
+		err = json.Unmarshal(data, &list)
+	}
+	if err == nil && list.Version != runningVersion {
+		err = fmt.Errorf("version %d, want %d", list.Version, runningVersion)
+	}
+	if err != nil {
+		slog.Warn("the running downloads list cannot be read; no download starts again", "path", d.runningPath, "error", err)
+		return nil
+	}
+	return list.Downloads
+}
+
+// Resume starts an interrupted download again, from the data in its
+// .part files, with the sizes and SHA-256 sums it was started with.
+// onDone are the callbacks of its owners, made again by the caller, in
+// the order of rec.Owners; a download with no owners goes to the
+// completion callback.
+//
+// A .part beside a finished file is an update of that file. Such a .part
+// is resumed only when a SHA-256 checks the result, as Update does (see
+// startModelUpdate); without one it is started again.
+func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, error) {
+	if len(rec.Owners) != len(onDone) {
+		return "", fmt.Errorf("download %s has %d owners but %d callbacks", rec.ID, len(rec.Owners), len(onDone))
+	}
+	for _, f := range rec.Files {
+		if f.Size > 0 {
+			d.ExpectSize(f.Path, f.Size)
+		}
+		if f.SHA256 != "" {
+			d.ExpectSHA256(f.Path, f.SHA256)
+		}
+	}
+	dir := d.modelDir(rec.ModelID, rec.DestRoot, rec.DestDir)
+	for _, fn := range models.ExpandShards(rec.Filename) {
+		final := filepath.Join(dir, models.LocalGGUFName(fn))
+		part := final + atomicfile.PartSuffix
+		if !fileExists(final) || !fileExists(part) || d.expectedSHA(final) != "" {
+			continue
+		}
+		if err := os.Truncate(part, 0); err != nil {
+			return "", fmt.Errorf("starting the update of %s again: %w", final, err)
+		}
+	}
+	req := startReq{
+		source: rec.Source, modelID: rec.ModelID, revision: rec.Revision, filename: rec.Filename,
+		expectedBytes: rec.ExpectedBytes, idPrefix: rec.IDPrefix, destRoot: rec.DestRoot, destDir: rec.DestDir,
+	}
+	if len(onDone) == 0 {
+		return d.startDl(req)
+	}
+	var id string
+	for i, fn := range onDone {
+		req.onDone, req.owner = fn, rec.Owners[i]
+		got, err := d.startDl(req)
+		// The second owner joins the download the first one started.
+		if err != nil && (i == 0 || got == "") {
+			return got, err
+		}
+		id = got
+	}
+	return id, nil
+}
+
+// expectedSHA is the SHA-256 set by ExpectSHA256 for a final path.
+func (d *Downloader) expectedSHA(finalPath string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.expected[finalPath]
+}
+
+func fileExists(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
+}

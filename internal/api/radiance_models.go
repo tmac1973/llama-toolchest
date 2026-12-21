@@ -199,7 +199,8 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 		// onDone keeps the file out of the LLM registry: without it the
 		// downloader would register it as a language model.
 		id, err := s.downloader.StartTo(modelsource.SourceHuggingFace, t.Repo, f.Path, root, f.Size,
-			func(p string, n int64) { slog.Info("radiance model file downloaded", "path", p, "bytes", n) })
+			func(p string, n int64) { slog.Info("radiance model file downloaded", "path", p, "bytes", n) },
+			encodeDownloadOwner(downloadOwner{Kind: ownerRadiance, Target: &t}))
 		if err != nil && id == "" {
 			return fmt.Errorf("starting %s: %w", f.Path, err)
 		}

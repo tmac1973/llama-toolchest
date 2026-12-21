@@ -489,6 +489,19 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		http.Error(w, fmt.Sprintf("the %s fork is switched off in Settings", f.Name), http.StatusConflict)
 		return
 	}
+	if status, err := s.startForkSetDownload(store, f, spec); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	// The downloads list shows the new files without waiting for its poll.
+	w.Header().Set("HX-Trigger", "dlPanelRefresh")
+	s.handleForkModels(w, r)
+}
+
+// startForkSetDownload starts the downloads of a fork model set's files
+// that are not in place, as handleForkModelDownload does. On an error it
+// also gives the HTTP status for it.
+func (s *Server) startForkSetDownload(store *forks.Store, f forks.Fork, spec forks.SetSpec) (int, error) {
 	dir := s.forkSetDir(spec)
 
 	s.forkSetMu.Lock()
@@ -496,18 +509,15 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 	switch {
 	case err == nil && set.Complete:
 		s.forkSetMu.Unlock()
-		http.Error(w, fmt.Sprintf("%s is already downloaded", spec.Name), http.StatusConflict)
-		return
+		return http.StatusConflict, fmt.Errorf("%s is already downloaded", spec.Name)
 	case errors.Is(err, forks.ErrNotFound):
 		if err := store.PutModelSet(forks.ModelSet{ForkID: f.ID, SetID: spec.ID, Dir: dir}); err != nil {
 			s.forkSetMu.Unlock()
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return http.StatusInternalServerError, err
 		}
 	case err != nil:
 		s.forkSetMu.Unlock()
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return http.StatusInternalServerError, err
 	}
 	s.forkSetMu.Unlock()
 
@@ -527,8 +537,7 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if err := s.checkDownloadSpace(missing); err != nil {
-		http.Error(w, err.Error(), http.StatusInsufficientStorage)
-		return
+		return http.StatusInsufficientStorage, err
 	}
 	for _, g := range todo {
 		// A shard group is one download, which only gets the group's
@@ -543,17 +552,17 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		// A shared file another set is already downloading is one
 		// download: the downloader adds this set's callback to it.
 		done := func(string, int64) { s.forkFileDone(f.ID, spec.ID) }
+		owner := encodeDownloadOwner(downloadOwner{Kind: ownerForkSet, Fork: f.ID, Set: spec.ID})
 		var id string
 		var err error
 		if g.Repo != "" {
-			id, err = s.downloader.StartIntoAt(modelsource.SourceHuggingFace, g.Repo, g.Revision, g.First, gdir, g.Bytes, done)
+			id, err = s.downloader.StartIntoAt(modelsource.SourceHuggingFace, g.Repo, g.Revision, g.First, gdir, g.Bytes, done, owner)
 		} else {
 			id, err = s.downloader.StartToAt(modelsource.SourceHuggingFace, spec.Repo, spec.Revision, g.First,
-				s.forkModelsDir(), g.Bytes, done)
+				s.forkModelsDir(), g.Bytes, done, owner)
 		}
 		if err != nil && id == "" {
-			http.Error(w, fmt.Sprintf("starting %s: %v", g.First, err), http.StatusInternalServerError)
-			return
+			return http.StatusInternalServerError, fmt.Errorf("starting %s: %v", g.First, err)
 		}
 		// "already in progress" still returns the running download's ID.
 		s.forkDownloads.set(forkDownloadKey(f.ID, spec.ID, g.First), []string{id})
@@ -566,9 +575,7 @@ func (s *Server) handleForkModelDownload(w http.ResponseWriter, r *http.Request)
 		s.downloadForkHRX(f.ID)
 	}
 	slog.Info("fork model set download started", "fork", f.ID, "set", spec.ID, "downloads", len(todo), "revision", spec.Revision)
-	// The downloads list shows the new files without waiting for its poll.
-	w.Header().Set("HX-Trigger", "dlPanelRefresh")
-	s.handleForkModels(w, r)
+	return 0, nil
 }
 
 // downloadForkHRX fetches the HRX release recorded for the newest
