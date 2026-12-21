@@ -363,7 +363,7 @@ func planSpec(in PlanInput) ([]map[string]string, []string) {
 // tensor split. DFlash stops llama-server while it loads, on an assertion
 // in the tensor-split backend (ggml-backend-meta.cpp), every time: on the
 // machine this is from, each such cell cost five loads to learn that.
-var noTensorSplitModes = []string{"draft-dflash"}
+var noTensorSplitModes = []string{models.SpecDraftDFlash}
 
 // refusesTensorSplit reports whether a speculative-decoding value uses a
 // draft method from noTensorSplitModes, alone or paired with an assist.
@@ -444,11 +444,11 @@ func draftOptions(in PlanInput) ([]draftOption, []string) {
 	// Built-in MTP layers, or a head already attached to the profile.
 	switch {
 	case m != nil && m.NextNLayers > 0:
-		out = append(out, draftOption{"draft-mtp", defaultParams(nil, models.SpecDraftParams("draft-mtp"))})
+		out = append(out, draftOption{models.SpecDraftMTP, defaultParams(nil, models.SpecDraftParams(models.SpecDraftMTP))})
 	case in.Base.MtpPath != "":
-		out = append(out, draftOption{"draft-mtp", defaultParams(
+		out = append(out, draftOption{models.SpecDraftMTP, defaultParams(
 			map[string]string{benchmark.SpecDraftModelKey: in.Base.MtpPath},
-			models.SpecDraftParams("draft-mtp"))})
+			models.SpecDraftParams(models.SpecDraftMTP))})
 	default:
 		skipped = append(skipped, "MTP: this model has no draft layers of its own and no MTP head is installed")
 	}
@@ -485,7 +485,7 @@ func draftOptions(in PlanInput) ([]draftOption, []string) {
 			skipped = append(skipped, fmt.Sprintf("%s: no file for it is installed", models.SpecModeLabel(mode)))
 			continue
 		}
-		if mode == "draft" {
+		if mode == models.SpecDraft {
 			// The registry matches a draft model on architecture and
 			// size; keep the ones related to this model, so a finetune
 			// made for something else is not measured.
@@ -495,7 +495,7 @@ func draftOptions(in PlanInput) ([]draftOption, []string) {
 		// while it is much cheaper than the model it drafts for.
 		sort.SliceStable(cands, func(i, j int) bool { return cands[i].SizeGB < cands[j].SizeGB })
 		limit := 2
-		if mode != "draft" {
+		if mode != models.SpecDraft {
 			limit = 1 // a converted head is specific to the model; there is one
 		}
 		for i, c := range cands {
@@ -585,7 +585,7 @@ func planSpecParams(in PlanInput) []map[string]string {
 		draftValues := []string{""}
 		if mode != "" {
 			draftValues = paramValues(params, "draft_max", models.SpecDraftParams(mode), 3)
-			if mode == "draft-mtp" {
+			if mode == models.SpecDraftMTP {
 				draftValues = withShortDrafts(draftValues)
 			}
 		}
@@ -683,9 +683,9 @@ func assistParamKey(assist string) string {
 	switch assist {
 	case "":
 		return ""
-	case "ngram-mod":
+	case models.SpecNgramMod:
 		return "assist_n_max"
-	case "ngram-cache":
+	case models.SpecNgramCache:
 		return ""
 	}
 	return "assist_size_n"

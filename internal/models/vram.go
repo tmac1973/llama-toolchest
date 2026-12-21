@@ -662,7 +662,7 @@ const replayTokenShare = 0.03
 // (ggml-org/llama.cpp#31669): 163 MiB instead of 599 MiB a conversation
 // on Qwen3.8-27B with three draft tokens.
 func draftRecurrentGiB(m *Model, cfg *ModelConfig, perSeq float64, version int) float64 {
-	if !IsDraftMode(cfg.SpecType) || cfg.SpecType == "draft" {
+	if !IsDraftMode(cfg.SpecType) || cfg.SpecType == SpecDraft {
 		return 0
 	}
 	n := cfg.DraftMax
@@ -800,7 +800,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// GiB, one layer in 41). A tensor-parallel split loads it all the
 	// same: Qwen4-35B-A3B held 0.6 GiB more without MTP than split by
 	// layer (two R9700s, b12973).
-	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != "draft-mtp" && !(cards >= 2 && cfg.SplitMode == "tensor") {
+	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != SpecDraftMTP && !(cards >= 2 && cfg.SplitMode == "tensor") {
 		resident -= resident * int64(m.NextNLayers) / int64(m.NLayers)
 	}
 	onCPU := CPUWeightBytes(m, cfg)
@@ -892,7 +892,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		}
 		spec = sc.atMask(dub, ctx, maskCtx)
 		specCopies = spec - sc.base
-		if (cfg.SpecType == "draft-dflash" || cfg.SpecType == "draft-dspark") && spec < dflashDraftComputeGiB {
+		if isDFlashLike(cfg.SpecType) && spec < dflashDraftComputeGiB {
 			spec = dflashDraftComputeGiB
 		}
 		if co.pipelineFallback && !layerSplit {
@@ -957,7 +957,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		// draft context held a key cache of 256 MiB at 512K and 1.7 GiB
 		// more scratch than Qwen3.6-35B-A3B's at 262K and 1024.
 		mtpLayers := 0
-		if cfg.SpecType == "draft-mtp" {
+		if cfg.SpecType == SpecDraftMTP {
 			mtpLayers = m.NextNLayers
 			if mtpLayers == 0 && drafterKeepsPipeline(cfg) {
 				// A separate MTP head is one block, with an indexer of
@@ -1076,7 +1076,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 // file is the model's own context and follows it. The same test tells
 // the estimates that a config loads a separate MTP head, of one block.
 func drafterKeepsPipeline(cfg *ModelConfig) bool {
-	return cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled
+	return cfg.SpecType == SpecDraftMTP && cfg.MtpPath != "" && !cfg.MtpDisabled
 }
 
 // archIndexerScratch replaces the fused indexer's scratch copies of a set
@@ -1269,7 +1269,7 @@ func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, copiedScratch, spec, 
 // Otherwise, and without a split, the average card.
 func drafterCardShare(cfg *ModelConfig, cards int) float64 {
 	avg := 1 / float64(max(cards, 1))
-	if cfg.SpecType != "draft-mtp" {
+	if cfg.SpecType != SpecDraftMTP {
 		return avg
 	}
 	var sum, last float64
@@ -1375,7 +1375,7 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 		return gb
 	}
 	layers := specDraftLayers
-	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
+	if n := m.NextNLayers; n > 0 && cfg.SpecType == SpecDraftMTP {
 		layers = n
 	} else if drafterKeepsPipeline(cfg) {
 		// A separate MTP head is one block: NemoChonk-Nano's head held
@@ -1409,7 +1409,7 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 // model's own layers over the context gave 64. False when the drafter's
 // file cannot be read, which leaves the model's layers.
 func dflashDraftKVGB(cfg *ModelConfig, ctx int) (float64, bool) {
-	if cfg.SpecType != "draft-dflash" && cfg.SpecType != "draft-dspark" || cfg.DraftModelPath == "" {
+	if !isDFlashLike(cfg.SpecType) || cfg.DraftModelPath == "" {
 		return 0, false
 	}
 	meta := cachedGGUFMeta(cfg.DraftModelPath)
@@ -1575,7 +1575,7 @@ func AuxFilesVRAMGB(cfg *ModelConfig) float64 {
 	//
 	// The n-gram assist is deliberately absent: it matches text already in
 	// the context and loads no file, so it adds nothing here.
-	if IsDraftMode(cfg.SpecType) && cfg.SpecType != "draft-mtp" && cfg.DraftModelPath != "" {
+	if IsDraftMode(cfg.SpecType) && cfg.SpecType != SpecDraftMTP && cfg.DraftModelPath != "" {
 		gb += fileSizeGB(cfg.DraftModelPath)
 	}
 	return gb

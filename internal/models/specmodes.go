@@ -23,6 +23,28 @@ import (
 // fixed priority order, so "draft-mtp,ngram-mod" and "ngram-mod,draft-mtp"
 // behave identically.
 
+// The speculative decoding mode names. Model configs store them, and
+// the templates and JS compare against the same strings, so the values
+// must never change. SpecDraft is the stored name for llama.cpp's
+// "draft-simple" (see draftModes); the others are llama.cpp's own.
+const (
+	SpecDraft       = "draft"
+	SpecDraftMTP    = "draft-mtp"
+	SpecDraftEagle3 = "draft-eagle3"
+	SpecDraftDFlash = "draft-dflash"
+	SpecDraftDSpark = "draft-dspark"
+
+	SpecNgramMod    = "ngram-mod"
+	SpecNgramSimple = "ngram-simple"
+	SpecNgramCache  = "ngram-cache"
+	SpecNgramMapK   = "ngram-map-k"
+	SpecNgramMapK4V = "ngram-map-k4v"
+)
+
+// isDFlashLike reports whether the mode loads a DFlash-family drafter:
+// DFlash itself or DSpark, which is a DFlash file with a Markov head.
+func isDFlashLike(mode string) bool { return mode == SpecDraftDFlash || mode == SpecDraftDSpark }
+
 // SpecMode is one speculative decoding mode and the label every surface
 // shows for it. Sharing the labels is what stops the model config form,
 // the benchmark job form and the sweep choices from drifting apart.
@@ -45,22 +67,22 @@ type SpecMode struct {
 // so the config keeps it and specDecodingParams translates on the way
 // out.
 var draftModes = []SpecMode{
-	{"draft", "Draft Model"},
-	{"draft-mtp", "MTP (self-speculation)"},
-	{"draft-eagle3", "EAGLE-3"},
-	{"draft-dflash", "DFlash / DFlash2 / LiliCorr"},
-	{"draft-dspark", "DSpark"},
+	{SpecDraft, "Draft Model"},
+	{SpecDraftMTP, "MTP (self-speculation)"},
+	{SpecDraftEagle3, "EAGLE-3"},
+	{SpecDraftDFlash, "DFlash / DFlash2 / LiliCorr"},
+	{SpecDraftDSpark, "DSpark"},
 }
 
 // assistModes are the draftless n-gram methods. They propose tokens by
 // matching text already in the prompt and the generation so far, so they
 // load no extra file and cost no extra memory.
 var assistModes = []SpecMode{
-	{"ngram-mod", "N-gram Mod"},
-	{"ngram-simple", "N-gram Simple"},
-	{"ngram-cache", "N-gram Cache"},
-	{"ngram-map-k", "N-gram Map-K"},
-	{"ngram-map-k4v", "N-gram Map-K4V"},
+	{SpecNgramMod, "N-gram Mod"},
+	{SpecNgramSimple, "N-gram Simple"},
+	{SpecNgramCache, "N-gram Cache"},
+	{SpecNgramMapK, "N-gram Map-K"},
+	{SpecNgramMapK4V, "N-gram Map-K4V"},
 }
 
 // headBasedDraftModes are the draft methods whose --model-draft target is
@@ -69,9 +91,9 @@ var assistModes = []SpecMode{
 // architecture nor the size filter that makes the picker safe for
 // "draft".
 var headBasedDraftModes = map[string]bool{
-	"draft-eagle3": true,
-	"draft-dflash": true,
-	"draft-dspark": true,
+	SpecDraftEagle3: true,
+	SpecDraftDFlash: true,
+	SpecDraftDSpark: true,
 }
 
 // DraftModes returns the draft methods in display order.
@@ -99,11 +121,11 @@ func IsHeadBasedDraftMode(name string) bool { return headBasedDraftModes[name] }
 // draft-dflash2 and draft-lilicorr, exist only from v1.1.0
 // (ggml-org/llama.cpp#32016), so draft-dflash works on more builds.
 var headModes = map[string]string{
-	"eagle3":   "draft-eagle3",
-	"dflash":   "draft-dflash",
-	"dflash2":  "draft-dflash",
-	"lilicorr": "draft-dflash",
-	"dspark":   "draft-dspark",
+	"eagle3":   SpecDraftEagle3,
+	"dflash":   SpecDraftDFlash,
+	"dflash2":  SpecDraftDFlash,
+	"lilicorr": SpecDraftDFlash,
+	"dspark":   SpecDraftDSpark,
 }
 
 // DraftHeadMode returns the draft method that loads a head of the given
@@ -115,9 +137,9 @@ func DraftHeadMode(kind string) string { return headModes[kind] }
 // them ("…-EAGLE3-GGUF", "…-DFlash.gguf"). They are the fallback for a
 // file whose metadata has not been read for its head kind.
 var headMarkers = map[string][]string{
-	"draft-eagle3": {"eagle3", "eagle-3", "eagle"},
-	"draft-dflash": {"dflash", "d-flash", "lilicorr", "lili-corr"},
-	"draft-dspark": {"dspark", "d-spark"},
+	SpecDraftEagle3: {"eagle3", "eagle-3", "eagle"},
+	SpecDraftDFlash: {"dflash", "d-flash", "lilicorr", "lili-corr"},
+	SpecDraftDSpark: {"dspark", "d-spark"},
 }
 
 // HeadsForMode keeps the candidates that are a head for this method. A
@@ -221,7 +243,7 @@ func nameKey(s string) string {
 // --model-draft: a smaller draft model ("draft") or a converted head.
 // MTP's draft layers live in the main GGUF, and the n-gram assists load
 // nothing.
-func UsesDraftFile(name string) bool { return name == "draft" || IsHeadBasedDraftMode(name) }
+func UsesDraftFile(name string) bool { return name == SpecDraft || IsHeadBasedDraftMode(name) }
 
 // SpecModeLabel returns the display label for a mode, or the raw name for
 // one this build doesn't know — a config written by a newer build should
@@ -274,7 +296,7 @@ func NormalizeSpec(c *ModelConfig) {
 	// specDecodingParams never emitted. The other four use size-n/size-m
 	// and have no match length.
 	c.AssistNMax, c.AssistNMin = c.DraftMax, c.DraftMin
-	if mode == "ngram-mod" {
+	if mode == SpecNgramMod {
 		// ngram-mod has no m-gram size, so NgramSizeM is dropped rather
 		// than migrated: the form offered it, but the mode has no such
 		// parameter.

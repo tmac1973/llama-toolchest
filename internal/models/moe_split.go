@@ -361,7 +361,7 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 	shared := b.Compute - loopExperts + b.Overhead + b.IndexerScratch
 	draftFirst, draftLast := b.SpecKV, 0.0
 	aux := b.Aux
-	if cfg.SpecType == "draft-mtp" && m.NextNLayers > 0 {
+	if cfg.SpecType == SpecDraftMTP && m.NextNLayers > 0 {
 		draftFirst, draftLast = 0, b.SpecKV+b.Draft+b.DraftCache
 		shared -= b.Draft
 	} else if drafterKeepsPipeline(cfg) {

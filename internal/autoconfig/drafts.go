@@ -99,7 +99,7 @@ func FindDraftSuggestions(ctx context.Context, hub Hub, m *models.Model, checked
 	}
 
 	switch checked.WantDraft {
-	case "draft-mtp":
+	case models.SpecDraftMTP:
 		if d, err := hub.GetModel(ctx, m.ModelID); err == nil {
 			for _, f := range d.Files {
 				if strings.Contains(strings.ToLower(f.Filename), "mtp") && !models.IsMMProjFile(f.Filename) {
@@ -108,7 +108,7 @@ func FindDraftSuggestions(ctx context.Context, hub Hub, m *models.Model, checked
 				}
 			}
 		}
-	case "draft":
+	case models.SpecDraft:
 		if s, ok := familyDraft(ctx, hub, m); ok {
 			add(s.Repo, modelsource.File{Filename: s.Filename, Size: s.SizeBytes}, s.Why)
 		}
@@ -182,9 +182,9 @@ func canonicalRepo(d *modelsource.Detail, asked string) string {
 
 // headSearchWords is the word a hub search for a head of each method uses.
 var headSearchWords = map[string]string{
-	"draft-eagle3": "EAGLE3",
-	"draft-dflash": "DFlash",
-	"draft-dspark": "DSpark",
+	models.SpecDraftEagle3: "EAGLE3",
+	models.SpecDraftDFlash: "DFlash",
+	models.SpecDraftDSpark: "DSpark",
 }
 
 // headByName searches the hub for a converted head of the given method
@@ -284,7 +284,7 @@ func familyDraft(ctx context.Context, hub Hub, m *models.Model) (DraftSuggestion
 			continue
 		}
 		if f, ok := preferredDraftFile(d.Files); ok {
-			return DraftSuggestion{Repo: c.repo, Filename: f.Filename, SizeBytes: f.Size, Mode: "draft",
+			return DraftSuggestion{Repo: c.repo, Filename: f.Filename, SizeBytes: f.Size, Mode: models.SpecDraft,
 				Why: "A much smaller model of the same family from the same publisher, to propose tokens for the larger one."}, true
 		}
 	}

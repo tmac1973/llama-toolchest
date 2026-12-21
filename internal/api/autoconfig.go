@@ -927,7 +927,7 @@ var reviewFields = []reviewField{
 			return "off"
 		}
 		s := c.SpecType
-		if c.DraftModelPath != "" && c.SpecType != "draft-mtp" {
+		if c.DraftModelPath != "" && c.SpecType != models.SpecDraftMTP {
 			s += " with " + c.DraftModelPath[strings.LastIndex(c.DraftModelPath, "/")+1:]
 		}
 		return s

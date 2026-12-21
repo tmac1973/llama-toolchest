@@ -245,11 +245,11 @@ func Validate(adv Advice, in Inputs) Checked {
 			repo = strings.TrimSpace(*adv.DraftRepo)
 		}
 		var cands []models.DraftCandidate
-		if mode != "draft-mtp" && in.DraftCandidates != nil {
+		if mode != models.SpecDraftMTP && in.DraftCandidates != nil {
 			cands = draftFiles(mode, m, in.DraftCandidates(mode))
 		}
 		switch {
-		case mode == "draft-mtp" && (m.NextNLayers > 0 || in.Base.MtpPath != ""):
+		case mode == models.SpecDraftMTP && (m.NextNLayers > 0 || in.Base.MtpPath != ""):
 			out.Proposals = append(out.Proposals, Proposal{Field: "spec_type", Value: mode, Origin: "model card",
 				Reason: quoted("Speculative decoding with the model's multi-token prediction (MTP) layers. It speeds up generation and does not change the answers.", adv.SpeculativeQuote)})
 		case len(cands) > 0:
@@ -262,7 +262,7 @@ func Validate(adv Advice, in Inputs) Checked {
 		default:
 			out.WantDraft, out.DraftRepo = mode, repo
 			reason := "The model card recommends speculative decoding (" + mode + "), but the file it needs is not installed."
-			if mode == "draft-mtp" {
+			if mode == models.SpecDraftMTP {
 				reason = "The model card mentions multi-token prediction (MTP), but this model file carries no MTP layers, so llama.cpp cannot use it. A separate MTP head published for this model would be needed."
 			}
 			out.note("spec_type", "model card", quoted(reason, adv.SpeculativeQuote))

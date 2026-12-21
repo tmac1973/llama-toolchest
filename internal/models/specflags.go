@@ -63,7 +63,7 @@ func appendDraftSamplingParams(params []specParam, c *ModelConfig, t Target) []s
 // HasDraftSampling reports whether a draft method takes
 // --spec-draft-sampling: the drafters that sample a token at a time, a
 // draft model and MTP.
-func HasDraftSampling(mode string) bool { return mode == "draft" || mode == "draft-mtp" }
+func HasDraftSampling(mode string) bool { return mode == SpecDraft || mode == SpecDraftMTP }
 
 // DraftSamplingModes are the values --spec-draft-sampling accepts.
 var DraftSamplingModes = []string{"greedy", "probabilistic"}
@@ -73,7 +73,7 @@ var DraftSamplingModes = []string{"greedy", "probabilistic"}
 // value to "draft-simple" alongside the introduction of "draft-mtp" and
 // "draft-eagle3", after configs had already been saved with the old one.
 func draftTypeName(mode string) string {
-	if mode == "draft" {
+	if mode == SpecDraft {
 		return "draft-simple"
 	}
 	return mode
@@ -92,7 +92,7 @@ func appendDraftParams(params []specParam, c *ModelConfig, t Target) []specParam
 	//     smaller model of the same family (draft) or a converted head
 	//     (draft-eagle3, draft-dflash, draft-dspark).
 	drafter := c.DraftModelPath
-	if c.SpecType == "draft-mtp" {
+	if c.SpecType == SpecDraftMTP {
 		drafter = ""
 		if c.MtpPath != "" && !c.MtpDisabled {
 			drafter = c.MtpPath
@@ -111,7 +111,7 @@ func appendDraftParams(params []specParam, c *ModelConfig, t Target) []specParam
 // sizes and a hit threshold, and ngram-cache takes nothing at all.
 func appendAssistParams(params []specParam, c *ModelConfig) []specParam {
 	switch c.SpecAssist {
-	case "ngram-mod":
+	case SpecNgramMod:
 		if c.AssistNMax > 0 {
 			params = append(params, specParam{"spec-ngram-mod-n-max", strconv.Itoa(c.AssistNMax)})
 		}
@@ -121,7 +121,7 @@ func appendAssistParams(params []specParam, c *ModelConfig) []specParam {
 		if c.AssistNMatch > 0 {
 			params = append(params, specParam{"spec-ngram-mod-n-match", strconv.Itoa(c.AssistNMatch)})
 		}
-	case "ngram-simple", "ngram-map-k", "ngram-map-k4v":
+	case SpecNgramSimple, SpecNgramMapK, SpecNgramMapK4V:
 		prefix := "spec-" + c.SpecAssist
 		if c.AssistSizeN > 0 {
 			params = append(params, specParam{prefix + "-size-n", strconv.Itoa(c.AssistSizeN)})
