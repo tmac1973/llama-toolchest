@@ -103,14 +103,15 @@ func rdnaBoosts() PatchSet {
 		Name:      "RDNA boosts",
 		ShortName: "rdna",
 		Repo:      "https://github.com/stew675/llama-cpp-rdna-boosts",
-		// From the release.json of the tag, read on 2026-11-25. The base
-		// is upstream b12597.
+		// From the release.json of the tag, read on 2026-12-20. The base
+		// is upstream b13383. The release applies one more temporary
+		// patch on top of its 20 blocks (n_default 21).
 		Pinned: Release{
-			Tag:     "v18-919794500-r360",
-			Base:    "919794500475862f6768c353255469dc661cb734",
-			Tree:    "4674dd9f2e83894895d71b7e987a06d80fa70813",
-			NBlocks: 18,
-			Date:    "2026-11-25",
+			Tag:     "v20-c4b6890f8-r578",
+			Base:    "c4b6890f8ae6051f1e6be32637de1319fc58fb61",
+			Tree:    "a3a3593e124da0a268aa9204b3b6b0159d003837",
+			NBlocks: 20,
+			Date:    "2026-12-20",
 		},
 		Backends:  []string{"rocm"},
 		ROCmArchs: []string{"gfx1030", "gfx1100", "gfx1150", "gfx1151", "gfx1200", "gfx1201"},
