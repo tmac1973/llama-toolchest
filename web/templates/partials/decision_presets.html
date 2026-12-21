@@ -18,6 +18,7 @@
             <th>Model</th>
             <th title="What the model reads. Images and audio need the projector, which Download gets too.">Reads</th>
             <th title="The decision type in the file. llama-server uses it to read the questions and make the answers.">Type</th>
+            <th title="GPU memory used with the model loaded at the settings it starts with (8192 context, 4 slots) and requests answered. Measured on two Radeon R9700 GPUs, not estimated.">VRAM</th>
             <th title="License of the weights. Apache-2.0 allows any use. Read the LFM 1.0 license before commercial use.">Licence</th>
             <th title="The download size of the model and its projector together.">Size</th>
             <th></th>
@@ -29,12 +30,14 @@
             <td>
                 <strong>{{.Name}}</strong>
                 <br><small style="opacity: 0.7;">{{.Desc}}</small>
+                {{with .Note}}<br><small class="rec-slow">{{.}}</small>{{end}}
                 {{if and $.Build (lt $.Build .MinBuild)}}
                 <br><small class="rec-slow">Needs llama.cpp b{{.MinBuild}} or newer. The active build is b{{$.Build}}. Build a newer one on the <a href="/builds">Builds</a> page.</small>
                 {{end}}
             </td>
             <td>{{.Reads}}</td>
             <td><code>{{.DecisionType}}</code></td>
+            <td>{{.VRAMLabel}}</td>
             <td>{{.License}}</td>
             <td>{{.SizeLabel}}</td>
             <td>

@@ -17,7 +17,7 @@ type SeedNote struct {
 
 // SeedConfig replaces a model's config with cfg and marks it as seeded,
 // but only while the config is still the one a new model starts with
-// (DefaultConfig). A config restored from a backup, or one already
+// (DefaultConfigFor). A config restored from a backup, or one already
 // changed, is left alone and SeedConfig returns false.
 func (r *Registry) SeedConfig(id string, cfg ModelConfig, note SeedNote) (bool, error) {
 	r.mu.Lock()
@@ -29,7 +29,7 @@ func (r *Registry) SeedConfig(id string, cfg ModelConfig, note SeedNote) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if !ProfileEqual(*cur, DefaultConfig()) || cur.Enabled != DefaultConfig().Enabled || cur.ActiveProfile != "" {
+	if start := DefaultConfigFor(m); !ProfileEqual(*cur, start) || cur.Enabled != start.Enabled || cur.ActiveProfile != "" {
 		return false, nil
 	}
 	cfg.Enabled, cfg.Aliases = cur.Enabled, cur.Aliases

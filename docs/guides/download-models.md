@@ -49,26 +49,26 @@ The models give a voice in different ways. The fields are in [Using the API](../
 
 *Decision models* lists models that answer choice, yes/no and score questions at `/v1/systemone`; see [Decision API](../api.md#decision-api). Most of them can't chat. Models that read images or audio come with a projector, and *Download* gets it into the same folder as the model. Every file on the list was checked for a decision type that llama.cpp knows, because some conversions on Hugging Face don't have one and load as plain models.
 
-| Model | Files | Size | Reads | Needs |
-| --- | --- | --- | --- | --- |
-| d1-2B | `d1-2B-Q4_K_M.gguf` and `mmproj-d1-2B-Q8_0.gguf` from [LiquidAI/d1-2B-GGUF](https://huggingface.co/LiquidAI/d1-2B-GGUF) | 1.3 GB | text, images | llama.cpp b13376 or newer |
-| d1-Omni-2B | `d1-Omni-2B-Q4_K_M.gguf` and `mmproj-d1-Omni-2B-Q8_0.gguf` from [LiquidAI/d1-Omni-2B-GGUF](https://huggingface.co/LiquidAI/d1-Omni-2B-GGUF) | 1.4 GB | text, images, audio | llama.cpp b13376 or newer |
-| H2O Lightning 4B | `h2o-lightning-4b-Q4_K_M.gguf` and `mmproj-lightning-f16.gguf` from [h2oai/h2o-lightning-4b-gguf](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) | 3.4 GB | text, images | llama.cpp b11773 or newer |
-| pplx-decider-flash v1.3 | `pplx-decider-flash-v1.3-Q4_K_M.gguf` and `mmproj-pplx-decider-flash-v1.3-F16.gguf` from [fxoz/pplx-decider-flash-v1.3-GGUF](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF) | 4.5 GB | text, images | llama.cpp b11447 or newer |
-| Nemotron 3.5 Decision 8B | `NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf` from [ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF](https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF) | 5.8 GB | text | llama.cpp b13209 or newer |
-| Granite Switch 4.1 8B | `granite-switch-4.1-8b-Q4_K_M.gguf` from [ibm-granite/granite-switch-4.1-8b-GGUF](https://huggingface.co/ibm-granite/granite-switch-4.1-8b-GGUF) | 6.4 GB | text | llama.cpp b11700 or newer |
-| Clef-Flash | `Clef-Flash-Q4_K_M.gguf` and `mmproj-Clef-Flash-Q8_0.gguf` from [ggml-org/Clef-Flash-GGUF](https://huggingface.co/ggml-org/Clef-Flash-GGUF) | 7.4 GB | text, images | llama.cpp b11371 or newer |
-| Clef-2 | `Clef-2-Q4_K_M.gguf` and `mmproj-Clef-2-Q8_0.gguf` from [ggml-org/Clef-2-GGUF](https://huggingface.co/ggml-org/Clef-2-GGUF) | 33.6 GB | text, images | llama.cpp b13298 or newer |
+| Model | Files | Size | VRAM | Reads | Needs |
+| --- | --- | --- | --- | --- | --- |
+| d1-2B | `d1-2B-Q4_K_M.gguf` and `mmproj-d1-2B-Q8_0.gguf` from [LiquidAI/d1-2B-GGUF](https://huggingface.co/LiquidAI/d1-2B-GGUF) | 1.3 GB | 2.8 GiB | text, images | llama.cpp b13376 or newer |
+| d1-Omni-2B | `d1-Omni-2B-Q4_K_M.gguf` and `mmproj-d1-Omni-2B-Q8_0.gguf` from [LiquidAI/d1-Omni-2B-GGUF](https://huggingface.co/LiquidAI/d1-Omni-2B-GGUF) | 1.4 GB | 3.0 GiB | text, images, audio | llama.cpp b13376 or newer |
+| H2O Lightning 4B | `h2o-lightning-4b-Q4_K_M.gguf` and `mmproj-lightning-f16.gguf` from [h2oai/h2o-lightning-4b-gguf](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) | 3.4 GB | 4.8 GiB | text, images | llama.cpp b11773 or newer |
+| pplx-decider-flash v1.3 | `pplx-decider-flash-v1.3-Q4_K_M.gguf` and `mmproj-pplx-decider-flash-v1.3-F16.gguf` from [fxoz/pplx-decider-flash-v1.3-GGUF](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF) | 4.5 GB | 5.3 GiB | text, images | llama.cpp b11447 or newer |
+| Nemotron 3.5 Decision 8B | `NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf` from [ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF](https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF) | 5.8 GB | 7.1 GiB | text | llama.cpp b13209 or newer |
+| Granite Switch 4.1 8B | `granite-switch-4.1-8b-Q4_K_M.gguf` from [ibm-granite/granite-switch-4.1-8b-GGUF](https://huggingface.co/ibm-granite/granite-switch-4.1-8b-GGUF) | 6.4 GB | 8.2 GiB | text | llama.cpp b11700 or newer |
+| Clef-Flash | `Clef-Flash-Q4_K_M.gguf` and `mmproj-Clef-Flash-Q8_0.gguf` from [ggml-org/Clef-Flash-GGUF](https://huggingface.co/ggml-org/Clef-Flash-GGUF) | 7.4 GB | 8.7 GiB | text, images | llama.cpp b11371 or newer |
+| Clef-2 | `Clef-2-Q4_K_M.gguf` and `mmproj-Clef-2-Q8_0.gguf` from [ggml-org/Clef-2-GGUF](https://huggingface.co/ggml-org/Clef-2-GGUF) | 33.6 GB | 23.0 GiB | text, images | llama.cpp b13298 or newer |
 
-If the active build is older than a model needs, the card says so; build a newer one on the [Builds](builds.md) page.
+The VRAM figures were measured on two Radeon AI PRO R9700s with llama.cpp b13560, each model split over both cards at the settings it starts with (8192 context, 4 slots), after it answered a text request and, where it reads them, an image or audio request. Each model answered every request, except as noted below. If the active build is older than a model needs, the card says so; build a newer one on the [Builds](builds.md) page.
 
 A few things to know before you pick one:
 
 - **d1-2B and d1-Omni-2B** are small enough to sit next to a chat model on the same GPU. The Omni version also takes audio. Their license is Liquid AI's LFM 1.0, so read it before commercial use.
 - **Granite Switch** is the only one on the list that also chats. It stays with the chat models, and the same loaded model answers both kinds of request.
 - **Nemotron 3.5 Decision** keeps a full KV cache, so a long context costs GPU memory the way it does for a chat model.
-- **Clef-Flash and Clef-2** keep no KV cache, but they read the whole request in one micro-batch. The state, the files and all the questions must fit in `--ubatch-size`. Clef-2 needs more than 32 GB of GPU memory at Q4_K_M.
-- **pplx-decider-flash** is a community conversion. Perplexity's own GGUF (v1.2) has no decision type in its header, so llama.cpp loads it as a plain model and `/v1/systemone` refuses it.
+- **Clef-Flash and Clef-2** keep no KV cache, but they read the whole request in one micro-batch. The state, the files and all the questions must fit in `--ubatch-size`, so they start with a micro-batch of 2048 instead of llama.cpp's 512; see [Decision API](../api.md#decision-api). Clef-2 is a 33 GB file, but its 11.5 GB per-layer table stays in system memory, so it takes about 23 GiB of GPU memory.
+- **pplx-decider-flash** is a community conversion. Perplexity's own GGUF (v1.2) has no decision type in its header, so llama.cpp loads it as a plain model and `/v1/systemone` refuses it. With an image, ask one question per request: on llama.cpp b13560, an image with two or more questions trips an assert in llama-server and the model stops. Text requests with several questions work.
 
 ## Two layouts in one repo { #mainline-copies }
 

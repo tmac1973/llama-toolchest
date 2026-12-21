@@ -792,10 +792,13 @@ type modelConfigPanelData struct {
 	// Projector field, shown for every chat model without built-in
 	// vision. ProjectorLookup asks for an offer to download one from
 	// another repository (projector.go).
-	ProjectorChoices  []projectorChoice
-	ProjectorLookup   bool
-	HasMTP            bool
-	HasBuiltinVision  bool
+	ProjectorChoices []projectorChoice
+	ProjectorLookup  bool
+	HasMTP           bool
+	HasBuiltinVision bool
+	// OneBatch is set for a decision model that reads its whole request
+	// in one micro-batch (Model.ReadsInOneBatch).
+	OneBatch          bool
 	IsEmbedding       bool
 	IsEncoder         bool // not a chat model: chat-only fields are hidden
 	DraftCandidates   []models.DraftCandidate
@@ -1030,6 +1033,7 @@ func (s *Server) configPanelData(id string) (modelConfigPanelData, error) {
 		HasMMProj:           cfg.MmprojPath != "" || detectedMMProj != "",
 		HasMTP:              cfg.MtpPath != "" || detectedMTP != "",
 		HasBuiltinVision:    hasBuiltinVision,
+		OneBatch:            model != nil && model.ReadsInOneBatch(),
 		IsEmbedding:         kind == models.KindEmbedding,
 		IsEncoder:           kind != models.KindChat,
 		DraftCandidates:     draftCandidates,

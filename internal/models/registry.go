@@ -691,7 +691,7 @@ func (r *Registry) Add(m *Model) error {
 	r.claimPendingLocked(m)
 	// Set default config
 	if _, exists := r.data.Configs[m.ID]; !exists {
-		cfg := DefaultConfig()
+		cfg := DefaultConfigFor(m)
 		// A head is not a model to serve; see IsDraftHead.
 		cfg.Enabled = !m.IsDraftHead()
 		r.data.Configs[m.ID] = &cfg

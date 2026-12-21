@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,7 +41,7 @@ func TestDecisionPresetsCard(t *testing.T) {
 	t.Run("no build", func(t *testing.T) {
 		body := render(t, newTestServer(t))
 		for _, p := range models.CuratedDecisionModels() {
-			for _, want := range []string{p.Name, p.DecisionType, p.SizeLabel()} {
+			for _, want := range []string{p.Name, p.DecisionType, p.SizeLabel(), p.VRAMLabel(), template.HTMLEscapeString(p.Note)} {
 				if !strings.Contains(body, want) {
 					t.Errorf("card does not show %q", want)
 				}
@@ -153,5 +155,32 @@ func TestDownloadDecisionPreset(t *testing.T) {
 		if !slices.Contains(want, f) {
 			t.Errorf("fetched %s, want only %v", f, want)
 		}
+	}
+}
+
+// Configure says why a one-batch decision model has a large micro-batch,
+// and says nothing for other models.
+func TestModelConfigOneBatchNote(t *testing.T) {
+	base := testTemplates(t)
+	render := func(oneBatch bool) string {
+		data := modelConfigPanelData{
+			ModelID:     "test-id",
+			Config:      &models.ModelConfig{Enabled: true, ContextSize: 8192},
+			DraftModes:  models.DraftModes(),
+			AssistModes: models.AssistModes(),
+			OneBatch:    oneBatch,
+		}
+		var buf bytes.Buffer
+		if err := base.ExecuteTemplate(&buf, "model_config", data); err != nil {
+			t.Fatalf("execute model_config: %v", err)
+		}
+		return buf.String()
+	}
+	const note = "reads the whole request in one micro-batch"
+	if !strings.Contains(render(true), note) {
+		t.Error("a one-batch decision model has no note")
+	}
+	if strings.Contains(render(false), note) {
+		t.Error("another model has the note")
 	}
 }
