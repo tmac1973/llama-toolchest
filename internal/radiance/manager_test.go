@@ -241,12 +241,11 @@ func TestBuildSpec(t *testing.T) {
 func TestHostGPUGroups(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "group")
 	os.WriteFile(file, []byte("root:x:0:\nvideo:x:44:tim\nrender:x:105:\n"), 0o644)
-	env := map[string]string{"HOST_VIDEO_GID": "39"}
-	got := hostGPUGroups(func(k string) string { return env[k] }, file)
+	got := hostGPUGroups("", "39", file)
 	if !slices.Equal(got, []string{"105", "39"}) {
 		t.Errorf("got %v", got)
 	}
-	if got := hostGPUGroups(func(string) string { return "" }, filepath.Join(t.TempDir(), "none")); len(got) != 0 {
+	if got := hostGPUGroups("", "", filepath.Join(t.TempDir(), "none")); len(got) != 0 {
 		t.Errorf("no file: %v", got)
 	}
 }
