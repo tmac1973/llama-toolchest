@@ -119,12 +119,12 @@ func (s *Server) removeAceMusicLeftovers() {
 	defer cancel()
 	list, err := s.engine.List(ctx, generation.LabelGenInstance)
 	if err != nil {
-		slog.Warn("list leftover ACE Music containers", "error", err)
+		slog.Warn("failed to list leftover ACE Music containers", "error", err)
 		return
 	}
 	for _, c := range list {
 		if err := s.engine.Remove(ctx, c.ID, true); err != nil && !errors.Is(err, context.Canceled) {
-			slog.Warn("remove a leftover ACE Music container", "name", c.Name, "error", err)
+			slog.Warn("failed to remove a leftover ACE Music container", "name", c.Name, "error", err)
 			continue
 		}
 		slog.Info("removed a leftover ACE Music container", "name", c.Name)
@@ -423,7 +423,7 @@ func (s *Server) cleanAceMusicLibrary(ctx context.Context, inst generation.Insta
 	for page := range aceMusicListPages {
 		raw, _, err := getBody(ctx, fmt.Sprintf("%s/api/sessions?sort=oldest&offset=%d", base, page*20))
 		if err != nil {
-			slog.Warn("listing an ACE Music library", "instance", inst.ID, "error", err)
+			slog.Warn("failed to list an ACE Music library", "instance", inst.ID, "error", err)
 			return
 		}
 		var list struct {
@@ -434,7 +434,7 @@ func (s *Server) cleanAceMusicLibrary(ctx context.Context, inst generation.Insta
 			More bool `json:"more"`
 		}
 		if err := json.Unmarshal(raw, &list); err != nil {
-			slog.Warn("reading an ACE Music library", "instance", inst.ID, "error", err)
+			slog.Warn("failed to read an ACE Music library", "instance", inst.ID, "error", err)
 			return
 		}
 		for _, song := range list.Sessions {
@@ -589,14 +589,14 @@ func runAceMusicSong(ctx context.Context, base, path string, body map[string]any
 func aceMusicScore(ctx context.Context, base, id string) string {
 	raw, _, err := postJSON(ctx, base+"/api/sessions/"+id+"/score", map[string]any{})
 	if err != nil {
-		slog.Warn("ACE Music song has no score", "song", id, "error", err)
+		slog.Warn("failed to get an ACE Music song's score", "song", id, "error", err)
 		return ""
 	}
 	var sc struct {
 		ABC string `json:"abc"`
 	}
 	if err := json.Unmarshal(raw, &sc); err != nil {
-		slog.Warn("reading an ACE Music song's score", "song", id, "error", err)
+		slog.Warn("failed to read an ACE Music song's score", "song", id, "error", err)
 	}
 	return sc.ABC
 }
@@ -607,7 +607,7 @@ func stopAceMusicSong(ctx context.Context, base, id string) {
 	ctx, cancel := context.WithTimeout(ctx, aceMusicStopWait)
 	defer cancel()
 	if _, _, err := postJSON(ctx, base+"/api/sessions/"+id+"/stop", map[string]any{}); err != nil {
-		slog.Warn("stop an ACE Music song", "song", id, "error", err)
+		slog.Warn("failed to stop an ACE Music song", "song", id, "error", err)
 		return
 	}
 	for ctx.Err() == nil {
@@ -634,7 +634,7 @@ func deleteAceMusicSong(ctx context.Context, base, id string) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if _, _, err := postJSON(ctx, base+"/api/library", map[string]any{"action": "delete_song", "id": id}); err != nil {
-		slog.Warn("delete an ACE Music song from the service's library", "song", id, "error", err)
+		slog.Warn("failed to delete an ACE Music song from the service's library", "song", id, "error", err)
 	}
 }
 
