@@ -719,7 +719,7 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	buildDir := filepath.Join(srcDir, "build-"+prof.Name)
 	os.RemoveAll(buildDir) // clean stale cmake state from previous builds
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("creating build directory: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("creating build directory: %v", err))
 		sendLog(fmt.Sprintf("==> cmake FAILED: creating build directory: %v", err))
 		return
 	}
@@ -859,7 +859,7 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	}
 
 	if err := b.runCmd(ctx, buildDir, logCh, result.ID, buildEnv, "cmake", cmakeArgs...); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("cmake failed: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("cmake failed: %v", err))
 		sendLog(fmt.Sprintf("==> cmake FAILED: %v", err))
 		return
 	}
@@ -870,7 +870,7 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	sendLog("==> Running ninja...")
 	ninjaArgs := append([]string{"-j", fmt.Sprintf("%d", runtime.NumCPU())}, proj.ninjaTargets()...)
 	if err := b.runCmd(ctx, buildDir, logCh, result.ID, buildEnv, "ninja", ninjaArgs...); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("ninja failed: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("ninja failed: %v", err))
 		sendLog(fmt.Sprintf("==> ninja FAILED: %v", err))
 		return
 	}
@@ -878,26 +878,26 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	// Install the project's programs and the shared libraries they need.
 	outDir := filepath.Join(b.dataDir, "builds", result.ID)
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
 		sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
 		return
 	}
 
 	srcBin := findBuilt(buildDir, proj.Required)
 	if srcBin == "" {
-		b.finishBuild(result, BuildStatusFailed, proj.Required.Name+" binary not found in build output")
+		b.finishBuild(ctx, result, BuildStatusFailed, proj.Required.Name+" binary not found in build output")
 		sendLog(fmt.Sprintf("==> Install FAILED: %s binary not found", proj.Required.Name))
 		return
 	}
 	dstBin := filepath.Join(outDir, proj.Required.Name)
 
 	if err := atomicfile.Copy(srcBin, dstBin); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
 		sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
 		return
 	}
 	if err := os.Chmod(dstBin, 0o755); err != nil {
-		b.finishBuild(result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
+		b.finishBuild(ctx, result, BuildStatusFailed, fmt.Sprintf("install failed: %v", err))
 		sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
 		return
 	}
@@ -945,7 +945,7 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	}
 
 	if err := copyExtras(srcDir, outDir, proj.Extras, sendLog); err != nil {
-		b.finishBuild(result, BuildStatusFailed, "install failed: "+err.Error())
+		b.finishBuild(ctx, result, BuildStatusFailed, "install failed: "+err.Error())
 		sendLog(fmt.Sprintf("==> Install FAILED: %v", err))
 		return
 	}
@@ -976,11 +976,14 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 		// Its web UI ships prebuilt in the source tree.
 		result.HasWebUI = true
 	}
-	b.finishBuild(result, BuildStatusSuccess, "")
+	b.finishBuild(ctx, result, BuildStatusSuccess, "")
 	sendLog(fmt.Sprintf("==> Build complete: %s", dstBin))
 }
 
-func (b *Builder) finishBuild(result *BuildResult, status, errMsg string) {
+// finishBuild records the end of a build. A build that failed because
+// ctx ended (the user deleted it, or the server is stopping) logs at Info
+// as stopped, not as an error.
+func (b *Builder) finishBuild(ctx context.Context, result *BuildResult, status, errMsg string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -988,9 +991,12 @@ func (b *Builder) finishBuild(result *BuildResult, status, errMsg string) {
 	result.Error = errMsg
 	result.FinishedAt = time.Now()
 
-	if status == BuildStatusFailed {
+	switch {
+	case status == BuildStatusFailed && ctx.Err() != nil:
+		slog.Info("build stopped", "build", result.ID, "error", errMsg)
+	case status == BuildStatusFailed:
 		slog.Error("build failed", "build", result.ID, "error", errMsg)
-	} else {
+	default:
 		slog.Info("build succeeded", "build", result.ID, "binary", result.BinaryPath)
 	}
 
