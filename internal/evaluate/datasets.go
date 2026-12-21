@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 // EvalDataDirName is the top-level eval-data directory under the data dir.
@@ -259,7 +261,8 @@ func fetchOnce(ctx context.Context, dir string, ds Dataset) (string, error) {
 	client := &http.Client{}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", &transientDownloadError{err: fmt.Errorf("downloading %s: %w", ds.Name, err)}
+		// A redirect's URL can carry a CDN signature in its query.
+		return "", &transientDownloadError{err: fmt.Errorf("downloading %s: %w", ds.Name, redact.Error(err))}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
