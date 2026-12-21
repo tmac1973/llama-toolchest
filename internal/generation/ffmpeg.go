@@ -58,13 +58,13 @@ var listEncoders = func(ctx context.Context, path string) ([]byte, error) {
 func CheckWebMSound(ctx context.Context) error {
 	path, err := lookFFmpeg()
 	if err != nil {
-		return fmt.Errorf("a WebM video with sound needs ffmpeg, and it was not found (%v). Install ffmpeg (with the libvpx-vp9 and libopus encoders) where llama-toolchest runs, or set SD_FFMPEG_PATH. Animated WebP and AVI do not need it", err)
+		return fmt.Errorf("a WebM video with sound needs ffmpeg, and it was not found (%w). Install ffmpeg (with the libvpx-vp9 and libopus encoders) where llama-toolchest runs, or set SD_FFMPEG_PATH. Animated WebP and AVI do not need it", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	out, err := listEncoders(ctx, path)
 	if err != nil {
-		return fmt.Errorf("a WebM video with sound needs ffmpeg, and %s -encoders failed: %v", path, err)
+		return fmt.Errorf("a WebM video with sound needs ffmpeg, and %s -encoders failed: %w", path, err)
 	}
 	if missing := missingEncoders(out, WebMSoundEncoders); len(missing) > 0 {
 		return fmt.Errorf("a WebM video with sound needs ffmpeg with the %s encoders; %s does not have %s. Install an ffmpeg that has them, or set SD_FFMPEG_PATH to one",
