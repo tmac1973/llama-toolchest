@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/tmac1973/llama-toolchest/internal/fsutil"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 )
@@ -439,7 +440,7 @@ func (s *Server) genSetFilledForm(set generation.ModelSet, entry generation.Cata
 		path := c.Path
 		if path == "" && c.Repo != "" {
 			switch p := huggingface.FilePath(generation.ModelsDir(s.cfg), c.Repo, c.File); {
-			case fileExists(p):
+			case fsutil.IsFile(p):
 				path = p
 			case lora:
 				// LoRA slots take local files only: the field stays empty,
@@ -477,11 +478,6 @@ func (s *Server) freeSetName(store *generation.Store, base string) string {
 		}
 		name = fmt.Sprintf("%s %d", base, n)
 	}
-}
-
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // handleGenSetFormFields serves the part of the custom set form that

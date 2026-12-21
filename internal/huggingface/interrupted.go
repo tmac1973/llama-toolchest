@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/fsutil"
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
@@ -178,7 +179,7 @@ func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, err
 	for _, fn := range models.ExpandShards(rec.Filename) {
 		final := filepath.Join(dir, models.LocalGGUFName(fn))
 		part := final + atomicfile.PartSuffix
-		if !fileExists(final) || !fileExists(part) || d.expectedSHA(final) != "" {
+		if !fsutil.IsFile(final) || !fsutil.IsFile(part) || d.expectedSHA(final) != "" {
 			continue
 		}
 		if err := os.Truncate(part, 0); err != nil {
@@ -210,9 +211,4 @@ func (d *Downloader) expectedSHA(finalPath string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.expected[finalPath]
-}
-
-func fileExists(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && info.Mode().IsRegular()
 }
