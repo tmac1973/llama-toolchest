@@ -119,3 +119,21 @@ func TestSeparateMTPHeadIsOneLayer(t *testing.T) {
 		t.Errorf("SpecKVCacheGB = %.3f GiB, want 1.000", got)
 	}
 }
+
+// A model whose head-less layers are not recurrent by the ssm.* keys (an
+// LFM-style short-convolution model) keeps counting them as before.
+func TestHeadlessLayersWithoutSSMUnchanged(t *testing.T) {
+	var b gguftest.Builder
+	b.String("general.architecture", "lfm3")
+	b.Uint32("lfm3.block_count", 4)
+	b.Uint32("lfm3.embedding_length", 512)
+	b.Uint32("lfm3.attention.head_count", 8)
+	b.Int32Array("lfm3.attention.head_count_kv", []int32{0, 2, 0, 2})
+	meta, err := ParseGGUFMeta(b.WriteFile(t, filepath.Join(t.TempDir(), "lfm.gguf")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.AttnLayers != 4 || meta.RecurrentStateBytes != 0 {
+		t.Errorf("AttnLayers = %d, RecurrentStateBytes = %d; want 4 and 0", meta.AttnLayers, meta.RecurrentStateBytes)
+	}
+}

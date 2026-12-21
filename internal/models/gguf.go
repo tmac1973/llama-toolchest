@@ -1146,10 +1146,14 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 		if i < len(kvHeadCounts) {
 			kv = kvHeadCounts[i]
 		}
-		// A layer with no heads at all holds no cache either: Nemotron-H's
-		// MLP and MoE blocks, which are neither attention nor recurrent.
-		if kv == 0 && len(kvHeadCounts) > 0 {
-			hybrid = hybrid || len(recurrentLayers) > 0
+		// On a hybrid, a layer with no heads at all holds no cache either:
+		// Nemotron-H's MLP and MoE blocks, which are neither attention nor
+		// recurrent. Only there: LFM-style short-convolution layers also
+		// have no heads, and counting them out would turn on the generic
+		// recurrent fallback, sized for delta-net layers a thousand times
+		// larger than their state.
+		if kv == 0 && len(kvHeadCounts) > 0 && len(recurrentLayers) > 0 {
+			hybrid = true
 			continue
 		}
 		meta.AttnLayers++
