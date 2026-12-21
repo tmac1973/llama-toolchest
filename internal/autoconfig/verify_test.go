@@ -418,30 +418,51 @@ func TestVerifyReportsSettingsThatNeverFitBesideReservations(t *testing.T) {
 func TestStepDownMovesExpertsBeforeContext(t *testing.T) {
 	cfg := models.ModelConfig{ContextSize: 131072, UBatchSize: checkedUBatch, KVCacheQuant: "q8_0", CPUMoE: 0}
 	moves := maxSplitMoves
-	next, note, ok := stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 40)
+	all := expertSpan{first: 0, layers: 40}
+	next, note, ok := stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, all)
 	if !ok || next.CPUMoE != cpuMoEStep || next.ContextSize != 131072 || note.Field != "cpu_moe" {
 		t.Errorf("got cpu_moe %d, context %d, note %q; want %d experts moved and the context kept", next.CPUMoE, next.ContextSize, note.Field, cpuMoEStep)
 	}
 	cfg.CPUMoE = 39
-	if next, _, _ = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 40); next.CPUMoE != 40 {
+	if next, _, _ = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, all); next.CPUMoE != 40 {
 		t.Errorf("cpu_moe = %d, want the model's 40 expert layers at most", next.CPUMoE)
 	}
 	cfg.CPUMoE = 0
-	next, note, ok = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 0)
+	next, note, ok = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, expertSpan{})
 	if !ok || next.CPUMoE != 0 || next.ContextSize >= 131072 || note.Field != "context_size" {
 		t.Errorf("with no expert step: got cpu_moe %d, context %d, note %q; want a smaller context", next.CPUMoE, next.ContextSize, note.Field)
 	}
 }
 
-func TestExpertStepLimit(t *testing.T) {
-	moe := &models.Model{ExpertLayers: 40}
-	if got := expertStepLimit(moe, models.Hardware{}); got != 40 {
-		t.Errorf("MoE model: %d, want 40", got)
+// --n-cpu-moe counts from layer 0. NemoChonk-Nano's experts begin at
+// layer 3, so the first step goes to 5, which moves two layers' experts,
+// and the note counts those two.
+func TestStepDownCountsFromTheFirstExpertLayer(t *testing.T) {
+	cfg := models.ModelConfig{ContextSize: 131072, UBatchSize: checkedUBatch, KVCacheQuant: "q8_0"}
+	moves := maxSplitMoves
+	span := expertSpan{first: 3, layers: 35}
+	next, note, _ := stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, span)
+	if next.CPUMoE != 5 {
+		t.Errorf("cpu_moe = %d, want 5 (the experts of layers 3 and 4)", next.CPUMoE)
 	}
-	if got := expertStepLimit(moe, models.Hardware{KeepOnGPU: true}); got != 0 {
-		t.Errorf("kept on the GPU: %d, want 0", got)
+	if !strings.Contains(note.Reason, "experts of 2 layers") {
+		t.Errorf("note %q does not count the two expert layers", note.Reason)
 	}
-	if got := expertStepLimit(&models.Model{}, models.Hardware{}); got != 0 {
-		t.Errorf("dense model: %d, want 0", got)
+	cfg.CPUMoE = 37
+	if next, _, _ = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, span); next.CPUMoE != 38 {
+		t.Errorf("cpu_moe = %d, want 38, the last expert layer", next.CPUMoE)
+	}
+}
+
+func TestExpertSteps(t *testing.T) {
+	moe := &models.Model{ExpertLayerFirst: 3, ExpertLayers: 35}
+	if got := expertSteps(moe, models.Hardware{}); got != (expertSpan{3, 35}) {
+		t.Errorf("MoE model: %+v, want layers 3 to 37", got)
+	}
+	if got := expertSteps(moe, models.Hardware{KeepOnGPU: true}); got.layers != 0 {
+		t.Errorf("kept on the GPU: %+v, want none", got)
+	}
+	if got := expertSteps(&models.Model{}, models.Hardware{}); got.layers != 0 {
+		t.Errorf("dense model: %+v, want none", got)
 	}
 }

@@ -875,8 +875,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		mtpBPE := bpe
 		fused := vramBuildVersion == 0 || vramBuildVersion >= versionFusedIndexer
 		if fused && co.fusedIndexerCacheValues > 0 {
-			bpe = co.fusedIndexerCacheValues * kvBytesPerElem(cfg.KVCacheQuant)
-			mtpBPE = co.fusedIndexerCacheValues * kvBytesPerElem("")
+			values := co.fusedIndexerCacheValues
+			if a, ok := archIndexerScratch[m.Arch]; ok && a.cacheValues > 0 {
+				values = a.cacheValues
+			}
+			bpe = values * kvBytesPerElem(cfg.KVCacheQuant)
+			mtpBPE = values * kvBytesPerElem("")
 		}
 		copies := co.indexerScratchCopies
 		if fused && co.fusedIndexerScratchCopies > 0 {
@@ -884,6 +888,10 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			if tensorSplit && co.fusedIndexerTensorCopies > 0 {
 				copies = co.fusedIndexerTensorCopies
 			}
+		}
+		draftCopies := copies
+		if a, ok := archIndexerScratch[m.Arch]; ok && fused && co.fusedIndexerScratchCopies > 0 && !tensorSplit {
+			copies, draftCopies = a.main, a.draft
 		}
 		// The indexer ranks the whole context whatever the slots: four
 		// separate slots took Flash-Next's attention masks down by their
@@ -896,6 +904,12 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		mtpLayers := 0
 		if cfg.SpecType == "draft-mtp" {
 			mtpLayers = m.NextNLayers
+			if mtpLayers == 0 && cfg.MtpPath != "" && !cfg.MtpDisabled {
+				// A separate MTP head is one block, with an indexer of
+				// its own: NemoChonk-Nano's held 32 MiB of keys at
+				// 131,072 (f16) and its context the scores.
+				mtpLayers = 1
+			}
 		}
 		mainLayers := float64(layers)
 		if fused && co.fusedIndexerCacheValues > 0 && tensorSplit {
@@ -912,7 +926,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			if cfg.DraftUBatchSize > 0 {
 				dub = min(ub, cfg.DraftUBatchSize)
 			}
-			draftIdx = perCard * float64(dub) / float64(ub)
+			draftIdx = draftCopies * float64(ctx) * float64(dub) * 4 / (1024 * 1024 * 1024)
 			b.IndexerScratch += draftIdx
 			if co.indexerCopied && pipelined {
 				draftIdx *= pipelineCopies
@@ -976,9 +990,16 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	}
 	if pipelined {
 		if pipelineOff(m, cfg) {
-			b.Compute -= (masks + specCopies) * (pipelineCopies - 1) / pipelineCopies
-			b.Draft -= specCopies * (pipelineCopies - 1) / pipelineCopies
+			b.Compute -= masks * (pipelineCopies - 1) / pipelineCopies
 			b.IndexerScratch -= copiedScratch * (pipelineCopies - 1) / pipelineCopies
+			if drafterKeepsPipeline(cfg) {
+				// The drafter's own context still pipelines, where its
+				// copies fit.
+				pipelineCopiesFit(&b, cards, 0, 0, spec, specCopies, cardGiB, drafterCardShare(cfg, cards))
+			} else {
+				b.Compute -= specCopies * (pipelineCopies - 1) / pipelineCopies
+				b.Draft -= specCopies * (pipelineCopies - 1) / pipelineCopies
+			}
 		} else {
 			pipelineCopiesFit(&b, cards, masks, copiedScratch, spec, specCopies, cardGiB, drafterCardShare(cfg, cards))
 		}
@@ -987,6 +1008,43 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		shareDraftCompute(&b, cards, draftIdx, tensorSplit)
 	}
 	return b
+}
+
+// drafterKeepsPipeline reports whether the draft context runs with
+// pipeline copies when the model's own context does not: an MTP head in a
+// file of its own is a model of its own, which the model's experts in
+// system memory (--n-cpu-moe) do not touch. NemoChonk-Nano on two R9700s
+// (b13560, experts of 16 layers in system memory, 2026-12-21): its MTP
+// context reserved 843 MiB at 131,072 tokens and a 512 micro-batch, four
+// masks; at 524,288 the four (3147 MiB) did not fit the second card and
+// llama.cpp retried with one (1563 MiB). An MTP head inside the model
+// file is the model's own context and follows it.
+func drafterKeepsPipeline(cfg *ModelConfig) bool {
+	return cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled
+}
+
+// archIndexerScratch replaces the fused indexer's scratch copies of a set
+// (fusedIndexerScratchCopies) for an architecture measured apart, on one
+// card or a layer split: main for the model's context, draft for an MTP
+// layer's. The copies are f32 values per context position and
+// micro-batch token, on top of the set's graph terms. cacheValues, when
+// set, replaces fusedIndexerCacheValues: the key cache's values per key
+// element at the K type.
+var archIndexerScratch = map[string]struct{ main, draft, cacheValues float64 }{
+	// NemoChonk-Nano-95B-A7B on two R9700s (b13560, layer split, q8_0
+	// cache, experts of 16 layers in system memory, 2026-12-21), the
+	// compute buffers at 131,072 to 1,048,576 tokens and micro-batches of
+	// 256 to 1024. Its indexer has four heads and scores the context
+	// once per token: the second card grew by 1 KiB a context position
+	// and 4-5 bytes a position and token, all of which the set's graph
+	// terms already hold but 1 byte at 524,288 and 1024. On the first
+	// card the scores reuse the room of the experts' scratch. Qwen4's
+	// 1.4 copies planned 5.6 GiB more than the cards held at 1M and 512.
+	// The MTP context held one f32 copy (4 bytes), with four masks and
+	// with one. The key cache is one value per key element: 68 MiB a card
+	// for four layers at 131,072 with q8_0, and 32 MiB for the MTP layer
+	// (f16).
+	"nemochonk": {main: 0.35, draft: 1.0, cacheValues: 1},
 }
 
 // sharedDraftCompute reports whether llama.cpp lets the draft context
