@@ -463,6 +463,9 @@ func parseGGUFMeta(f io.ReadSeeker, metaOnly bool) (*GGUFMeta, error) {
 		// ssm.time_step_rank, the number of gate heads, which sizes what
 		// replay keeps per token.
 		ssmConv, ssmState, ssmGroups, ssmInner, ssmTimeStepRank int
+		// ffLens is the per-layer feed_forward_length, when the file
+		// stores it as an array (Nemotron-H). See recurrentFromHeads.
+		ffLens []int
 		// headCountMax is the largest attention.head_count, scalar or
 		// per layer; relativeLength is attention.relative_length; and
 		// loopCount is loop.count (see GGUFMeta.LoopSlots).
@@ -811,6 +814,9 @@ keys:
 				ssmInner = v
 				continue
 			}
+		case arch != "" && key == arch+".feed_forward_length" && valueType == ggufTypeArray:
+			ffLens = readGGUFArrayInts(f)
+			continue
 		case arch != "" && key == arch+".ssm.time_step_rank":
 			if v, ok := readGGUFScalarInt(f, valueType); ok {
 				ssmTimeStepRank = v
@@ -853,12 +859,15 @@ keys:
 		meta.RelAttnHeads = headCountMax
 	}
 
+	if len(recurrentLayers) == 0 && fullAttnInterval == 0 && ssmState > 0 {
+		recurrentLayers = recurrentFromHeads(meta.Architecture, kvHeadCounts, ffLens)
+	}
 	computeKVScaling(meta, headCountKV, kvHeadCounts, keyLen, valLen, keyLenSWA, valLenSWA, slidingWindow, swaPattern,
 		fullAttnInterval, recurrentLayers)
-	meta.RecurrentStateBytes = recurrentStateBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers,
-		ssmConv, ssmState, ssmGroups, ssmInner)
-	meta.RecurrentReplayTokenBytes = recurrentReplayTokenBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers,
-		ssmState, ssmGroups, ssmInner, ssmTimeStepRank)
+	ssm := ssmShape{conv: ssmConv, state: ssmState, groups: ssmGroups, inner: ssmInner, gateHeads: ssmTimeStepRank,
+		householder: builtinHouseholderSteps[meta.Architecture]}
+	meta.RecurrentStateBytes = recurrentStateBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers, ssm)
+	meta.RecurrentReplayTokenBytes = recurrentReplayTokenBytes(meta.NLayers-meta.NextNPredictLayers, fullAttnInterval, recurrentLayers, ssm)
 
 	if metaOnly {
 		meta.MetaOnly = true
@@ -940,20 +949,54 @@ func isRecurrentLayer(il, fullAttnInterval int, recurrentLayers []bool) bool {
 	return false
 }
 
+// ssmShape is the size of a recurrent layer's state, from the ssm.* keys:
+// conv_kernel, state_size, group_count, inner_size and time_step_rank
+// (the number of gate heads). householder is how many Householder steps
+// each token takes (NemoChonk's 3), which llama.cpp sets in code rather
+// than in the file; 0 means a plain Mamba-2 or delta-net layer.
+type ssmShape struct {
+	conv, state, groups, inner, gateHeads, householder int
+}
+
+// builtinHouseholderSteps is llama.cpp's ssm_householder_count for the
+// architectures that set it in code (src/models/nemochonk.cpp).
+var builtinHouseholderSteps = map[string]int{
+	"nemochonk": 3,
+}
+
+// convChannels is the width of one column of the convolution history
+// (llama.cpp's n_embd_r over d_conv-1): inner + 2 x groups x state, or
+// with Householder steps q + steps x (q + inner), q = groups x state.
+func (s ssmShape) convChannels() int64 {
+	q := int64(s.groups) * int64(s.state)
+	if s.householder > 0 {
+		return q + int64(s.householder)*(q+int64(s.inner))
+	}
+	return int64(s.inner) + 2*q
+}
+
 // recurrentStateBytes is the state llama.cpp keeps for one conversation
 // on a hybrid model's recurrent layers: per layer, an f32 convolution
-// state of (conv-1) x (inner + 2 x groups x state) and an f32 recurrent
-// state of state x inner. The MTP layers are left out, as llama.cpp does.
-// Zero when the file has no ssm.* keys or no recurrent layers.
+// history of (conv-1) columns of convChannels, and an f32 recurrent state
+// of state x inner, or state x state x groups with Householder steps. The
+// MTP layers are left out, as llama.cpp does. Zero when the file has no
+// ssm.* keys or no recurrent layers.
 //
 // Measured on compute2 with llama.cpp's own buffer report: 50.25 MiB a
 // conversation on Qwen3.8-9B and 149.62 MiB on Qwen3.8-27B, both exact,
 // and four and eight conversations held four and eight times as much.
-func recurrentStateBytes(layers, fullAttnInterval int, recurrentLayers []bool, conv, state, groups, inner int) int64 {
-	if state <= 0 || inner <= 0 {
+// On asmodean: 190 MiB for four conversations on Nemotron Cascade 3
+// (23 Mamba-2 layers), and 216.75 MiB of NemoChonk-Nano's 286.03 (32
+// layers; the rest is replay, see recurrentReplayTokenBytes).
+func recurrentStateBytes(layers, fullAttnInterval int, recurrentLayers []bool, s ssmShape) int64 {
+	if s.state <= 0 || s.inner <= 0 {
 		return 0
 	}
-	perLayer := int64(state)*int64(inner) + int64(max(conv-1, 0))*int64(inner+2*groups*state)
+	state := int64(s.state) * int64(s.inner)
+	if s.householder > 0 {
+		state = int64(s.state) * int64(s.state) * int64(s.groups)
+	}
+	perLayer := state + int64(max(s.conv-1, 0))*s.convChannels()
 	return int64(countRecurrentLayers(layers, fullAttnInterval, recurrentLayers)) * perLayer * 4
 }
 
@@ -961,20 +1004,50 @@ func recurrentStateBytes(layers, fullAttnInterval int, recurrentLayers []bool, c
 // per pending token when it replays accepted draft tokens (b12676,
 // ggml-org/llama.cpp#31669) instead of keeping a state copy per token.
 // Per recurrent layer and token, all f32: one more column of the
-// convolution history (inner + 2 x groups x state), and the token's
-// delta-net key (groups x state), value (inner), gate and beta (one each
-// per gate head, ssm.time_step_rank).
+// convolution history, and for each Householder step (one without them)
+// the token's delta-net key (groups x state), value (inner, or groups x
+// state with Householder steps), gate and beta (one each per gate head).
 //
 // Upstream's report for Qwen3.8-27B (48 recurrent layers, inner 6144,
 // 16 groups, state 128, 48 gate heads) is 163.2 MiB a conversation with
 // three draft tokens, four pending: 149.62 MiB of state and 4 x 3.39.
+// NemoChonk-Nano with three MTP tokens held 286.03 MiB for four
+// conversations: 216.75 of state and 4 x 4 x 4.33.
 // Zero where recurrentStateBytes is zero.
-func recurrentReplayTokenBytes(layers, fullAttnInterval int, recurrentLayers []bool, state, groups, inner, gateHeads int) int64 {
-	if state <= 0 || inner <= 0 {
+func recurrentReplayTokenBytes(layers, fullAttnInterval int, recurrentLayers []bool, s ssmShape) int64 {
+	if s.state <= 0 || s.inner <= 0 {
 		return 0
 	}
-	perLayer := 2*int64(inner) + 3*int64(groups)*int64(state) + 2*int64(max(gateHeads, 0))
+	q := int64(s.groups) * int64(s.state)
+	v, steps := int64(s.inner), int64(1)
+	if s.householder > 0 {
+		v, steps = q, int64(s.householder)
+	}
+	perLayer := s.convChannels() + steps*(q+v+2*int64(max(s.gateHeads, 0)))
 	return int64(countRecurrentLayers(layers, fullAttnInterval, recurrentLayers)) * perLayer * 4
+}
+
+// recurrentFromHeads finds a hybrid's recurrent layers the way llama.cpp
+// does for the architectures that leave both attention.recurrent_layers
+// and full_attention_interval out of the file: a layer with no KV heads
+// in the per-layer head_count_kv. Nemotron-H also stores its MLP and MoE
+// blocks as layers of their own, with no heads either; there a layer is
+// recurrent only when its feed_forward_length is 0 as well
+// (src/models/nemotron-h.cpp). nil when head_count_kv is not per layer.
+//
+// Without this every layer counted as an attention layer: NemoChonk-Nano
+// has 8 of 40, Nemotron Cascade 3 6 of 52, so the sparse-attention cache
+// was planned five times over and the recurrent state not at all.
+func recurrentFromHeads(arch string, kvHeads, ffLens []int) []bool {
+	if len(kvHeads) == 0 || !slices.Contains(kvHeads, 0) {
+		return nil
+	}
+	needNoFF := arch == "nemotron_h" || arch == "nemotron_h_moe"
+	out := make([]bool, len(kvHeads))
+	for i, kv := range kvHeads {
+		out[i] = kv == 0 && (!needNoFF || i >= len(ffLens) || ffLens[i] == 0)
+	}
+	return out
 }
 
 // countRecurrentLayers counts the recurrent layers among the first layers.
@@ -1069,12 +1142,18 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 			hybrid = true
 			continue
 		}
-		meta.AttnLayers++
-		kvLayers = append(kvLayers, i)
 		kv := defaultKV
 		if i < len(kvHeadCounts) {
 			kv = kvHeadCounts[i]
 		}
+		// A layer with no heads at all holds no cache either: Nemotron-H's
+		// MLP and MoE blocks, which are neither attention nor recurrent.
+		if kv == 0 && len(kvHeadCounts) > 0 {
+			hybrid = hybrid || len(recurrentLayers) > 0
+			continue
+		}
+		meta.AttnLayers++
+		kvLayers = append(kvLayers, i)
 		if kv > maxKV {
 			maxKV = kv
 		}

@@ -195,15 +195,15 @@ func TestRecurrentStateBytesMatchesLlamaCpp(t *testing.T) {
 		{"Qwen3.8-27B", 65 - 1, 6144, 149.62},
 	}
 	for _, tt := range tests {
-		got := float64(recurrentStateBytes(tt.layers, 4, nil, 4, 128, 16, tt.inner)) / (1 << 20)
+		got := float64(recurrentStateBytes(tt.layers, 4, nil, ssmShape{conv: 4, state: 128, groups: 16, inner: tt.inner})) / (1 << 20)
 		if math.Abs(got-tt.measuredMiB) > 0.01 {
 			t.Errorf("%s: %.2f MiB, llama.cpp allocated %.2f", tt.name, got, tt.measuredMiB)
 		}
 	}
-	if got := recurrentStateBytes(32, 0, nil, 4, 128, 16, 4096); got != 0 {
+	if got := recurrentStateBytes(32, 0, nil, ssmShape{conv: 4, state: 128, groups: 16, inner: 4096}); got != 0 {
 		t.Errorf("no recurrent layers: %d bytes, want 0", got)
 	}
-	if got := recurrentStateBytes(32, 4, nil, 0, 0, 0, 0); got != 0 {
+	if got := recurrentStateBytes(32, 4, nil, ssmShape{conv: 0, state: 0, groups: 0, inner: 0}); got != 0 {
 		t.Errorf("no ssm keys: %d bytes, want 0", got)
 	}
 }
@@ -229,8 +229,8 @@ func TestParseReadsRecurrentState(t *testing.T) {
 // ggml-org/llama.cpp#31669: Qwen3.8-27B Q8_0 at n_rs_seq 3, 7 and 15
 // holds 163.2, 176.8 and 203.9 MiB a conversation.
 func TestReplayBytesMatchUpstream(t *testing.T) {
-	state := float64(recurrentStateBytes(64, 4, nil, 4, 128, 16, 6144)) / (1 << 20)
-	perToken := float64(recurrentReplayTokenBytes(64, 4, nil, 128, 16, 6144, 48)) / (1 << 20)
+	state := float64(recurrentStateBytes(64, 4, nil, ssmShape{conv: 4, state: 128, groups: 16, inner: 6144})) / (1 << 20)
+	perToken := float64(recurrentReplayTokenBytes(64, 4, nil, ssmShape{state: 128, groups: 16, inner: 6144, gateHeads: 48})) / (1 << 20)
 	for _, tt := range []struct {
 		rows int
 		mib  float64
@@ -243,8 +243,8 @@ func TestReplayBytesMatchUpstream(t *testing.T) {
 	// Qwen3.5-9B with built-in MTP, one conversation): 55.52 MiB at
 	// --spec-draft-n-max 3 and 60.80 MiB at 7. v1.0.0 allocated 201.00
 	// and 402.00 MiB, four and eight times the 50.25 MiB state.
-	state9 := float64(recurrentStateBytes(32, 4, nil, 4, 128, 16, 4096)) / (1 << 20)
-	perToken9 := float64(recurrentReplayTokenBytes(32, 4, nil, 128, 16, 4096, 32)) / (1 << 20)
+	state9 := float64(recurrentStateBytes(32, 4, nil, ssmShape{conv: 4, state: 128, groups: 16, inner: 4096})) / (1 << 20)
+	perToken9 := float64(recurrentReplayTokenBytes(32, 4, nil, ssmShape{state: 128, groups: 16, inner: 4096, gateHeads: 32})) / (1 << 20)
 	for _, tt := range []struct {
 		rows int
 		mib  float64
@@ -253,7 +253,7 @@ func TestReplayBytesMatchUpstream(t *testing.T) {
 			t.Errorf("9B, n_rs_seq %d: %.2f MiB, llama.cpp allocated %.2f", tt.rows, got, tt.mib)
 		}
 	}
-	if got := recurrentReplayTokenBytes(32, 4, nil, 0, 0, 0, 0); got != 0 {
+	if got := recurrentReplayTokenBytes(32, 4, nil, ssmShape{state: 0, groups: 0, inner: 0, gateHeads: 0}); got != 0 {
 		t.Errorf("no ssm keys: %d bytes, want 0", got)
 	}
 }
@@ -293,7 +293,7 @@ func TestDraftRecurrentFollowsTheBuild(t *testing.T) {
 func TestEstimateUsesTheBuildVersion(t *testing.T) {
 	defer SetVRAMBuild(Target{})
 	m := &Model{Arch: "qwen35", NLayers: 65, AttnLayers: 16, RecurrentStateBytes: 156893184,
-		RecurrentReplayTokenBytes: recurrentReplayTokenBytes(64, 4, nil, 128, 16, 6144, 48)}
+		RecurrentReplayTokenBytes: recurrentReplayTokenBytes(64, 4, nil, ssmShape{state: 128, groups: 16, inner: 6144, gateHeads: 48})}
 	cfg := &ModelConfig{ContextSize: 8192, Parallel: 1, SpecType: "draft-mtp", DraftMax: 3}
 	at := func(version int) float64 {
 		SetVRAMBuild(Target{Backend: "cuda", Version: version})
