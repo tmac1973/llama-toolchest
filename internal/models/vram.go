@@ -989,7 +989,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	}
 
 	b.MoECache = BytesToGiB(MoECacheBytes(m, cfg))
-	b.Aux = AuxFilesVRAMGB(cfg) + SpeechGenScratchGiB(cfg)
+	b.Aux = AuxFilesVRAMGB(cfg) - mtpHostGiB(m, cfg) + SpeechGenScratchGiB(cfg)
 	if vramBuildVersion == 0 || vramBuildVersion >= versionImageCap {
 		b.Aux += ImageCapExtraGiB(cfg)
 	}
@@ -1511,6 +1511,26 @@ func AuxFilesVRAMGB(cfg *ModelConfig) float64 {
 		gb += fileSizeGB(cfg.DraftModelPath)
 	}
 	return gb
+}
+
+// mtpHostGiB is the part of a separate MTP file that stays in system
+// memory: its token table, which llama.cpp keeps on the CPU as it does
+// the model's own, and which is the model's size. NemoChonk-Nano's 3.29
+// GiB MTP file put 2.47 on the GPU and 0.80 in CPU-mapped memory, the
+// size of the model's token table.
+func mtpHostGiB(m *Model, cfg *ModelConfig) float64 {
+	if !drafterKeepsPipeline(cfg) || m == nil || m.TokenEmbdBytes <= 0 {
+		return 0
+	}
+	return min(BytesToGiB(m.TokenEmbdBytes), fileSizeGB(cfg.MtpPath))
+}
+
+// mtpGPUGiB is what a separate MTP file puts on the GPU.
+func mtpGPUGiB(m *Model, cfg *ModelConfig) float64 {
+	if !drafterKeepsPipeline(cfg) {
+		return 0
+	}
+	return fileSizeGB(cfg.MtpPath) - mtpHostGiB(m, cfg)
 }
 
 // ProjectorLoaded reports whether the config loads a vision projector.

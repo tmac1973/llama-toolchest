@@ -98,7 +98,45 @@ func moeSplitApplies(cfg *ModelConfig, m *Model, gpuMiB []int) bool {
 		}
 		hi = max(hi, gpuMiB[g])
 	}
-	return lo >= 0 && hi-lo >= unequalRoomMiB
+	if lo >= 0 && hi-lo >= unequalRoomMiB {
+		return true
+	}
+	return evenSplitOverflows(cfg, m, gpuMiB)
+}
+
+// evenSplitOverflows reports whether llama.cpp's own even split would put
+// more on one card than its budget, where the cards hold different
+// amounts: layers of different sizes, the projector on the first card,
+// the output layer and an MTP head on the last. Only then is the split
+// balanced, so a model whose even split fits keeps it. NemoChonk-Nano at
+// 131,072 tokens on two R9700s, every expert on the GPUs: the even split
+// gave the first card 15 of its 28 expert layers and the 3.1 GiB
+// projector, and it peaked at 31.80 GiB of 31.86 while the second held
+// 28.25.
+func evenSplitOverflows(cfg *ModelConfig, m *Model, gpuMiB []int) bool {
+	active := activeGPUs(cfg, len(gpuMiB))
+	if len(active) < 2 {
+		return false
+	}
+	for _, g := range active {
+		if g >= len(gpuMiB) || gpuMiB[g] <= 0 {
+			return false
+		}
+	}
+	layers, budgets, fixed := moeSplitInputs(m, cfg, gpuMiB, active)
+	even := make([]int, len(active))
+	for i := range even {
+		even[i] = 1
+	}
+	// Where the cards cannot hold it in all, no split helps: llama.cpp's
+	// own is left alone.
+	var load, budget float64
+	over := false
+	for i, l := range cardLoads(layers, even, fixed) {
+		load, budget = load+l, budget+budgets[i]
+		over = over || l > budgets[i]
+	}
+	return over && load <= budget
 }
 
 // activeGPUs are the GPU indices a config spreads layers over: the
@@ -322,8 +360,17 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 	// drafter's caches are on the first.
 	shared := b.Compute - loopExperts + b.Overhead + b.IndexerScratch
 	draftFirst, draftLast := b.SpecKV, 0.0
+	aux := b.Aux
 	if cfg.SpecType == "draft-mtp" && m.NextNLayers > 0 {
 		draftFirst, draftLast = 0, b.SpecKV+b.Draft+b.DraftCache
+		shared -= b.Draft
+	} else if drafterKeepsPipeline(cfg) {
+		// An MTP head in a file of its own runs on the last card too,
+		// its weights with it (all but its token table): NemoChonk-Nano's
+		// held 2.47 GiB there, and its caches and context.
+		mtp := mtpGPUGiB(m, cfg)
+		aux -= mtp
+		draftFirst, draftLast = 0, mtp+b.SpecKV+b.Draft+b.DraftCache
 		shared -= b.Draft
 	}
 	perCard := shared / float64(len(active))
@@ -334,7 +381,7 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 		if i == 0 {
 			// The first card also holds what is not per layer: draft
 			// model caches and auxiliary files such as the image reader.
-			f += draftFirst + b.Aux + loopExperts
+			f += draftFirst + aux + loopExperts
 		}
 		if i == len(active)-1 {
 			f += outputGiB(m) + draftLast
