@@ -693,7 +693,7 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	if err := os.RemoveAll(radiance.ConfigDir(s.cfgCopy().DataDir, id)); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
-	s.endpointProber.Forget(radianceKey(id))
+	s.endpointProber.ForgetEndpoint(radianceKey(id))
 	if isHTMX(r) {
 		s.radianceChanged(w, r)
 		return

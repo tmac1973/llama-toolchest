@@ -189,7 +189,7 @@ func (s *Server) handleEndpointDelete(w http.ResponseWriter, r *http.Request) {
 		v = s.endpointsView(r.Context())
 		v.Error = capitalize(err.Error()) + "."
 	} else {
-		s.endpointProber.Forget(id)
+		s.endpointProber.ForgetEndpoint(id)
 		v = s.endpointsView(r.Context())
 		v.Message = fmt.Sprintf("Endpoint %s deleted.", id)
 	}

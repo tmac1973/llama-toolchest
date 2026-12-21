@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -289,11 +290,14 @@ func TestEndpointServes(t *testing.T) {
 	}
 }
 
-// ForgetModels drops the status and the remembered details of the named
-// models only: a changed model listed cold shows no context, not its old
-// one, and the others keep theirs.
+// ForgetModels drops the status. Of the models in contextOf it drops the
+// remembered context only, so a changed model listed cold shows no
+// context, not its old one, but keeps its vision. Of the models in allOf
+// it drops everything. The others keep theirs.
 func TestProberForgetModels(t *testing.T) {
-	answer := `{"data":[{"id":"a","state":"resident","max_model_len":65536},{"id":"b","state":"resident","max_model_len":32768}]}`
+	answer := `{"data":[{"id":"a","state":"resident","max_model_len":65536,"capabilities":{"image":true}},` +
+		`{"id":"b","state":"resident","max_model_len":32768},` +
+		`{"id":"c","state":"resident","max_model_len":8192,"capabilities":{"image":true}}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, answer)
 	}))
@@ -302,16 +306,85 @@ func TestProberForgetModels(t *testing.T) {
 	ep := Endpoint{ID: "r", BaseURL: srv.URL}
 	p.Status(context.Background(), ep)
 
-	p.ForgetModels("r", []string{"a"})
+	p.ForgetModels("r", []string{"a"}, []string{"c"})
 	if _, ok := p.Last("r"); ok {
 		t.Error("ForgetModels kept the status")
 	}
-	answer = `{"data":[{"id":"a","state":"cold"},{"id":"b","state":"cold"}]}`
+	answer = `{"data":[{"id":"a","state":"cold"},{"id":"b","state":"cold"},{"id":"c","state":"cold"}]}`
 	st := p.Status(context.Background(), ep)
-	if a := st.Models["a"]; a.MaxModelLen != 0 {
-		t.Errorf("changed model kept its old context: %+v", a)
+	if a := st.Models["a"]; a.MaxModelLen != 0 || !a.Capabilities.Image {
+		t.Errorf("changed model: %+v; want no context and vision kept", a)
 	}
 	if b := st.Models["b"]; b.MaxModelLen != 32768 {
 		t.Errorf("unchanged model lost its context: %+v", b)
+	}
+	if c := st.Models["c"]; c.MaxModelLen != 0 || c.Capabilities.Image {
+		t.Errorf("replaced model kept details: %+v", c)
+	}
+}
+
+// With Path set, the remembered details outlive the prober: a new one
+// (a restart) lists a cold model with the vision and context it had when
+// last loaded. The state is not saved. ForgetEndpoint drops them all.
+func TestProberSavesDetails(t *testing.T) {
+	answer := `{"data":[{"id":"muse","state":"resident","max_model_len":65536,"capabilities":{"image":true}}]}`
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "cache", "endpoint-models.json")
+	ep := Endpoint{ID: "radiance:n", BaseURL: srv.URL}
+
+	first := Prober{Client: srv.Client(), Path: path}
+	first.Status(context.Background(), ep)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "resident") {
+		t.Errorf("the saved file holds the state: %s", data)
+	}
+	info, _ := os.Stat(path)
+
+	// The same details again do not write the file again.
+	first.Forget("radiance:n")
+	first.Status(context.Background(), ep)
+	if again, _ := os.Stat(path); !again.ModTime().Equal(info.ModTime()) || hits != 2 {
+		t.Errorf("unchanged details written again (%d hits)", hits)
+	}
+
+	answer = `{"data":[{"id":"muse","state":"cold"}]}`
+	second := Prober{Client: srv.Client(), Path: path}
+	m := second.Status(context.Background(), ep).Models["muse"]
+	if m.State != "cold" || m.MaxModelLen != 65536 || !m.Capabilities.Image {
+		t.Errorf("after a restart: %+v; want the saved details", m)
+	}
+
+	second.ForgetEndpoint("radiance:n")
+	third := Prober{Client: srv.Client(), Path: path}
+	if m := third.Status(context.Background(), ep).Models["muse"]; m.Capabilities.Image || m.MaxModelLen != 0 {
+		t.Errorf("after ForgetEndpoint: %+v", m)
+	}
+}
+
+// A file that is not JSON gives no details and does not stop the prober.
+func TestProberBadFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"m","state":"resident","max_model_len":4096}]}`)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	if err := os.WriteFile(path, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := Prober{Client: srv.Client(), Path: path}
+	if m := p.Status(context.Background(), Endpoint{ID: "r", BaseURL: srv.URL}).Models["m"]; m.MaxModelLen != 4096 {
+		t.Errorf("model = %+v", m)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), `"max_model_len": 4096`) {
+		t.Errorf("file not rewritten: %s", data)
 	}
 }

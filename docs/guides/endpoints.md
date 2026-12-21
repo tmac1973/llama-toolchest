@@ -40,7 +40,7 @@ While the endpoint answers, each of its model names is in `/v1/models` with `met
 | `loading` | The endpoint is loading the model. |
 | `unloaded` | Radiance parked the model in host RAM or unloaded it. The next request for it loads it again. That takes a few seconds, and the request waits. |
 
-When the endpoint gives a context size (Radiance and vLLM send `max_model_len`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models. Radiance gives it only while the model is loaded. While the model is parked or cold, toolchest shows the size it saw last. After a restart of toolchest, the size shows again once the model has been loaded.
+When the endpoint gives a context size (Radiance and vLLM send `max_model_len`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models. Radiance gives it only while the model is loaded. While the model is parked or cold, toolchest shows the size it saw last. The same goes for vision. Toolchest keeps what it saw in `<data>/cache/endpoint-models.json`, so a restart of toolchest does not lose it. A model that has never been loaded shows no context size and no vision until its first load.
 
 An endpoint does not say how many requests it can serve at once, so its models show `parallel: 1` and `context_shared: false`, in `meta` and in the capabilities. A client such as Haruspex then sends one request at a time, which is safe on any server. If you know the server takes more (vLLM, llama-server with `-np`), turn on parallel requests in the client. When the endpoint marks a model as taking images, `meta.capabilities` lists `vision` and the capabilities show `vision: true`.
 

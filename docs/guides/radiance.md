@@ -173,7 +173,7 @@ Saving a running instance applies the change:
 - a change to the GPUs, to io_uring, to the [environment](#dialog) or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
 - a new image replaces the container straight away.
 
-The same rules apply to an edit through the [API](#api). You never need a restart just to change a model's context: the reload picks it up, and `/v1/models` lists the new context as soon as Radiance does. Radiance lists a cold or parked model without its context, so toolchest normally fills in the one it saw at the model's last load. After a save that changes a model, or the instance's GPUs or YAML, toolchest forgets that figure, and the model shows no context until it loads again rather than an old one.
+The same rules apply to an edit through the [API](#api). You never need a restart just to change a model's context: the reload picks it up, and `/v1/models` lists the new context as soon as Radiance does. Radiance lists a cold or parked model without its context, so toolchest normally fills in the one it saw at the model's last load. After a save that changes a model, or the instance's GPUs or YAML, toolchest forgets that figure, and the model shows no context until it loads again rather than an old one. It keeps the model's vision unless the model now points at another file.
 
 ## Radiance models { #models }
 
@@ -272,7 +272,7 @@ While an instance starts, a request for its models waits up to two minutes, then
 
 The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
 
-Each model also shows how many requests Radiance serves at once: `meta.parallel` in `/v1/models`, and `parallel` in the capabilities in `/api/service/loaded-models`, which Haruspex reads. It is the model's `max-num-seqs`, or Radiance's default of 256 when the model's YAML does not set it. `context_shared` is `true`: all requests share one cache, and each can use the whole context. Clients such as Haruspex use this to send requests at the same time instead of one after another. `meta.capabilities` lists `vision` when Radiance says the model takes images.
+Each model also shows how many requests Radiance serves at once: `meta.parallel` in `/v1/models`, and `parallel` in the capabilities in `/api/service/loaded-models`, which Haruspex reads. It is the model's `max-num-seqs`, or Radiance's default of 256 when the model's YAML does not set it. `context_shared` is `true`: all requests share one cache, and each can use the whole context. Clients such as Haruspex use this to send requests at the same time instead of one after another. `meta.capabilities` lists `vision` when Radiance says the model takes images. Radiance says so only while the model is loaded, so for a parked or cold model toolchest shows what it saw at the last load, also after a restart of toolchest. A model that has not loaded once yet shows no vision.
 
 ### When toolchest restarts { #restarts }
 
