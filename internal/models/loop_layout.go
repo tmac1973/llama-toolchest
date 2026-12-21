@@ -89,7 +89,7 @@ func planLoopLayout(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (loo
 	layers, budgets, fixed := moeSplitInputs(m, cfg, gpuMiB, active)
 	b := VRAMBreakdownForConfigOn(m, cfg, len(active))
 	slots := len(layers)
-	state := (b.KVCache + b.Recurrent + b.IndexerCache) * (1 << 30) / float64(slots)
+	state := (b.KVCache + b.Recurrent + b.IndexerCache) * BytesPerGiB / float64(slots)
 
 	k := len(active)
 	var best loopLayout
@@ -148,7 +148,7 @@ func planLoopLayout(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (loo
 		})
 		moved := map[int]int{}
 		for _, il := range outer {
-			w := (layers[il] - state) / (1 << 30)
+			w := (layers[il] - state) / BytesPerGiB
 			to := -1
 			for i := range k {
 				if i == loop {

@@ -1567,7 +1567,7 @@ func (r *Registry) ScanModels() int {
 	for _, m := range found {
 		r.Add(m)
 		slog.Info("scanned model", "model", m.ID, "file", m.FilePath,
-			"size_gib", fmt.Sprintf("%.1f", float64(m.SizeBytes)/(1024*1024*1024)),
+			"size_gib", fmt.Sprintf("%.1f", float64(m.SizeBytes)/BytesPerGiB),
 			"arch", m.Arch)
 	}
 
