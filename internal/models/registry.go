@@ -232,6 +232,9 @@ type Model struct {
 	KVFullPerTok  int `json:"kv_full_per_tok,omitempty"`
 	KVSWAPerTok   int `json:"kv_swa_per_tok,omitempty"`
 	SlidingWindow int `json:"sliding_window,omitempty"`
+	// KVFullLayerWidth: see GGUFMeta. Zero on records parsed before
+	// version 21, where quantKVScratch takes the average layer.
+	KVFullLayerWidth int `json:"kv_full_layer_width,omitempty"`
 
 	// Sampling presets discovered at download/scan time: GGUF-embedded
 	// defaults now, network sources (publisher docs, generation_config.json)
@@ -1123,7 +1126,9 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	20 — the recurrent layers of hybrids that mark them only by a
 //	    per-layer head_count_kv of 0 (NemoChonk, Nemotron-H), and
 //	    NemoChonk's Householder state size.
-const GGUFMetaVersion = 20
+//	21 — the widest full-attention layer's KV width (KVFullLayerWidth),
+//	    for the f16 copy of a quantized cache on sliding-window models.
+const GGUFMetaVersion = 21
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.

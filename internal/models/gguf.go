@@ -65,6 +65,10 @@ type GGUFMeta struct {
 	KVFullPerTok  int `json:"kv_full_per_tok,omitempty"` // Σ full-attention layers of kv_heads·(k_dim+v_dim)
 	KVSWAPerTok   int `json:"kv_swa_per_tok,omitempty"`  // Σ sliding-window layers of kv_heads·(k_dim_swa+v_dim_swa)
 	SlidingWindow int `json:"sliding_window,omitempty"`  // sliding-window size; 0 if no local-attention layers
+	// KVFullLayerWidth is the widest full-attention layer's
+	// kv_heads·(k_dim+v_dim): what llama.cpp converts to f16 at the full
+	// context when the cache is quantized (quantKVScratch).
+	KVFullLayerWidth int `json:"kv_full_layer_width,omitempty"`
 
 	// Author-recommended sampling defaults from general.sampling.* keys
 	// (llama.cpp PR #17120; convert_hf_to_gguf.py fills them from the upstream
@@ -260,6 +264,7 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.KVFullPerTok = meta.KVFullPerTok
 	m.KVSWAPerTok = meta.KVSWAPerTok
 	m.SlidingWindow = meta.SlidingWindow
+	m.KVFullLayerWidth = meta.KVFullLayerWidth
 	m.SamplingChecked = meta.SamplingChecked
 	m.PLEBytes = meta.PLEBytes
 	m.PLEChecked = meta.PLEChecked
@@ -1175,6 +1180,7 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 			swa += times * kv * (kDimSWA + vDimSWA)
 		} else {
 			full += times * kv * (kDim + vDim)
+			meta.KVFullLayerWidth = max(meta.KVFullLayerWidth, kv*(kDim+vDim))
 		}
 	}
 	meta.KVFullPerTok = full
