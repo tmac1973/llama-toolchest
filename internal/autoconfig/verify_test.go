@@ -410,3 +410,38 @@ func TestVerifyReportsSettingsThatNeverFitBesideReservations(t *testing.T) {
 		t.Errorf("check = %+v, want failed and marked as not fitting beside reservations", res.Check)
 	}
 }
+
+// When a plan with an 8-bit cache and a small batch still runs out of
+// memory, the experts of two more layers go to system memory before the
+// context is cut, as in the hardware fit. A model kept on the GPU, or one
+// with no experts, goes straight to a smaller context.
+func TestStepDownMovesExpertsBeforeContext(t *testing.T) {
+	cfg := models.ModelConfig{ContextSize: 131072, UBatchSize: checkedUBatch, KVCacheQuant: "q8_0", CPUMoE: 0}
+	moves := maxSplitMoves
+	next, note, ok := stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 40)
+	if !ok || next.CPUMoE != cpuMoEStep || next.ContextSize != 131072 || note.Field != "cpu_moe" {
+		t.Errorf("got cpu_moe %d, context %d, note %q; want %d experts moved and the context kept", next.CPUMoE, next.ContextSize, note.Field, cpuMoEStep)
+	}
+	cfg.CPUMoE = 39
+	if next, _, _ = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 40); next.CPUMoE != 40 {
+		t.Errorf("cpu_moe = %d, want the model's 40 expert layers at most", next.CPUMoE)
+	}
+	cfg.CPUMoE = 0
+	next, note, ok = stepDown(cfg, outOfMemoryOn(0), 2, "", &moves, 0)
+	if !ok || next.CPUMoE != 0 || next.ContextSize >= 131072 || note.Field != "context_size" {
+		t.Errorf("with no expert step: got cpu_moe %d, context %d, note %q; want a smaller context", next.CPUMoE, next.ContextSize, note.Field)
+	}
+}
+
+func TestExpertStepLimit(t *testing.T) {
+	moe := &models.Model{ExpertLayers: 40}
+	if got := expertStepLimit(moe, models.Hardware{}); got != 40 {
+		t.Errorf("MoE model: %d, want 40", got)
+	}
+	if got := expertStepLimit(moe, models.Hardware{KeepOnGPU: true}); got != 0 {
+		t.Errorf("kept on the GPU: %d, want 0", got)
+	}
+	if got := expertStepLimit(&models.Model{}, models.Hardware{}); got != 0 {
+		t.Errorf("dense model: %d, want 0", got)
+	}
+}

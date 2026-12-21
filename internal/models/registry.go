@@ -1120,7 +1120,10 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	    DecisionType), which answer on /v1/systemone and not in chat.
 //	19 — the size of the weights whose type has no GPU kernel
 //	    (NoGPUKernelBytes, PTQ1_0), which llama.cpp keeps on the CPU.
-const GGUFMetaVersion = 19
+//	20 — the recurrent layers of hybrids that mark them only by a
+//	    per-layer head_count_kv of 0 (NemoChonk, Nemotron-H), and
+//	    NemoChonk's Householder state size.
+const GGUFMetaVersion = 20
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.

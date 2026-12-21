@@ -605,6 +605,7 @@ const specDraftTokens = 16
 var replayArchs = map[string]bool{
 	"qwen35": true, "qwen35moe": true, "qwen4exp": true, "clover_moe": true,
 	"kimi_k3": true, "kimi_k31": true, "glm5_next": true, "bailingmoe3": true, "raon1": true,
+	"nemochonk": true,
 }
 
 // replayTokenShare is what replay keeps per pending token, as a share of
@@ -1252,6 +1253,10 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 	layers := specDraftLayers
 	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
 		layers = n
+	} else if cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled {
+		// A separate MTP head is one block: NemoChonk-Nano's head held
+		// a cache of 1 layer (1 GiB at 1M), where 2 counted twice that.
+		layers = 1
 	}
 	if layers > m.NLayers {
 		layers = m.NLayers
