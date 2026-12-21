@@ -299,8 +299,11 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 		t.Fatalf("download: %d %s", rec.Code, rec.Body)
 	}
 	testutil.Eventually(t, func() bool {
+		// The job still writes (the next file, its hash) after a file
+		// lands, so wait for it to end, or the temp dir cleanup races it.
 		return f.read(t, "acme--ds/ds.rad") == "weights" && f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" &&
-			f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}`
+			f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}` &&
+			f.s.radianceDownloadView(radianceTarget{Repo: companionRepo, File: "ds.rad"}).State != "downloading"
 	}, "the model and its companion files are not all downloaded")
 	for _, p := range []string{"configs/tp2-2x32gb.yaml", "README.md", "patches/fix.patch"} {
 		if n := f.count(companionRepo + "/" + p); n != 0 {

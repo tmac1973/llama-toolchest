@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
@@ -268,6 +269,11 @@ func endpointV1Model(m endpointModel) map[string]any {
 	}
 	meta["capabilities"] = caps
 	meta["architecture"] = map[string]any{"input_modalities": in, "output_modalities": []string{"text"}}
+	// The reasoning_effort values the model takes, as for a local model;
+	// only Radiance lists them.
+	if r := endpointReasoning(m); r != nil {
+		meta["reasoning_effort_levels"] = r.EffortLevels
+	}
 	return map[string]any{
 		"id":       m.Name,
 		"object":   "model",
@@ -293,7 +299,36 @@ func endpointCapabilities(m endpointModel) map[string]any {
 		"context_per_request": m.Remote.MaxModelLen,
 		"vision":              m.Remote.Capabilities.Image,
 		"chat":                true,
+		"reasoning":           endpointReasoning(m),
 	}
+}
+
+// endpointReasoning is a routed model's reasoning block, in the shape of
+// models.ReasoningCapability, from what the endpoint lists. Only Radiance
+// says: it reads chat_template_kwargs.enable_thinking (false turns thinking
+// off for any template) and takes reasoning_effort, at the top level or
+// in chat_template_kwargs, from the levels it probed. nil when the
+// endpoint does not say, or a cold model was never listed in full.
+func endpointReasoning(m endpointModel) *models.ReasoningCapability {
+	c := m.Remote.Capabilities
+	if m.Kind != upstreamRadiance || !c.ReasoningKnown {
+		return nil
+	}
+	if !c.Reasoning {
+		return &models.ReasoningCapability{Toggle: models.ReasoningToggleNone}
+	}
+	r := &models.ReasoningCapability{
+		Supported:      true,
+		DefaultEnabled: true,
+		Toggle:         models.ReasoningToggleChatTemplateKwargs,
+		Kwarg:          "enable_thinking",
+	}
+	// null, as for a local model whose levels are not known: a template
+	// that takes any word publishes no set, and a client must not guess.
+	if len(c.ReasoningEfforts) > 0 {
+		r.EffortLevels = slices.Clone(c.ReasoningEfforts)
+	}
+	return r
 }
 
 // endpointNameClash says what else a model name already belongs to, for

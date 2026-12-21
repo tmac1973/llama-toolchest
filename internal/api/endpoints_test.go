@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
+	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
@@ -347,5 +350,49 @@ func TestEndpointsCardAndDelete(t *testing.T) {
 	}
 	if _, ok := s.endpointForModel("inkling"); ok {
 		t.Error("a deleted endpoint still routes")
+	}
+}
+
+// A Radiance model's reasoning block comes from its listing: the thinking
+// switch Radiance reads, and the levels it probed from the template.
+func TestEndpointReasoningRadiance(t *testing.T) {
+	levels := []string{"none", "minimal", "low", "high", "max"}
+	m := endpointModel{Name: "nemo", Kind: upstreamRadiance, Radiance: radiance.Instance{ID: "nemochonk"},
+		Remote: endpoints.RemoteModel{ID: "nemo", State: "resident", MaxModelLen: 262144,
+			Capabilities: endpoints.RemoteCapabilities{Listed: true, ReasoningKnown: true, Image: true, Reasoning: true, ReasoningEfforts: levels}}}
+
+	data, _ := json.Marshal(endpointCapabilities(m))
+	var caps struct {
+		Reasoning *models.ReasoningCapability `json:"reasoning"`
+	}
+	json.Unmarshal(data, &caps)
+	r := caps.Reasoning
+	if r == nil || !r.Supported || !r.DefaultEnabled || r.Toggle != models.ReasoningToggleChatTemplateKwargs ||
+		r.Kwarg != "enable_thinking" || !slices.Equal(r.EffortLevels, levels) {
+		t.Errorf("reasoning = %s", data)
+	}
+	meta := endpointV1Model(m)["meta"].(map[string]any)
+	if got, _ := meta["reasoning_effort_levels"].([]string); !slices.Equal(got, levels) {
+		t.Errorf("/v1/models reasoning_effort_levels = %v", meta["reasoning_effort_levels"])
+	}
+
+	// A template that takes any word: thinking, but no levels to offer.
+	m.Remote.Capabilities.ReasoningEfforts = nil
+	if r := endpointReasoning(m); r == nil || !r.Supported || r.EffortLevels != nil {
+		t.Errorf("no levels: %+v", r)
+	}
+	// No thinking mode.
+	m.Remote.Capabilities.Reasoning = false
+	if r := endpointReasoning(m); r == nil || r.Supported || r.Toggle != models.ReasoningToggleNone {
+		t.Errorf("no reasoning: %+v", r)
+	}
+	// Not listed (cold, nothing remembered), or not Radiance: unknown.
+	m.Remote.Capabilities.ReasoningKnown = false
+	if r := endpointReasoning(m); r != nil {
+		t.Errorf("not listed: %+v", r)
+	}
+	m.Remote.Capabilities.ReasoningKnown, m.Kind = true, "endpoint"
+	if r := endpointReasoning(m); r != nil {
+		t.Errorf("plain endpoint: %+v", r)
 	}
 }
