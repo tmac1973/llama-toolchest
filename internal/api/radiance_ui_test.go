@@ -720,3 +720,22 @@ func TestRadianceEnvSecretsMasked(t *testing.T) {
 		t.Errorf("JSON save env %q", inst.Env)
 	}
 }
+
+// An edit with a field the form cannot read shows the dialog again with
+// the reason and saves nothing; the instance lookup must not hide it.
+func TestRadianceEditReportsFormError(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	if _, err := s.radiance.Add(radiance.Instance{ID: "main", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1",
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	form := radianceForm("2.5.0", "0")
+	form["idle_stop_min"] = []string{"soon"}
+	body := radianceHTMX(s, "PUT", "/api/radiance/instances/main", form).Body.String()
+	if !strings.Contains(body, "is not a number of minutes") {
+		t.Errorf("no form error in the dialog:\n%s", body)
+	}
+	if inst, _ := s.radiance.Instance("main"); inst.Image != "stilldeadcode/radiance:2.4.1" {
+		t.Errorf("saved despite the error: image %q", inst.Image)
+	}
+}

@@ -562,8 +562,9 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 	var old radiance.Instance
 	if editing {
 		inst.ID = chi.URLParam(r, "id")
-		if old, err = s.radiance.Instance(inst.ID); err != nil {
-			writeRadianceError(w, r, err)
+		var lookupErr error
+		if old, lookupErr = s.radiance.Instance(inst.ID); lookupErr != nil {
+			writeRadianceError(w, r, lookupErr)
 			return
 		}
 		carryStoredFields(&inst, old)
