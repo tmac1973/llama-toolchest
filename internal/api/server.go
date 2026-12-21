@@ -1070,6 +1070,8 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/rerank-presets/download", s.handleDownloadRerankPreset)
 			r.Get("/speech-presets", s.handleSpeechPresets)
 			r.Post("/speech-presets/download", s.handleDownloadSpeechPreset)
+			r.Get("/decision-presets", s.handleDecisionPresets)
+			r.Post("/decision-presets/download", s.handleDownloadDecisionPreset)
 			r.Get("/{id}", s.handleGetModel)
 			r.Get("/{id}/info", s.handleModelInfo)
 			r.Delete("/{id}", s.handleDeleteModel)

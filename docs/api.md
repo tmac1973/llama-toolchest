@@ -76,7 +76,7 @@ A model that cannot change its pace answers `400` for `speed`, so a client that 
 
 ## Decision API { #decision-api }
 
-A decision model reads a state, such as a customer message, and answers questions about it with probabilities. It does not write a reply. Toolchest reads from the model file whether it is one and gives it the *decision* badge. Clef-2 and NVIDIA Nemotron 3.5 Decision 8B are examples; llama.cpp v1.2.0 or newer runs both. Send the questions to `POST /v1/systemone`, behind the same API key as `/v1/*`. If the model is not loaded, toolchest loads it first.
+A decision model reads a state, such as a customer message, and answers questions about it with probabilities. It does not write a reply. Toolchest reads from the model file whether it is one and gives it the *decision* badge. Clef-2 and NVIDIA Nemotron 3.5 Decision 8B are examples; llama.cpp v1.2.0 or newer runs both. Send the questions to `POST /v1/systemone`, behind the same API key as `/v1/*`. If the model is not loaded, toolchest loads it first. Get a model from [Decision models](guides/download-models.md#decision-models).
 
 ```bash
 curl $BASE/v1/systemone \

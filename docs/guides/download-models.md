@@ -1,6 +1,6 @@
 # Download Models
 
-The page has one tab for each way to get a model. *Search GGUFs* opens first: it searches **HuggingFace** or **ModelScope** for GGUF repos, for llama-server and its forks, and downloads single quants. The other tabs list models that are checked to work: *Recommended LLMs*, *Embedding models*, *Reranking models*, *Speech models* and, with generation on, *Model sets*. A badge on each tab names the engine that runs its models: **llama.cpp**, **Generation** (sd.cpp and acestep.cpp), **Radiance** or **Forks** (the curated llama.cpp forks). The same names are on the engine tabs of the Server and Models pages. One tab shows at a time; each loads its list the first time it opens and keeps it, so switching back is quick. *Hide* in a list goes back to the search. The open tab is in the page address (`/models/browse#embedding`), so a reload or a link keeps it. Older links with `?open=embedding` still work. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). With [Radiance](radiance.md) on, *Models* (Radiance badge) downloads `.rad` files and checkpoint repos for Radiance instances; see [Radiance models](radiance.md#models). With [llama.cpp forks](forks.md) on, *Model sets* (Forks badge) downloads the model sets of the curated forks, grouped by fork. A set runs only on its fork. Delete a set on the Models page, on the fork's tab.
+The page has one tab for each way to get a model. *Search GGUFs* opens first: it searches **HuggingFace** or **ModelScope** for GGUF repos, for llama-server and its forks, and downloads single quants. The other tabs list models that are checked to work: *Recommended LLMs*, *Embedding models*, *Reranking models*, *Speech models*, *Decision models* and, with generation on, *Model sets*. A badge on each tab names the engine that runs its models: **llama.cpp**, **Generation** (sd.cpp and acestep.cpp), **Radiance** or **Forks** (the curated llama.cpp forks). The same names are on the engine tabs of the Server and Models pages. One tab shows at a time; each loads its list the first time it opens and keeps it, so switching back is quick. *Hide* in a list goes back to the search. The open tab is in the page address (`/models/browse#embedding`), so a reload or a link keeps it. Older links with `?open=embedding` still work. Downloads resume after an interruption. Gated models need a token for that host in Settings (`/settings`). With [Radiance](radiance.md) on, *Models* (Radiance badge) downloads `.rad` files and checkpoint repos for Radiance instances; see [Radiance models](radiance.md#models). With [llama.cpp forks](forks.md) on, *Model sets* (Forks badge) downloads the model sets of the curated forks, grouped by fork. A set runs only on its fork. Delete a set on the Models page, on the fork's tab.
 
 ## Recommended models { #recommended }
 
@@ -44,6 +44,31 @@ The models give a voice in different ways. The fields are in [Using the API](../
 - **VoxCPM2** makes a voice from a description in brackets at the start of the text, such as `(A calm male narrator)The ship left at dawn.` It can also copy a voice from a `speaker_ref` recording, without a transcript. It takes `flow_steps` and `cfg_scale`. Very short texts can run long and repeat words; another `seed` helps.
 - **Fish Audio S2 Pro** is the most expressive. Tags in brackets change how it speaks, such as `[laughing]`, `[whisper]` or `[pause]`, and speaker tags (`<|speaker:0|>`, `<|speaker:1|>`) give each person in a dialogue a voice. It copies a voice from a `speaker_ref` recording; with `speaker_ref_text` the copy is closer. Its license allows only research and non-commercial use.
 - **Reverb-TTS** has 16 voices of its own (`voice`, `en_male_narrator_1` by default; `GET /props` lists them) in English, German, Spanish, French, Italian, Polish and Portuguese; set `lang` to the language of the text. It can also copy a voice from a `speaker_ref` recording of 3 to 10 seconds, but only with its exact transcript in `speaker_ref_text`: without one, llama-server answers with an error. It does not write out numbers or dates, so write them as words. It takes `speed` and `flow_steps`. Its license (CC BY-NC 4.0) allows only non-commercial use.
+
+## Decision models { #decision-models }
+
+*Decision models* lists models that answer choice, yes/no and score questions at `/v1/systemone`; see [Decision API](../api.md#decision-api). Most of them can't chat. Models that read images or audio come with a projector, and *Download* gets it into the same folder as the model. Every file on the list was checked for a decision type that llama.cpp knows, because some conversions on Hugging Face don't have one and load as plain models.
+
+| Model | Files | Size | Reads | Needs |
+| --- | --- | --- | --- | --- |
+| d1-2B | `d1-2B-Q4_K_M.gguf` and `mmproj-d1-2B-Q8_0.gguf` from [LiquidAI/d1-2B-GGUF](https://huggingface.co/LiquidAI/d1-2B-GGUF) | 1.3 GB | text, images | llama.cpp b13376 or newer |
+| d1-Omni-2B | `d1-Omni-2B-Q4_K_M.gguf` and `mmproj-d1-Omni-2B-Q8_0.gguf` from [LiquidAI/d1-Omni-2B-GGUF](https://huggingface.co/LiquidAI/d1-Omni-2B-GGUF) | 1.4 GB | text, images, audio | llama.cpp b13376 or newer |
+| H2O Lightning 4B | `h2o-lightning-4b-Q4_K_M.gguf` and `mmproj-lightning-f16.gguf` from [h2oai/h2o-lightning-4b-gguf](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) | 3.4 GB | text, images | llama.cpp b11773 or newer |
+| pplx-decider-flash v1.3 | `pplx-decider-flash-v1.3-Q4_K_M.gguf` and `mmproj-pplx-decider-flash-v1.3-F16.gguf` from [fxoz/pplx-decider-flash-v1.3-GGUF](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF) | 4.5 GB | text, images | llama.cpp b11447 or newer |
+| Nemotron 3.5 Decision 8B | `NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf` from [ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF](https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF) | 5.8 GB | text | llama.cpp b13209 or newer |
+| Granite Switch 4.1 8B | `granite-switch-4.1-8b-Q4_K_M.gguf` from [ibm-granite/granite-switch-4.1-8b-GGUF](https://huggingface.co/ibm-granite/granite-switch-4.1-8b-GGUF) | 6.4 GB | text | llama.cpp b11700 or newer |
+| Clef-Flash | `Clef-Flash-Q4_K_M.gguf` and `mmproj-Clef-Flash-Q8_0.gguf` from [ggml-org/Clef-Flash-GGUF](https://huggingface.co/ggml-org/Clef-Flash-GGUF) | 7.4 GB | text, images | llama.cpp b11371 or newer |
+| Clef-2 | `Clef-2-Q4_K_M.gguf` and `mmproj-Clef-2-Q8_0.gguf` from [ggml-org/Clef-2-GGUF](https://huggingface.co/ggml-org/Clef-2-GGUF) | 33.6 GB | text, images | llama.cpp b13298 or newer |
+
+If the active build is older than a model needs, the card says so; build a newer one on the [Builds](builds.md) page.
+
+A few things to know before you pick one:
+
+- **d1-2B and d1-Omni-2B** are small enough to sit next to a chat model on the same GPU. The Omni version also takes audio. Their license is Liquid AI's LFM 1.0, so read it before commercial use.
+- **Granite Switch** is the only one on the list that also chats. It stays with the chat models, and the same loaded model answers both kinds of request.
+- **Nemotron 3.5 Decision** keeps a full KV cache, so a long context costs GPU memory the way it does for a chat model.
+- **Clef-Flash and Clef-2** keep no KV cache, but they read the whole request in one micro-batch. The state, the files and all the questions must fit in `--ubatch-size`. Clef-2 needs more than 32 GB of GPU memory at Q4_K_M.
+- **pplx-decider-flash** is a community conversion. Perplexity's own GGUF (v1.2) has no decision type in its header, so llama.cpp loads it as a plain model and `/v1/systemone` refuses it.
 
 ## Two layouts in one repo { #mainline-copies }
 
