@@ -10,6 +10,10 @@
 //
 // Closing the dialog does not cancel the job; Cancel does. Opening the
 // dialog again for the same instance shows the job where it is.
+//
+// Make sounds and Cancel go through apiCall (errors.js), which shows a
+// refusal or an unreachable server in the dialog. The job reads are
+// background polling: a failed read is tried again, with no message.
 (function () {
     var POLL_MS = 1000;
     var state = {inst: '', job: '', timer: null, prompt: '', rows: {}};
@@ -110,13 +114,6 @@
         });
     }
 
-    function showFailure(r, what) {
-        return r.text().then(function (t) {
-            var msg = window.errorMessageFrom ? window.errorMessageFrom(r.status, t, r.headers.get('Content-Type')) : t;
-            el('sound-try-status').textContent = what + ': ' + msg;
-        });
-    }
-
     // request is the form as a /v1/sound/jobs body.
     function request() {
         var body = {
@@ -143,30 +140,27 @@
         el('sound-try-takes').innerHTML = '';
         el('sound-try-make').disabled = true;
         el('sound-try-status').textContent = 'Sending.';
-        return fetch('/api/gen/instances/' + encodeURIComponent(state.inst) + '/sound', {
+        return apiCall('/api/gen/instances/' + encodeURIComponent(state.inst) + '/sound', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
-        }).then(function (r) {
-            if (!r.ok) {
-                el('sound-try-make').disabled = false;
-                return showFailure(r, 'Not made');
-            }
-            return r.json().then(function (j) {
-                state.job = j.id;
-                render({status: j.status, phase: j.phase, queue_position: j.queue_position, takes: []});
-                poll();
-            });
+        }, 'Not made', el('sound-try-make')).then(function (r) {
+            return r.json();
+        }).then(function (j) {
+            state.job = j.id;
+            render({status: j.status, phase: j.phase, queue_position: j.queue_position, takes: []});
+            poll();
         }, function () {
+            // apiCall showed why in the dialog.
             el('sound-try-make').disabled = false;
-            el('sound-try-status').textContent = 'Not made: the server could not be reached.';
+            el('sound-try-status').textContent = '';
         });
     }
 
     function cancel() {
         if (!state.job) return Promise.resolve();
-        return fetch('/api/gen/sound/jobs/' + encodeURIComponent(state.job), {method: 'DELETE'}).then(function (r) {
-            if (!r.ok) return showFailure(r, 'Not cancelled');
+        return apiCall('/api/gen/sound/jobs/' + encodeURIComponent(state.job), {method: 'DELETE'},
+            'Not cancelled', el('sound-try-cancel')).then(function () {
             poll();
-        });
+        }, function () { /* apiCall showed why in the dialog; the job goes on */ });
     }
 
     // open shows the dialog for the instance of btn (data-id, data-name,

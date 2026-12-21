@@ -121,18 +121,23 @@
     // apiCall is fetch() that reports failure: it resolves with the
     // response when it is OK, and otherwise shows the server's message
     // (prefixed with what, e.g. "Cancel failed") and rejects, so the
-    // caller's .then() only runs on success.
-    function apiCall(url, options, what) {
+    // caller's .then() only runs on success. from, if given, is the
+    // element that made the request: in an open dialog the notice shows
+    // in that dialog, and a later success from the same element clears it.
+    function apiCall(url, options, what, from) {
         var prefix = (what || 'Request failed') + ': ';
         return fetch(url, options).then(function (r) {
-            if (r.ok) return r;
+            if (r.ok) {
+                if (from && source === from) hideError();
+                return r;
+            }
             return r.text().then(function (t) {
                 var msg = messageFrom(r.status, t, r.headers.get('Content-Type'));
-                showError(prefix + msg);
+                showError(prefix + msg, from);
                 throw new Error(msg);
             });
         }, function (e) {
-            showError(prefix + 'the server could not be reached.');
+            showError(prefix + 'the server could not be reached.', from);
             throw e;
         });
     }

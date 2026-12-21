@@ -1,8 +1,10 @@
 // Drives web/static/sound-try.js with the stub document in dom.js: Make
 // sounds posts the form to the instance's route, take rows appear once
 // each as the job reads come in (so a playing take is not rebuilt), Keep
-// seed fills the Seed field, Cancel deletes the job, and reopening the
-// dialog for another instance starts clean. Run by
+// seed fills the Seed field, Cancel deletes the job, a refused or
+// unreachable Make sounds or Cancel shows why through apiCall's notice
+// (errors.js) with no unhandled rejection, and reopening the dialog for
+// another instance starts clean. Run by
 // internal/api/js_sound_try_test.go.
 const assert = require('assert');
 const fs = require('fs');
@@ -27,17 +29,24 @@ const runTimers = () => { const t = timers; timers = []; t.forEach(f => f()); };
 const settle = () => new Promise(r => setImmediate(r));
 
 // fetch answers from a queue of job reads; it records every call.
-let calls = [], jobReads = [];
+// failNext, when set, answers the next call instead.
+let calls = [], jobReads = [], failNext = null;
 const resp = (code, body) => ({ ok: code < 300, status: code, json: async () => body,
   text: async () => JSON.stringify(body), headers: { get: () => 'application/json' } });
 global.fetch = async (url, opt) => {
   calls.push({ url, opt });
+  if (failNext) { const f = failNext; failNext = null; return f(); }
   if (opt && opt.method === 'POST') return resp(202, { id: 'job1', status: 'running', phase: 'starting', queue_position: 0 });
   if (opt && opt.method === 'DELETE') return resp(204, {});
   return resp(200, jobReads.shift());
 };
 
+eval(fs.readFileSync(path.join(__dirname, 'errors.js'), 'utf8'));
 eval(fs.readFileSync(path.join(__dirname, 'sound-try.js'), 'utf8'));
+const notice = () => doc.getElementById('error-notice');
+const noticeText = () => notice().querySelector('.error-notice-text').textContent;
+let unhandled = null;
+process.on('unhandledRejection', e => { unhandled = e; });
 
 const take = (i, status) => ({ index: i, seed: 11 + i, status, seconds: 0.5,
   audio_url: status === 'succeeded' ? '/api/gen/sound/jobs/job1/takes/' + i + '/audio' : undefined });
@@ -104,6 +113,37 @@ const take = (i, status) => ({ index: i, seed: 11 + i, status, seconds: 0.5,
   assert.strictEqual(calls[2].url, '/api/gen/sound/jobs/job1');
   assert.strictEqual(calls[2].opt.method, 'DELETE');
   assert.strictEqual(E['sound-try-status'].textContent, 'Cancelled after 0 takes.');
+
+  // A refused Cancel shows the server's reason; the job goes on.
+  failNext = async () => ({ ok: false, status: 409, headers: { get: () => 'text/plain' },
+    text: async () => 'the job already ended' });
+  await soundTry.cancel(); await settle();
+  assert.strictEqual(notice().hidden, false);
+  assert.strictEqual(noticeText(), 'Not cancelled: the job already ended');
+
+  // An unreachable server on Cancel says so, and the rejection is handled.
+  failNext = async () => { throw new TypeError('Failed to fetch'); };
+  await soundTry.cancel(); await settle();
+  assert.strictEqual(noticeText(), 'Not cancelled: the server could not be reached.');
+  assert.strictEqual(unhandled, null, 'Cancel left an unhandled rejection');
+
+  // A Cancel that works clears the notice.
+  jobReads.push({ status: 'cancelled', takes: [] });
+  await soundTry.cancel(); await settle();
+  assert.strictEqual(notice().hidden, true, 'a Cancel that worked left the notice');
+
+  // A refused Make sounds shows the reason and lets the user try again.
+  failNext = async () => ({ ok: false, status: 400, headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify({ error: { message: 'duration must be at most 30 seconds' } }) });
+  await soundTry.submit(); await settle();
+  assert.strictEqual(noticeText(), 'Not made: duration must be at most 30 seconds');
+  assert.strictEqual(E['sound-try-make'].disabled, false);
+  assert.strictEqual(E['sound-try-status'].textContent, '');
+  failNext = async () => { throw new TypeError('Failed to fetch'); };
+  await soundTry.submit(); await settle();
+  assert.strictEqual(noticeText(), 'Not made: the server could not be reached.');
+  assert.strictEqual(E['sound-try-make'].disabled, false);
+  assert.strictEqual(unhandled, null, 'Make sounds left an unhandled rejection');
 
   // Another instance opens clean, with its own note and no credit.
   const moss = new El('button');
