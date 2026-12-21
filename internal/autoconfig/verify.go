@@ -163,7 +163,7 @@ func verifyProposal(ctx context.Context, d Deps, m *models.Model, proposed model
 			// turns the layout off. The smaller steps below still apply.
 			splitMoves = maxSplitMoves
 		}
-		next, note, ok := stepDown(cfg, chk, len(d.Hardware.GPUs), launchSplit(m, cfg, d.Hardware), &splitMoves, expertStepLimit(m, d.Hardware))
+		next, note, ok := stepDown(cfg, chk, len(d.Hardware.GPUs), launchSplit(m, cfg, d.Hardware), &splitMoves, expertSteps(m, d.Hardware))
 		if !ok {
 			break
 		}
@@ -209,9 +209,9 @@ func replaceNote(notes []models.ProfileNote, n models.ProfileNote) []models.Prof
 //     way to half). Costs what the model can hold at once, so it is
 //     last.
 //
-// maxCPUMoE is the most expert layers step 4 may put in system memory;
-// 0 turns the step off.
-func stepDown(cfg models.ModelConfig, chk Check, numGPUs int, launch string, splitMoves *int, maxCPUMoE int) (models.ModelConfig, models.ProfileNote, bool) {
+// experts says which layers step 4 may put in system memory; a zero
+// span turns the step off.
+func stepDown(cfg models.ModelConfig, chk Check, numGPUs int, launch string, splitMoves *int, experts expertSpan) (models.ModelConfig, models.ProfileNote, bool) {
 	if *splitMoves < maxSplitMoves {
 		if next, device, ok := moveLayersOff(cfg, chk.Device, numGPUs, launch); ok {
 			*splitMoves++
@@ -245,14 +245,17 @@ func stepDown(cfg models.ModelConfig, chk Check, numGPUs int, launch string, spl
 			Reason: fmt.Sprintf("A test load %s with the conversation memory (KV cache) at full precision. At 8 bits it needs about half the memory, so the context is kept. The effect on answer quality is very small.", chk.problem()),
 		}, true
 	}
-	if cfg.CPUMoE < maxCPUMoE {
+	if last := experts.first + experts.layers; experts.layers > 0 && cfg.CPUMoE < last {
 		next := cfg
-		next.CPUMoE = min(cfg.CPUMoE+cpuMoEStep, maxCPUMoE)
+		// --n-cpu-moe counts layers from 0, experts or not: on
+		// NemoChonk-Nano, whose experts begin at layer 3, a first step
+		// to 2 moved nothing and spent a test load.
+		next.CPUMoE = min(max(cfg.CPUMoE, experts.first)+cpuMoEStep, last)
 		return next, models.ProfileNote{
 			Field:  "cpu_moe",
 			Origin: originTestLoad,
 			Reason: fmt.Sprintf("A test load %s with the expert weights of %d layers in system memory. The experts of %d layers are kept there instead, so the context is kept. Each token uses only a few experts, so this costs less speed than a smaller context costs room.",
-				chk.problem(), cfg.CPUMoE, next.CPUMoE),
+				chk.problem(), experts.inMemory(cfg.CPUMoE), experts.inMemory(next.CPUMoE)),
 		}, true
 	}
 	if smaller := models.NextFitContext(cfg.ContextSize); smaller >= minCheckedContext {
@@ -271,14 +274,22 @@ func stepDown(cfg models.ModelConfig, chk Check, numGPUs int, launch string, spl
 // system memory.
 const cpuMoEStep = 2
 
-// expertStepLimit is how many expert layers a test load step may put in
-// system memory: none when the model has no experts or the user asked to
-// keep the whole model on the GPU, else every expert layer.
-func expertStepLimit(m *models.Model, hw models.Hardware) int {
+// expertSpan is the layers that carry experts: layers from first.
+type expertSpan struct{ first, layers int }
+
+// inMemory is how many expert layers cpu_moe puts in system memory.
+func (e expertSpan) inMemory(cpuMoE int) int {
+	return max(0, min(cpuMoE-e.first, e.layers))
+}
+
+// expertSteps is the expert layers a test load step may put in system
+// memory: none when the model has no experts or the user asked to keep
+// the whole model on the GPU, else every one.
+func expertSteps(m *models.Model, hw models.Hardware) expertSpan {
 	if hw.KeepOnGPU || m.ExpertLayers <= 0 {
-		return 0
+		return expertSpan{}
 	}
-	return m.ExpertLayers
+	return expertSpan{first: m.ExpertLayerFirst, layers: m.ExpertLayers}
 }
 
 // launchSplit is the split the test load ran with when it is not cfg's
