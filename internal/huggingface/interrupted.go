@@ -110,6 +110,20 @@ func (d *Downloader) stopRunning(dl *download) {
 	}
 }
 
+// Idle reports whether no download is running. It turns true only after
+// the last download has ended and the running list has been written, so
+// nothing more is written to the data folder until the next start.
+func (d *Downloader) Idle() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, dl := range d.active {
+		if dl.running {
+			return false
+		}
+	}
+	return true
+}
+
 // saveRunningLocked writes the running list: every download that is
 // running now. Called with d.mu held, after each change to it. A write
 // that fails is logged; the downloads go on.
