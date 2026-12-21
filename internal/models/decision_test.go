@@ -84,3 +84,28 @@ func TestDecisionModelKVCache(t *testing.T) {
 		}
 	}
 }
+
+// A decision model with an audio projector (d1-Omni) reads audio in its
+// /v1/systemone requests, so it has the audio capability like it has
+// vision, although it cannot chat.
+func TestDecisionModelAudioCapability(t *testing.T) {
+	cfg := &ModelConfig{MmprojPath: writeProjector(t, yes(), yes(), nil)}
+	for _, decision := range []string{"lfm3-d1-omni", "granite-switch"} {
+		m := &Model{DecisionType: decision, HasChatTemplate: true}
+		if !m.UnderstandsAudio(cfg) {
+			t.Errorf("%q: UnderstandsAudio = false, want true", decision)
+		}
+		caps := m.Capabilities(cfg)
+		if !slices.Contains(caps, "audio") || !slices.Contains(caps, "vision") {
+			t.Errorf("%q: capabilities %v, want audio and vision", decision, caps)
+		}
+	}
+	// Without a projector there is no audio.
+	if m := (&Model{DecisionType: "lfm3-d1-omni"}); m.UnderstandsAudio(nil) {
+		t.Error("no projector: UnderstandsAudio = true")
+	}
+	// A reranker only scores pairs, whatever its file says.
+	if m := (&Model{DecisionType: "lfm3-d1-omni", PoolingType: PoolingRank}); m.UnderstandsAudio(cfg) {
+		t.Error("reranker: UnderstandsAudio = true")
+	}
+}
