@@ -424,3 +424,42 @@ func TestProberBadFile(t *testing.T) {
 		t.Errorf("file not rewritten: %s", data)
 	}
 }
+
+// Radiance lists a model's thinking mode and the reasoning_effort levels
+// its template takes. A cold listing without capabilities keeps them, also
+// after a restart; a later listing replaces them.
+func TestProberKeepsReasoningOfColdModels(t *testing.T) {
+	answer := `{"data":[{"id":"nemo","state":"resident","max_model_len":262144,` +
+		`"capabilities":{"image":true,"reasoning":true,"reasoning_efforts":["none","minimal","low","high","max"]}}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	p := Prober{Client: srv.Client(), Path: path}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	want := []string{"none", "minimal", "low", "high", "max"}
+	if m := p.Status(context.Background(), ep).Models["nemo"]; !m.Capabilities.Reasoning || !slices.Equal(m.Capabilities.ReasoningEfforts, want) {
+		t.Fatalf("listed: %+v", m.Capabilities)
+	}
+
+	answer = `{"data":[{"id":"nemo","state":"cold","max_model_len":262144}]}`
+	p.Forget("r")
+	if m := p.Status(context.Background(), ep).Models["nemo"]; !m.Capabilities.ReasoningKnown || !m.Capabilities.Reasoning || !slices.Equal(m.Capabilities.ReasoningEfforts, want) {
+		t.Errorf("cold: %+v; want the reasoning kept", m.Capabilities)
+	}
+	if m := (&Prober{Client: srv.Client(), Path: path}).Status(context.Background(), ep).Models["nemo"]; !m.Capabilities.Reasoning || !slices.Equal(m.Capabilities.ReasoningEfforts, want) {
+		t.Errorf("after a restart: %+v; want the reasoning kept", m.Capabilities)
+	}
+
+	answer = `{"data":[{"id":"nemo","state":"parked","max_model_len":262144,"capabilities":{"image":true,"reasoning":false,"reasoning_efforts":null}}]}`
+	p.Forget("r")
+	if m := p.Status(context.Background(), ep).Models["nemo"]; m.Capabilities.Reasoning || m.Capabilities.ReasoningEfforts != nil {
+		t.Errorf("listed without reasoning: %+v", m.Capabilities)
+	}
+	answer = `{"data":[{"id":"nemo","state":"cold","max_model_len":262144}]}`
+	p.Forget("r")
+	if m := p.Status(context.Background(), ep).Models["nemo"]; m.Capabilities.Reasoning || len(m.Capabilities.ReasoningEfforts) != 0 {
+		t.Errorf("cold after a listing without reasoning: %+v", m.Capabilities)
+	}
+}

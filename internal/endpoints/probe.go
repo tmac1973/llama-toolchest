@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,10 +31,20 @@ type RemoteModel struct {
 // RemoteCapabilities is what a model's entry says it can do.
 type RemoteCapabilities struct {
 	Image bool `json:"image"`
+	// Reasoning is true when the model has a thinking mode (Radiance).
+	Reasoning bool `json:"reasoning"`
+	// ReasoningEfforts are the reasoning_effort values a request may
+	// send, as Radiance probes them from the chat template at load, "none"
+	// and "minimal" (thinking off) first. Empty when the server does not
+	// say, or when the template takes any word.
+	ReasoningEfforts []string `json:"reasoning_efforts"`
 	// Listed is true when the entry had a capabilities object. Radiance
 	// leaves it out for a cold model but still gives its context, so an
 	// entry without it says nothing about vision.
 	Listed bool `json:"-"`
+	// ReasoningKnown is true when Reasoning and ReasoningEfforts come from
+	// this listing or from the last one that had capabilities.
+	ReasoningKnown bool `json:"-"`
 }
 
 // UnmarshalJSON marks the capabilities as listed.
@@ -49,10 +60,19 @@ func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
 }
 
 // remembered is what the prober keeps of a model between listings: each
-// field as last listed. Image is nil until an entry listed capabilities.
+// field as last listed. Image and Reasoning are nil until an entry listed
+// capabilities.
 type remembered struct {
-	MaxModelLen int   `json:"max_model_len,omitempty"`
-	Image       *bool `json:"image,omitempty"`
+	MaxModelLen      int      `json:"max_model_len,omitempty"`
+	Image            *bool    `json:"image,omitempty"`
+	Reasoning        *bool    `json:"reasoning,omitempty"`
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+}
+
+// equal reports whether r and o hold the same details.
+func (r remembered) equal(o remembered) bool {
+	return r.MaxModelLen == o.MaxModelLen && sameBool(r.Image, o.Image) &&
+		sameBool(r.Reasoning, o.Reasoning) && slices.Equal(r.ReasoningEfforts, o.ReasoningEfforts)
 }
 
 // Status is what a probe of an endpoint found.
@@ -232,16 +252,25 @@ func (p *Prober) fillDetailsLocked(id string, st Status) {
 			m.MaxModelLen = r.MaxModelLen
 		}
 		if m.Capabilities.Listed {
-			img := m.Capabilities.Image
-			r.Image = &img
-		} else if r.Image != nil {
-			m.Capabilities.Image = *r.Image
+			img, reasons := m.Capabilities.Image, m.Capabilities.Reasoning
+			r.Image, r.Reasoning = &img, &reasons
+			r.ReasoningEfforts = slices.Clone(m.Capabilities.ReasoningEfforts)
+			m.Capabilities.ReasoningKnown = true
+		} else {
+			if r.Image != nil {
+				m.Capabilities.Image = *r.Image
+			}
+			if r.Reasoning != nil {
+				m.Capabilities.Reasoning = *r.Reasoning
+				m.Capabilities.ReasoningEfforts = slices.Clone(r.ReasoningEfforts)
+				m.Capabilities.ReasoningKnown = true
+			}
 		}
 		st.Models[name] = m
-		if r == (remembered{}) {
+		if r.equal(remembered{}) {
 			continue
 		}
-		if !had || r.MaxModelLen != old.MaxModelLen || !sameBool(r.Image, old.Image) {
+		if !had || !r.equal(old) {
 			known[name], changed = r, true
 		}
 	}
