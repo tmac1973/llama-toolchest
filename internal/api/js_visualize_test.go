@@ -1,29 +1,25 @@
 package api
 
 import (
+	"path/filepath"
 	"testing"
 )
 
-// TestVisualizeMetricFilterJS runs the visualization page's
-// point-filtering against a stub.
+// TestVisualizeJS runs the data side of web/static/visualize.js: the
+// point filter, the heatmap grid and the Pareto frontier.
 //
-// It exists because the failure it guards is invisible from Go: a run
+// It exists because the failures it guards are invisible from Go. A run
 // that carries no memory figure reaches Plotly as `undefined`, the
 // formatter throws inside a library callback, and the page renders with
-// an empty chart and nothing in the console to say why. Template
-// rendering tests cannot see that; only running the function can.
+// an empty chart and nothing in the console to say why. And a heatmap
+// cell with runs from more than one configuration once showed whichever
+// run came last instead of the best one. Template rendering tests cannot
+// see either; only running the functions can.
 //
-// Skipped when node isn't installed. `make js-test` covers both this and
-// the job form's parameter controls.
-func TestVisualizeMetricFilterJS(t *testing.T) {
-	extracted, missing := extractFunctions(templateScripts(t, "visualize.html"), []string{"pointsWith"})
-	if len(missing) > 0 {
-		t.Fatalf("functions not found in visualize.html (renamed or removed?): %v", missing)
-	}
+// Skipped when node isn't installed. `make js-test` runs it.
+func TestVisualizeJS(t *testing.T) {
 	runNodeTest(t, map[string]string{
-		// The function reads the page's DATA; the runner supplies its own.
-		"viz.js": "var DATA;\n" + extracted,
-		"dom.js": jsTestFile(t, "dom.js"),
-		"run.js": jsTestFile(t, "viz_test.js"),
+		"visualize.js": mustRead(t, filepath.Join("..", "..", "web", "static", "visualize.js")),
+		"run.js":       jsTestFile(t, "viz_test.js"),
 	})
 }
