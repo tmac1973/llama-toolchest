@@ -1,0 +1,50 @@
+# The compose files build with the repository root as the context. The
+# Dockerfiles take only two things from it, through a RUN bind mount:
+# LOCAL_BINARY (dist/llama-toolchest-local, from setup.sh --from-source) and
+# INSTALL_PACKAGE (a .deb or .rpm, usually in dist/). Keep both reachable.
+# Everything below is kept out so that secrets and large local files do not
+# reach the builder. Docker (BuildKit) applies this file to the bind mount
+# too; Podman applies it to COPY, but its RUN bind mount shows the whole
+# folder. containers/acemusic builds with its own folder as the context, so
+# this file does not apply there.
+
+# Git history and local tool state.
+.git
+.claude
+.openhands
+.vscode
+.idea
+
+# Environment files and local configs: they hold tokens and keys.
+**/.env
+**/.env.*
+**/*.env
+config.yaml
+**/llama-toolchest.yaml
+# Rendered from Caddyfile.template; holds the admin password hash.
+Caddyfile
+
+# Backups exported with secrets, keys, certificates and credentials.
+**/llama-toolchest-backup-*.json
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/service-account*.json
+**/*credentials*.json
+**/.netrc
+**/.npmrc
+**/.pypirc
+**/*.jks
+**/*.keystore
+
+# Model files, local data and build output that the image does not need.
+**/*.gguf
+models
+data
+site
+.venv-docs
+**/node_modules
