@@ -6,7 +6,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const vramOverheadGB = 0.2 // fixed overhead for compute buffers, scratch space, etc.
@@ -219,6 +221,24 @@ func (c computeCoeffs) atMask(ub, ctx, maskCtx int) float64 {
 	return c.base + c.perUB*u + c.perCtx*x + c.perUBCtx*u*float64(maskCtx)
 }
 
+// denseActivationsPerUB is what a dense attention-only model's graph
+// holds per micro-batch token, in GiB: the feed-forward's gate, up and
+// product (3 × feed_forward_length) and four rows of the model's width,
+// in f32. The single-card coefficient (51K values a token) came from
+// models with narrow experts; wide dense ones need more. On one R9700
+// (b13560) Muse Glimmer 1.5 (19,968 and 6,656 wide: 86.5K) reserved
+// 85K values a token, 0.25 GiB over that coefficient at a 2,048
+// micro-batch, and Gemma 4 12B (15,360 and 3,840: 61K) 60.6K. Zero for
+// mixture-of-experts, recurrent and looped models, and records parsed
+// before version 22, which keep the coefficient.
+func denseActivationsPerUB(m *Model) float64 {
+	if m.FFNLength <= 0 || m.NEmbd <= 0 || m.ExpertLayers > 0 || m.ExpertBytes > 0 ||
+		m.RecurrentStateBytes > 0 || m.LoopSlots > 0 {
+		return 0
+	}
+	return float64(3*m.FFNLength+4*m.NEmbd) * 4 / (1 << 30)
+}
+
 // maskContext is how many positions one attention mask spans. With the
 // conversations in one pool (llama-server's default, or Shared Context)
 // it is the whole context. With separate slots each one is a stream of
@@ -319,6 +339,13 @@ type vramCoefficients struct {
 	// quantKVScratch: with a quantized KV cache, each device holds one
 	// attention layer's K and V converted to f16 at the full context.
 	quantKVScratch bool
+	// quantKVDirectWide: flash attention reads a quantized cache as it is
+	// on layers whose head size is over 256, with no f16 copy. ROCm
+	// (b13560) picks its tile kernel there, which takes q8_0, and the
+	// WMMA kernel, which needs f16, only up to 256: Gemma 4 12B (one 512
+	// head on its full layers) reserved 245.0 MiB at 131,072 with f16 and
+	// 245.5 with q8_0, where a copy is 256 MiB.
+	quantKVDirectWide bool
 	// expertOffloadScratch: with experts in system memory, the first
 	// device holds one layer's experts while it works on them.
 	expertOffloadScratch bool
@@ -452,6 +479,7 @@ var rocmCoefficients = vramCoefficients{
 	// counted twice it planned the 27B at half its context.
 	recurrentPerDraftToken: true,
 	quantKVScratch:         true,
+	quantKVDirectWide:      true,
 	expertOffloadScratch:   true,
 	specCompute:            computeCoeffs{base: 0.30, perUBCtx: 4.5e-10},
 }
@@ -808,6 +836,10 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		perCard = co.layer.atMask(ub, ctx, maskCtx)
 	case cards >= 2:
 		perCard = co.tensor.atMask(ub, ctx, maskCtx)
+	default:
+		if a := denseActivationsPerUB(m); a > co.single.perUB {
+			perCard += (a - co.single.perUB) * float64(ub)
+		}
 	}
 	// Not on a tensor-parallel split: the only such quantized-cache point
 	// (ROCm, Flash-Next) is inside the fit of the tensor coefficients.
@@ -822,6 +854,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		width := float64(m.KVFullPerTok) / float64(m.AttnLayers)
 		if m.KVFullLayerWidth > 0 {
 			width = float64(m.KVFullLayerWidth)
+		}
+		if co.quantKVDirectWide && m.KVFullKeyLength > 256 {
+			width = 0
 		}
 		perCard += width * float64(ctx) * 2 / (1024 * 1024 * 1024)
 	}
@@ -1329,6 +1364,9 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 	if ctx <= 0 {
 		return 0
 	}
+	if gb, ok := dflashDraftKVGB(cfg, ctx); ok {
+		return gb
+	}
 	layers := specDraftLayers
 	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
 		layers = n
@@ -1355,6 +1393,60 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 		return perLayer * float64(layers) * float64(ctx) * kvBytesPerElem("") / (1024 * 1024 * 1024)
 	}
 	return EstimateKVCacheGB(layers, m.NKVHead, m.NHead, m.NEmbd, ctx, "")
+}
+
+// dflashDraftKVGB is a DFlash or DSpark drafter's cache, from its own
+// file: its layers at f16, which on Muse Glimmer 1.5's drafter cache a
+// 2,048-token window. At 131,072 tokens it held 170 MiB (5 layers,
+// 8,704 cells: four slots' windows and a micro-batch), where two of the
+// model's own layers over the context gave 64. False when the drafter's
+// file cannot be read, which leaves the model's layers.
+func dflashDraftKVGB(cfg *ModelConfig, ctx int) (float64, bool) {
+	if cfg.SpecType != "draft-dflash" && cfg.SpecType != "draft-dspark" || cfg.DraftModelPath == "" {
+		return 0, false
+	}
+	meta := draftMeta(cfg.DraftModelPath)
+	if meta == nil || meta.KVFullPerTok+meta.KVSWAPerTok <= 0 {
+		return 0, false
+	}
+	ub := cfg.UBatchSize
+	if ub <= 0 {
+		ub = 512
+	}
+	if cfg.DraftUBatchSize > 0 {
+		ub = min(ub, cfg.DraftUBatchSize)
+	}
+	d := Model{SlidingWindow: meta.SlidingWindow}
+	cells := float64(meta.KVFullPerTok)*float64(ctx) + float64(meta.KVSWAPerTok)*float64(swaCells(&d, cfg, ctx, ub))
+	return cells * kvBytesPerElem("") / (1 << 30), true
+}
+
+type draftMetaEntry struct {
+	size int64
+	mod  time.Time
+	meta *GGUFMeta
+}
+
+var draftMetas sync.Map // path -> draftMetaEntry
+
+// draftMeta is a drafter file's GGUF header, read once for each version
+// of the file: the estimate runs for every plan Autoconfigure tries.
+func draftMeta(path string) *GGUFMeta {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	if e, ok := draftMetas.Load(path); ok {
+		if e := e.(draftMetaEntry); e.size == fi.Size() && e.mod.Equal(fi.ModTime()) {
+			return e.meta
+		}
+	}
+	meta, err := ParseGGUFMeta(path)
+	if err != nil {
+		meta = nil
+	}
+	draftMetas.Store(path, draftMetaEntry{fi.Size(), fi.ModTime(), meta})
+	return meta
 }
 
 // isLayerSplit reports whether a placement splits the model by layer:

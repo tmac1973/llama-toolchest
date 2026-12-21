@@ -69,6 +69,14 @@ type GGUFMeta struct {
 	// kv_heads·(k_dim+v_dim): what llama.cpp converts to f16 at the full
 	// context when the cache is quantized (quantKVScratch).
 	KVFullLayerWidth int `json:"kv_full_layer_width,omitempty"`
+	// KVFullKeyLength is the full-attention layers' head size (their
+	// attention.key_length). Over 256, ROCm's flash attention reads a
+	// quantized cache as it is, with no f16 copy (quantKVScratch).
+	KVFullKeyLength int `json:"kv_full_key_length,omitempty"`
+	// FFNLength is feed_forward_length, the largest layer's when it is
+	// stored per layer. It sizes a dense model's activations per
+	// micro-batch token (denseActivationsPerUB).
+	FFNLength int `json:"ffn_length,omitempty"`
 
 	// Author-recommended sampling defaults from general.sampling.* keys
 	// (llama.cpp PR #17120; convert_hf_to_gguf.py fills them from the upstream
@@ -265,6 +273,8 @@ func (meta *GGUFMeta) ApplyTo(m *Model) {
 	m.KVSWAPerTok = meta.KVSWAPerTok
 	m.SlidingWindow = meta.SlidingWindow
 	m.KVFullLayerWidth = meta.KVFullLayerWidth
+	m.KVFullKeyLength = meta.KVFullKeyLength
+	m.FFNLength = meta.FFNLength
 	m.SamplingChecked = meta.SamplingChecked
 	m.PLEBytes = meta.PLEBytes
 	m.PLEChecked = meta.PLEChecked
@@ -821,7 +831,15 @@ keys:
 			}
 		case arch != "" && key == arch+".feed_forward_length" && valueType == ggufTypeArray:
 			ffLens = readGGUFArrayInts(f)
+			for _, v := range ffLens {
+				meta.FFNLength = max(meta.FFNLength, v)
+			}
 			continue
+		case arch != "" && key == arch+".feed_forward_length":
+			if v, ok := readGGUFScalarInt(f, valueType); ok {
+				meta.FFNLength = v
+				continue
+			}
 		case arch != "" && key == arch+".ssm.time_step_rank":
 			if v, ok := readGGUFScalarInt(f, valueType); ok {
 				ssmTimeStepRank = v
@@ -1181,6 +1199,7 @@ func computeKVScaling(meta *GGUFMeta, headCountKV int, kvHeadCounts []int, keyLe
 		} else {
 			full += times * kv * (kDim + vDim)
 			meta.KVFullLayerWidth = max(meta.KVFullLayerWidth, kv*(kDim+vDim))
+			meta.KVFullKeyLength = max(meta.KVFullKeyLength, kDim)
 		}
 	}
 	meta.KVFullPerTok = full
