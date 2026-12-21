@@ -813,7 +813,17 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// (ROCm, Flash-Next) is inside the fit of the tensor coefficients.
 	tensorSplit := cards >= 2 && !layerSplit
 	if co.quantKVScratch && !tensorSplit && !(layerSplit && co.noLayerQuantKVScratch) && cfg.KVCacheQuant != "" && cfg.KVCacheQuant != "f16" && m.KVFullPerTok > 0 && m.AttnLayers > 0 {
-		perCard += float64(m.KVFullPerTok) / float64(m.AttnLayers) * float64(ctx) * 2 / (1024 * 1024 * 1024)
+		// One full-attention layer, not the average of every attention
+		// layer: on a sliding-window model the local layers hold only the
+		// window. Muse Glimmer 1.5 (13 full layers of 52, 512 wide) on one
+		// R9700 (b13560, q8_0) reserved 1 KiB more a context position
+		// than its micro-batch terms, 1.0 GiB at 1M, where the average
+		// layer (128 wide) gave a quarter of it.
+		width := float64(m.KVFullPerTok) / float64(m.AttnLayers)
+		if m.KVFullLayerWidth > 0 {
+			width = float64(m.KVFullLayerWidth)
+		}
+		perCard += width * float64(ctx) * 2 / (1024 * 1024 * 1024)
 	}
 	b.Compute = float64(cards) * perCard
 	// What the pipeline copies hold, which one copy would hold a
@@ -840,6 +850,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		}
 		spec = sc.atMask(dub, ctx, maskCtx)
 		specCopies = spec - sc.base
+		if (cfg.SpecType == "draft-dflash" || cfg.SpecType == "draft-dspark") && spec < dflashDraftComputeGiB {
+			spec = dflashDraftComputeGiB
+		}
 		if co.pipelineFallback && !layerSplit {
 			// No pipeline on one card or tensor-parallel: one mask. On a
 			// tensor split the draft context spans the cards as the
@@ -1046,6 +1059,14 @@ var archIndexerScratch = map[string]struct{ main, draft, cacheValues float64 }{
 	// (f16).
 	"nemochonk": {main: 0.35, draft: 1.0, cacheValues: 1},
 }
+
+// dflashDraftComputeGiB is the least a DFlash-family draft context takes
+// in compute buffers. It drafts a block of tokens over a window, so the
+// context does not enter: Muse Glimmer 1.5's DFlash2 head on one R9700
+// (b13560, 16-token blocks) reserved 468 MiB at 131,072 and at 1,048,576
+// tokens, and the target's buffer grew 52 MiB with it. The draft terms
+// of the set, fitted on MTP, gave 0.33 GiB at 131,072.
+const dflashDraftComputeGiB = 0.52
 
 // sharedDraftCompute reports whether llama.cpp lets the draft context
 // use its target's compute buffers (llama_context::sched_shared_parent,
