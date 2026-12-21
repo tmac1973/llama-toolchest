@@ -184,7 +184,7 @@ func (s *Server) handleModelUpdateApply(w http.ResponseWriter, r *http.Request) 
 	// The old files stay until each new one is complete, so the new ones
 	// need the room in full.
 	if err := s.checkDownloadSpace(need); err != nil {
-		u.fail(err.Error())
+		u.failErr(err)
 		s.renderModelUpdate(w, id, u)
 		return
 	}
@@ -314,7 +314,7 @@ func (s *Server) checkModelUpdate(ctx context.Context, u *modelUpdate, m *models
 	differ, err := s.changedByHash(ctx, u, toHash)
 	if err != nil {
 		if ctx.Err() == nil {
-			u.fail(err.Error())
+			u.failErr(err)
 		}
 		return
 	}
@@ -345,7 +345,7 @@ func (s *Server) changedByHash(ctx context.Context, u *modelUpdate, toHash []upd
 			u.mu.Unlock()
 		})
 		if err != nil {
-			return nil, fmt.Errorf("Could not read %s: %v", f.Path, err)
+			return nil, readFileError(f.Path, err)
 		}
 		if !known {
 			if info, err := os.Stat(f.Local); err == nil {
@@ -357,6 +357,19 @@ func (s *Server) changedByHash(ctx context.Context, u *modelUpdate, toHash []upd
 		}
 	}
 	return changed, nil
+}
+
+// readFileError is the error for a file of an update that could not be
+// read, so the model and the Radiance update say it the same way.
+func readFileError(path string, err error) error {
+	return fmt.Errorf("could not read %s: %w", path, err)
+}
+
+// failErr fails the update with err as the status message. A status
+// message starts with a capital letter; the cause after a colon keeps
+// the error's lowercase text.
+func (u *modelUpdate) failErr(err error) {
+	u.fail(capitalize(err.Error()))
 }
 
 func (u *modelUpdate) fail(msg string) {

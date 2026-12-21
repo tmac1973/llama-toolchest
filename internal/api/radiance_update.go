@@ -170,7 +170,7 @@ func (s *Server) handleRadianceUpdateApply(w http.ResponseWriter, r *http.Reques
 	// The old files stay until each new one is complete, so the new ones
 	// need the room in full.
 	if err := s.checkDownloadSpace(need); err != nil {
-		u.fail(err.Error())
+		u.failErr(err)
 	} else if err := s.startRadianceUpdate(t, changed); err != nil {
 		u.fail("The update could not start: " + err.Error())
 	} else {
@@ -289,7 +289,7 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 	differ, err := s.changedByHash(ctx, u, toHash)
 	if err != nil {
 		if ctx.Err() == nil {
-			u.fail(err.Error())
+			u.failErr(err)
 		}
 		return
 	}
@@ -300,7 +300,7 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 		}
 		sum, err := modelsource.GitBlobSHA1(f.Local)
 		if err != nil {
-			u.fail(fmt.Sprintf("Could not read %s: %v", f.Path, err))
+			u.failErr(readFileError(f.Path, err))
 			return
 		}
 		if !strings.EqualFold(sum, f.SHA256) {
