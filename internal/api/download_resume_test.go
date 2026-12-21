@@ -24,15 +24,15 @@ func TestDownloadOwnerRoundTrip(t *testing.T) {
 		{Kind: ownerProjector, Model: "org--m--m"},
 		{Kind: ownerRadiance, Target: &radianceTarget{Repo: "a/b", File: "m.gguf", Curated: "c", Size: 7}},
 	} {
-		got, ok := decodeDownloadOwner(encodeDownloadOwner(o))
-		if !ok || got.Kind != o.Kind || got.Set != o.Set || got.Fork != o.Fork || got.Model != o.Model ||
+		got, err := decodeDownloadOwner(encodeDownloadOwner(o))
+		if err != nil || got.Kind != o.Kind || got.Set != o.Set || got.Fork != o.Fork || got.Model != o.Model ||
 			(o.Target != nil && (got.Target == nil || *got.Target != *o.Target)) {
-			t.Errorf("round trip of %+v = %+v, %v", o, got, ok)
+			t.Errorf("round trip of %+v = %+v, %v", o, got, err)
 		}
 	}
 	for _, bad := range []string{"", "x", `{"set":"s1"}`} {
-		if _, ok := decodeDownloadOwner(bad); ok {
-			t.Errorf("decodeDownloadOwner(%q) ok", bad)
+		if _, err := decodeDownloadOwner(bad); err == nil {
+			t.Errorf("decodeDownloadOwner(%q) gave no error", bad)
 		}
 	}
 }

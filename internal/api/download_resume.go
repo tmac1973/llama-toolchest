@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -49,12 +50,17 @@ func encodeDownloadOwner(o downloadOwner) string {
 	return string(b)
 }
 
-func decodeDownloadOwner(raw string) (downloadOwner, bool) {
+// decodeDownloadOwner reads an owner note made by encodeDownloadOwner.
+// A note that is not JSON, or has no kind, is an error.
+func decodeDownloadOwner(raw string) (downloadOwner, error) {
 	var o downloadOwner
-	if err := json.Unmarshal([]byte(raw), &o); err != nil || o.Kind == "" {
-		return downloadOwner{}, false
+	if err := json.Unmarshal([]byte(raw), &o); err != nil {
+		return downloadOwner{}, err
 	}
-	return o, true
+	if o.Kind == "" {
+		return downloadOwner{}, errors.New("owner has no kind")
+	}
+	return o, nil
 }
 
 // radianceUpdated is the completion step of a Radiance update file.
@@ -96,9 +102,9 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 		var dones []huggingface.FileDoneFunc
 		direct := len(rec.Owners) == 0
 		for _, raw := range rec.Owners {
-			o, ok := decodeDownloadOwner(raw)
-			if !ok {
-				slog.Warn("interrupted download has an owner that cannot be read; not started again", "download", rec.ID)
+			o, err := decodeDownloadOwner(raw)
+			if err != nil {
+				slog.Warn("interrupted download has an owner that cannot be read; not started again", "download", rec.ID, "error", err)
 				continue
 			}
 			switch o.Kind {
@@ -180,7 +186,7 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 
 // resumeGenSet starts a generation set's missing files again.
 func (s *Server) resumeGenSet(setID string) {
-	if !s.generationOn() || s.gen == nil {
+	if !s.genEnabled() {
 		return
 	}
 	set, err := s.gen.ModelSet(setID)
@@ -198,7 +204,7 @@ func (s *Server) resumeGenSet(setID string) {
 
 // resumeForkSet starts a fork model set's missing files again.
 func (s *Server) resumeForkSet(forkID, setID string) {
-	if !s.forksOn() || s.forks == nil {
+	if !s.forksEnabled() {
 		return
 	}
 	f, spec, ok := findForkSet(forkID, setID)
