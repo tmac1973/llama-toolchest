@@ -1,10 +1,7 @@
 package models
 
 import (
-	"os"
 	"strings"
-	"sync"
-	"time"
 )
 
 // ProjectorCaps is what a projector (mmproj) file adds to a model, as
@@ -113,44 +110,15 @@ func (c ProjectorCaps) SpeechOnly() bool {
 	return c.GenAudio && speechOnlyGenTypes[c.GenAudioType]
 }
 
-// projectorCache keeps each projector file's capabilities, so the model
-// list does not read every projector on each request. An entry is used
-// while the file's size and time are unchanged.
-var projectorCache = struct {
-	sync.Mutex
-	m map[string]projectorEntry
-}{m: map[string]projectorEntry{}}
-
-type projectorEntry struct {
-	size int64
-	mod  time.Time
-	caps ProjectorCaps
-}
-
 // ReadProjectorCaps reads what the projector file at path can do. A file
 // that cannot be read, or that has none of the keys, is taken to be an
 // image projector, which is what toolchest assumed for every projector
 // before audio ones existed.
 func ReadProjectorCaps(path string) ProjectorCaps {
-	imageOnly := ProjectorCaps{Vision: true}
-	st, err := os.Stat(path)
-	if err != nil {
-		return imageOnly
+	if meta := cachedGGUFMeta(path); meta != nil && meta.Projector.keys {
+		return meta.Projector
 	}
-	projectorCache.Lock()
-	e, ok := projectorCache.m[path]
-	projectorCache.Unlock()
-	if ok && e.size == st.Size() && e.mod.Equal(st.ModTime()) {
-		return e.caps
-	}
-	caps := imageOnly
-	if meta, err := ParseGGUFMeta(path); err == nil && meta.Projector.keys {
-		caps = meta.Projector
-	}
-	projectorCache.Lock()
-	projectorCache.m[path] = projectorEntry{st.Size(), st.ModTime(), caps}
-	projectorCache.Unlock()
-	return caps
+	return ProjectorCaps{Vision: true}
 }
 
 // Projector returns what the model's projector adds: nothing when it has
