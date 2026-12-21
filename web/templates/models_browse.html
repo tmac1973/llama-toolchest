@@ -69,6 +69,11 @@
             title="Text-to-speech models checked with llama-server, for /tts.">
         Speech models <span class="engine-badge engine-badge-llama">llama.cpp</span>
     </button>
+    <button type="button" role="tab" id="decision" aria-controls="decision-presets" aria-selected="false" tabindex="-1"
+            data-error-label="Decision models not loaded"
+            title="Decision models checked for llama-server, for choice, yes/no and score questions at /v1/systemone.">
+        Decision models <span class="engine-badge engine-badge-llama">llama.cpp</span>
+    </button>
     {{- if .GenerationEnabled}}
     <button type="button" role="tab" id="generation" aria-controls="gen-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Generation models not loaded"
@@ -131,6 +136,7 @@
 <div role="tabpanel" id="embedding-presets" aria-labelledby="embedding" hidden></div>
 <div role="tabpanel" id="rerank-presets" aria-labelledby="rerank" hidden></div>
 <div role="tabpanel" id="speech-presets" aria-labelledby="speech" hidden></div>
+<div role="tabpanel" id="decision-presets" aria-labelledby="decision" hidden></div>
 {{- if .GenerationEnabled}}
 <div role="tabpanel" id="gen-catalog" aria-labelledby="generation" hidden></div>
 {{- end}}
@@ -166,6 +172,7 @@
         embedding: '/api/models/embedding-presets',
         rerank: '/api/models/rerank-presets',
         speech: '/api/models/speech-presets',
+        decision: '/api/models/decision-presets',
         generation: '/api/gen/models/catalog',
         radiance: '/api/radiance/models/catalog',
         forks: '/api/forks/models?view=download',

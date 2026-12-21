@@ -240,6 +240,64 @@ func (s *Server) handleDownloadSpeechPreset(w http.ResponseWriter, r *http.Reque
 	respondJSON(w, map[string]string{"download_id": downloadID, "mmproj_download_id": mmprojID})
 }
 
+func (s *Server) handleDecisionPresets(w http.ResponseWriter, r *http.Request) {
+	presets := models.CuratedDecisionModels()
+	if isHTMX(r) {
+		respondHTML(w)
+		s.renderPartial(w, "decision_presets", struct {
+			Presets    []models.DecisionModelPreset
+			Downloaded map[string]bool
+			Build      int // the active llama.cpp build, 0 when unknown
+		}{Presets: presets, Downloaded: s.downloadedRepos(), Build: s.activeTarget().Version})
+		return
+	}
+	respondJSON(w, presets)
+}
+
+// handleDownloadDecisionPreset downloads a curated decision model and, if
+// it has one, its projector, into the repo's folder. The projector is set
+// on the model when the later of the two ends (see onDownloadComplete).
+func (s *Server) handleDownloadDecisionPreset(w http.ResponseWriter, r *http.Request) {
+	if !parseForm(w, r) {
+		return
+	}
+	var preset *models.DecisionModelPreset
+	for _, p := range models.CuratedDecisionModels() {
+		if p.Repo == r.FormValue("repo") {
+			preset = &p
+			break
+		}
+	}
+	if preset == nil {
+		http.Error(w, "not a curated decision model", http.StatusBadRequest)
+		return
+	}
+	downloadID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.Filename, 0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ids := map[string]string{"download_id": downloadID}
+	if preset.MmprojFilename != "" {
+		mmprojID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.MmprojFilename, 0)
+		if err != nil {
+			http.Error(w, "the model is downloading, but its projector could not start: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		ids["mmproj_download_id"] = mmprojID
+	}
+
+	if isHTMX(r) {
+		respondHTML(w)
+		s.renderPartial(w, "download_progress", struct {
+			DownloadID string
+			Filename   string
+		}{DownloadID: downloadID, Filename: preset.Filename})
+		return
+	}
+	respondJSON(w, ids)
+}
+
 // downloadedRepos are the repos of every registered model, so a curated
 // card can mark the ones already downloaded.
 func (s *Server) downloadedRepos() map[string]bool {
