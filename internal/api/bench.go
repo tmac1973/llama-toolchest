@@ -120,7 +120,7 @@ type benchListRow struct {
 
 // renderBenchmarkList emits the grouped, searchable benchmarks table.
 // Groups by ModelName; each group is collapsed by default. The wrapping
-// JS in benchmarks.html drives toggle/filter/compare/export/delete using
+// web/static/benchmarks.js drives toggle/filter/compare/export/delete using
 // data-model and data-search attributes plus the .bench-runs-container
 // scope so the same renderer can serve multiple list contexts (today
 // just the adhoc job's expanded view; tomorrow per-job filtered views).

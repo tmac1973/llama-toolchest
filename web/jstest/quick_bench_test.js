@@ -1,10 +1,10 @@
-// Drives quickBenchModelChanged (benchmarks.html) against plain stubs of
+// Drives quickBenchModelChanged (web/static/benchmarks.js) against plain stubs of
 // the Quick Benchmark form's two selects. Run by
 // internal/api/js_params_test.go.
 const assert = require('assert');
-const fs = require('fs');
+const path = require('path');
 global.Event = function(type){ this.type = type; };
-eval(fs.readFileSync(__dirname + '/quick.js', 'utf8'));
+const { quickBenchModelChanged } = require(path.join(__dirname, 'benchmarks.js'));
 
 function opt(value, attrs){
   return { value: value, disabled: false, getAttribute: function(n){ return (attrs||{})[n] || null; } };
