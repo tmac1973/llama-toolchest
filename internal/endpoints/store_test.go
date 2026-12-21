@@ -190,6 +190,42 @@ func TestProberKeepsDetailsOfColdModels(t *testing.T) {
 	}
 }
 
+// Radiance 2.11 lists a cold model with its context but without its
+// capabilities. That keeps the vision seen before; it does not turn it
+// off. A listing with capabilities replaces them, false too.
+func TestProberColdModelWithContextKeepsVision(t *testing.T) {
+	answer := `{"data":[{"id":"muse","state":"resident","max_model_len":65536,"capabilities":{"image":true}}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	p := Prober{Client: srv.Client(), Path: path}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+	p.Status(context.Background(), ep)
+
+	answer = `{"data":[{"id":"muse","state":"cold","max_model_len":131072}]}`
+	p.Forget("r")
+	m := p.Status(context.Background(), ep).Models["muse"]
+	if m.MaxModelLen != 131072 || !m.Capabilities.Image {
+		t.Errorf("cold with context: %+v; want the new context and vision kept", m)
+	}
+	if m := (&Prober{Client: srv.Client(), Path: path}).Status(context.Background(), ep).Models["muse"]; !m.Capabilities.Image {
+		t.Errorf("after a restart: %+v; want vision kept", m)
+	}
+
+	answer = `{"data":[{"id":"muse","state":"parked","max_model_len":131072,"capabilities":{"image":false}}]}`
+	p.Forget("r")
+	if m := p.Status(context.Background(), ep).Models["muse"]; m.Capabilities.Image {
+		t.Errorf("listed without vision: %+v", m)
+	}
+	answer = `{"data":[{"id":"muse","state":"cold","max_model_len":131072}]}`
+	p.Forget("r")
+	if m := p.Status(context.Background(), ep).Models["muse"]; m.Capabilities.Image {
+		t.Errorf("cold after a listing without vision: %+v", m)
+	}
+}
+
 func TestSameOrigin(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

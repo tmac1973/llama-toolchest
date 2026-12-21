@@ -23,10 +23,36 @@ type RemoteModel struct {
 	// has one. Radiance: "resident", "parked", "cold", "loading".
 	State string `json:"state,omitempty"`
 	// MaxModelLen is the model's context in tokens (Radiance, vLLM).
-	MaxModelLen  int `json:"max_model_len,omitempty"`
-	Capabilities struct {
-		Image bool `json:"image"`
-	} `json:"capabilities"`
+	MaxModelLen  int                `json:"max_model_len,omitempty"`
+	Capabilities RemoteCapabilities `json:"capabilities"`
+}
+
+// RemoteCapabilities is what a model's entry says it can do.
+type RemoteCapabilities struct {
+	Image bool `json:"image"`
+	// Listed is true when the entry had a capabilities object. Radiance
+	// leaves it out for a cold model but still gives its context, so an
+	// entry without it says nothing about vision.
+	Listed bool `json:"-"`
+}
+
+// UnmarshalJSON marks the capabilities as listed.
+func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
+	type plain RemoteCapabilities
+	var v plain
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*c = RemoteCapabilities(v)
+	c.Listed = string(data) != "null"
+	return nil
+}
+
+// remembered is what the prober keeps of a model between listings: each
+// field as last listed. Image is nil until an entry listed capabilities.
+type remembered struct {
+	MaxModelLen int   `json:"max_model_len,omitempty"`
+	Image       *bool `json:"image,omitempty"`
 }
 
 // Status is what a probe of an endpoint found.
@@ -109,11 +135,11 @@ type Prober struct {
 	// key is the endpoint as last probed, so a changed URL or key is
 	// probed again at once.
 	key map[string]string
-	// full keeps each model's last entry that had its details, by
-	// endpoint ID then model ID, with no state. Radiance lists a cold or
-	// parked model with its state only, so the context size and
-	// capabilities come from when it was last loaded.
-	full map[string]map[string]RemoteModel
+	// full keeps each model's context size and capabilities as last
+	// listed, by endpoint ID then model ID. Radiance lists a cold model
+	// without its capabilities (and older versions without its context
+	// too), so those come from the last listing that had them.
+	full map[string]map[string]remembered
 }
 
 // initLocked makes the maps and reads the remembered details from Path
@@ -123,7 +149,7 @@ func (p *Prober) initLocked() {
 	if p.last != nil {
 		return
 	}
-	p.last, p.key, p.full = map[string]Status{}, map[string]string{}, map[string]map[string]RemoteModel{}
+	p.last, p.key, p.full = map[string]Status{}, map[string]string{}, map[string]map[string]remembered{}
 	if p.Path == "" {
 		return
 	}
@@ -136,7 +162,7 @@ func (p *Prober) initLocked() {
 	}
 	if err := json.Unmarshal(data, &p.full); err != nil || p.full == nil {
 		slog.Warn("remembered model details unreadable, starting empty", "path", p.Path, "error", err)
-		p.full = map[string]map[string]RemoteModel{}
+		p.full = map[string]map[string]remembered{}
 	}
 }
 
@@ -188,33 +214,44 @@ func (p *Prober) Last(id string) (st Status, ok bool) {
 }
 
 // fillDetailsLocked gives each model of st that is listed without a
-// context size the details it had when last listed with one, and keeps
-// the details of those that have them. It saves the details when they
-// changed.
+// context size or without capabilities the ones it was last listed with,
+// and keeps those it is listed with. It saves them when they changed.
 func (p *Prober) fillDetailsLocked(id string, st Status) {
 	known := p.full[id]
 	if known == nil {
-		known = map[string]RemoteModel{}
+		known = map[string]remembered{}
 		p.full[id] = known
 	}
 	changed := false
 	for name, m := range st.Models {
+		r, had := known[name]
+		old := r
 		if m.MaxModelLen > 0 {
-			keep := m
-			keep.State = ""
-			if old, ok := known[name]; !ok || old != keep {
-				known[name], changed = keep, true
-			}
+			r.MaxModelLen = m.MaxModelLen
+		} else {
+			m.MaxModelLen = r.MaxModelLen
+		}
+		if m.Capabilities.Listed {
+			img := m.Capabilities.Image
+			r.Image = &img
+		} else if r.Image != nil {
+			m.Capabilities.Image = *r.Image
+		}
+		st.Models[name] = m
+		if r == (remembered{}) {
 			continue
 		}
-		if old, ok := known[name]; ok {
-			m.MaxModelLen, m.Capabilities = old.MaxModelLen, old.Capabilities
-			st.Models[name] = m
+		if !had || r.MaxModelLen != old.MaxModelLen || !sameBool(r.Image, old.Image) {
+			known[name], changed = r, true
 		}
 	}
 	if changed {
 		p.saveLocked()
 	}
+}
+
+func sameBool(a, b *bool) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // Forget drops an endpoint's status, after it is changed or deleted, so
