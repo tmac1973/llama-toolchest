@@ -81,7 +81,7 @@ func TestDownloadOfWrongSizeIsDiscarded(t *testing.T) {
 func startAndWait(t *testing.T, d *Downloader, file, root string, expected int64) int64 {
 	t.Helper()
 	got := make(chan int64, 1)
-	id, err := d.StartTo("fake", "org/m", file, root, expected, func(_ string, size int64) { got <- size })
+	id, err := d.StartTo("fake", "org/m", file, root, expected, func(_ string, size int64) { got <- size }, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestStartToAtReplacesWrongSizedFile(t *testing.T) {
 
 	got := make(chan int64, 1)
 	if _, err := d.StartToAt("fake", "org/m", "abc123", "m.gguf", root, int64(len("new contents")),
-		func(_ string, size int64) { got <- size }); err != nil {
+		func(_ string, size int64) { got <- size }, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {

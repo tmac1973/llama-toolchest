@@ -164,7 +164,8 @@ func (s *Server) handleProjectorDownload(w http.ResponseWriter, r *http.Request)
 
 	dir := filepath.Dir(m.FilePath)
 	_, err = s.downloader.StartInto(modelsource.SourceHuggingFace, repo.Repo, file.Filename, dir, file.Size,
-		func(path string, _ int64) { s.pairDownloadedProjector(id, path) })
+		func(path string, _ int64) { s.pairDownloadedProjector(id, path) },
+		encodeDownloadOwner(downloadOwner{Kind: ownerProjector, Model: id}))
 	if err != nil {
 		reply(err.Error(), true)
 		return

@@ -252,7 +252,7 @@ When you press *Add set*:
 
 When a file finishes, toolchest checks that it is a model file (GGUF, safetensors or PyTorch; a JSON file for the tokenizer). If it is not, for example a README or an HTML page, toolchest deletes it. The row then shows *Incomplete (wrong file)*, and its tooltip gives the reason. Edit the set to give another file. Saving the edit starts its download, so you do not need *Resume*.
 
-*Resume* also continues a download that stopped, for example after a restart. It downloads from the commit the set keeps.
+*Resume* also continues a download that stopped. A download that a restart stopped starts again by itself (see [After a restart](models.md#downloads-restart)). Both download from the commit the set keeps.
 
 When you delete the set, toolchest deletes the files it downloaded for it, and the folders that are then empty, but not the files another set still uses. It never deletes files you gave as paths.
 

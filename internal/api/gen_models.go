@@ -475,7 +475,8 @@ func (s *Server) startSetDownloads(set generation.ModelSet) error {
 		}
 		slot := c.Slot
 		id, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, c.Repo, c.Revision, c.File, root, c.Bytes,
-			func(path string, size int64) { s.genFileDone(set.ID, slot, path, size) })
+			func(path string, size int64) { s.genFileDone(set.ID, slot, path, size) },
+			encodeDownloadOwner(downloadOwner{Kind: ownerGenSet, Set: set.ID}))
 		if err != nil && id == "" {
 			return fmt.Errorf("starting %s: %w", c.File, err)
 		}

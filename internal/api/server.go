@@ -573,6 +573,9 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 		defaultState:   loadDefaultModelState(filepath.Join(cfg.DataDir, "default-model.json")),
 	}
 	s.downloader.SetHashStore(s.hashes)
+	// The downloads a restart stopped, read before anything starts a
+	// download and writes the list again; they start below (#987).
+	interrupted := s.downloader.Interrupted()
 	bld.OnChange = s.refreshRecipes
 	s.refreshRecipes()
 	s.genMgr = generation.NewManager()
@@ -677,6 +680,13 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	// record, so they are turned into profiles here, once.
 	s.tuner.SaveUnsavedWinners()
 	s.router = s.buildRouter()
+
+	if len(interrupted) > 0 {
+		go func() {
+			time.Sleep(resumeDelay)
+			s.resumeInterruptedDownloads(interrupted)
+		}()
+	}
 
 	if cfg.AutoStart {
 		go func() {
