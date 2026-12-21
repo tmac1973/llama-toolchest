@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
@@ -130,7 +129,7 @@ func fromConfigYAML(text, file string) (CardSettings, bool) {
 	if len(names) == 0 {
 		return CardSettings{}, false
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	pick := names[0]
 	for _, n := range names {
 		if m, _ := modelsMap[n].(map[string]any)["model"].(string); sameFile(m, file) {
@@ -357,7 +356,7 @@ func sortedKeys(m map[string]any) []string {
 	for k := range m {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	return keys
 }
 
@@ -415,7 +414,7 @@ func (c *CardSettings) UseRepoFiles(repoFiles []string, localDir string) {
 	if b, err := yaml.Marshal(extra); err == nil {
 		c.ExtraYAML = string(b)
 	}
-	sort.Strings(c.Files)
+	slices.Sort(c.Files)
 }
 
 // repoFileFor finds the repo file a path on the publisher's machine
@@ -452,4 +451,3 @@ func repoFileFor(p string, repoFiles []string) string {
 	}
 	return best
 }
-
