@@ -219,6 +219,24 @@ func (c computeCoeffs) atMask(ub, ctx, maskCtx int) float64 {
 	return c.base + c.perUB*u + c.perCtx*x + c.perUBCtx*u*float64(maskCtx)
 }
 
+// denseActivationsPerUB is what a dense attention-only model's graph
+// holds per micro-batch token, in GiB: the feed-forward's gate, up and
+// product (3 × feed_forward_length) and four rows of the model's width,
+// in f32. The single-card coefficient (51K values a token) came from
+// models with narrow experts; wide dense ones need more. On one R9700
+// (b13560) Muse Glimmer 1.5 (19,968 and 6,656 wide: 86.5K) reserved
+// 85K values a token, 0.25 GiB over that coefficient at a 2,048
+// micro-batch, and Gemma 4 12B (15,360 and 3,840: 61K) 60.6K. Zero for
+// mixture-of-experts, recurrent and looped models, and records parsed
+// before version 22, which keep the coefficient.
+func denseActivationsPerUB(m *Model) float64 {
+	if m.FFNLength <= 0 || m.NEmbd <= 0 || m.ExpertLayers > 0 || m.ExpertBytes > 0 ||
+		m.RecurrentStateBytes > 0 || m.LoopSlots > 0 {
+		return 0
+	}
+	return float64(3*m.FFNLength+4*m.NEmbd) * 4 / (1 << 30)
+}
+
 // maskContext is how many positions one attention mask spans. With the
 // conversations in one pool (llama-server's default, or Shared Context)
 // it is the whole context. With separate slots each one is a stream of
@@ -319,6 +337,13 @@ type vramCoefficients struct {
 	// quantKVScratch: with a quantized KV cache, each device holds one
 	// attention layer's K and V converted to f16 at the full context.
 	quantKVScratch bool
+	// quantKVDirectWide: flash attention reads a quantized cache as it is
+	// on layers whose head size is over 256, with no f16 copy. ROCm
+	// (b13560) picks its tile kernel there, which takes q8_0, and the
+	// WMMA kernel, which needs f16, only up to 256: Gemma 4 12B (one 512
+	// head on its full layers) reserved 245.0 MiB at 131,072 with f16 and
+	// 245.5 with q8_0, where a copy is 256 MiB.
+	quantKVDirectWide bool
 	// expertOffloadScratch: with experts in system memory, the first
 	// device holds one layer's experts while it works on them.
 	expertOffloadScratch bool
@@ -452,6 +477,7 @@ var rocmCoefficients = vramCoefficients{
 	// counted twice it planned the 27B at half its context.
 	recurrentPerDraftToken: true,
 	quantKVScratch:         true,
+	quantKVDirectWide:      true,
 	expertOffloadScratch:   true,
 	specCompute:            computeCoeffs{base: 0.30, perUBCtx: 4.5e-10},
 }
@@ -808,6 +834,10 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		perCard = co.layer.atMask(ub, ctx, maskCtx)
 	case cards >= 2:
 		perCard = co.tensor.atMask(ub, ctx, maskCtx)
+	default:
+		if a := denseActivationsPerUB(m); a > co.single.perUB {
+			perCard += (a - co.single.perUB) * float64(ub)
+		}
 	}
 	// Not on a tensor-parallel split: the only such quantized-cache point
 	// (ROCm, Flash-Next) is inside the fit of the tensor coefficients.
@@ -822,6 +852,9 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		width := float64(m.KVFullPerTok) / float64(m.AttnLayers)
 		if m.KVFullLayerWidth > 0 {
 			width = float64(m.KVFullLayerWidth)
+		}
+		if co.quantKVDirectWide && m.KVFullKeyLength > 256 {
+			width = 0
 		}
 		perCard += width * float64(ctx) * 2 / (1024 * 1024 * 1024)
 	}

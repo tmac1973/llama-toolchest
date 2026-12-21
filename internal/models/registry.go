@@ -235,6 +235,11 @@ type Model struct {
 	// KVFullLayerWidth: see GGUFMeta. Zero on records parsed before
 	// version 21, where quantKVScratch takes the average layer.
 	KVFullLayerWidth int `json:"kv_full_layer_width,omitempty"`
+	// KVFullKeyLength: see GGUFMeta. Zero on records parsed before
+	// version 22, where the f16 copy is always counted.
+	KVFullKeyLength int `json:"kv_full_key_length,omitempty"`
+	// FFNLength: see GGUFMeta. Zero on records parsed before version 22.
+	FFNLength int `json:"ffn_length,omitempty"`
 
 	// Sampling presets discovered at download/scan time: GGUF-embedded
 	// defaults now, network sources (publisher docs, generation_config.json)
@@ -1128,7 +1133,10 @@ func (r *Registry) ListNeedingPresetFetch() []string {
 //	    NemoChonk's Householder state size.
 //	21 — the widest full-attention layer's KV width (KVFullLayerWidth),
 //	    for the f16 copy of a quantized cache on sliding-window models.
-const GGUFMetaVersion = 21
+//	22 — the full-attention layers' head size (KVFullKeyLength): over
+//	    256 ROCm needs no f16 copy of a quantized cache (Gemma 4); and
+//	    feed_forward_length (FFNLength), for a dense model's activations.
+const GGUFMetaVersion = 22
 
 // BackfillGGUFMeta re-reads GGUF metadata for records written by an older
 // parser, in one pass at startup.
