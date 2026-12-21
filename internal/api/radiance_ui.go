@@ -344,6 +344,7 @@ func (v radianceFormView) TPChoices() []int {
 func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, editing bool) radianceFormView {
 	v := radianceFormView{Editing: editing, Inst: inst}
 	v.Inst.APIKey = ""
+	v.Inst.Env = maskEnvLines(inst.Env)
 	for _, g := range radianceGPUChoices(s.gpuReadings()) {
 		c := radianceGPUChoice{Index: g.Index, Name: g.Name, Checked: slices.Contains(inst.GPUs, g.Index)}
 		if busy := s.gpuOccupants(g.Index, "", inst.ID, true); len(busy) > 0 {
@@ -565,13 +566,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 			writeRadianceError(w, r, err)
 			return
 		}
-		inst.APIKey = old.APIKey
-		inst.Port = old.Port
-		inst.Locked = old.Locked
-		inst.PrevImage = old.PrevImage
-		if inst.Image != old.Image {
-			inst.PrevImage = old.Image
-		}
+		carryStoredFields(&inst, old)
 	}
 	fail := func(err error) {
 		v := s.radianceFormData(r.Context(), inst, editing)
@@ -757,24 +752,23 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 // keep its old context in /v1/models.
 func radianceChangedModels(old, now radiance.Instance) []string {
 	all := !slices.Equal(old.GPUs, now.GPUs) || old.ExtraYAML != now.ExtraYAML
-	var names []string
-	for _, m := range old.Models {
-		i := slices.IndexFunc(now.Models, func(n radiance.ModelEntry) bool { return n.Name == m.Name })
-		if all || i < 0 || now.Models[i] != m {
-			names = append(names, m.Name)
-		}
-	}
-	return names
+	return radianceOldModels(old, now, func(was, is radiance.ModelEntry) bool { return all || is != was })
 }
 
 // radianceReplacedModels names the models of old whose file changed or
 // that are gone from now. The prober drops all it remembers of them, the
 // capabilities too: another file can be another kind of model.
 func radianceReplacedModels(old, now radiance.Instance) []string {
+	return radianceOldModels(old, now, func(was, is radiance.ModelEntry) bool { return is.File != was.File })
+}
+
+// radianceOldModels names the models of old that are gone from now, or
+// whose entry in now is changed by the test changed.
+func radianceOldModels(old, now radiance.Instance, changed func(was, is radiance.ModelEntry) bool) []string {
 	var names []string
 	for _, m := range old.Models {
 		i := slices.IndexFunc(now.Models, func(n radiance.ModelEntry) bool { return n.Name == m.Name })
-		if i < 0 || now.Models[i].File != m.File {
+		if i < 0 || changed(m, now.Models[i]) {
 			names = append(names, m.Name)
 		}
 	}

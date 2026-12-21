@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
@@ -678,5 +679,44 @@ func TestRadianceJSONEditReloads(t *testing.T) {
 	rec = radianceAPI(s, "PUT", "/api/radiance/instances/main", body)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Restart the instance to apply the change.") {
 		t.Errorf("GPU change: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Secret-looking Env values are masked in the JSON API and the dialog,
+// and an edit that sends the masked line back keeps the stored value.
+func TestRadianceEnvSecretsMasked(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	if _, err := s.radiance.Add(radiance.Instance{ID: "main", GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+		Env:    []string{"HF_TOKEN=hf_secret", "RADIANCE_DS41_CHAIN=1"},
+		Models: []radiance.ModelEntry{{Name: "inkling", File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	masked := "HF_TOKEN=" + config.EnvSecretMask
+	for name, body := range map[string]string{
+		"list":   radianceAPI(s, "GET", "/api/radiance/instances", "").Body.String(),
+		"dialog": radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String(),
+	} {
+		if strings.Contains(body, "hf_secret") || !strings.Contains(body, masked) || !strings.Contains(body, "RADIANCE_DS41_CHAIN=1") {
+			t.Errorf("%s does not mask the env:\n%s", name, body)
+		}
+	}
+
+	// The dialog sends the masked line back with a changed plain line.
+	form := radianceForm("2.4.1", "0")
+	form["env"] = []string{masked + "\nRADIANCE_DS41_CHAIN=0\n"}
+	waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", form))
+	if inst, _ := s.radiance.Instance("main"); !slices.Equal(inst.Env, []string{"HF_TOKEN=hf_secret", "RADIANCE_DS41_CHAIN=0"}) {
+		t.Errorf("dialog save env %q", inst.Env)
+	}
+
+	// The JSON API does the same, and its answer is masked too.
+	body := `{"gpus":[0],"image":"stilldeadcode/radiance:2.4.1","env":["` + masked + `"],
+		"models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1}]}`
+	rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", body)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "hf_secret") || !strings.Contains(rec.Body.String(), masked) {
+		t.Errorf("PUT: %d %s", rec.Code, rec.Body)
+	}
+	if inst, _ := s.radiance.Instance("main"); !slices.Equal(inst.Env, []string{"HF_TOKEN=hf_secret"}) {
+		t.Errorf("JSON save env %q", inst.Env)
 	}
 }
