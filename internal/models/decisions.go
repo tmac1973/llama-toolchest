@@ -212,7 +212,7 @@ var oneBatchDecisionTypes = map[string]bool{
 // model starts with: llama.cpp's default batch, the largest micro-batch
 // that fits in it. It cost Clef-Flash 1.2 GiB more than 512 did, and
 // Clef-2 took 23.0 GiB with it on two R9700s.
-const OneBatchDecisionUBatch = 2048
+const OneBatchDecisionUBatch = DefaultBatchSize
 
 // ReadsInOneBatch reports whether the model is a decision model that reads
 // its whole prompt in one micro-batch (see oneBatchDecisionTypes).

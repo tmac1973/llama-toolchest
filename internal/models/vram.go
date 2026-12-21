@@ -950,7 +950,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		mtpLayers := 0
 		if cfg.SpecType == "draft-mtp" {
 			mtpLayers = m.NextNLayers
-			if mtpLayers == 0 && cfg.MtpPath != "" && !cfg.MtpDisabled {
+			if mtpLayers == 0 && drafterKeepsPipeline(cfg) {
 				// A separate MTP head is one block, with an indexer of
 				// its own: NemoChonk-Nano's held 32 MiB of keys at
 				// 131,072 (f16) and its context the scores.
@@ -1064,7 +1064,8 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 // context reserved 843 MiB at 131,072 tokens and a 512 micro-batch, four
 // masks; at 524,288 the four (3147 MiB) did not fit the second card and
 // llama.cpp retried with one (1563 MiB). An MTP head inside the model
-// file is the model's own context and follows it.
+// file is the model's own context and follows it. The same test tells
+// the estimates that a config loads a separate MTP head, of one block.
 func drafterKeepsPipeline(cfg *ModelConfig) bool {
 	return cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled
 }
@@ -1368,7 +1369,7 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 	layers := specDraftLayers
 	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
 		layers = n
-	} else if cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled {
+	} else if drafterKeepsPipeline(cfg) {
 		// A separate MTP head is one block: NemoChonk-Nano's head held
 		// a cache of 1 layer (1 GiB at 1M), where 2 counted twice that.
 		layers = 1
@@ -1407,10 +1408,7 @@ func dflashDraftKVGB(cfg *ModelConfig, ctx int) (float64, bool) {
 	if meta == nil || meta.KVFullPerTok+meta.KVSWAPerTok <= 0 {
 		return 0, false
 	}
-	ub := cfg.UBatchSize
-	if ub <= 0 {
-		ub = 512
-	}
+	ub := cfg.EffectiveUBatchSize()
 	if cfg.DraftUBatchSize > 0 {
 		ub = min(ub, cfg.DraftUBatchSize)
 	}
