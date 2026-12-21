@@ -161,138 +161,113 @@ func withPublicNames(list []*models.Model) []map[string]any {
 }
 
 func (s *Server) handleEmbeddingPresets(w http.ResponseWriter, r *http.Request) {
-	presets := models.CuratedEmbeddingModels()
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "embedding_presets", struct {
-			Presets    []models.EmbeddingModelPreset
-			Downloaded map[string]bool
-		}{Presets: presets, Downloaded: s.downloadedRepos()})
-		return
-	}
-	respondJSON(w, presets)
+	listPresets(s, w, r, "embedding_presets", models.CuratedEmbeddingModels(), nil)
 }
 
 func (s *Server) handleRerankPresets(w http.ResponseWriter, r *http.Request) {
-	presets := models.CuratedRerankModels()
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "rerank_presets", struct {
-			Presets    []models.RerankModelPreset
-			Downloaded map[string]bool
-		}{Presets: presets, Downloaded: s.downloadedRepos()})
-		return
-	}
-	respondJSON(w, presets)
+	listPresets(s, w, r, "rerank_presets", models.CuratedRerankModels(), nil)
 }
 
 func (s *Server) handleSpeechPresets(w http.ResponseWriter, r *http.Request) {
-	presets := models.CuratedSpeechModels()
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "speech_presets", struct {
-			Presets    []models.SpeechModelPreset
-			Downloaded map[string]bool
-			Build      int // the active llama.cpp build, 0 when unknown
-		}{Presets: presets, Downloaded: s.downloadedRepos(), Build: s.activeTarget().Version})
+	listPresets(s, w, r, "preset_card", models.CuratedSpeechModels(), func(p []models.SpeechModelPreset, downloaded map[string]bool) any {
+		return speechCard(p, downloaded, s.activeTarget().Version)
+	})
+}
+
+func (s *Server) handleDecisionPresets(w http.ResponseWriter, r *http.Request) {
+	listPresets(s, w, r, "preset_card", models.CuratedDecisionModels(), func(p []models.DecisionModelPreset, downloaded map[string]bool) any {
+		return decisionCard(p, downloaded, s.activeTarget().Version)
+	})
+}
+
+// presetList is the data of a curated list's partial.
+type presetList[P any] struct {
+	Presets    []P
+	Downloaded map[string]bool
+}
+
+// listPresets answers a curated list: as JSON, or for HTMX as the partial.
+// card, when set, makes the partial's data from the presets and the repos
+// already downloaded; without it the partial gets a presetList.
+func listPresets[P any](s *Server, w http.ResponseWriter, r *http.Request, partial string, presets []P, card func([]P, map[string]bool) any) {
+	if !isHTMX(r) {
+		respondJSON(w, presets)
 		return
 	}
-	respondJSON(w, presets)
+	downloaded := s.downloadedRepos()
+	var data any = presetList[P]{Presets: presets, Downloaded: downloaded}
+	if card != nil {
+		data = card(presets, downloaded)
+	}
+	respondHTML(w)
+	s.renderPartial(w, partial, data)
 }
 
 // handleDownloadSpeechPreset downloads a curated speech model and its
 // projector into the repo's folder. Whichever file ends last, the
 // projector is then set on the model (see onDownloadComplete).
 func (s *Server) handleDownloadSpeechPreset(w http.ResponseWriter, r *http.Request) {
-	if !parseForm(w, r) {
-		return
-	}
-	var preset *models.SpeechModelPreset
-	for _, p := range models.CuratedSpeechModels() {
-		if p.Repo == r.FormValue("repo") {
-			preset = &p
-			break
-		}
-	}
-	if preset == nil {
-		http.Error(w, "not a curated speech model", http.StatusBadRequest)
-		return
-	}
-	downloadID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.Filename, 0)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	mmprojID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.MmprojFilename, 0)
-	if err != nil {
-		http.Error(w, "the model is downloading, but its projector could not start: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "download_progress", struct {
-			DownloadID string
-			Filename   string
-		}{DownloadID: downloadID, Filename: preset.Filename})
-		return
-	}
-	respondJSON(w, map[string]string{"download_id": downloadID, "mmproj_download_id": mmprojID})
-}
-
-func (s *Server) handleDecisionPresets(w http.ResponseWriter, r *http.Request) {
-	presets := models.CuratedDecisionModels()
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "decision_presets", struct {
-			Presets    []models.DecisionModelPreset
-			Downloaded map[string]bool
-			Build      int // the active llama.cpp build, 0 when unknown
-		}{Presets: presets, Downloaded: s.downloadedRepos(), Build: s.activeTarget().Version})
-		return
-	}
-	respondJSON(w, presets)
+	downloadWithProjector(s, w, r, "speech", models.CuratedSpeechModels(), func(p models.SpeechModelPreset) (string, string, string) {
+		return p.Repo, p.Filename, p.MmprojFilename
+	})
 }
 
 // handleDownloadDecisionPreset downloads a curated decision model and, if
 // it has one, its projector, into the repo's folder. The projector is set
 // on the model when the later of the two ends (see onDownloadComplete).
 func (s *Server) handleDownloadDecisionPreset(w http.ResponseWriter, r *http.Request) {
+	downloadWithProjector(s, w, r, "decision", models.CuratedDecisionModels(), func(p models.DecisionModelPreset) (string, string, string) {
+		return p.Repo, p.Filename, p.MmprojFilename
+	})
+}
+
+// downloadWithProjector starts the download of the curated preset named by
+// the form's repo: its model file and, when files gives one, its
+// projector. kind names the list in the refusal ("not a curated speech
+// model"). The answer is the model's progress row for HTMX, or both
+// download IDs as JSON.
+func downloadWithProjector[P any](s *Server, w http.ResponseWriter, r *http.Request, kind string, presets []P, files func(P) (repo, filename, mmproj string)) {
 	if !parseForm(w, r) {
 		return
 	}
-	var preset *models.DecisionModelPreset
-	for _, p := range models.CuratedDecisionModels() {
-		if p.Repo == r.FormValue("repo") {
-			preset = &p
+	var repo, filename, mmproj string
+	found := false
+	for _, p := range presets {
+		if repo, filename, mmproj = files(p); repo == r.FormValue("repo") {
+			found = true
 			break
 		}
 	}
-	if preset == nil {
-		http.Error(w, "not a curated decision model", http.StatusBadRequest)
+	if !found {
+		http.Error(w, "not a curated "+kind+" model", http.StatusBadRequest)
 		return
 	}
-	downloadID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.Filename, 0)
+	downloadID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, repo, filename, 0)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	ids := map[string]string{"download_id": downloadID}
-	if preset.MmprojFilename != "" {
-		mmprojID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, preset.Repo, preset.MmprojFilename, 0)
+	if mmproj != "" {
+		mmprojID, err := s.downloader.Start(r.Context(), modelsource.SourceHuggingFace, repo, mmproj, 0)
 		if err != nil {
 			http.Error(w, "the model is downloading, but its projector could not start: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 		ids["mmproj_download_id"] = mmprojID
 	}
+	s.respondDownloadStarted(w, r, filename, ids)
+}
 
+// respondDownloadStarted answers a started curated download: the
+// progress row of ids["download_id"] for HTMX, or ids as JSON.
+func (s *Server) respondDownloadStarted(w http.ResponseWriter, r *http.Request, filename string, ids map[string]string) {
 	if isHTMX(r) {
 		respondHTML(w)
 		s.renderPartial(w, "download_progress", struct {
 			DownloadID string
 			Filename   string
-		}{DownloadID: downloadID, Filename: preset.Filename})
+		}{DownloadID: ids["download_id"], Filename: filename})
 		return
 	}
 	respondJSON(w, ids)
@@ -351,17 +326,7 @@ func (s *Server) downloadPreset(w http.ResponseWriter, r *http.Request, curated 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	if isHTMX(r) {
-		respondHTML(w)
-		s.renderPartial(w, "download_progress", struct {
-			DownloadID string
-			Filename   string
-		}{DownloadID: downloadID, Filename: filename})
-		return
-	}
-
-	respondJSON(w, map[string]string{"download_id": downloadID})
+	s.respondDownloadStarted(w, r, filename, map[string]string{"download_id": downloadID})
 }
 
 // scanModels adds GGUF files on disk that are not in the registry yet,
