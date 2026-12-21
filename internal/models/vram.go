@@ -19,6 +19,12 @@ func BytesToGiB(b int64) float64 {
 	return float64(b) / BytesPerGiB
 }
 
+// MiBLabel writes a size in MiB as GiB with one decimal, such as
+// "1.5 GiB" for 1536.
+func MiBLabel(mib int) string {
+	return fmt.Sprintf("%.1f GiB", float64(mib)/1024)
+}
+
 // EstimateVRAM returns a rough VRAM estimate in GB based on file size alone.
 // Used as a fallback when GGUF metadata isn't available.
 func EstimateVRAM(sizeBytes int64) float64 {

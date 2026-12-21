@@ -1,7 +1,5 @@
 package models
 
-import "fmt"
-
 // SpeechModelPreset defines a curated text-to-speech model available for
 // one-click download. A speech model needs two files from its repo: the
 // model and its projector, which holds the speaker encoder, the audio
@@ -30,9 +28,7 @@ type SpeechModelPreset struct {
 func (p SpeechModelPreset) SizeLabel() string { return sizeLabelMB(p.SizeMB) }
 
 // VRAMLabel is the measured GPU memory for the card.
-func (p SpeechModelPreset) VRAMLabel() string {
-	return fmt.Sprintf("%.1f GiB", float64(p.VRAMMiB)/1024)
-}
+func (p SpeechModelPreset) VRAMLabel() string { return MiBLabel(p.VRAMMiB) }
 
 // CuratedSpeechModels returns the text-to-speech models offered on the
 // Download Models tab. Every entry was checked against its files and

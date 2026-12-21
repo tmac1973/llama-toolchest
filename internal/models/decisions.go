@@ -1,7 +1,5 @@
 package models
 
-import "fmt"
-
 // DecisionModelPreset defines a curated decision model available for
 // one-click download. A decision model answers choice, yes/no and score
 // questions on llama-server's /v1/systemone (see Model.Decides). Some
@@ -35,9 +33,7 @@ type DecisionModelPreset struct {
 func (p DecisionModelPreset) SizeLabel() string { return sizeLabelMB(p.SizeMB) }
 
 // VRAMLabel is the measured GPU memory for the card.
-func (p DecisionModelPreset) VRAMLabel() string {
-	return fmt.Sprintf("%.1f GiB", float64(p.VRAMMiB)/1024)
-}
+func (p DecisionModelPreset) VRAMLabel() string { return MiBLabel(p.VRAMMiB) }
 
 // Files are the files the card downloads: the model, then its projector
 // if it has one.
