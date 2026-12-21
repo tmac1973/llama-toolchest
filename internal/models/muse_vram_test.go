@@ -165,3 +165,29 @@ func TestDenseActivationsOnlyForDenseRecords(t *testing.T) {
 		t.Error("a mixture-of-experts or pre-22 record got the dense floor")
 	}
 }
+
+// Muse Glimmer 1.5's DFlash drafter caches its own five layers over a
+// 2,048-token window, read from its file: 170 MiB at 131,072 tokens on
+// one R9700 (b13560), where the model's layers gave 64.
+func TestDFlashDraftCacheFromItsFile(t *testing.T) {
+	var b gguftest.Builder
+	b.String("general.architecture", "dflash")
+	b.Uint32("dflash.block_count", 5)
+	b.Uint32("dflash.embedding_length", 6656)
+	b.Uint32("dflash.attention.head_count", 32)
+	b.Uint32("dflash.attention.head_count_kv", 8)
+	b.Uint32("dflash.attention.key_length", 128)
+	b.Uint32("dflash.attention.value_length", 128)
+	b.Uint32("dflash.attention.sliding_window", 2048)
+	b.Int32Array("dflash.attention.sliding_window_pattern", []int32{1, 1, 1, 1, 1})
+	cfg := ModelConfig{ContextSize: 131072, SpecType: "draft-dflash", KVCacheQuant: "q8_0",
+		DraftModelPath: b.WriteFile(t, filepath.Join(t.TempDir(), "dflash.gguf"))}
+	got := SpecKVCacheGB(&museGlimmer, &cfg, 131072) * 1024
+	if got < 169 || got > 171 {
+		t.Errorf("drafter cache %.1f MiB, want 170", got)
+	}
+	cfg.DraftModelPath = filepath.Join(t.TempDir(), "missing.gguf")
+	if got := SpecKVCacheGB(&museGlimmer, &cfg, 131072) * 1024; got < 63 || got > 65 {
+		t.Errorf("without the file: %.1f MiB, want the model's 64", got)
+	}
+}

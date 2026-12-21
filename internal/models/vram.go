@@ -6,7 +6,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const vramOverheadGB = 0.2 // fixed overhead for compute buffers, scratch space, etc.
@@ -1362,6 +1364,9 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 	if ctx <= 0 {
 		return 0
 	}
+	if gb, ok := dflashDraftKVGB(cfg, ctx); ok {
+		return gb
+	}
 	layers := specDraftLayers
 	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
 		layers = n
@@ -1388,6 +1393,60 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 		return perLayer * float64(layers) * float64(ctx) * kvBytesPerElem("") / (1024 * 1024 * 1024)
 	}
 	return EstimateKVCacheGB(layers, m.NKVHead, m.NHead, m.NEmbd, ctx, "")
+}
+
+// dflashDraftKVGB is a DFlash or DSpark drafter's cache, from its own
+// file: its layers at f16, which on Muse Glimmer 1.5's drafter cache a
+// 2,048-token window. At 131,072 tokens it held 170 MiB (5 layers,
+// 8,704 cells: four slots' windows and a micro-batch), where two of the
+// model's own layers over the context gave 64. False when the drafter's
+// file cannot be read, which leaves the model's layers.
+func dflashDraftKVGB(cfg *ModelConfig, ctx int) (float64, bool) {
+	if cfg.SpecType != "draft-dflash" && cfg.SpecType != "draft-dspark" || cfg.DraftModelPath == "" {
+		return 0, false
+	}
+	meta := draftMeta(cfg.DraftModelPath)
+	if meta == nil || meta.KVFullPerTok+meta.KVSWAPerTok <= 0 {
+		return 0, false
+	}
+	ub := cfg.UBatchSize
+	if ub <= 0 {
+		ub = 512
+	}
+	if cfg.DraftUBatchSize > 0 {
+		ub = min(ub, cfg.DraftUBatchSize)
+	}
+	d := Model{SlidingWindow: meta.SlidingWindow}
+	cells := float64(meta.KVFullPerTok)*float64(ctx) + float64(meta.KVSWAPerTok)*float64(swaCells(&d, cfg, ctx, ub))
+	return cells * kvBytesPerElem("") / (1 << 30), true
+}
+
+type draftMetaEntry struct {
+	size int64
+	mod  time.Time
+	meta *GGUFMeta
+}
+
+var draftMetas sync.Map // path -> draftMetaEntry
+
+// draftMeta is a drafter file's GGUF header, read once for each version
+// of the file: the estimate runs for every plan Autoconfigure tries.
+func draftMeta(path string) *GGUFMeta {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	if e, ok := draftMetas.Load(path); ok {
+		if e := e.(draftMetaEntry); e.size == fi.Size() && e.mod.Equal(fi.ModTime()) {
+			return e.meta
+		}
+	}
+	meta, err := ParseGGUFMeta(path)
+	if err != nil {
+		meta = nil
+	}
+	draftMetas.Store(path, draftMetaEntry{fi.Size(), fi.ModTime(), meta})
+	return meta
 }
 
 // isLayerSplit reports whether a placement splits the model by layer:
