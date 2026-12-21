@@ -2,8 +2,6 @@ package process
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,32 +26,16 @@ func fakeProgram(t *testing.T, body string) string {
 	return path
 }
 
-// healthServer answers /health with 200.
-func healthServer(t *testing.T) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL + "/health"
-}
-
 func testConfig(t *testing.T, body string) SupervisorConfig {
 	return SupervisorConfig{
 		Name:           "fake",
 		BinaryPath:     fakeProgram(t, body),
 		Env:            os.Environ(),
-		HealthURL:      healthServer(t),
+		HealthURL:      testutil.HealthServer(t, nil) + "/health",
 		HealthInterval: 20 * time.Millisecond,
 		HealthTimeout:  5 * time.Second,
 		StopTimeout:    5 * time.Second,
 	}
-}
-
-// waitFor polls cond until it is true or the deadline passes.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	testutil.Eventually(t, cond, "waiting for %s", what)
 }
 
 func TestSupervisorStartRunStop(t *testing.T) {
@@ -73,7 +55,7 @@ func TestSupervisorStartRunStop(t *testing.T) {
 		t.Error("PID() = 0 while running")
 	}
 
-	waitFor(t, "the fake's output line", func() bool {
+	testutil.WaitFor(t, "the fake's output line", func() bool {
 		select {
 		case line := <-logs:
 			return line == "hello from fake"
@@ -104,7 +86,7 @@ func TestSupervisorKillsAfterStopTimeout(t *testing.T) {
 	if err := s.Start(cfg); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the fake to start", s.IsRunning)
+	testutil.WaitFor(t, "the fake to start", s.IsRunning)
 
 	start := time.Now()
 	if err := s.Stop(); err != nil {
@@ -135,7 +117,7 @@ func TestSupervisorEarlyExitFails(t *testing.T) {
 	if st := s.GetStatus(); st.State != StateFailed || !strings.Contains(st.Error, "exit status 3") {
 		t.Errorf("status = %+v, want failed with exit status 3", st)
 	}
-	waitFor(t, "the fake's output in RecentLogs", func() bool {
+	testutil.WaitFor(t, "the fake's output in RecentLogs", func() bool {
 		return slices.Contains(s.RecentLogs(), "cannot open model file")
 	})
 }

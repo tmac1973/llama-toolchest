@@ -14,6 +14,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // fakeEngine runs one pretend container at a time. Exit ends it with a
@@ -114,20 +115,6 @@ func (f *fakeEngine) snapshot() fakeEngine {
 	}
 }
 
-// healthServer answers 503 until ready is set.
-func healthServer(t *testing.T, ready *atomic.Bool) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if ready.Load() {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
-}
-
 // exits collects OnExit calls.
 type exits struct {
 	mu  sync.Mutex
@@ -158,14 +145,17 @@ func testConfig(url string, ex *exits, ready *atomic.Int32) Config {
 	}
 }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
+// receive waits for one value from ch, failing the test after
+// testutil.EventuallyTimeout.
+func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(testutil.EventuallyTimeout):
+		t.Fatalf("timed out waiting for %s", what)
+		var zero T
+		return zero
 	}
 }
 
@@ -176,7 +166,7 @@ func TestRunnerStartAndStop(t *testing.T) {
 	eng := newFakeEngine(false)
 	eng.lines = []string{"service starting", "models ready"}
 	var healthy atomic.Bool
-	url := healthServer(t, &healthy)
+	url := testutil.HealthServer(t, &healthy)
 	var ex exits
 	var readyCalls atomic.Int32
 	r := New("ACE Music", eng, 50)
@@ -187,7 +177,7 @@ func TestRunnerStartAndStop(t *testing.T) {
 	if err := r.Start(testConfig(url, &ex, &readyCalls)); err == nil {
 		t.Error("a second Start while starting was not refused")
 	}
-	waitFor(t, "the container start", func() bool { return len(eng.snapshot().started) == 1 })
+	testutil.WaitFor(t, "the container start", func() bool { return len(eng.snapshot().started) == 1 })
 	if r.IsRunning() {
 		t.Error("running before the health check passed")
 	}
@@ -246,7 +236,7 @@ func TestRunnerContainerExits(t *testing.T) {
 	var ex exits
 	var readyCalls atomic.Int32
 	r := New("ACE Music", eng, 50)
-	if err := r.Start(testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+	if err := r.Start(testConfig(testutil.HealthServer(t, &healthy), &ex, &readyCalls)); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.WaitRunning(context.Background()); err != nil {
@@ -256,7 +246,7 @@ func TestRunnerContainerExits(t *testing.T) {
 		t.Error("pulled an image the engine has")
 	}
 	eng.exit <- 1
-	waitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
+	testutil.WaitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
 	st := r.GetStatus()
 	if st.State != process.StateFailed || !strings.Contains(st.Error, "exit status 1") {
 		t.Errorf("status = %+v", st)
@@ -290,7 +280,7 @@ func TestRunnerErrorHint(t *testing.T) {
 	var ex exits
 	var readyCalls atomic.Int32
 	r := New("ACE Music", eng, 50)
-	cfg := testConfig(healthServer(t, &healthy), &ex, &readyCalls)
+	cfg := testConfig(testutil.HealthServer(t, &healthy), &ex, &readyCalls)
 	cfg.ErrorHint = func(err error) string {
 		if strings.Contains(err.Error(), "CDI") {
 			return "make the CDI file"
@@ -300,7 +290,7 @@ func TestRunnerErrorHint(t *testing.T) {
 	if err := r.Start(cfg); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "failure", func() bool { return r.GetStatus().State == process.StateFailed })
+	testutil.WaitFor(t, "failure", func() bool { return r.GetStatus().State == process.StateFailed })
 	if st := r.GetStatus(); !strings.Contains(st.Error, "start container: unresolvable CDI devices nvidia.com/gpu=2; make the CDI file") {
 		t.Errorf("status = %+v", st)
 	}
@@ -313,7 +303,7 @@ func TestRunnerHealthTimeout(t *testing.T) {
 	var healthy atomic.Bool
 	var ex exits
 	var readyCalls atomic.Int32
-	cfg := testConfig(healthServer(t, &healthy), &ex, &readyCalls)
+	cfg := testConfig(testutil.HealthServer(t, &healthy), &ex, &readyCalls)
 	cfg.HealthTimeout = 100 * time.Millisecond
 	r := New("ACE Music", eng, 50)
 	if err := r.Start(cfg); err != nil {
@@ -323,7 +313,7 @@ func TestRunnerHealthTimeout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "health check timeout") {
 		t.Fatalf("WaitRunning = %v, want a health check timeout", err)
 	}
-	waitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
+	testutil.WaitFor(t, "OnExit", func() bool { return len(ex.list()) == 1 })
 	if st := r.GetStatus(); st.State != process.StateFailed || st.Error != "health check timeout" {
 		t.Errorf("status = %+v, want the health check reason kept", st)
 	}
@@ -340,8 +330,16 @@ func TestRunnerHealthTimeout(t *testing.T) {
 func TestRunnerHealthReady(t *testing.T) {
 	var state atomic.Value
 	state.Store("warming")
+	// answered gets each body the health check was sent, so the test
+	// knows when the runner has read a "warming" answer.
+	answered := make(chan string, 64)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(state.Load().(string)))
+		body := state.Load().(string)
+		w.Write([]byte(body))
+		select {
+		case answered <- body:
+		default:
+		}
 	}))
 	t.Cleanup(srv.Close)
 	ready := func(body []byte) (bool, error) {
@@ -363,7 +361,13 @@ func TestRunnerHealthReady(t *testing.T) {
 	if err := r.Start(cfg); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	// A second poll comes only after the runner has handled the first
+	// "warming" answer, so the state now is the one that answer gave.
+	for range 2 {
+		if got := receive(t, answered, "a health poll"); got != "warming" {
+			t.Fatalf("health poll answered %q, want warming", got)
+		}
+	}
 	if st := r.GetStatus(); st.State != process.StateStarting {
 		t.Fatalf("while warming: %+v", st)
 	}
@@ -383,10 +387,15 @@ func TestRunnerHealthReady(t *testing.T) {
 	}
 }
 
-// blockingPuller holds the pull until its context ends.
-type blockingPuller struct{ *fakeEngine }
+// blockingPuller holds the pull until its context ends. It closes
+// pulling when the pull starts.
+type blockingPuller struct {
+	*fakeEngine
+	pulling chan struct{}
+}
 
 func (b blockingPuller) PullImage(ctx context.Context, _ string, _ func(containerapi.PullProgress)) error {
+	close(b.pulling)
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -398,11 +407,12 @@ func TestRunnerStopDuringPull(t *testing.T) {
 	var healthy atomic.Bool
 	var ex exits
 	var readyCalls atomic.Int32
-	r := New("ACE Music", blockingPuller{eng}, 50)
-	if err := r.Start(testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+	pulling := make(chan struct{})
+	r := New("ACE Music", blockingPuller{fakeEngine: eng, pulling: pulling}, 50)
+	if err := r.Start(testConfig(testutil.HealthServer(t, &healthy), &ex, &readyCalls)); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	receive(t, pulling, "the pull to start")
 	if err := r.Stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +437,7 @@ func TestRunnerInInstances(t *testing.T) {
 	var readyCalls atomic.Int32
 	m := process.NewInstances(50)
 	create := func() process.Starter[Config] { return New("ACE Music", eng, m.History()) }
-	if err := process.StartWith(m, "music-1", create, testConfig(healthServer(t, &healthy), &ex, &readyCalls)); err != nil {
+	if err := process.StartWith(m, "music-1", create, testConfig(testutil.HealthServer(t, &healthy), &ex, &readyCalls)); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.WaitRunning(context.Background(), "music-1"); err != nil {
