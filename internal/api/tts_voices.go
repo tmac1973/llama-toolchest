@@ -28,7 +28,7 @@ func (s *Server) noteSpeechLoaded(m *models.Model) {
 		defer cancel()
 		voices, err := s.readTTSVoices(ctx, s.registry.RouterName(m.ID))
 		if err != nil {
-			slog.Debug("failed to read the speech voices", "model", m.PublicName(), "error", err)
+			slog.Log(ctx, s.voices.failLevel(m.ID), "failed to read the speech voices", "model", m.PublicName(), "error", err)
 			return // read again on the next load
 		}
 		if err := s.registry.SetTTSVoices(m.ID, voices, b.ID); err != nil {

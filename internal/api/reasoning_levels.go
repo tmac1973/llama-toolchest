@@ -19,10 +19,28 @@ import (
 const reasoningLevelsTimeout = 5 * time.Second
 
 // reasoningLevelsReads is the set of models whose levels are being read,
-// so a model that is seen loaded on every monitor tick is read once.
+// so a model that is seen loaded on every monitor tick is read once. It
+// also remembers the models whose read failed, so a failure warns once.
 type reasoningLevelsReads struct {
 	mu      sync.Mutex
 	reading map[string]bool
+	failed  map[string]bool
+}
+
+// failLevel is the log level for a failed read of id: Warn the first
+// time, so a missing list has a visible reason, and Debug after, since
+// the read is tried again on every load.
+func (r *reasoningLevelsReads) failLevel(id string) slog.Level {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failed[id] {
+		return slog.LevelDebug
+	}
+	if r.failed == nil {
+		r.failed = map[string]bool{}
+	}
+	r.failed[id] = true
+	return slog.LevelWarn
 }
 
 // start marks id as being read, and reports false when it already is.
@@ -72,7 +90,7 @@ func (s *Server) noteModelLoaded(m *models.Model) {
 		defer cancel()
 		levels, known, err := s.readReasoningLevels(ctx, s.registry.RouterName(m.ID))
 		if err != nil {
-			slog.Debug("failed to read the reasoning effort levels", "model", m.PublicName(), "error", err)
+			slog.Log(ctx, s.levels.failLevel(m.ID), "failed to read the reasoning effort levels", "model", m.PublicName(), "error", err)
 			return // read again on the next load
 		}
 		if err := s.registry.SetReasoningLevels(m.ID, levels, known, b.ID); err != nil {
