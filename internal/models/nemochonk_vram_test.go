@@ -1,6 +1,10 @@
 package models
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // nemoChonkNano is NemoChonk-Nano-95B-A7B-Preview UD-Q4_K_XL as parser
 // version 20 records it: 8 attention layers of 40, a QSA indexer on
@@ -75,5 +79,86 @@ func TestSeparateMTPHeadKeepsItsPipeline(t *testing.T) {
 	// the graph's other inputs (0.1).
 	if d := sep.Draft - own.Draft; d < 0.47 || d > 0.48 {
 		t.Errorf("separate head's draft context %.3f GiB above the in-file head's, want 0.475 (three copies)", d)
+	}
+}
+
+// nemoChonkExpertLayers is NemoChonk-Nano's experts by layer: 28 layers
+// of 1.594 GiB between layers 3 and 37, none on its attention layers.
+func nemoChonkExpertLayers() []int64 {
+	const g = 1711154000
+	return []int64{0, 0, 0, g, g, g, 0, g, g, g, g, 0, g, g, g, g, 0, g, g, g, g, 0, g, g, g, g, 0, g, g, g, g, 0, g, g, g, 0, g, g}
+}
+
+// sizedFile is an empty file of n bytes, for the estimate's file sizes.
+func sizedFile(t *testing.T, name string, n int64) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(n); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	return p
+}
+
+// NemoChonk-Nano at 131,072 tokens, every expert on the GPUs, on two
+// R9700s (30.8 GiB each after the margin): llama.cpp's even split put 15
+// of the 28 expert layers and the 3.1 GiB projector on the first card,
+// which peaked at 31.80 GiB of 31.86 while the second held 28.25 (b13560,
+// 2026-12-21). The per-card estimate sees it, and the split is balanced.
+func TestEvenSplitOverflowIsBalanced(t *testing.T) {
+	SetVRAMBuild(Target{Backend: "rocm", Version: 13560})
+	SetVRAMCardMiB(32624)
+	t.Cleanup(func() { SetVRAMBuild(Target{}); SetVRAMCardMiB(0) })
+
+	m := nemoChonkNano
+	m.ExpertLayerBytes = nemoChonkExpertLayers()
+	cfg := ModelConfig{ContextSize: 131072, GPULayers: 999, GPUAssign: "all", SplitMode: "layer",
+		SpecType: "draft-mtp", DraftMax: 2, DraftUBatchSize: 128,
+		MtpPath: sizedFile(t, "mtp.gguf", 3530492736), MmprojPath: sizedFile(t, "mmproj.gguf", 3339516384)}
+	gpu := []int{31539, 31539}
+
+	layers, budgets, fixed := moeSplitInputs(&m, &cfg, gpu, []int{0, 1})
+	even := cardLoads(layers, []int{1, 1}, fixed)
+	if even[0] < 31.3 || even[0] > 32.2 || even[1] < 28.1 || even[1] > 29.5 {
+		t.Errorf("even split estimated %.2f and %.2f GiB; the cards held about 31.7 and 28.2", even[0], even[1])
+	}
+	if !evenSplitOverflows(&cfg, &m, gpu) {
+		t.Fatal("the even split's first card is over its budget, but it was not found")
+	}
+	out := MoESplitConfig(&cfg, &m, gpu)
+	if out == &cfg || out.TensorSplit != "19,21" {
+		t.Fatalf("split %q, want 19,21", out.TensorSplit)
+	}
+	loads, _, ok := PlanCardLoads(&m, &cfg, gpu)
+	if !ok || loads[0] > budgets[0] || loads[1] > budgets[1] {
+		t.Errorf("balanced loads %v against budgets %v", loads, budgets)
+	}
+}
+
+// A model whose even split fits keeps llama.cpp's own: the same plan at
+// 32,768 tokens with no projector.
+func TestEvenSplitThatFitsIsLeftAlone(t *testing.T) {
+	m := nemoChonkNano
+	m.ExpertLayerBytes = nemoChonkExpertLayers()
+	cfg := ModelConfig{ContextSize: 32768, GPULayers: 999, GPUAssign: "all", SplitMode: "layer"}
+	if out := MoESplitConfig(&cfg, &m, []int{31539, 31539}); out != &cfg {
+		t.Errorf("changed to %q", out.TensorSplit)
+	}
+}
+
+// A separate MTP file keeps its token table in system memory, as the
+// model does: the GPU holds the rest.
+func TestSeparateMTPFileTokenTableOnTheCPU(t *testing.T) {
+	cfg := ModelConfig{SpecType: "draft-mtp", MtpPath: sizedFile(t, "mtp.gguf", 3530492736)}
+	if got := mtpGPUGiB(&nemoChonkNano, &cfg); got < 2.48 || got > 2.50 {
+		t.Errorf("MTP file on the GPU: %.3f GiB, want 2.49 (3.29 less the 0.80 token table)", got)
+	}
+	cfg.MtpDisabled = true
+	if got := mtpGPUGiB(&nemoChonkNano, &cfg); got != 0 {
+		t.Errorf("disabled MTP: %.3f GiB, want 0", got)
 	}
 }
