@@ -46,7 +46,15 @@ func TestStartShardsOfOneSetShareOneDownload(t *testing.T) {
 func TestRestartSurvivesOldCleanup(t *testing.T) {
 	srv := stallingServer(t, 1<<20)
 	d := NewDownloader(t.TempDir(), t.TempDir(), "")
-	d.linger = 100 * time.Millisecond
+	// The first attempt's cleanup waits until the restart is in place,
+	// then runs, and the test is told when it has run.
+	restarted := make(chan struct{})
+	cleaned := make(chan struct{}, 4)
+	d.lingerHook = func(cleanup func()) {
+		<-restarted
+		cleanup()
+		cleaned <- struct{}{}
+	}
 	d.RegisterProvider("fake", Provider{URL: func(string, string) string { return srv.URL }})
 
 	id, err := d.Start(t.Context(), "fake", "org/Model-GGUF", "model.gguf", 0)
@@ -65,8 +73,12 @@ func TestRestartSurvivesOldCleanup(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Cancel(id) })
 
-	// Past the first attempt's linger time: its cleanup has run.
-	time.Sleep(3 * d.linger)
+	close(restarted)
+	select {
+	case <-cleaned:
+	case <-time.After(testutil.EventuallyTimeout):
+		t.Fatal("the first attempt's cleanup never ran")
+	}
 	st, ok := d.Status(id)
 	if !ok || st.Status != "downloading" {
 		t.Fatalf("restarted download after the old cleanup: ok=%v status=%q, want downloading", ok, st.Status)
