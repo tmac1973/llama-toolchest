@@ -56,8 +56,8 @@
 - 27. New code uses `sort.Strings`, against the 2026-12-01 decision for `slices`. — `internal/radiance/cardsettings.go:133` (and `:360`, `:418`) *(Fixed.)*
 - 28. New errors wrap with `%v`, not `%w`. — `internal/generation/ffmpeg.go:61` (and `:67`, `internal/api/fork_models.go:565`) *(Fixed.)*
 - 29. `fmt.Errorf` with no format verbs; should be `errors.New`. — `internal/generation/acemusic.go:312` *(Fixed.)*
-- 30. The projector initialism has two spellings in exported names (`MmprojPath`, `MmprojFilename` next to `IsMMProjFile`, `FindMMProj`). — `internal/models/registry.go:315` (and `:1584`, `:1716`, `internal/models/decisions.go:17`) *(Not done: a rename across many callers for no change in behaviour. Left for a later decision.)*
-- 31. The new `process.Runner` interface puts the `GetStatus()` getter into a public contract. — `internal/process/runner.go:11` (and `internal/containerrun/runner.go:386`, `internal/process/supervisor.go:240`) *(Not done: changing the `Runner` interface touches every runner for a name only. Left for a later decision.)*
+- 30. The projector initialism has two spellings in exported names (`MmprojPath`, `MmprojFilename` next to `IsMMProjFile`, `FindMMProj`). — `internal/models/registry.go:315` (and `:1584`, `:1716`, `internal/models/decisions.go:17`) *(Won't fix (decided 2026-12-21): the `Mmproj*` fields map to stored JSON/YAML keys and template fields; a rename touches config, templates and many callers for no change in behaviour.)*
+- 31. The new `process.Runner` interface puts the `GetStatus()` getter into a public contract. — `internal/process/runner.go:11` (and `internal/containerrun/runner.go:386`, `internal/process/supervisor.go:240`) *(Won't fix (decided 2026-12-21): `GetStatus()` comes from the Supervisor, which had it before the interface existed; the name changes nothing in behaviour.)*
 - 32. ACE Music warnings mix imperative and gerund wording; the codebase mostly uses "failed to …". — `internal/api/gen_acemusic.go:122` (and `:127`, `:426`, `:610`, `:637`) *(Fixed: all 8 warnings start with "failed to".)*
 - 33. `createSound` mixes `openAIError` with a hard-coded type and `writeOpenAIError`. — `internal/api/gen_sound.go:423` (and `:486`, `:436`) *(Fixed: JSON bodies unchanged.)*
 - 34. `createSound` reports a body over `soundJSONLimit` as 400 "not valid JSON", not 413. — `internal/api/gen_sound.go:420` (and `internal/api/gen_video_jobs.go:181`, `internal/api/openai_error.go:53`) *(Fixed: 413 `too_large`; `tooLargeError` takes the limit and `isTooLarge` moved to `openai_error.go`; `openapi.yaml` lists the 413.)*
@@ -96,7 +96,7 @@
 - 57. Old x/net in the module graph only (not compiled in) — `golang.org/x/net@v0.38.0 (-> v0.65.0)` *(Not done: module graph only, not compiled in; govulncheck is clean.)*
 - 58. Old x/image in the module graph only — `golang.org/x/image@v0.23.0 (-> v0.49.0)` *(Not done: module graph only.)*
 - 59. Deprecated oto/v2 in the module graph only, from go-mp3 — `github.com/hajimehoshi/oto/v2@v2.3.1 (-> v2.4.3, deprecated)` *(Not done: module graph only, from go-mp3's requirements.)*
-- 60. The CUDA base image is on 12.x while the project uses CUDA 13 elsewhere — `Dockerfile.cuda nvidia/cuda:12.8.1-devel-ubuntu24.04` *(Not done: needs a driver check on compute2 first.)*
+- 60. The CUDA base image is on 12.x while the project uses CUDA 13 elsewhere — `Dockerfile.cuda nvidia/cuda:12.8.1-devel-ubuntu24.04` *(Won't fix for now (decided 2026-12-21): CUDA 12.8 still runs on drivers older than 580 and on Pascal/Volta cards, which CUDA 13 drops. Look again when llama.cpp or sd.cpp need CUDA 13.)*
 - 61. govulncheck is not installed locally; it ran through `go run …@latest` (v1.11.0): no vulnerabilities — govulncheck tooling *(No change: CI runs govulncheck.)*
 - 62. The local toolchain (go1.27.5) is newer than `go 1.26.0` in go.mod — Go toolchain *(No change: CI pins its own Go version.)*
 
