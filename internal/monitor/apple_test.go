@@ -29,9 +29,9 @@ func TestParseIOAccelerator(t *testing.T) {
 
 func TestAppleWiredLimitMiB(t *testing.T) {
 	for _, tt := range []struct{ mem, limit, want int }{
-		{16 * 1024, 0, 10922},  // Metal: 10922 MiB
-		{24 * 1024, 0, 18186},  // Metal: 18186 MiB
-		{64 * 1024, 0, 48496},  // Metal: 49152 MiB; a little under is safe
+		{16 * 1024, 0, 10922}, // Metal: 10922 MiB
+		{24 * 1024, 0, 18186}, // Metal: 18186 MiB
+		{64 * 1024, 0, 48496}, // Metal: 49152 MiB; a little under is safe
 		{24 * 1024, 20000, 20000},
 		{24 * 1024, 99999, 24 * 1024}, // never more than the RAM
 	} {
