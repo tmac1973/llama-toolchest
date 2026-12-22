@@ -1137,7 +1137,6 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/takes/{n}/audio", s.handleSoundTakeAudio)
 		})
 		r.Get("/gen/queue/history", s.handleGenQueueHistory)
-		r.Get("/gen/banner", s.handleGenBanner)
 		r.Route("/gen/models", func(r chi.Router) {
 			r.Get("/", s.handleGenModels)
 			r.Get("/catalog", s.handleGenCatalog)

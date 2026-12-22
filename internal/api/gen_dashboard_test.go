@@ -2,12 +2,10 @@ package api
 
 import (
 	"bytes"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/generation"
-	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // The web UI link uses the external URL's host and the port as seen from
@@ -41,38 +39,6 @@ func TestGenWebUIURLNeedsPublishedPortsInContainer(t *testing.T) {
 	s.cfg.GenPortsPublished = true
 	if got := s.genWebUIURL(8082); got != "https://compute2:8082" {
 		t.Errorf("published ports: %q", got)
-	}
-}
-
-func TestBannerGPUs(t *testing.T) {
-	gpus := []models.GPUSpec{{Index: 0, Name: "R9700"}, {Index: 1, Name: "A4000"}}
-	running := func(g int) bool { return g == 0 }
-	if got := bannerGPUs(gpus, running, map[int]int{0: 8000}); len(got) != 1 || got[0].Index != 0 || got[0].Name != "R9700" {
-		t.Errorf("job and LLM on GPU 0: %+v", got)
-	}
-	if got := bannerGPUs(gpus, running, map[int]int{1: 8000}); len(got) != 0 {
-		t.Errorf("job on GPU 0, LLM on GPU 1: %+v, want no banner", got)
-	}
-	if got := bannerGPUs(gpus, func(int) bool { return false }, map[int]int{0: 8000}); len(got) != 0 {
-		t.Errorf("no job: %+v", got)
-	}
-}
-
-func TestBannerPartialRenders(t *testing.T) {
-	s := newTestServer(t)
-	var buf bytes.Buffer
-	if err := s.pages["server.html"].ExecuteTemplate(&buf, "gen_banner", []genBannerGPU{{Index: 0, Name: "R9700"}}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "Chat is slower while image or music generation runs on GPU 0 (R9700)") {
-		t.Errorf("banner = %s", buf.String())
-	}
-	// No job running: nothing renders.
-	rec := httptest.NewRecorder()
-	s.cfg.GenerationEnabled = true
-	s.handleGenBanner(rec, httptest.NewRequest("GET", "/api/gen/banner", nil))
-	if strings.TrimSpace(rec.Body.String()) != "" {
-		t.Errorf("banner with nothing running: %q", rec.Body.String())
 	}
 }
 
