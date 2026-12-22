@@ -1,12 +1,14 @@
-// Drives the benchmark job form's parameter controls (extracted from
-// benchmarks.html into params.js) against the job form in dom.js. Run by
+// Drives the benchmark job form's parameter controls (from
+// web/static/benchmarks.js) against the job form in dom.js. Run by
 // internal/api/js_params_test.go.
 const assert = require('assert');
-const fs = require('fs');
+const path = require('path');
 const { buildJobForm } = require('./dom.js');
 
 const form = buildJobForm();
-eval(fs.readFileSync(__dirname + '/params.js', 'utf8'));
+const bench = require(path.join(__dirname, 'benchmarks.js'));
+Object.assign(global, bench);
+const unmapped = () => bench.state.unmappedOverrides;
 
 const row = n => form.querySelector('.param-row[data-param="'+n+'"]');
 
@@ -124,7 +126,7 @@ paramRows(form).forEach(function(r){
   const inh=r.querySelector('.param-inherit');
   if(inh){ inh.checked=true; onParamInheritToggle(inh); }
 });
-global.editingJobID = 'job-1';
+bench.state.editingJobID = 'job-1';
 prefillJobForm({
   name:'j', description:'',
   model_ids:['m1'], build_ids:['b1'], presets:['internal-quick'],
@@ -142,7 +144,7 @@ assert.strictEqual(JSON.stringify(back.ubatch_size), '["512","1024"]',
    'sweep values restored, got '+JSON.stringify(back.ubatch_size));
 assert.strictEqual(JSON.stringify(back.spec_type), '["ngram-cache"]',
    'a value with no custom box survives, got '+JSON.stringify(back.spec_type));
-assert.strictEqual(unmappedOverrides.draft_model_path, '/d.gguf',
+assert.strictEqual(unmapped().draft_model_path, '/d.gguf',
    'an override with no control is carried through, not deleted');
 
 // 12. Speculative decoding: a draft method and an n-gram assist combine
@@ -214,7 +216,7 @@ const fork = new El('input');
 fork.type='checkbox'; fork.setAttribute('name','model'); fork.setAttribute('data-engine','fork');
 fork.value='fork:f1'; form.appendChild(fork);
 form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c.value==='m1'; });
-global.editingJobID = null;
+bench.state.editingJobID = '';
 
 cap.checked=true;
 fork.checked=true;
