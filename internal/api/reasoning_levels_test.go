@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -174,5 +175,19 @@ func TestReadTTSVoices(t *testing.T) {
 		if vals.Get("model") != routerName || vals.Get("autoload") != "false" {
 			t.Errorf("%s: query %q", c.name, q[0])
 		}
+	}
+}
+
+// A failed read warns once per model, then logs at Debug.
+func TestReasoningLevelsFailLevel(t *testing.T) {
+	var r reasoningLevelsReads
+	if got := r.failLevel("a"); got != slog.LevelWarn {
+		t.Errorf("first failure of a: %v, want Warn", got)
+	}
+	if got := r.failLevel("a"); got != slog.LevelDebug {
+		t.Errorf("second failure of a: %v, want Debug", got)
+	}
+	if got := r.failLevel("b"); got != slog.LevelWarn {
+		t.Errorf("first failure of b: %v, want Warn", got)
 	}
 }

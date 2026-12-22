@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
@@ -485,8 +486,32 @@ type radianceInstanceJSON struct {
 	Message string `json:"message,omitempty"`
 }
 
+// radianceInstanceView shows secret-looking Env values masked, as fork
+// ExtraEnv is shown; an edit that sends a masked line back keeps the
+// stored value (carryStoredFields).
 func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJSON {
+	inst.Env = maskEnvLines(inst.Env)
 	return radianceInstanceJSON{Instance: inst, Status: s.radianceStatus(inst.ID)}
+}
+
+// carryStoredFields gives an edited instance what an edit does not set
+// from the stored instance old: the lock (only lock and unlock change
+// it), the port (radiancePort then applies a new one), the API key when
+// the edit sends none, the values of Env lines sent masked, and the image
+// Roll back goes to: the one before this edit.
+func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
+	inst.Locked = old.Locked
+	inst.Port = old.Port
+	if inst.APIKey == "" {
+		inst.APIKey = old.APIKey
+	}
+	if len(inst.Env) > 0 {
+		inst.Env = radiance.ParseEnv(config.UnmaskEnvText(strings.Join(inst.Env, "\n"), strings.Join(old.Env, "\n")))
+	}
+	inst.PrevImage = old.PrevImage
+	if inst.Image != old.Image {
+		inst.PrevImage = old.Image
+	}
 }
 
 // writeRadianceError answers a refused Radiance request: 409 for a
@@ -512,7 +537,7 @@ func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
 func (s *Server) radianceAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case !s.radianceEnabled():
-		writeRadianceError(w, r, conflictf(radianceOff + "."))
+		writeRadianceError(w, r, conflictf(radianceOff+"."))
 	default:
 		return true
 	}
@@ -628,18 +653,8 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	if err == nil {
 		// No port in the body keeps the instance's own.
 		if old, err = s.radiance.Instance(inst.ID); err == nil {
-			// Only the lock and unlock actions change the lock.
-			inst.Locked = old.Locked
-			if inst.APIKey == "" {
-				inst.APIKey = old.APIKey
-			}
-			// Roll back goes to the image before this edit, as from the dialog.
-			inst.PrevImage = old.PrevImage
-			if inst.Image != old.Image {
-				inst.PrevImage = old.Image
-			}
 			raw := portText(inst.Port)
-			inst.Port = old.Port
+			carryStoredFields(&inst, old)
 			err = s.radiancePort(&inst, raw)
 		}
 	}

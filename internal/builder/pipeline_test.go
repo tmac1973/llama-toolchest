@@ -1,8 +1,10 @@
 package builder
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -322,7 +324,7 @@ func TestFinishBuildUpdatesAndSaves(t *testing.T) {
 		{ID: "b2-cpu", Status: BuildStatusSuccess},
 	}
 	r := BuildResult{ID: "b1-cpu", Status: BuildStatusBuilding}
-	b.finishBuild(&r, BuildStatusFailed, "cmake failed: exit status 1")
+	b.finishBuild(context.Background(), &r, BuildStatusFailed, "cmake failed: exit status 1")
 
 	if r.Status != BuildStatusFailed || r.Error != "cmake failed: exit status 1" || r.FinishedAt.IsZero() {
 		t.Errorf("result after finishBuild = %+v", r)
@@ -337,9 +339,33 @@ func TestFinishBuildUpdatesAndSaves(t *testing.T) {
 	}
 
 	stray := BuildResult{ID: "not-listed"}
-	b.finishBuild(&stray, BuildStatusSuccess, "")
+	b.finishBuild(context.Background(), &stray, BuildStatusSuccess, "")
 	if b.HasBuild("not-listed") || len(NewBuilder(dir).ListAll()) != 2 {
 		t.Errorf("finishBuild added a build that was not in the list: %v", b.ListAll())
+	}
+}
+
+// A build that fails because its context ended was stopped by the user
+// (or a shutdown): it logs at Info as stopped, not as an error.
+func TestFinishBuildStoppedLogsInfo(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	b := NewBuilder(t.TempDir())
+	b.builds = []BuildResult{{ID: "b1-cpu", Status: BuildStatusBuilding}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.finishBuild(ctx, &BuildResult{ID: "b1-cpu"}, BuildStatusFailed, "ninja failed: signal: killed")
+	if log := buf.String(); !strings.Contains(log, `level=INFO msg="build stopped"`) || strings.Contains(log, "level=ERROR") {
+		t.Errorf("log %q", log)
+	}
+
+	buf.Reset()
+	b.finishBuild(context.Background(), &BuildResult{ID: "b1-cpu"}, BuildStatusFailed, "ninja failed: exit status 1")
+	if log := buf.String(); !strings.Contains(log, `level=ERROR msg="build failed"`) {
+		t.Errorf("log %q", log)
 	}
 }
 

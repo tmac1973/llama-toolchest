@@ -48,7 +48,7 @@ var (
 	flagAuthor  = flag.String("author", "unsloth", "HuggingFace author to enumerate (comma-separated for multiple)")
 	flagLimit   = flag.Int("limit", listLimit, "max repos to enumerate per author")
 	flagOut     = flag.String("out", outputDef, "output Go file (relative to repo root)")
-	flagToken   = flag.String("token", os.Getenv("HF_TOKEN"), "HuggingFace token (optional, for higher rate limits)")
+	flagToken   = flag.String("token", "", "HuggingFace token (optional, for higher rate limits; default $HF_TOKEN)")
 	flagVerbose = flag.Bool("v", false, "verbose logging")
 )
 
@@ -85,6 +85,11 @@ type preset struct {
 
 func main() {
 	flag.Parse()
+	// Read after Parse, not as the flag's default, so -h does not print
+	// the token.
+	if *flagToken == "" {
+		*flagToken = os.Getenv("HF_TOKEN")
+	}
 	log.SetFlags(0)
 
 	client := &http.Client{Timeout: httpExpire}

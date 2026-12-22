@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -148,5 +149,22 @@ func TestFetchParamsFile(t *testing.T) {
 	}
 	if p.MinP == nil || *p.MinP != 0.0 || p.RepeatPenalty == nil || *p.RepeatPenalty != 1.05 || p.TopK == nil || *p.TopK != 20 {
 		t.Errorf("params fields wrong: %+v", p)
+	}
+}
+
+// A failed request keeps no signature from a redirect's URL in its error,
+// which debugMiss logs.
+func TestGetRedactsTheFailedURL(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, deadURL+"/file?sig=secret", http.StatusFound)
+	}))
+	defer srv.Close()
+	f := &Fetcher{HFBase: srv.URL, Client: srv.Client()}
+	_, err := f.get(context.Background(), srv.URL+"/x", false)
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("error %v", err)
 	}
 }

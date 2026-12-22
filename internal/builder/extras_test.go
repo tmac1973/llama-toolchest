@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,7 +123,7 @@ func TestOnChangeAfterDelete(t *testing.T) {
 		t.Fatal("OnChange not called after Delete")
 	}
 	// finishBuild calls it too.
-	b.finishBuild(&BuildResult{ID: "y"}, BuildStatusFailed, "test")
+	b.finishBuild(context.Background(), &BuildResult{ID: "y"}, BuildStatusFailed, "test")
 	select {
 	case <-called:
 	case <-time.After(5 * time.Second):

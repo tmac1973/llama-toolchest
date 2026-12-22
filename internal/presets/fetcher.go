@@ -26,6 +26,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 const (
@@ -165,7 +166,9 @@ func (f *Fetcher) get(ctx context.Context, url string, withAuth bool) ([]byte, e
 		}
 		resp, err := f.Client.Do(req)
 		if err != nil {
-			lastErr = err
+			// The request can carry the HF token, and a redirect's URL a
+			// CDN signature: keep neither in the error debugMiss logs.
+			lastErr = redact.Error(err)
 			continue
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
