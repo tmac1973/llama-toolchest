@@ -6,22 +6,29 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
-	"time"
 )
 
 const vramOverheadGB = 0.2 // fixed overhead for compute buffers, scratch space, etc.
 
+// BytesPerGiB is the number of bytes in one gibibyte (binary, 1024³).
+const BytesPerGiB = 1 << 30
+
 // BytesToGiB converts bytes to gibibytes (binary, 1024³).
 func BytesToGiB(b int64) float64 {
-	return float64(b) / (1024 * 1024 * 1024)
+	return float64(b) / BytesPerGiB
+}
+
+// MiBLabel writes a size in MiB as GiB with one decimal, such as
+// "1.5 GiB" for 1536.
+func MiBLabel(mib int) string {
+	return fmt.Sprintf("%.1f GiB", float64(mib)/1024)
 }
 
 // EstimateVRAM returns a rough VRAM estimate in GB based on file size alone.
 // Used as a fallback when GGUF metadata isn't available.
 func EstimateVRAM(sizeBytes int64) float64 {
-	return float64(sizeBytes)*1.1/(1024*1024*1024) + vramOverheadGB
+	return float64(sizeBytes)*1.1/BytesPerGiB + vramOverheadGB
 }
 
 // KVCacheF8 is llama.cpp's 8-bit floating-point KV cache type (b12274).
@@ -129,7 +136,7 @@ func (m *Model) kvCacheGiBFor(ctx int, kvCacheQuant string, swaTokens int) float
 		}
 		// PerTok sums already include both K and V across their layers.
 		elems := float64(ctx)*float64(m.KVFullPerTok) + float64(swaTokens)*float64(m.KVSWAPerTok)
-		return elems * bpe / (1024 * 1024 * 1024)
+		return elems * bpe / BytesPerGiB
 	}
 
 	// Legacy fallback for records parsed before per-token factors existed.
@@ -170,7 +177,7 @@ func EstimateKVCacheGB(nLayers, nKVHead, nHead, nEmbd, contextSize int, kvCacheQ
 	// 2 (K + V) × layers × kv_heads × head_dim × context × bytes
 	totalBytes := 2.0 * float64(nLayers) * float64(kvHeads) * float64(headDim) * float64(ctx) * kvBytesPerElem(kvCacheQuant)
 
-	return totalBytes / (1024 * 1024 * 1024)
+	return totalBytes / BytesPerGiB
 }
 
 // VRAMEstimateForConfig returns the total estimated VRAM for a model with
@@ -236,7 +243,7 @@ func denseActivationsPerUB(m *Model) float64 {
 		m.RecurrentStateBytes > 0 || m.LoopSlots > 0 {
 		return 0
 	}
-	return float64(3*m.FFNLength+4*m.NEmbd) * 4 / (1 << 30)
+	return float64(3*m.FFNLength+4*m.NEmbd) * 4 / BytesPerGiB
 }
 
 // maskContext is how many positions one attention mask spans. With the
@@ -432,7 +439,7 @@ var rocmCoefficients = vramCoefficients{
 	// The draft context on a layer split, CUDA's form with a smaller
 	// base: Qwen3.6-35B-A3B's MTP context held 2.25 GiB at 262K and 1024
 	// with four copies, 2.52 estimated.
-	layerSpecCompute: computeCoeffs{base: 0.25, perUB: pipelineCopies * 6.5e-5, perUBCtx: pipelineCopies * 2.0 / (1 << 30)},
+	layerSpecCompute: computeCoeffs{base: 0.25, perUB: pipelineCopies * 6.5e-5, perUBCtx: pipelineCopies * 2.0 / BytesPerGiB},
 	// About six tensors of context x micro-batch at once while ranking,
 	// on b10679 (Flash-Next, four cards tensor-parallel).
 	indexerScratchCopies: 5.69,
@@ -563,7 +570,7 @@ var cudaCoefficients = vramCoefficients{
 	// and four slots of 32K, 1.31 GiB with one copy at 4096 and the 131K
 	// pool. Everything but the base is per copy; the base is from the
 	// corpus points above, and covers what llama.cpp does not itemise.
-	specCompute:      computeCoeffs{base: 0.45, perUB: pipelineCopies * 6.5e-5, perUBCtx: pipelineCopies * 2.0 / (1 << 30)},
+	specCompute:      computeCoeffs{base: 0.45, perUB: pipelineCopies * 6.5e-5, perUBCtx: pipelineCopies * 2.0 / BytesPerGiB},
 	pipelineFallback: true,
 	// The same model's cards held 1197 MiB besides the masks with four
 	// copies at 4096, 834 with one: 30 KiB a token per copy, a third of
@@ -655,7 +662,7 @@ const replayTokenShare = 0.03
 // (ggml-org/llama.cpp#31669): 163 MiB instead of 599 MiB a conversation
 // on Qwen3.8-27B with three draft tokens.
 func draftRecurrentGiB(m *Model, cfg *ModelConfig, perSeq float64, version int) float64 {
-	if !IsDraftMode(cfg.SpecType) || cfg.SpecType == "draft" {
+	if !IsDraftMode(cfg.SpecType) || cfg.SpecType == SpecDraft {
 		return 0
 	}
 	n := cfg.DraftMax
@@ -793,7 +800,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 	// GiB, one layer in 41). A tensor-parallel split loads it all the
 	// same: Qwen4-35B-A3B held 0.6 GiB more without MTP than split by
 	// layer (two R9700s, b12973).
-	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != "draft-mtp" && !(cards >= 2 && cfg.SplitMode == "tensor") {
+	if m.NextNLayers > 0 && m.NLayers > m.NextNLayers && cfg.SpecType != SpecDraftMTP && !(cards >= 2 && cfg.SplitMode == "tensor") {
 		resident -= resident * int64(m.NextNLayers) / int64(m.NLayers)
 	}
 	onCPU := CPUWeightBytes(m, cfg)
@@ -858,7 +865,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		if co.quantKVDirectWide && m.KVFullKeyLength > 256 {
 			width = 0
 		}
-		perCard += width * float64(ctx) * 2 / (1024 * 1024 * 1024)
+		perCard += width * float64(ctx) * 2 / BytesPerGiB
 	}
 	b.Compute = float64(cards) * perCard
 	// What the pipeline copies hold, which one copy would hold a
@@ -885,7 +892,7 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		}
 		spec = sc.atMask(dub, ctx, maskCtx)
 		specCopies = spec - sc.base
-		if (cfg.SpecType == "draft-dflash" || cfg.SpecType == "draft-dspark") && spec < dflashDraftComputeGiB {
+		if isDFlashLike(cfg.SpecType) && spec < dflashDraftComputeGiB {
 			spec = dflashDraftComputeGiB
 		}
 		if co.pipelineFallback && !layerSplit {
@@ -944,15 +951,15 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 		// The indexer ranks the whole context whatever the slots: four
 		// separate slots took Flash-Next's attention masks down by their
 		// share and left the rest as it was.
-		perCard := copies * float64(ctx) * float64(ub) * 4 / (1024 * 1024 * 1024)
+		perCard := copies * float64(ctx) * float64(ub) * 4 / BytesPerGiB
 		// An MTP layer is an attention layer with an indexer of its own,
 		// in the draft context, on the card that holds it: Qwen4-35B-A3B's
 		// draft context held a key cache of 256 MiB at 512K and 1.7 GiB
 		// more scratch than Qwen3.6-35B-A3B's at 262K and 1024.
 		mtpLayers := 0
-		if cfg.SpecType == "draft-mtp" {
+		if cfg.SpecType == SpecDraftMTP {
 			mtpLayers = m.NextNLayers
-			if mtpLayers == 0 && cfg.MtpPath != "" && !cfg.MtpDisabled {
+			if mtpLayers == 0 && drafterKeepsPipeline(cfg) {
 				// A separate MTP head is one block, with an indexer of
 				// its own: NemoChonk-Nano's held 32 MiB of keys at
 				// 131,072 (f16) and its context the scores.
@@ -966,15 +973,15 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 			// split 680 in all.
 			mainLayers *= float64(cards)
 		}
-		b.DraftCache = float64(mtpLayers) * mtpBPE * float64(ctx) * float64(m.IndexerKeyLength) / (1024 * 1024 * 1024)
-		b.IndexerCache = mainLayers*bpe*float64(ctx)*float64(m.IndexerKeyLength)/(1024*1024*1024) + b.DraftCache
+		b.DraftCache = float64(mtpLayers) * mtpBPE * float64(ctx) * float64(m.IndexerKeyLength) / BytesPerGiB
+		b.IndexerCache = mainLayers*bpe*float64(ctx)*float64(m.IndexerKeyLength)/BytesPerGiB + b.DraftCache
 		b.IndexerScratch = float64(cards) * perCard
 		if mtpLayers > 0 {
 			dub := ub
 			if cfg.DraftUBatchSize > 0 {
 				dub = min(ub, cfg.DraftUBatchSize)
 			}
-			draftIdx = draftCopies * float64(ctx) * float64(dub) * 4 / (1024 * 1024 * 1024)
+			draftIdx = draftCopies * float64(ctx) * float64(dub) * 4 / BytesPerGiB
 			b.IndexerScratch += draftIdx
 			if co.indexerCopied && pipelined {
 				draftIdx *= pipelineCopies
@@ -1066,9 +1073,10 @@ func vramBreakdownOn(co *vramCoefficients, m *Model, cfg *ModelConfig, cards int
 // context reserved 843 MiB at 131,072 tokens and a 512 micro-batch, four
 // masks; at 524,288 the four (3147 MiB) did not fit the second card and
 // llama.cpp retried with one (1563 MiB). An MTP head inside the model
-// file is the model's own context and follows it.
+// file is the model's own context and follows it. The same test tells
+// the estimates that a config loads a separate MTP head, of one block.
 func drafterKeepsPipeline(cfg *ModelConfig) bool {
-	return cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled
+	return cfg.SpecType == SpecDraftMTP && cfg.MtpPath != "" && !cfg.MtpDisabled
 }
 
 // archIndexerScratch replaces the fused indexer's scratch copies of a set
@@ -1201,14 +1209,13 @@ const (
 // kernels have not been seen to take the indexed bias, keep a score
 // matrix per head.
 func relAttnScratchGiB(m *Model, ctx, ub, vramBuildVersion int) (base, copied float64) {
-	const gib = 1024 * 1024 * 1024
 	backend, _ := activeVRAMBackend.Load().(string)
 	indexed := (backend == "" || backend == "cuda" || backend == "rocm") &&
 		(vramBuildVersion == 0 || vramBuildVersion >= versionIndexedBias)
 	if indexed {
-		return relAttnIndexedBaseGiB, relAttnIndexedBytesPer * float64(ctx) * float64(ub) / gib
+		return relAttnIndexedBaseGiB, relAttnIndexedBytesPer * float64(ctx) * float64(ub) / BytesPerGiB
 	}
-	return 0, relAttnBytesPerHead * float64(m.RelAttnHeads) * float64(ctx) * float64(ub) / gib
+	return 0, relAttnBytesPerHead * float64(m.RelAttnHeads) * float64(ctx) * float64(ub) / BytesPerGiB
 }
 
 // pipelineCopiesFit plans a layer split's pipeline copies the way
@@ -1262,7 +1269,7 @@ func pipelineCopiesFit(b *VRAMBreakdown, cards int, masks, copiedScratch, spec, 
 // Otherwise, and without a split, the average card.
 func drafterCardShare(cfg *ModelConfig, cards int) float64 {
 	avg := 1 / float64(max(cards, 1))
-	if cfg.SpecType != "draft-mtp" {
+	if cfg.SpecType != SpecDraftMTP {
 		return avg
 	}
 	var sum, last float64
@@ -1327,7 +1334,7 @@ func encoderComputeGiB(co *vramCoefficients, m *Model, ub, ctx int) float64 {
 		masks = 2
 	}
 	u, x := float64(ub), float64(ctx)
-	return co.single.base + perTok*u/(1<<30) + masks*2*u*x/(1<<30)
+	return co.single.base + perTok*u/BytesPerGiB + masks*2*u*x/BytesPerGiB
 }
 
 // specDraftLayers is how many layers of KV cache the draft context holds
@@ -1368,9 +1375,9 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 		return gb
 	}
 	layers := specDraftLayers
-	if n := m.NextNLayers; n > 0 && cfg.SpecType == "draft-mtp" {
+	if n := m.NextNLayers; n > 0 && cfg.SpecType == SpecDraftMTP {
 		layers = n
-	} else if cfg.SpecType == "draft-mtp" && cfg.MtpPath != "" && !cfg.MtpDisabled {
+	} else if drafterKeepsPipeline(cfg) {
 		// A separate MTP head is one block: NemoChonk-Nano's head held
 		// a cache of 1 layer (1 GiB at 1M), where 2 counted twice that.
 		layers = 1
@@ -1390,7 +1397,7 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 	// without having to guess a head size from the embedding width.
 	if m.KVFullPerTok > 0 && m.AttnLayers > 0 {
 		perLayer := float64(m.KVFullPerTok) / float64(m.AttnLayers)
-		return perLayer * float64(layers) * float64(ctx) * kvBytesPerElem("") / (1024 * 1024 * 1024)
+		return perLayer * float64(layers) * float64(ctx) * kvBytesPerElem("") / BytesPerGiB
 	}
 	return EstimateKVCacheGB(layers, m.NKVHead, m.NHead, m.NEmbd, ctx, "")
 }
@@ -1402,51 +1409,20 @@ func SpecKVCacheGB(m *Model, cfg *ModelConfig, ctx int) float64 {
 // model's own layers over the context gave 64. False when the drafter's
 // file cannot be read, which leaves the model's layers.
 func dflashDraftKVGB(cfg *ModelConfig, ctx int) (float64, bool) {
-	if cfg.SpecType != "draft-dflash" && cfg.SpecType != "draft-dspark" || cfg.DraftModelPath == "" {
+	if !isDFlashLike(cfg.SpecType) || cfg.DraftModelPath == "" {
 		return 0, false
 	}
-	meta := draftMeta(cfg.DraftModelPath)
+	meta := cachedGGUFMeta(cfg.DraftModelPath)
 	if meta == nil || meta.KVFullPerTok+meta.KVSWAPerTok <= 0 {
 		return 0, false
 	}
-	ub := cfg.UBatchSize
-	if ub <= 0 {
-		ub = 512
-	}
+	ub := cfg.EffectiveUBatchSize()
 	if cfg.DraftUBatchSize > 0 {
 		ub = min(ub, cfg.DraftUBatchSize)
 	}
 	d := Model{SlidingWindow: meta.SlidingWindow}
 	cells := float64(meta.KVFullPerTok)*float64(ctx) + float64(meta.KVSWAPerTok)*float64(swaCells(&d, cfg, ctx, ub))
-	return cells * kvBytesPerElem("") / (1 << 30), true
-}
-
-type draftMetaEntry struct {
-	size int64
-	mod  time.Time
-	meta *GGUFMeta
-}
-
-var draftMetas sync.Map // path -> draftMetaEntry
-
-// draftMeta is a drafter file's GGUF header, read once for each version
-// of the file: the estimate runs for every plan Autoconfigure tries.
-func draftMeta(path string) *GGUFMeta {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return nil
-	}
-	if e, ok := draftMetas.Load(path); ok {
-		if e := e.(draftMetaEntry); e.size == fi.Size() && e.mod.Equal(fi.ModTime()) {
-			return e.meta
-		}
-	}
-	meta, err := ParseGGUFMeta(path)
-	if err != nil {
-		meta = nil
-	}
-	draftMetas.Store(path, draftMetaEntry{fi.Size(), fi.ModTime(), meta})
-	return meta
+	return cells * kvBytesPerElem("") / BytesPerGiB, true
 }
 
 // isLayerSplit reports whether a placement splits the model by layer:
@@ -1573,7 +1549,7 @@ func MoECacheBytes(m *Model, cfg *ModelConfig) int64 {
 // under the default auto mode, only tables above this size are read on
 // demand. Smaller ones stay resident, because the per-row read latency
 // costs more than the memory is worth on a small model.
-const PLEAutoMinBytes = 4 * 1024 * 1024 * 1024
+const PLEAutoMinBytes = 4 * BytesPerGiB
 
 // AuxFilesVRAMGB sums the on-disk sizes of auxiliary GGUFs that load into VRAM
 // alongside the main model: the vision projector (mmproj), a separate MTP
@@ -1599,7 +1575,7 @@ func AuxFilesVRAMGB(cfg *ModelConfig) float64 {
 	//
 	// The n-gram assist is deliberately absent: it matches text already in
 	// the context and loads no file, so it adds nothing here.
-	if IsDraftMode(cfg.SpecType) && cfg.SpecType != "draft-mtp" && cfg.DraftModelPath != "" {
+	if IsDraftMode(cfg.SpecType) && cfg.SpecType != SpecDraftMTP && cfg.DraftModelPath != "" {
 		gb += fileSizeGB(cfg.DraftModelPath)
 	}
 	return gb

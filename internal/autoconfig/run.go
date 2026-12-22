@@ -149,7 +149,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 	// 33 layers on the GPU.
 	fitBase := start
 	if m.NextNLayers > 0 && fitBase.SpecType == "" {
-		fitBase.SpecType = "draft-mtp"
+		fitBase.SpecType = models.SpecDraftMTP
 		fitBase.ApplyDraftDefaults()
 	}
 
@@ -194,7 +194,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 	if m.NextNLayers > 0 {
 		switch res.Proposed.SpecType {
 		case "":
-			p := Proposal{Field: "spec_type", Value: "draft-mtp", Origin: "model file", Reason: mtpWhy}
+			p := Proposal{Field: "spec_type", Value: models.SpecDraftMTP, Origin: "model file", Reason: mtpWhy}
 			ApplyProposal(&res.Proposed, p)
 			// Turning MTP on applies its defaults; a draft depth the fit
 			// lowered to make the plan fit is what the plan holds for.
@@ -203,7 +203,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 			}
 			addNote(models.ProfileNote{Field: p.Field, Reason: p.Reason, Origin: p.Origin})
 			mtpTurnedOn = true
-		case "draft-mtp":
+		case models.SpecDraftMTP:
 			addNote(models.ProfileNote{Field: "spec_type", Origin: "model file",
 				Reason: "Already on and kept. " + mtpWhy})
 		default:
@@ -294,7 +294,7 @@ func Run(ctx context.Context, d Deps, id string, class models.ContextClass) (*Re
 	// MTP was turned on above, and the card's own method then replaced
 	// it. The note that said why MTP is on now describes a setting that
 	// is not proposed; say what it is instead.
-	if mtpTurnedOn && res.Proposed.SpecType != "draft-mtp" {
+	if mtpTurnedOn && res.Proposed.SpecType != models.SpecDraftMTP {
 		for i, n := range notes["spec_type"] {
 			if n.Origin == "model file" && n.Reason == mtpWhy {
 				notes["spec_type"][i].Reason = fmt.Sprintf(

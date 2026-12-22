@@ -32,7 +32,7 @@ func NgramCachePath(dir, id string) string {
 // usesNgramCacheFile reports whether a model's config keeps a learned
 // n-gram file on target t.
 func usesNgramCacheFile(cfg *ModelConfig, t Target) bool {
-	return cfg != nil && cfg.SpecAssist == "ngram-cache" && t.NgramCacheDir != "" &&
+	return cfg != nil && cfg.SpecAssist == SpecNgramCache && t.NgramCacheDir != "" &&
 		t.NgramCacheFileOption() && !strings.Contains(cfg.ExtraFlags, "lookup-cache-dynamic")
 }
 

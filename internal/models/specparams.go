@@ -37,9 +37,9 @@ func SpecDraftParams(mode string) []SpecModeParam {
 		return []SpecModeParam{draftMax(""), draftMin(""), pMin("")}
 	}
 	switch mode {
-	case "draft":
+	case SpecDraft:
 		return []SpecModeParam{draftMax("16"), draftMin("0"), pMin("0.75"), sampling("")}
-	case "draft-mtp":
+	case SpecDraftMTP:
 		// Two tokens: an MTP head guesses the next one or two well and
 		// gets worse quickly after that. Unsloth's Qwen4 guide measured
 		// 2 as the best default and 3-4 as slower; on asmodean 3 drafts
@@ -64,11 +64,11 @@ func SpecAssistParams(mode string) []SpecModeParam {
 	minHits := func(d string) SpecModeParam { return SpecModeParam{"assist_min_hits", "Minimum hits", d} }
 
 	switch mode {
-	case "ngram-mod":
+	case SpecNgramMod:
 		// ngram-mod has no m-gram size — the old table offered one, and
 		// it meant nothing for this mode.
 		return []SpecModeParam{nMax("64"), nMin("48"), nMatch("24")}
-	case "ngram-simple", "ngram-map-k", "ngram-map-k4v":
+	case SpecNgramSimple, SpecNgramMapK, SpecNgramMapK4V:
 		return []SpecModeParam{sizeN("12"), sizeM("48"), minHits("1")}
 	default:
 		// ngram-cache takes no settings.

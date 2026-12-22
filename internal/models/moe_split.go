@@ -177,7 +177,7 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 	// The MTP layer's indexer cache is the draft context's, on the last
 	// card with the rest of it (moeSplitInputs).
 	idxCache := b.IndexerCache - b.DraftCache
-	perLayerState := (b.KVCache + b.Recurrent + idxCache) * (1 << 30) / float64(slots)
+	perLayerState := (b.KVCache + b.Recurrent + idxCache) * BytesPerGiB / float64(slots)
 	// On a hybrid whose cache layers the file states, the KV and indexer
 	// caches go to those layers and the recurrent state to the rest:
 	// Qwen4-35B-A3B split 18,23 holds 6 of its 10 attention layers on the
@@ -188,7 +188,7 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 	if kv := m.KVLayers; len(kv) > 0 && m.LoopSlots == 0 {
 		trunk := m.NLayers - m.NextNLayers
 		stateAt = make([]float64, slots)
-		perKV := (b.KVCache + idxCache) * (1 << 30) / float64(len(kv))
+		perKV := (b.KVCache + idxCache) * BytesPerGiB / float64(len(kv))
 		isKV := make(map[int]bool, len(kv))
 		for _, il := range kv {
 			if il >= 0 && il < slots {
@@ -197,7 +197,7 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 			}
 		}
 		if rec := trunk - len(isKV); rec > 0 {
-			perRec := b.Recurrent * (1 << 30) / float64(rec)
+			perRec := b.Recurrent * BytesPerGiB / float64(rec)
 			for il := 0; il < trunk; il++ {
 				if !isKV[il] {
 					stateAt[il] += perRec
@@ -210,7 +210,7 @@ func layerGPUBytes(m *Model, cfg *ModelConfig, b VRAMBreakdown) []float64 {
 	// the same cards, roughly in the same proportion.
 	var perCachedLayer float64
 	if n := cpuExpertLayers(m, cfg); n > 0 {
-		perCachedLayer = b.MoECache * (1 << 30) / float64(n)
+		perCachedLayer = b.MoECache * BytesPerGiB / float64(n)
 	}
 
 	out := make([]float64, slots)
@@ -279,7 +279,7 @@ func cardLoads(layers []float64, split []int, fixed []float64) []float64 {
 func addLayerLoads(fixed, layers []float64, devices []int) []float64 {
 	loads := append([]float64(nil), fixed...)
 	for il, d := range devices {
-		loads[d] += layers[il] / (1 << 30)
+		loads[d] += layers[il] / BytesPerGiB
 	}
 	return loads
 }
@@ -292,7 +292,7 @@ func balanceSplit(layers []float64, budgets, fixed []float64) []int {
 	n, k := len(layers), len(budgets)
 	var totalBytes, totalBudget float64
 	for _, l := range layers {
-		totalBytes += l / (1 << 30)
+		totalBytes += l / BytesPerGiB
 	}
 	for i := range budgets {
 		totalBudget += max(budgets[i]-fixed[i], 0.1)
@@ -306,8 +306,8 @@ func balanceSplit(layers []float64, budgets, fixed []float64) []int {
 	for i := 0; i < k-1; i++ {
 		target += max(budgets[i]-fixed[i], 0.1) / totalBudget * totalBytes
 		start := il
-		for il < n-(k-1-i) && (il == start || acc+layers[il]/(1<<30) <= target) {
-			acc += layers[il] / (1 << 30)
+		for il < n-(k-1-i) && (il == start || acc+layers[il]/BytesPerGiB <= target) {
+			acc += layers[il] / BytesPerGiB
 			il++
 		}
 		split[i] = il - start
@@ -361,7 +361,7 @@ func moeSplitInputs(m *Model, cfg *ModelConfig, gpuMiB []int, active []int) (lay
 	shared := b.Compute - loopExperts + b.Overhead + b.IndexerScratch
 	draftFirst, draftLast := b.SpecKV, 0.0
 	aux := b.Aux
-	if cfg.SpecType == "draft-mtp" && m.NextNLayers > 0 {
+	if cfg.SpecType == SpecDraftMTP && m.NextNLayers > 0 {
 		draftFirst, draftLast = 0, b.SpecKV+b.Draft+b.DraftCache
 		shared -= b.Draft
 	} else if drafterKeepsPipeline(cfg) {

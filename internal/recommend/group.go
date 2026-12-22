@@ -204,7 +204,7 @@ const (
 // of hundreds of gigabytes filling half the list.
 var bucketPlaces = map[sizeBucket]int{bucketSmall: 10, bucketMedium: 14, bucketLarge: 10}
 
-func gib(bytes float64) float64 { return bytes / (1 << 30) }
+func gib(bytes float64) float64 { return bytes / models.BytesPerGiB }
 
 // chooseFinalists drops groups too large for the machine, ranks the rest
 // by a coarse score and returns the ones worth a full check.

@@ -43,7 +43,7 @@ type ngramCacheInfo struct {
 
 // ngramCacheView describes a model's learned n-gram file for Configure.
 func (s *Server) ngramCacheView(id string, cfg *models.ModelConfig) ngramCacheInfo {
-	if cfg == nil || cfg.SpecAssist != "ngram-cache" {
+	if cfg == nil || cfg.SpecAssist != models.SpecNgramCache {
 		return ngramCacheInfo{}
 	}
 	t := s.activeTarget()

@@ -188,7 +188,7 @@ func ResolveDraftFile(cfg *models.ModelConfig, resolve func(id string) (string, 
 		}
 		path = p
 	}
-	if cfg.SpecType == "draft-mtp" {
+	if cfg.SpecType == models.SpecDraftMTP {
 		// draft-mtp loads a head through MtpPath; DraftModelPath is for
 		// the methods that load a whole model.
 		cfg.MtpPath, cfg.DraftModelPath = path, ""

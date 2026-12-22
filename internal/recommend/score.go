@@ -60,7 +60,7 @@ func readCost(p *Pick) float64 {
 	}
 	experts := float64(min(p.ExpertBytes, p.SizeBytes))
 	used := float64(p.ExpertUsedCount) / float64(p.ExpertCount)
-	inRAM := min(experts, p.CPURAMGiB*(1<<30))
+	inRAM := min(experts, p.CPURAMGiB*models.BytesPerGiB)
 	onGPU := (size - experts) + (experts-inRAM)*used
 	slowdown := float64(systemMemorySlowdown)
 	if p.SharedMemory {

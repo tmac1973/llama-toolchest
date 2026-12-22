@@ -717,15 +717,15 @@ func draftFileName(v string) string {
 
 func draftLabel(mode string) string {
 	switch mode {
-	case "draft-mtp":
+	case models.SpecDraftMTP:
 		return "MTP draft layers"
-	case "draft":
+	case models.SpecDraft:
 		return "a draft model"
-	case "draft-eagle3":
+	case models.SpecDraftEagle3:
 		return "an EAGLE3 head"
-	case "draft-dflash":
+	case models.SpecDraftDFlash:
 		return "a DFlash, DFlash2 or LiliCorr head"
-	case "draft-dspark":
+	case models.SpecDraftDSpark:
 		return "a DSpark head"
 	}
 	return mode

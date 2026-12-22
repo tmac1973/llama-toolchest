@@ -440,9 +440,7 @@ func (s *Server) handleGenBanner(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func mibText(mib int) string {
-	return fmt.Sprintf("%.1f GiB", float64(mib)/1024)
-}
+func mibText(mib int) string { return models.MiBLabel(mib) }
 
 // genMeasureState remembers how each instance's last measured test run
 // ended, so the instance table can say so: what was measured and what
