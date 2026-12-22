@@ -1,44 +1,25 @@
 package api
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/gguftest"
 )
 
 // writeSpeechProjector writes a projector file that reads and makes
 // audio, like Qwen3-TTS's and LFM3-Audio's.
 func writeSpeechProjector(t *testing.T) string {
 	t.Helper()
-	var buf bytes.Buffer
-	str := func(s string) {
-		binary.Write(&buf, binary.LittleEndian, uint64(len(s)))
-		buf.WriteString(s)
-	}
-	buf.WriteString("GGUF")
-	binary.Write(&buf, binary.LittleEndian, uint32(3))
-	binary.Write(&buf, binary.LittleEndian, uint64(0))
-	binary.Write(&buf, binary.LittleEndian, uint64(3))
-	str("general.architecture")
-	binary.Write(&buf, binary.LittleEndian, uint32(8)) // string
-	str("clip")
-	for _, key := range []string{"clip.has_audio_encoder", "clip.has_gen_audio_encoder"} {
-		str(key)
-		binary.Write(&buf, binary.LittleEndian, uint32(7)) // bool
-		buf.WriteByte(1)
-	}
-	path := filepath.Join(t.TempDir(), "mmproj.gguf")
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return new(gguftest.Builder).
+		String("general.architecture", "clip").
+		Bool("clip.has_audio_encoder", true).
+		Bool("clip.has_gen_audio_encoder", true).
+		WriteFile(t, filepath.Join(t.TempDir(), "mmproj.gguf"))
 }
 
 // /v1/models and the capabilities object report a text-to-speech model

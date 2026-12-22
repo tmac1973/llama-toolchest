@@ -1,8 +1,6 @@
 package api
 
 import (
-	"bytes"
-	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,36 +15,22 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
 	"github.com/tmac1973/llama-toolchest/internal/presets"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/gguftest"
 )
 
 // seedGGUF writes a header-only GGUF describing a model, where the
 // downloader would have put it.
 func seedGGUF(t *testing.T, s *Server, repo, file string, keys map[string]uint32) {
 	t.Helper()
-	var b bytes.Buffer
-	ws := func(v string) {
-		binary.Write(&b, binary.LittleEndian, uint64(len(v)))
-		b.WriteString(v)
-	}
-	b.WriteString("GGUF")
-	binary.Write(&b, binary.LittleEndian, uint32(3))
-	binary.Write(&b, binary.LittleEndian, uint64(0))
-	binary.Write(&b, binary.LittleEndian, uint64(1+len(keys)))
-	ws("general.architecture")
-	binary.Write(&b, binary.LittleEndian, uint32(8))
-	ws("llama")
+	b := new(gguftest.Builder).String("general.architecture", "llama")
 	for k, v := range keys {
-		ws("llama." + k)
-		binary.Write(&b, binary.LittleEndian, uint32(4))
-		binary.Write(&b, binary.LittleEndian, v)
+		b.Uint32("llama."+k, v)
 	}
 	dir := filepath.Join(s.cfg.ModelsPath(), models.SafeModelID(repo))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, file), b.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	b.WriteFile(t, filepath.Join(dir, file))
 }
 
 var denseKeys = map[string]uint32{

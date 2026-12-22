@@ -1,8 +1,6 @@
 package api
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +12,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/gguftest"
 )
 
 // writeQwenTTSProjector writes a Qwen3-TTS speech projector, including
@@ -21,32 +20,12 @@ import (
 // weights carry a chat template.
 func writeQwenTTSProjector(t *testing.T) string {
 	t.Helper()
-	var buf bytes.Buffer
-	str := func(s string) {
-		binary.Write(&buf, binary.LittleEndian, uint64(len(s)))
-		buf.WriteString(s)
-	}
-	buf.WriteString("GGUF")
-	binary.Write(&buf, binary.LittleEndian, uint32(3))
-	binary.Write(&buf, binary.LittleEndian, uint64(0))
-	binary.Write(&buf, binary.LittleEndian, uint64(4))
-	str("general.architecture")
-	binary.Write(&buf, binary.LittleEndian, uint32(8))
-	str("clip")
-	str("clip.has_gen_audio_encoder")
-	binary.Write(&buf, binary.LittleEndian, uint32(7))
-	buf.WriteByte(1)
-	str("clip.gen.audio.projector_type")
-	binary.Write(&buf, binary.LittleEndian, uint32(8))
-	str("qwen3tts_gen")
-	str("clip.has_audio_encoder")
-	binary.Write(&buf, binary.LittleEndian, uint32(7))
-	buf.WriteByte(1)
-	path := filepath.Join(t.TempDir(), "mmproj.gguf")
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return new(gguftest.Builder).
+		String("general.architecture", "clip").
+		Bool("clip.has_gen_audio_encoder", true).
+		String("clip.gen.audio.projector_type", "qwen3tts_gen").
+		Bool("clip.has_audio_encoder", true).
+		WriteFile(t, filepath.Join(t.TempDir(), "mmproj.gguf"))
 }
 
 // addNewerForkBuild records a second Avalon build, ranked above the one

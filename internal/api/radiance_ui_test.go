@@ -598,13 +598,8 @@ func TestRadianceLoadFromCard(t *testing.T) {
 	if rec := radianceHTMX(s, "POST", "/api/radiance/instances/main/load?model=minicpm", nil); rec.Code != http.StatusAccepted {
 		t.Fatalf("load: %d %s", rec.Code, rec.Body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !fake.saw("POST /admin/models/minicpm/load") {
-		if time.Now().After(deadline) {
-			t.Fatal("Radiance was not asked to load minicpm")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Eventually(t, func() bool { return fake.saw("POST /admin/models/minicpm/load") },
+		"Radiance was not asked to load minicpm")
 }
 
 func TestRadianceChangedModels(t *testing.T) {

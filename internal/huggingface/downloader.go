@@ -139,6 +139,10 @@ type Downloader struct {
 	// linger is how long a finished download stays in the active map,
 	// so late subscribers can read its last status. Tests shorten it.
 	linger time.Duration
+	// lingerHook, when set, replaces the linger sleep: it gets the
+	// cleanup of a finished download and calls it when it chooses. Only
+	// tests set it, to run the cleanup at a known moment.
+	lingerHook func(cleanup func())
 
 	mu     sync.Mutex
 	active map[string]*download
@@ -693,12 +697,19 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 // restart of the same file inside the linger time puts a new entry under
 // the same ID, and that one must stay.
 func (d *Downloader) forgetLater(downloadID string, dl *download) {
-	time.Sleep(d.linger)
-	d.mu.Lock()
-	if d.active[downloadID] == dl {
-		delete(d.active, downloadID)
+	cleanup := func() {
+		d.mu.Lock()
+		if d.active[downloadID] == dl {
+			delete(d.active, downloadID)
+		}
+		d.mu.Unlock()
 	}
-	d.mu.Unlock()
+	if d.lingerHook != nil {
+		d.lingerHook(cleanup)
+		return
+	}
+	time.Sleep(d.linger)
+	cleanup()
 }
 
 // fetchCombinedSize does HEAD requests to get the total size of all shard files.

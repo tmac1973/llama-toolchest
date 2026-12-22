@@ -95,12 +95,18 @@ type fakeHub struct {
 	lists, fileCalls, metaCalls atomic.Int32
 	listErr                     error
 	block                       chan struct{} // when set, ListGGUF waits on it
+	// listFor, when set, answers each list query in place of list and
+	// listErr, so a test can give one query its own rows or error.
+	listFor func(huggingface.ListQuery) ([]huggingface.ListedModel, error)
 }
 
 func (h *fakeHub) ListGGUF(ctx context.Context, q huggingface.ListQuery) ([]huggingface.ListedModel, error) {
 	h.lists.Add(1)
 	if h.block != nil {
 		<-h.block
+	}
+	if h.listFor != nil {
+		return h.listFor(q)
 	}
 	if h.listErr != nil {
 		return nil, h.listErr
@@ -469,6 +475,58 @@ func TestUnavailable(t *testing.T) {
 	e = &Engine{Hub: func() Hub { return h }}
 	if p := e.Get(context.Background(), machine(24), false); p.Unavailable == "" {
 		t.Error("every query failed, but a list")
+	}
+}
+
+// A list query that fails is skipped: the rows of every other query stay
+// in the pool, and the result is not an error.
+func TestFetchCandidatesSkipsOneFailedQuery(t *testing.T) {
+	qs := listQueries()
+	if len(qs) < 2 {
+		t.Fatalf("%d list queries; the test needs at least 2", len(qs))
+	}
+	key := func(q huggingface.ListQuery) string {
+		return fmt.Sprintf("%s|%s|%s", q.PipelineTag, q.Sort, q.Author)
+	}
+	failing := key(qs[len(qs)/2])
+	// Each query has one row of its own, and all share one more, so the
+	// merge must also keep that one once.
+	h := &fakeHub{listFor: func(q huggingface.ListQuery) ([]huggingface.ListedModel, error) {
+		if key(q) == failing {
+			return nil, errors.New("rate limited")
+		}
+		return []huggingface.ListedModel{
+			listed("own/"+key(q), "llama", 8e9, 100),
+			listed("shared/Model-GGUF", "llama", 8e9, 100),
+		}, nil
+	}}
+
+	got, err := fetchCandidates(context.Background(), h)
+	if err != nil {
+		t.Fatalf("one failed query made the whole fetch fail: %v", err)
+	}
+	ids := map[string]int{}
+	for _, r := range got {
+		ids[r.ID]++
+	}
+	for _, q := range qs {
+		id := "own/" + key(q)
+		switch {
+		case key(q) == failing && ids[id] != 0:
+			t.Errorf("%s is listed although its query failed", id)
+		case key(q) != failing && ids[id] != 1:
+			t.Errorf("%s is listed %d times, want once", id, ids[id])
+		}
+	}
+	if ids["shared/Model-GGUF"] != 1 {
+		t.Errorf("the shared row is listed %d times, want once", ids["shared/Model-GGUF"])
+	}
+	// One own row per query that answered, plus the shared row.
+	if want := len(qs); len(got) != want {
+		t.Errorf("%d candidates, want %d", len(got), want)
+	}
+	if n := h.lists.Load(); n != int32(len(qs)) {
+		t.Errorf("%d queries ran, want %d", n, len(qs))
 	}
 }
 

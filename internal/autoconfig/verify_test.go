@@ -7,15 +7,12 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/hwtest"
 )
 
-// threeCards is the machine the test load was written for: three 16 GiB
-// cards, where a plan can fit in total and still overflow one of them.
-func threeCards() models.Hardware {
-	return models.Hardware{GPUs: []models.GPUSpec{
-		{Index: 0, VRAMTotalMiB: 16376}, {Index: 1, VRAMTotalMiB: 16376}, {Index: 2, VRAMTotalMiB: 16376},
-	}, LogicalCores: 16, RAMTotalMiB: 64 * 1024}
-}
+// The tests use hwtest.ThreeCards, the machine the test load was written
+// for: three 16 GiB cards, where a plan can fit in total and still
+// overflow one of them.
 
 // verifier is a machine for the test load to run on: runs decides whether
 // a config loads, and every config it is asked about is recorded.
@@ -61,7 +58,7 @@ func noteFor(res *Result, field string) string {
 // can say they were checked.
 func TestVerifyPassesAProposalThatRuns(t *testing.T) {
 	v := &verifier{runs: func(models.ModelConfig) Check { return Check{OK: true} }}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 
 	if res.Check.Status != VerifyPassed || res.Check.Attempts != 1 || res.Check.Adjusted != 0 {
 		t.Errorf("check = %+v, want passed on the first load with nothing adjusted", res.Check)
@@ -88,7 +85,7 @@ func TestVerifyMovesLayersOffTheCardThatRanOut(t *testing.T) {
 		}
 		return Check{OK: true}
 	}}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 
 	if res.Check.Status != VerifyPassed || res.Check.Attempts != 2 || res.Check.Adjusted != 1 {
 		t.Fatalf("check = %+v, want passed on the second load with one setting adjusted", res.Check)
@@ -120,7 +117,7 @@ func TestVerifyAdjustsALoadThatLeftACardNearlyFull(t *testing.T) {
 		}
 		return Check{OK: true}
 	}}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 	if res.Check.Status != VerifyPassed || res.Check.Adjusted != 1 {
 		t.Fatalf("check = %+v, want passed after one adjustment", res.Check)
 	}
@@ -137,7 +134,7 @@ func TestVerifyAdjustsALoadThatLeftACardNearlyFull(t *testing.T) {
 // left as estimated and marked as not working.
 func TestVerifyStepsDownInOrderOfCostAndGivesUp(t *testing.T) {
 	v := &verifier{runs: func(models.ModelConfig) Check { return outOfMemoryOn(2) }}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 
 	// Six loads, the most one run makes.
 	if res.Check.Status != VerifyFailed || res.Check.Attempts != 6 {
@@ -188,7 +185,7 @@ func TestVerifyStepsDownInOrderOfCostAndGivesUp(t *testing.T) {
 // much context there is left to halve.
 func TestVerifyStopsAtTheLimitOnLoads(t *testing.T) {
 	v := &verifier{runs: func(models.ModelConfig) Check { return outOfMemoryOn(2) }}
-	res, err := Run(context.Background(), Deps{Registry: runRegistry(t), Hardware: threeCards(), Verify: v.verify},
+	res, err := Run(context.Background(), Deps{Registry: runRegistry(t), Hardware: hwtest.ThreeCards(), Verify: v.verify},
 		runModelID, models.ContextMax)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +255,7 @@ func TestVerifyDoesNotStepDownForOtherFailures(t *testing.T) {
 	v := &verifier{runs: func(models.ModelConfig) Check {
 		return Check{Reason: "error loading model: unknown architecture", Device: -1}
 	}}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 
 	if res.Check.Status != VerifyFailed || res.Check.Attempts != 1 {
 		t.Errorf("check = %+v, want failed after one load", res.Check)
@@ -278,7 +275,7 @@ func TestVerifyDoesNotStepDownForOtherFailures(t *testing.T) {
 // marked as not checked, with the reason.
 func TestVerifyThatCannotRunLeavesTheProposalUnchecked(t *testing.T) {
 	v := &verifier{err: errors.New("a benchmark started and is using the GPU")}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 
 	if res.Check.Status != VerifySkipped || !strings.Contains(res.Check.Reason, "benchmark") {
 		t.Errorf("check = %+v, want skipped with the reason", res.Check)
@@ -290,7 +287,7 @@ func TestVerifyThatCannotRunLeavesTheProposalUnchecked(t *testing.T) {
 
 // Without a verifier nothing is loaded and nothing is claimed.
 func TestRunWithoutAVerifierChecksNothing(t *testing.T) {
-	res, err := Run(context.Background(), Deps{Registry: runRegistry(t), Hardware: threeCards()}, runModelID, models.ContextShort)
+	res, err := Run(context.Background(), Deps{Registry: runRegistry(t), Hardware: hwtest.ThreeCards()}, runModelID, models.ContextShort)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +389,7 @@ func TestVerifyMovesLayersOffACardWithAReservation(t *testing.T) {
 		}
 		return Check{OK: true}
 	}}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 	if res.Check.Status != VerifyPassed || res.Check.Attempts != 2 || res.Check.Reserved {
 		t.Fatalf("check = %+v, want passed on the second load", res.Check)
 	}
@@ -405,7 +402,7 @@ func TestVerifyMovesLayersOffACardWithAReservation(t *testing.T) {
 // settings cannot be loaded, so it does not offer them for saving.
 func TestVerifyReportsSettingsThatNeverFitBesideReservations(t *testing.T) {
 	v := &verifier{runs: func(models.ModelConfig) Check { return refusedForReservationsOn(1) }}
-	res := runWith(t, threeCards(), v)
+	res := runWith(t, hwtest.ThreeCards(), v)
 	if res.Check.Status != VerifyFailed || !res.Check.Reserved {
 		t.Errorf("check = %+v, want failed and marked as not fitting beside reservations", res.Check)
 	}
