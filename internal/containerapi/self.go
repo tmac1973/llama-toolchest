@@ -3,12 +3,9 @@ package containerapi
 import (
 	"context"
 	"os"
-)
 
-// EnvContainerName names toolchest's own container. setup.sh's compose
-// override sets it; without it the hostname is tried, which Docker and
-// Podman set to the container's short ID.
-const EnvContainerName = "LLAMA_TOOLCHEST_CONTAINER_NAME"
+	"github.com/tmac1973/llama-toolchest/internal/config"
+)
 
 // containerMarkers are files Docker (/.dockerenv) and Podman
 // (/run/.containerenv) put in every container. Tests replace them.
@@ -40,7 +37,9 @@ func (c *Client) Self(ctx context.Context) (info SelfInfo, ok bool, err error) {
 	if !InContainer() {
 		return SelfInfo{}, false, nil
 	}
-	name := os.Getenv(EnvContainerName)
+	// Named by setup.sh (config.EnvContainerName); else the hostname,
+	// which Docker and Podman set to the container's short ID.
+	name := config.ContainerName()
 	if name == "" {
 		if name, err = os.Hostname(); err != nil {
 			return SelfInfo{}, false, err

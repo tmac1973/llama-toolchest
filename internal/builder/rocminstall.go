@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/fsutil"
 )
 
 // ROCmInstall is one ROCm SDK found on this machine.
@@ -139,7 +141,7 @@ func FindROCmInstall(installs []ROCmInstall, root string) (ROCmInstall, bool) {
 // enable_language(HIP) needs — the part a runtime-only install lacks.
 func hasHIPRuntime(dir string) bool {
 	for _, lib := range []string{"lib", "lib64"} {
-		if fileExists(filepath.Join(dir, lib, "cmake", "hip-lang", "hip-lang-config.cmake")) {
+		if fsutil.IsNotDir(filepath.Join(dir, lib, "cmake", "hip-lang", "hip-lang-config.cmake")) {
 			return true
 		}
 	}
@@ -269,11 +271,6 @@ func versionLess(a, b string) bool {
 		}
 	}
 	return a == "" && b != ""
-}
-
-func fileExists(path string) bool {
-	st, err := os.Stat(path)
-	return err == nil && !st.IsDir()
 }
 
 // pinCMakeFlags returns the cmake flags that build against inst alone, merged

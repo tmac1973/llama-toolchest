@@ -1,7 +1,6 @@
 package huggingface
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/fsutil"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
@@ -109,6 +110,20 @@ func (d *Downloader) stopRunning(dl *download) {
 	}
 }
 
+// Idle reports whether no download is running. It turns true only after
+// the last download has ended and the running list has been written, so
+// nothing more is written to the data folder until the next start.
+func (d *Downloader) Idle() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, dl := range d.active {
+		if dl.running {
+			return false
+		}
+	}
+	return true
+}
+
 // saveRunningLocked writes the running list: every download that is
 // running now. Called with d.mu held, after each change to it. A write
 // that fails is logged; the downloads go on.
@@ -130,13 +145,7 @@ func (d *Downloader) saveRunningLocked() {
 		return
 	}
 	slices.SortFunc(list.Downloads, func(a, b Interrupted) int { return strings.Compare(a.ID, b.ID) })
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err == nil {
-		err = atomicfile.Write(d.runningPath, data)
-	}
-	if err != nil {
-		slog.Warn("saving the running downloads list", "path", d.runningPath, "error", err)
-	}
+	jsonstore.SaveBestEffort(d.runningPath, list, 0o644, "saving the running downloads list")
 }
 
 // Interrupted reads the downloads that were running when toolchest
@@ -147,19 +156,13 @@ func (d *Downloader) Interrupted() []Interrupted {
 	if d.runningPath == "" {
 		return nil
 	}
-	data, err := os.ReadFile(d.runningPath)
-	if errors.Is(err, os.ErrNotExist) {
+	const msg = "the running downloads list cannot be read; no download starts again"
+	var list runningList
+	if !jsonstore.LoadBestEffort(d.runningPath, &list, msg) {
 		return nil
 	}
-	var list runningList
-	if err == nil {
-		err = json.Unmarshal(data, &list)
-	}
-	if err == nil && list.Version != runningVersion {
-		err = fmt.Errorf("version %d, want %d", list.Version, runningVersion)
-	}
-	if err != nil {
-		slog.Warn("the running downloads list cannot be read; no download starts again", "path", d.runningPath, "error", err)
+	if list.Version != runningVersion {
+		slog.Warn(msg, "path", d.runningPath, "error", fmt.Errorf("version %d, want %d", list.Version, runningVersion))
 		return nil
 	}
 	return list.Downloads
@@ -190,7 +193,7 @@ func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, err
 	for _, fn := range models.ExpandShards(rec.Filename) {
 		final := filepath.Join(dir, models.LocalGGUFName(fn))
 		part := final + atomicfile.PartSuffix
-		if !fileExists(final) || !fileExists(part) || d.expectedSHA(final) != "" {
+		if !fsutil.IsFile(final) || !fsutil.IsFile(part) || d.expectedSHA(final) != "" {
 			continue
 		}
 		if err := os.Truncate(part, 0); err != nil {
@@ -222,9 +225,4 @@ func (d *Downloader) expectedSHA(finalPath string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.expected[finalPath]
-}
-
-func fileExists(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && info.Mode().IsRegular()
 }

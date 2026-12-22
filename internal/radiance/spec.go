@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
@@ -152,7 +153,8 @@ func (p *Placement) setGroups(ver containerapi.Version, info containerapi.Engine
 		p.KeepGroups = true
 		return
 	}
-	p.GroupAdd = hostGPUGroups(os.Getenv, "/etc/group")
+	render, video := config.HostGPUGIDs()
+	p.GroupAdd = hostGPUGroups(render, video, "/etc/group")
 	if len(p.GroupAdd) == 0 {
 		slog.Warn("render/video group not found; Radiance may not see the GPU")
 	}
@@ -188,13 +190,12 @@ func (p Placement) securityOpts(inst Instance) ([]string, error) {
 	return opts, nil
 }
 
-// hostGPUGroups returns the host's render and video GIDs: from
-// HOST_RENDER_GID and HOST_VIDEO_GID (setup.sh's .env) first, else from
-// the group file.
-func hostGPUGroups(getenv func(string) string, groupFile string) []string {
+// hostGPUGroups returns the host's render and video GIDs: renderGID and
+// videoGID (config.HostGPUGIDs) first, else from the group file.
+func hostGPUGroups(renderGID, videoGID, groupFile string) []string {
 	var out []string
-	for _, g := range []struct{ env, name string }{{"HOST_RENDER_GID", "render"}, {"HOST_VIDEO_GID", "video"}} {
-		gid := strings.TrimSpace(getenv(g.env))
+	for _, g := range []struct{ gid, name string }{{renderGID, "render"}, {videoGID, "video"}} {
+		gid := strings.TrimSpace(g.gid)
 		if _, err := strconv.Atoi(gid); err != nil || gid == "" {
 			gid = groupGID(groupFile, g.name)
 		}

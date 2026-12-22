@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/config"
 )
 
 // fakeEngine is a Docker Engine API on a unix socket. Each test adds the
@@ -459,7 +461,7 @@ func TestListAndInspect(t *testing.T) {
 	os.WriteFile(marker, nil, 0o600)
 	containerMarkers = []string{marker}
 	t.Cleanup(func() { containerMarkers = []string{"/.dockerenv", "/run/.containerenv"} })
-	t.Setenv(EnvContainerName, "llama-toolchest")
+	t.Setenv(config.EnvContainerName, "llama-toolchest")
 	self, ok, err := c.Self(context.Background())
 	if err != nil || !ok || self.Name != "llama-toolchest" || self.NetworkMode != "bridge" {
 		t.Fatalf("Self = %+v, %v, %v", self, ok, err)

@@ -149,6 +149,9 @@ func TestDownloadDecisionPreset(t *testing.T) {
 		}
 		return true
 	}, "not every file was fetched")
+	// The downloads still write into the test's folder after the fetch;
+	// wait for them to end, or the folder's cleanup races with them.
+	testutil.Eventually(t, s.downloader.Idle, "the downloads did not end")
 	mu.Lock()
 	defer mu.Unlock()
 	for _, f := range fetched {

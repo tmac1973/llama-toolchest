@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
 // RemoteModel is one entry of an endpoint's own /v1/models list. Only
@@ -173,15 +171,8 @@ func (p *Prober) initLocked() {
 	if p.Path == "" {
 		return
 	}
-	data, err := os.ReadFile(p.Path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("cannot read the remembered model details", "path", p.Path, "error", err)
-		}
-		return
-	}
-	if err := json.Unmarshal(data, &p.full); err != nil || p.full == nil {
-		slog.Warn("remembered model details unreadable, starting empty", "path", p.Path, "error", err)
+	// A file of "null" loads as a nil map.
+	if jsonstore.LoadBestEffort(p.Path, &p.full, "remembered model details unreadable, starting empty") && p.full == nil {
 		p.full = map[string]map[string]remembered{}
 	}
 }
@@ -191,13 +182,7 @@ func (p *Prober) saveLocked() {
 	if p.Path == "" {
 		return
 	}
-	data, err := json.MarshalIndent(p.full, "", "  ")
-	if err == nil {
-		err = atomicfile.Write(p.Path, data)
-	}
-	if err != nil {
-		slog.Warn("cannot save the remembered model details", "path", p.Path, "error", err)
-	}
+	jsonstore.SaveBestEffort(p.Path, p.full, 0o644, "cannot save the remembered model details")
 }
 
 // Status returns the endpoint's status, probing when the last result is

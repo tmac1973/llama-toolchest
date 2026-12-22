@@ -562,7 +562,7 @@ func (s *Server) startForkSetDownload(store *forks.Store, f forks.Fork, spec for
 				s.forkModelsDir(), g.Bytes, done, owner)
 		}
 		if err != nil && id == "" {
-			return http.StatusInternalServerError, fmt.Errorf("starting %s: %v", g.First, err)
+			return http.StatusInternalServerError, fmt.Errorf("starting %s: %w", g.First, err)
 		}
 		// "already in progress" still returns the running download's ID.
 		s.forkDownloads.set(forkDownloadKey(f.ID, spec.ID, g.First), []string{id})
