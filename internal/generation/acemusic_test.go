@@ -208,12 +208,15 @@ func TestAceMusicCDIHint(t *testing.T) {
 }
 
 func TestAceMusicReady(t *testing.T) {
-	for body, want := range map[string]bool{`{"readiness":"ready"}`: true, `{"readiness":"warming"}`: false, `{"readiness":"cold"}`: false, `not json`: false} {
+	for body, want := range map[string]bool{`{"readiness":"ready"}`: true, `{"readiness":"warming"}`: false, `{"readiness":"cold"}`: false} {
 		if got, err := AceMusicReady([]byte(body)); got != want || err != nil {
 			t.Errorf("%s: %v, %v", body, got, err)
 		}
 	}
 	if _, err := AceMusicReady([]byte(`{"readiness":"failed"}`)); err == nil {
 		t.Error("failed gave no error")
+	}
+	if _, err := AceMusicReady([]byte(`not json`)); err == nil || !strings.Contains(err.Error(), "not JSON") {
+		t.Errorf("a body that is not JSON: %v, want an error", err)
 	}
 }

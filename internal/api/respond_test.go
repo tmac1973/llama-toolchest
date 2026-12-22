@@ -31,11 +31,16 @@ func TestParseFormRejectsMalformedBody(t *testing.T) {
 	}
 }
 
-// The 413 text follows maxImageRequestBytes instead of repeating it.
+// The 413 text names the limit it was given, in KiB below 1 MiB.
 func TestTooLargeErrorNamesTheLimit(t *testing.T) {
-	e := tooLargeError()
-	if e.status != http.StatusRequestEntityTooLarge || e.msg != "the request is larger than 128 MiB" {
-		t.Errorf("tooLargeError = %d %q", e.status, e.msg)
+	for limit, want := range map[int64]string{
+		maxImageRequestBytes: "the request is larger than 128 MiB",
+		soundJSONLimit:       "the request is larger than 64 KiB",
+	} {
+		e := tooLargeError(limit)
+		if e.status != http.StatusRequestEntityTooLarge || e.msg != want {
+			t.Errorf("tooLargeError(%d) = %d %q, want %q", limit, e.status, e.msg, want)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package generation
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -297,19 +298,20 @@ func AceMusicSpec(inst Instance, p AceMusicPlace, gpu monitor.GPUInfo) (containe
 
 // AceMusicReady reads the service's /api/info: ready once its models
 // are loaded and its warm-up song is done ("ready"), an error when that
-// failed, else still starting ("cold", "warming").
+// failed or the answer is not JSON (not the ACE Music service), else
+// still starting ("cold", "warming").
 func AceMusicReady(body []byte) (bool, error) {
 	var info struct {
 		Readiness string `json:"readiness"`
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
-		return false, nil
+		return false, fmt.Errorf("the service's /api/info answer is not JSON: %w", err)
 	}
 	switch info.Readiness {
 	case "ready":
 		return true, nil
 	case "failed":
-		return false, fmt.Errorf("the service could not load its models or play its warm-up song; its log says why")
+		return false, errors.New("the service could not load its models or play its warm-up song; its log says why")
 	}
 	return false, nil
 }

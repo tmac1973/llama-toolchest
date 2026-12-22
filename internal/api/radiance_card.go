@@ -3,11 +3,11 @@ package api
 import (
 	"context"
 	"errors"
-	"os"
 	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -197,8 +197,7 @@ func radianceEstimateTP(sizeBytes int64, vramMiB []int) int {
 // takes the row's fields: model_file, or model_file_other when that is
 // "other".
 func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if !parseForm(w, r) {
 		return
 	}
 	file := strings.TrimSpace(r.Form.Get("model_file"))

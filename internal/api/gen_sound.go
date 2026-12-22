@@ -420,7 +420,11 @@ func (s *Server) createSound(w http.ResponseWriter, r *http.Request, instID stri
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, soundJSONLimit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		openAIError(w, http.StatusBadRequest, "invalid_request_error", "bad_request", "the body is not valid JSON: "+err.Error())
+		if isTooLarge(err) {
+			writeRequestError(w, tooLargeError(soundJSONLimit))
+			return
+		}
+		writeOpenAIError(w, http.StatusBadRequest, "bad_request", "the body is not valid JSON: "+err.Error())
 		return
 	}
 	if instID != "" {
@@ -483,11 +487,11 @@ func (s *Server) handleSoundTakeAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	t := j.Takes[n]
 	if t.Status != jobSucceeded || t.path == "" {
-		openAIError(w, http.StatusConflict, "invalid_request_error", "not_ready", "take "+strconv.Itoa(n)+" is "+t.Status)
+		writeOpenAIError(w, http.StatusConflict, "not_ready", "take "+strconv.Itoa(n)+" is "+t.Status)
 		return
 	}
 	w.Header().Set("Content-Type", "audio/wav")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%s-%d.wav", j.ModelSet, j.ID, n)))
+	attachment(w, fmt.Sprintf("%s-%s-%d.wav", j.ModelSet, j.ID, n))
 	http.ServeFile(w, r, t.path)
 }
 

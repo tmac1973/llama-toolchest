@@ -86,5 +86,15 @@ assert.strictEqual(main.firstChild, theNotice);
   await apiCall('/x', {}, 'Delete failed').catch(() => { rejected = true; });
   assert.ok(rejected, 'apiCall resolved on an error');
   assert.strictEqual(text(), 'Delete failed: this job is running — cancel it before deleting');
+
+  // With the element that asked, the notice shows in its dialog, and a
+  // later success from that element clears it.
+  const inDialog = article.appendChild(new El('button'));
+  await apiCall('/x', {}, 'Not cancelled', inDialog).catch(() => {});
+  assert.strictEqual(theNotice.parent, article, 'apiCall put the notice outside the dialog');
+  assert.strictEqual(theNotice.hidden, false);
+  global.fetch = async () => ({ok: true, status: 200});
+  await apiCall('/x', {}, 'Not cancelled', inDialog);
+  assert.strictEqual(theNotice.hidden, true, 'a success from the same element left the notice');
   console.log('ALL PASS');
 })().catch(e => { console.error(e); process.exit(1); });

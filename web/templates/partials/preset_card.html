@@ -1,0 +1,67 @@
+{{/* A curated list on the Download Models page whose models can come
+     with a projector: "Speech models" and "Decision models". The data
+     is a presetCard (see preset_card.go), which holds the texts. The
+     downloaded models are on the Models tab. */}}
+{{define "preset_card"}}
+<article class="dl-card">
+<header class="rec-head">
+    <div>
+        <strong>{{.Title}}</strong><br>
+        <small class="rec-muted">{{.Intro}}</small>
+    </div>
+    <div class="rec-actions">
+        <button type="button" class="outline secondary" onclick="toggleDownloadCard('{{.Kind}}', false)"
+                title="{{.HideTitle}}">Hide</button>
+    </div>
+</header>
+<table role="grid">
+    <thead>
+        <tr>
+            <th>Model</th>
+            {{- range .Columns}}
+            <th title="{{.Title}}">{{.Name}}</th>
+            {{- end}}
+            <th title="{{.VRAMTitle}}">VRAM</th>
+            <th title="{{.LicenseTitle}}">Licence</th>
+            <th title="The download size of the model and its projector together.">Size</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {{range .Rows}}
+        <tr>
+            <td>
+                <strong>{{.Name}}</strong>
+                <br><small style="opacity: 0.7;">{{.Desc}}</small>
+                {{range .Lines}}<br><small class="{{.Class}}">{{.Text}}</small>{{end}}
+                {{if and $.Build (lt $.Build .MinBuild)}}
+                <br><small class="rec-slow">Needs llama.cpp b{{.MinBuild}} or newer. The active build is b{{$.Build}}. Build a newer one on the <a href="/builds">Builds</a> page.</small>
+                {{end}}
+            </td>
+            {{- range .Cells}}
+            <td>{{if .Code}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}</td>
+            {{- end}}
+            <td>{{.VRAM}}</td>
+            <td>{{.License}}</td>
+            <td>{{.Size}}</td>
+            <td>
+                {{if .Downloaded}}
+                    <small><ins>Downloaded</ins></small>
+                {{else}}
+                    <button type="button"
+                            hx-post="/api/models/{{$.Kind}}-presets/download"
+                            hx-vals='{{hxVals "repo" .Repo}}'
+                            hx-target="closest tr"
+                            hx-swap="afterend"
+                            title="{{.DownloadTitle}}"
+                            style="margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;">
+                        Download
+                    </button>
+                {{end}}
+            </td>
+        </tr>
+        {{end}}
+    </tbody>
+</table>
+</article>
+{{end}}

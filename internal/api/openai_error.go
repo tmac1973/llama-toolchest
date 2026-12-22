@@ -49,10 +49,21 @@ func badRequest(code, format string, args ...any) *requestError {
 	return &requestError{http.StatusBadRequest, code, fmt.Sprintf(format, args...)}
 }
 
-// tooLargeError is the answer to a body over maxImageRequestBytes.
-func tooLargeError() *requestError {
-	return &requestError{http.StatusRequestEntityTooLarge, "too_large",
-		fmt.Sprintf("the request is larger than %d MiB", maxImageRequestBytes>>20)}
+// tooLargeError is the answer to a body over limit bytes: the limit in
+// MiB, or in KiB below 1 MiB.
+func tooLargeError(limit int64) *requestError {
+	size := fmt.Sprintf("%d MiB", limit>>20)
+	if limit < 1<<20 {
+		size = fmt.Sprintf("%d KiB", limit>>10)
+	}
+	return &requestError{http.StatusRequestEntityTooLarge, "too_large", "the request is larger than " + size}
+}
+
+// isTooLarge reports whether err is a read past an http.MaxBytesReader
+// limit.
+func isTooLarge(err error) bool {
+	var mbe *http.MaxBytesError
+	return errors.As(err, &mbe)
 }
 
 func writeRequestError(w http.ResponseWriter, e *requestError) {
@@ -92,7 +103,7 @@ func readImageBody(r *http.Request) ([]byte, *requestError) {
 		return nil, badRequest("bad_request", "reading the request: %v", err)
 	}
 	if len(body) > maxImageRequestBytes {
-		return nil, tooLargeError()
+		return nil, tooLargeError(maxImageRequestBytes)
 	}
 	return body, nil
 }
