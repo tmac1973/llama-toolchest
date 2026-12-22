@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.78.0](https://github.com/tmac1973/llama-toolchest/compare/v2.77.0...v2.78.0) (2026-12-22)
+
+
+### Features
+
+* **models:** curated decision model downloads ([#983](https://github.com/tmac1973/llama-toolchest/issues/983)) ([#984](https://github.com/tmac1973/llama-toolchest/issues/984)) ([0b3a154](https://github.com/tmac1973/llama-toolchest/commit/0b3a15485d9d0a6a95baa7059d2f34c70fa41657))
+* **models:** measured VRAM on decision cards, 2048 micro-batch for one-batch decision models ([#983](https://github.com/tmac1973/llama-toolchest/issues/983)) ([#985](https://github.com/tmac1973/llama-toolchest/issues/985)) ([2e698a7](https://github.com/tmac1973/llama-toolchest/commit/2e698a7b3cfa2926f2fffb7e08794d85f9ca01eb))
+* **models:** resume interrupted downloads after a restart ([#987](https://github.com/tmac1973/llama-toolchest/issues/987)) ([#990](https://github.com/tmac1973/llama-toolchest/issues/990)) ([ab8b142](https://github.com/tmac1973/llama-toolchest/commit/ab8b1428c0359ae16374ea02d898e2c80c638c77))
+
+
+### Bug Fixes
+
+* **downloads:** one download per split set, keep a restarted download ([#988](https://github.com/tmac1973/llama-toolchest/issues/988)) ([c4d328d](https://github.com/tmac1973/llama-toolchest/commit/c4d328d9e6bf423fd2d05194e9f7c2444e33926b))
+* **models:** balance a layer split whose even share overloads one card ([#993](https://github.com/tmac1973/llama-toolchest/issues/993)) ([7b6fd39](https://github.com/tmac1973/llama-toolchest/commit/7b6fd3977c223c1b07a38cf9ceeb9aa9192041e4))
+* **models:** decision models with an audio projector have the audio capability ([#986](https://github.com/tmac1973/llama-toolchest/issues/986)) ([af324bc](https://github.com/tmac1973/llama-toolchest/commit/af324bce5806872ae340b3525621f93052d8fba0))
+* **models:** find hybrid layers from per-layer head counts ([#989](https://github.com/tmac1973/llama-toolchest/issues/989)) ([6ee4cf0](https://github.com/tmac1973/llama-toolchest/commit/6ee4cf092bbd284bf27b5f18fad640c6fba207ce))
+* **models:** size a quantized cache's f16 copy by a full-attention layer ([#992](https://github.com/tmac1973/llama-toolchest/issues/992)) ([ae7fe94](https://github.com/tmac1973/llama-toolchest/commit/ae7fe94659902a76e381e582856ef337d8418829))
+* **models:** size NemoChonk's indexer and MTP context from measured loads ([#991](https://github.com/tmac1973/llama-toolchest/issues/991)) ([99795cd](https://github.com/tmac1973/llama-toolchest/commit/99795cd954d2702867e190d68174667f27d14887))
+* **models:** size wide dense models' activations, Gemma 4's cache copy and DFlash's cache ([#994](https://github.com/tmac1973/llama-toolchest/issues/994)) ([db66bbf](https://github.com/tmac1973/llama-toolchest/commit/db66bbff7c9e3e2bcd86e14264adda5394317cbf))
+* **radiance:** a cold model's context no longer turns its vision off ([#980](https://github.com/tmac1973/llama-toolchest/issues/980)) ([4fbd34a](https://github.com/tmac1973/llama-toolchest/commit/4fbd34af9c3de154e3ce64922982a3ef6f86f05a))
+* **radiance:** keep a cold model's vision across restarts ([#979](https://github.com/tmac1973/llama-toolchest/issues/979)) ([ab7ff2b](https://github.com/tmac1973/llama-toolchest/commit/ab7ff2b6ce0fd1c5bf86a90873f25f8bd9fd6258))
+* **radiance:** report a model's reasoning levels to clients ([#982](https://github.com/tmac1973/llama-toolchest/issues/982)) ([011ad10](https://github.com/tmac1973/llama-toolchest/commit/011ad101e8bbaf8da3df07a5d9dc70a3ed2f7578))
+* **radiance:** show a changed model's new context after a save ([#977](https://github.com/tmac1973/llama-toolchest/issues/977)) ([3d5cb5d](https://github.com/tmac1973/llama-toolchest/commit/3d5cb5d937b0872556e776a2d3d01155471c7509))
+* stage 1 of the 2026-12-21 audit fixes (security and logging) ([#995](https://github.com/tmac1973/llama-toolchest/issues/995)) ([3a732ea](https://github.com/tmac1973/llama-toolchest/commit/3a732ea88ff2d3ed477d0f1c0cc874b096f9374c))
+
+
+### Refactors
+
+* **api:** stage 4 of the 2026-12-21 audit fixes (presets, sound and errors) ([#998](https://github.com/tmac1973/llama-toolchest/issues/998)) ([0b30f42](https://github.com/tmac1973/llama-toolchest/commit/0b30f4231caf6ef6106f54a6adaaec0bb08ed0a9))
+* **models:** stage 2 of the 2026-12-21 audit fixes (shared constants and caches) ([#996](https://github.com/tmac1973/llama-toolchest/issues/996)) ([37db183](https://github.com/tmac1973/llama-toolchest/commit/37db183e1df8bbfb74a0ca91d3478286a6bc9b2f))
+* stage 3 of the 2026-12-21 audit fixes (shared helpers and config) ([#997](https://github.com/tmac1973/llama-toolchest/issues/997)) ([52ad042](https://github.com/tmac1973/llama-toolchest/commit/52ad042542d52249f7923e5104f713ddd1a48bcf))
+* **web:** stage 5 of the 2026-12-21 audit fixes (Benchmarks and Visualize scripts) ([#999](https://github.com/tmac1973/llama-toolchest/issues/999)) ([268e6b5](https://github.com/tmac1973/llama-toolchest/commit/268e6b5ba4abaa00d7dd4e78233e2ce35427cea7))
+
 ## [2.77.0](https://github.com/tmac1973/llama-toolchest/compare/v2.76.0...v2.77.0) (2026-12-19)
 
 
