@@ -70,31 +70,19 @@ type radianceRow struct {
 // radianceModelView is one model entry in the instance table.
 type radianceModelView struct {
 	Name string
-	// Context is the entry's context in tokens (0: Radiance's default);
-	// Fits is the most its KV cache can hold, as Radiance last reported
-	// it (0: not seen). FitsAtLeast: more may fit (radianceFitCapped).
-	// FitsAbout: estimated from one failed start. Follows: the cache is
-	// short by about Gap tokens at every context (radianceCacheFollows),
-	// so a smaller context does not help.
-	Context     int64
-	Fits        int64
-	FitsAtLeast bool
-	FitsAbout   bool
-	Follows     bool
-	Gap         int64
+	// Context is the entry's context in tokens (0: Radiance's default),
+	// and Fit what Radiance last said about it.
+	Context int64
+	Fit     radianceFitNote
 }
 
-// ContextShort and FitsShort are Context and Fits as "256K".
+// ContextShort is Context as "256K".
 func (m radianceModelView) ContextShort() string { return contextKShort(m.Context) }
-func (m radianceModelView) FitsShort() string    { return contextKShort(m.Fits) }
 
 // CopyButton copies the name clients send.
 func (m radianceModelView) CopyButton() copyButtonData {
 	return copyButtonData{Title: "Copy model name", Copy: m.Name}
 }
-
-// TooLong reports whether the context is more than the cache holds.
-func (m radianceModelView) TooLong() bool { return m.Fits > 0 && m.Context > m.Fits }
 
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
@@ -160,9 +148,7 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 			}
 		}
 		for _, m := range inst.Models {
-			fit := s.radianceFits.get(inst, m)
-			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx,
-				Follows: radianceFollowsAt(m, fit), Gap: fit.Gap()})
+			row.Models = append(row.Models, radianceModelView{Name: m.Name, Context: int64(m.MaxModelLen), Fit: radianceNote(m, s.radianceFits.get(inst, m))})
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -303,28 +289,12 @@ type radianceGPUChoice struct {
 type radianceEntryView struct {
 	radiance.ModelEntry
 	FileKnown bool
-	// Fits is the most context the entry's KV cache held at its last
-	// load with these settings; 0 when not seen. FitsAtLeast: more may
-	// fit (radianceFitCapped). FitsAbout: estimated from one failed
-	// start. Follows and Gap: as in radianceModelView.
-	Fits        int64
-	FitsAtLeast bool
-	FitsAbout   bool
-	Follows     bool
-	Gap         int64
+	// Fit is what Radiance last said about the entry's context.
+	Fit radianceFitNote
 }
 
 // ContextK is the context field's value: K tokens, "" for the default.
 func (e radianceEntryView) ContextK() string { return contextK(int64(e.MaxModelLen)) }
-
-// ShortAtEveryContext reports whether the cache is short of this
-// context by a gap that a smaller context does not close (Follows).
-func (e radianceEntryView) ShortAtEveryContext() bool {
-	return e.Follows && e.Fits > 0 && e.Fits < int64(e.MaxModelLen)
-}
-
-// FitsK is Fits in whole K tokens, rounded down: what Use puts in.
-func (e radianceEntryView) FitsK() int64 { return e.Fits / 1024 }
 
 // radianceCuratedView is a curated model with whether its file is there.
 type radianceCuratedView struct {
@@ -383,9 +353,7 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	}
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
-		fit := s.radianceFits.get(inst, m)
-		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fits: fit.Tokens, FitsAtLeast: radianceFitCapped(m, fit.Tokens), FitsAbout: fit.Approx,
-			Follows: radianceFollowsAt(m, fit), Gap: fit.Gap()})
+		v.Entries = append(v.Entries, radianceEntryView{ModelEntry: m, FileKnown: v.hasFile(m.File), Fit: radianceNote(m, s.radianceFits.get(inst, m))})
 	}
 	for _, st := range radiance.CuratedModels() {
 		v.Curated = append(v.Curated, radianceCuratedView{Curated: st, Downloaded: v.hasFile(st.Entry.File)})

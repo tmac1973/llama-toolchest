@@ -61,63 +61,16 @@ func contextKShort(tokens int64) string {
 	return strconv.FormatInt(tokens/1024, 10) + "K"
 }
 
-// radianceFit is the most context a model's KV cache held when it was
-// last seen loaded (Radiance's radiance:kv_cache_max_tokens), and the
-// settings it was measured with.
+// radianceFit is what Radiance last said about a model's context
+// (radiance.Fit), from its log or, while it runs, its /metrics
+// (radiance:kv_cache_max_tokens), and the settings it was seen with.
 type radianceFit struct {
-	Tokens int64
-	// Key is radianceFitKey of the entry when it was measured. A change
-	// to the entry or the instance can change what fits, so the fit is
-	// only shown while the key matches.
+	radiance.Fit
+	// Key is radianceFitKey of the entry when it was seen. A change to
+	// the entry or the instance can change what fits, so the fit is only
+	// shown while the key matches.
 	Key  string
 	Seen time.Time
-	// Approx: estimated from one failed start (radiance.Fit), so likely a
-	// little more than fits.
-	Approx bool
-	// Context and LogTokens are the context limit the log last said the
-	// cache was short of, and what the cache held then (0: no such line).
-	// /metrics readings keep them.
-	Context   int64
-	LogTokens int64
-	// Follows: two loads at different contexts, with the same settings,
-	// were both short, and the cache grew or shrank with the context
-	// (radianceCacheFollows). A smaller context then gives a smaller
-	// cache, not one that fits.
-	Follows bool
-}
-
-// Gap is how many tokens of the context the cache did not hold at its
-// last short load.
-func (f radianceFit) Gap() int64 {
-	if f.Context <= f.LogTokens {
-		return 0
-	}
-	return f.Context - f.LogTokens
-}
-
-// radianceCacheFollows reports whether two short loads, a then b, show
-// a cache that Radiance sizes from the context: it moved with the
-// context, by at least half as much. Radiance then sizes the model's
-// share of the card for the context it is given and comes out short by
-// about the same amount each time (seen: 9.2K tokens at every context
-// from 1010K down to 983K), so lowering the context never closes it.
-func radianceCacheFollows(a, b radianceFit) bool {
-	if a.Approx || b.Approx || a.Gap() == 0 || b.Gap() == 0 {
-		return false
-	}
-	dc := b.Context - a.Context
-	dt := b.LogTokens - a.LogTokens
-	if dc == 0 || dt == 0 || (dc > 0) != (dt > 0) {
-		return false
-	}
-	return 2*absInt64(dt) >= absInt64(dc)
-}
-
-func absInt64(n int64) int64 {
-	if n < 0 {
-		return -n
-	}
-	return n
 }
 
 // radianceFits are the fits seen since toolchest started, by instance
@@ -138,8 +91,8 @@ func radianceFitKey(inst radiance.Instance, m radiance.ModelEntry) string {
 
 func (f *radianceFits) put(id string, fit radianceFit) { f.m.Set(id, fit) }
 
-// get is the fit of the model entry m of inst; its Tokens are 0 when
-// none was seen with its current settings.
+// get is the fit of the model entry m of inst; its Seen is zero when none
+// was seen with its current settings.
 func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) radianceFit {
 	fit, ok := f.m.Get(radianceFitID(inst.ID, m.Name))
 	if !ok || fit.Key != radianceFitKey(inst, m) {
@@ -166,18 +119,18 @@ func (s *Server) radianceReadFits(ctx context.Context, inst radiance.Instance) {
 }
 
 // radianceReadFitsFrom keeps the cache sizes got from /metrics, by
-// model name. The log's marks for the same settings stay.
+// model name. A model with no context set keeps the one its log named.
 func (s *Server) radianceReadFitsFrom(inst radiance.Instance, got map[string]int64) {
-	now := time.Now()
 	for _, m := range inst.Models {
-		if n := got[m.Name]; n > 0 {
-			id, key := radianceFitID(inst.ID, m.Name), radianceFitKey(inst, m)
-			fit := radianceFit{Tokens: n, Key: key, Seen: now}
-			if prev, ok := s.radianceFits.m.Get(id); ok && prev.Key == key {
-				fit.Context, fit.LogTokens, fit.Follows = prev.Context, prev.LogTokens, prev.Follows
-			}
-			s.radianceFits.put(id, fit)
+		n := got[m.Name]
+		if n <= 0 {
+			continue
 		}
+		fit := radiance.Fit{Model: m.Name, Tokens: n, Context: int64(m.MaxModelLen), Loaded: true}
+		if fit.Context == 0 {
+			fit.Context = s.radianceFits.get(inst, m).Context
+		}
+		s.radianceKeepFit(inst, m, fit)
 	}
 }
 
@@ -185,30 +138,15 @@ func (s *Server) radianceReadFitsFrom(inst radiance.Instance, got map[string]int
 // (radiance.Manager's fit hook), for the instance as it ran.
 func (s *Server) radianceFitFromLog(inst radiance.Instance, fit radiance.Fit) {
 	for _, m := range inst.Models {
-		if m.Name != fit.Model {
-			continue
+		if m.Name == fit.Model {
+			s.radianceKeepFit(inst, m, fit)
+			return
 		}
-		id := radianceFitID(inst.ID, m.Name)
-		next := radianceFit{Tokens: fit.Tokens, Key: radianceFitKey(inst, m), Seen: time.Now(), Approx: fit.Approx,
-			Context: fit.Context, LogTokens: fit.Tokens}
-		if prev, ok := s.radianceFits.m.Get(id); ok && prev.Key == next.Key {
-			if prev.Context == next.Context {
-				// Another KV group of the same load, or a load at the
-				// same context again.
-				next.Follows = prev.Follows
-			} else {
-				next.Follows = radianceCacheFollows(prev, next)
-			}
-		}
-		s.radianceFits.put(id, next)
-		return
 	}
 }
 
-// radianceFollowsAt is fit.Follows for the entry m as it is now: the
-// mark is for the context it was seen at.
-func radianceFollowsAt(m radiance.ModelEntry, fit radianceFit) bool {
-	return fit.Follows && fit.Context == int64(m.MaxModelLen)
+func (s *Server) radianceKeepFit(inst radiance.Instance, m radiance.ModelEntry, fit radiance.Fit) {
+	s.radianceFits.put(radianceFitID(inst.ID, m.Name), radianceFit{Fit: fit, Key: radianceFitKey(inst, m), Seen: time.Now()})
 }
 
 // radianceHeldContext is the context a running model's cache holds,
@@ -218,7 +156,7 @@ func radianceFollowsAt(m radiance.ModelEntry, fit radianceFit) bool {
 // settings and at this limit, said the cache was short.
 func (s *Server) radianceHeldContext(inst radiance.Instance, m radiance.ModelEntry, limit int) int {
 	fit := s.radianceFits.get(inst, m)
-	if limit <= 0 || fit.Approx || fit.Context != int64(limit) || fit.Tokens <= 0 || fit.Tokens >= int64(limit) {
+	if !fit.Loaded || limit <= 0 || fit.Context != int64(limit) || fit.Tokens >= int64(limit) {
 		return limit
 	}
 	return int(fit.Tokens)
@@ -291,26 +229,105 @@ func radianceFitCapped(m radiance.ModelEntry, fit int64) bool {
 	return fit*100 >= int64(seqs)*int64(m.MaxModelLen)*99
 }
 
-// radianceContextWarnings are the dialog's notes about contexts larger
-// than what the model's cache held at its last load.
+// radianceFitNote is what the instance table and the Edit dialog say
+// about a model's context, from its last fit.
+type radianceFitNote struct {
+	// Short is the table's text next to the context, Tip its tooltip.
+	// Bad: the model does not start, or refuses prompts, at this context.
+	Short string
+	Tip   string
+	Bad   bool
+	// Text is the dialog's text under the context field.
+	Text string
+	// UseK and UseSeqs are what the dialog offers to fill in: a context
+	// in K tokens, or a max-num-seqs (0: nothing).
+	UseK    int64
+	UseSeqs int
+	// Warning is the dialog's note when the entry is as Bad says.
+	Warning string
+}
+
+// radianceNote is the note for the entry m, whose last fit is fit.
+//
+// A model that loaded with a cache a little short of its context gets no
+// advice to lower it. It works as it is, clients see what the cache
+// holds, and in a fleet Radiance sizes a model's share of the card from
+// its context: each lower context gave a smaller cache, short again by
+// the same 4K to 9K tokens.
+func radianceNote(m radiance.ModelEntry, fit radianceFit) radianceFitNote {
+	if fit.Seen.IsZero() {
+		return radianceFitNote{Text: "Start the instance to see the most that fits."}
+	}
+	limit := int64(m.MaxModelLen)
+	if limit == 0 {
+		limit = fit.Context
+	}
+	wanted, fits := contextK(limit)+"K", contextKShort(fit.Tokens)
+	switch {
+	case fit.Seqs > 0 && limit < fit.Context:
+		// The advice was for a larger context.
+		return radianceFitNote{Text: "Start the instance to see whether this context fits."}
+	case fit.Seqs > 0:
+		seqs := radianceSeqs(m)
+		why := fmt.Sprintf("Radiance keeps memory for each of max-num-seqs sequences, and %d of them leave too little for a context of %s.", seqs, wanted)
+		return radianceFitNote{
+			Short: fmt.Sprintf("needs max-num-seqs %d", fit.Seqs), Bad: true,
+			Tip:     "The model does not start. " + why + fmt.Sprintf(" Edit the instance and press Use max-num-seqs %d in the model's row. max-num-seqs is how many requests run at the same time.", fit.Seqs),
+			Text:    fmt.Sprintf("The model does not start: %s With max-num-seqs %d this context fits. max-num-seqs is how many requests run at the same time.", why, fit.Seqs),
+			UseSeqs: fit.Seqs,
+			Warning: fmt.Sprintf("a context of %s does not fit with max-num-seqs %d, so the model does not start. Set max-num-seqs: %d in its Extra YAML, or a much smaller context.", wanted, seqs, fit.Seqs),
+		}
+	case !fit.Loaded && fit.Tokens == 0:
+		const why = "The model's experts do not fit on the GPUs, so it does not start at any context. Use more GPUs with a higher tp, or set a larger host-pool-mib to keep experts in host memory."
+		return radianceFitNote{Short: "does not fit", Bad: true, Tip: why, Text: why,
+			Warning: "its experts do not fit on the GPUs, so it does not start at any context. Use more GPUs with a higher tp, or a larger host-pool-mib."}
+	case fit.Loaded && limit > fit.Tokens && limit <= fit.Context:
+		return radianceFitNote{
+			Short: fits + " usable",
+			Tip:   fmt.Sprintf("The model works, for prompts up to %s: its cache came out a little smaller than the context. Leave the context as it is. A smaller one can make the cache smaller too. Clients see %s in /v1/models.", fits, fits),
+			Text:  fmt.Sprintf("The model works, for prompts up to %s. Leave the context as it is: a smaller one can make the cache smaller too. Clients see %s in /v1/models.", fits, fits),
+		}
+	}
+	about := ""
+	if fit.Approx {
+		about = "about "
+	}
+	n := radianceFitNote{UseK: fit.Tokens / 1024}
+	atLeast := radianceFitCapped(m, fit.Tokens)
+	switch {
+	case atLeast:
+		n.Text = fmt.Sprintf("At least %s fits, as Radiance last reported it. The cache stopped at max-num-seqs sequences of this context: set a larger context and load the model again to see the most.", fits)
+	case fit.Approx:
+		n.Text = fmt.Sprintf("About %s fits, as Radiance last reported it. That is an estimate from one failed start: if the model still does not start, that start gives the exact figure.", fits)
+	default:
+		n.Text = fmt.Sprintf("Fits up to %s, as Radiance last reported it.", fits)
+	}
+	if limit <= fit.Tokens {
+		if atLeast {
+			about = "at least "
+		}
+		n.Short = "fits " + about + fits
+		n.Tip = "The most context the model's KV cache can hold with these settings, as Radiance last reported it."
+		return n
+	}
+	n.Short, n.Bad = "only "+about+fits+" fits", true
+	n.Tip = "Radiance cannot give the cache this much context with these settings: the model does not start, or refuses longer prompts. Edit the instance and press Use in the model's row."
+	if fit.Approx {
+		n.Tip += " An estimate from one failed start: if the model still does not start, that start gives the exact figure."
+	}
+	n.Warning = fmt.Sprintf("a context of %s is more than the %s%s that fits, as Radiance last reported it: the model does not start, or refuses longer prompts. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
+		wanted, about, fits, fits)
+	return n
+}
+
+// radianceContextWarnings are the dialog's notes about contexts that do
+// not fit, by what Radiance said at the last load.
 func (s *Server) radianceContextWarnings(inst radiance.Instance) []string {
 	var out []string
 	for _, m := range inst.Models {
-		fit := s.radianceFits.get(inst, m)
-		if fit.Tokens == 0 || m.MaxModelLen == 0 || int64(m.MaxModelLen) <= fit.Tokens {
-			continue
+		if n := radianceNote(m, s.radianceFits.get(inst, m)); n.Warning != "" {
+			out = append(out, "Model "+m.Name+": "+n.Warning)
 		}
-		if radianceFollowsAt(m, fit) {
-			out = append(out, fmt.Sprintf("Model %s: the cache holds about %d fewer tokens than the context at every context tried, so a smaller context does not make it fit. Prompts up to %s work, and clients see that limit in /v1/models.",
-				m.Name, fit.Gap(), contextKShort(fit.Tokens)))
-			continue
-		}
-		about := ""
-		if fit.Approx {
-			about = "about "
-		}
-		out = append(out, fmt.Sprintf("Model %s: a context of %sK is more than the %s%s that fits, as Radiance last reported it: the model does not start, or refuses longer prompts. Use %s or less, or give the cache more room (kv-cache-dtype: i8, or more GPUs with tp).",
-			m.Name, contextK(int64(m.MaxModelLen)), about, contextKShort(fit.Tokens), contextKShort(fit.Tokens)))
 	}
 	return out
 }

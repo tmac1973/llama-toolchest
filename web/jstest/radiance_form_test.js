@@ -19,4 +19,10 @@ assert.strictEqual(radianceOptionAt(['a.rad', 'other'], 'a.rad'), -1, 'a file al
 assert.strictEqual(radianceOptionAt(['other'], 'b.rad'), 0, 'no files yet: first');
 assert.strictEqual(radianceOptionAt([], 'b.rad'), 0, 'no options at all');
 
+// Use max-num-seqs edits the Extra YAML and keeps the rest of it.
+assert.strictEqual(radianceYAMLWithSeqs('', '32'), 'max-num-seqs: 32', 'no YAML yet');
+assert.strictEqual(radianceYAMLWithSeqs('kv-cache-dtype: i8\n', '32'), 'kv-cache-dtype: i8\nmax-num-seqs: 32', 'a new last line');
+assert.strictEqual(radianceYAMLWithSeqs('max-num-seqs: 256\nkv-cache-dtype: i8', '32'), 'max-num-seqs: 32\nkv-cache-dtype: i8', 'the line that sets it is replaced');
+assert.strictEqual(radianceYAMLWithSeqs('# max-num-seqs: 8\nmap:\n    max: 1', '16'), '# max-num-seqs: 8\nmap:\n    max: 1\nmax-num-seqs: 16', 'a comment is not a setting');
+
 console.log('ALL PASS');
