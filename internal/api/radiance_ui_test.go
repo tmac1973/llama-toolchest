@@ -174,7 +174,7 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	body := radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
 	for _, want := range []string{"<kbd>2.4.1</kbd>", "update available: 2.5.0", `hx-post="/api/radiance/instances/main/update"`, ">Update</button>",
 		"Then the instance restarts, and its models unload. Roll back goes back to 2.4.1.", `data-copy="inkling" onclick="copyFromButton(this)"`, "no peer-to-peer", "30.0 GiB", "resident", "cold", ">Stop<", ">Restart<",
-		"512K", "only 402K fits"} {
+		"512K", ">402K usable</small>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("table lacks %q:\n%s", want, body)
 		}
@@ -224,22 +224,28 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	if !strings.Contains(form, `value="0" class="radiance-gpu" onchange="radianceLimitTP()" checked>`) || strings.Contains(form, "remote-key") {
 		t.Errorf("edit form:\n%s", form)
 	}
-	// The context is in K, with the measured fit and its Use button.
-	for _, want := range []string{`name="model_context_k" value="512"`, "Fits up to 402K", `data-k="402"`, "Use 402K"} {
+	// The context is in K, with what the cache of the running model holds
+	// and no advice to lower it.
+	for _, want := range []string{`name="model_context_k" value="512"`, "The model works, for prompts up to 402K"} {
 		if !strings.Contains(form, want) {
 			t.Errorf("edit form lacks %q", want)
 		}
 	}
-	// The dialog warns about a context larger than the fit, and not
-	// about one within it.
+	if strings.Contains(form, "data-k=") {
+		t.Errorf("edit form offers a lower context:\n%s", form)
+	}
+	// The dialog warns about a context over the one that loaded, and not
+	// about that one or one within the fit.
 	edit := url.Values{"id": {"main"}, "gpu": {"0", "1"}, "model_name": {"inkling"}, "model_file": {"o--r/inkling.rad"},
-		"model_tp": {"2"}, "model_context_k": {"512"}}
-	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); !strings.Contains(body, "a context of 512K is more than the 402K that fits") {
+		"model_tp": {"2"}, "model_context_k": {"1024"}}
+	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); !strings.Contains(body, "a context of 1024K is more than the 402K that fits") {
 		t.Errorf("no context warning:\n%s", body)
 	}
-	edit["model_context_k"] = []string{"402"}
-	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); strings.Contains(body, "a context of") {
-		t.Errorf("context warning within the fit:\n%s", body)
+	for _, k := range []string{"512", "402"} {
+		edit["model_context_k"] = []string{k}
+		if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", edit).Body.String(); strings.Contains(body, "a context of") {
+			t.Errorf("context warning at %sK:\n%s", k, body)
+		}
 	}
 	// Other settings can change what fits, so the fit is not shown.
 	edit["model_tp"] = []string{"1"}
@@ -449,21 +455,24 @@ func TestRadianceFitFromFailedStart(t *testing.T) {
 	cid := s.radianceMgr.Status("main").ContainerID
 	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
 	eng.Emit(cid, "W one --max-model-len sequence's cache (54.52 GiB) leaves the experts -31501861128 B, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
+	eng.Emit(cid, "  elastic             25.19 GiB   the experts keep what the host pool cannot hold; the cache takes the rest")
+	eng.Emit(cid, "    kv cache          25.19 GiB   100% of it -- 1% backing of the worst case (256 sequences all at 262144 tokens): 2.9 full-length")
 	eng.ExitCtr(cid, 1)
 	waitRadianceState(t, s, "main", process.StateFailed)
 
-	// One start's numbers price all of the cache as context: an estimate.
+	// Radiance's default of 256 sequences fills the card: fewer keep the
+	// context.
 	body = radianceHTMX(s, "GET", "/api/radiance/instances", nil).Body.String()
-	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, "only about 63K fits") {
+	if !strings.Contains(body, "<code>inkling2mini</code>") || !strings.Contains(body, ">needs max-num-seqs 16</small>") {
 		t.Errorf("table after the failed start:\n%s", body)
 	}
 	form := radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
-	if !strings.Contains(form, "About 63K fits") || !strings.Contains(form, "Use 63K") {
-		t.Errorf("edit form lacks About 63K and Use 63K:\n%s", form)
+	if !strings.Contains(form, "256 of them leave too little for a context of 256K") || !strings.Contains(form, `data-seqs="16"`) || strings.Contains(form, "data-k=") {
+		t.Errorf("edit form lacks the sequences to use:\n%s", form)
 	}
 
-	// Use 63K, and start again: it fails too, and the two starts give
-	// the exact figure.
+	// A lower context with the same sequences fails too, and the two
+	// starts give the exact context that fits.
 	inst.Models[0].MaxModelLen = 63 * 1024
 	if _, err := s.radiance.Update(inst); err != nil {
 		t.Fatal(err)
@@ -475,6 +484,8 @@ func TestRadianceFitFromFailedStart(t *testing.T) {
 	cid = s.radianceMgr.Status("main").ContainerID
 	eng.Emit(cid, "I model inkling2mini: loading on card(s) 0")
 	eng.Emit(cid, "W one --max-model-len sequence's cache (14.57 GiB) leaves the experts 10.82 GiB, short of the 11.58 GiB the pinned host pool cannot hold: raise --host-pool-mib or lower --max-model-len")
+	eng.Emit(cid, "  elastic             25.39 GiB   the experts keep what the host pool cannot hold; the cache takes the rest")
+	eng.Emit(cid, "    kv cache          14.57 GiB   57% of it -- 2% backing of the worst case (256 sequences all at 64512 tokens): 6.0 full-length")
 	eng.ExitCtr(cid, 1)
 	waitRadianceState(t, s, "main", process.StateFailed)
 

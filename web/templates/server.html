@@ -665,6 +665,20 @@ function radianceRemoveEntry(btn) {
     btn.closest('.radiance-entry').remove();
     if (form) form.dispatchEvent(new Event('change'));
 }
+// radianceYAMLWithSeqs is an entry's Extra YAML with max-num-seqs set to
+// seqs: over the line that sets it, or as a new last line.
+function radianceYAMLWithSeqs(yaml, seqs) {
+    var line = 'max-num-seqs: ' + seqs;
+    var set = /^max-num-seqs[ \t]*:.*$/m;
+    if (set.test(yaml)) return yaml.replace(set, line);
+    return yaml.trim() ? yaml.trimEnd() + '\n' + line : line;
+}
+function radianceUseSeqs(btn) {
+    var yaml = btn.closest('.radiance-entry').querySelector('textarea[name="model_yaml"]');
+    yaml.value = radianceYAMLWithSeqs(yaml.value, btn.dataset.seqs);
+    yaml.closest('details').open = true;
+    yaml.dispatchEvent(new Event('change', {bubbles: true}));
+}
 function radianceFileChanged(sel) {
     var other = sel.parentElement.querySelector('input[name="model_file_other"]');
     if (other) other.hidden = sel.value !== 'other';

@@ -148,24 +148,43 @@ How much context fits depends on the GPU memory left for the KV cache once the w
 - when a start fails because the context does not fit, from the numbers Radiance writes in its log;
 - while the instance runs, from Radiance's metrics for each loaded model.
 
-The **Models** column of the instance table lists each model's name and context, with what fits next to it, in red when the context is more than that. In the Edit dialog, the model's row says **Fits up to …K**, and **Use** puts that number in the field. The number is only shown while the model's settings and the instance's GPUs and YAML are the same as when Radiance reported it.
+The **Models** column of the instance table lists each model's name and context, with what Radiance said about it next to it. The Edit dialog has the same in the model's row, with a button that fills in what it suggests:
 
-To find the most a model can take, set a large context, save, and start the instance (or, when it is running, send the model one request so it loads). If the context was too large, the start fails and the table says how much fits; press **Use** in the dialog and start again. The first failed start gives an estimate, shown as **about …K**: part of the cache is state that does not grow with the context (recurrent and sliding-window state for every sequence), and one start cannot tell it apart, so the estimate can be a little high. If the model still does not start, the two starts together give the exact figure. Radiance never makes the cache larger than `max-num-seqs` sequences of the context set, so when the cache reached that size the dialog says **At least …K fits**: set a larger context and start again.
+| The table shows | What it means | The dialog offers |
+| --- | --- | --- |
+| **fits …K** | The context fits, and this is the most that does. | **Use …K** |
+| **…K usable** | The model works, with a cache [a little smaller than the context](#context-gap). | Nothing: leave the context as it is |
+| **only …K fits**, in red | The context is too large. The model does not start, or refuses longer prompts. | **Use …K** |
+| **needs max-num-seqs …**, in red | The model does not start, because of the memory that [every sequence takes](#sequences). | **Use max-num-seqs …** |
+| **does not fit**, in red | The model's experts do not fit on the GPUs, whatever the context. | Nothing: use more GPUs with a higher `tp`, or a larger `host-pool-mib` |
+
+This is only shown while the model's settings and the instance's GPUs and YAML are the same as when Radiance reported it.
+
+To find the most a model can take, set a large context, save, and start the instance (or, when it is running, send the model one request so it loads). If the context was too large, the start fails and the table says what to change; press the button in the dialog and start again. A context from one failed start is an estimate, shown as **about …K**, because part of the cache does not grow with the context. If the model still does not start, the two starts together give a context that fits. Radiance never makes the cache larger than `max-num-seqs` sequences of the context set, so when the cache reached that size the dialog says **At least …K fits**: set a larger context and start again.
 
 What fits can be moved:
 
 - `kv-cache-dtype: i8` in the model's Extra YAML halves what each token costs, so about twice the context fits. Every model takes it; Radiance defaults to bf16 because i8 changes the output slightly. The curated models use it.
 - A model with experts (MoE) keeps on the card the experts that its pinned host pool cannot hold. A larger `host-pool-mib` moves experts to host memory and leaves the cache more room, but generation is slower, because those experts are read over the PCIe link.
+- `max-num-seqs` is how many requests run at the same time, 256 when the YAML does not set it. For some models a lower number frees most of the card: see [below](#sequences).
 
 A dense model whose context does not fit still starts: it refuses a prompt longer than its cache, and stops a reply that grows past it. A model with experts does not start at all.
 
-A model that starts with a cache a little short of its context gets the same treatment, so `/v1/models` lists the context its cache holds, not the one you set. Clients then never send a prompt that Radiance would refuse.
+#### When fewer sequences keep the context { #sequences }
 
-#### When a smaller context does not help { #context-gap }
+Some models need memory for every sequence that Radiance may run, on top of what each token of context costs: recurrent state, and the windows of sliding-window attention. Radiance sets it aside for all `max-num-seqs` sequences, also when you only ever send one request. With the default of 256, that can fill the card on its own.
 
-Radiance gives each model a share of the card sized for the context it is set to. That share can come out short by the same amount at every context. On two R9700 cards, Qwen4-35B-A3B at about 1M tokens was short by about 9,200 tokens each time: at 1010K the cache held 1001K, and at 983K it held 974K. Lowering the context to what fits only makes the share smaller, and the next load is short again.
+Inkling 2 Mini on two R9700 cards is an example. At a context of 1024K, 256 sequences take about 26 GiB on each card, and all of the context only 16 GiB. The model does not start, and at half the context it still does not. With `max-num-seqs: 16` it starts with the whole 1024K.
 
-Toolchest sees this when two loads with the same settings but different contexts are both short and the cache moves with the context. Then the table shows **…K usable** in place of the red **only …K fits**, the Edit dialog offers no **Use** button, and its tooltip says a smaller context does not help. The model works for prompts up to the usable figure, and clients see that figure. The rest of the context is lost, which is under 1% in the case above. Radiance's log suggests a larger `host-pool-mib` to give the cache that room. That moves experts off the card, which makes generation slower, and it is not tested yet whether it closes the gap.
+When this is why a start failed, the table says **needs max-num-seqs …** and the dialog's button puts that number in the model's Extra YAML. The number is the largest power of two that leaves room for the context you set. A much smaller context can work too, if you do need that many requests at the same time.
+
+#### When the cache is a little short { #context-gap }
+
+A model can start with a cache that holds a little less than its context. It works, and refuses only the prompts that are longer than its cache. The table shows **…K usable**, and `/v1/models` lists what the cache holds, not the context you set, so clients never send a prompt that Radiance would refuse.
+
+Leave the context as it is. When an instance has several models, Radiance gives each one a share of the card sized for its context, and that share can come out short by the same amount at every context. On two R9700 cards, Qwen4-35B-A3B at about 1M tokens was short by about 9,200 tokens each time: at 1010K the cache held 1001K, and at 983K it held 974K. Lowering the context to what fits only made the share smaller, and the next load was short again. What is lost is under 1% of the context.
+
+Radiance's log suggests a larger `host-pool-mib` to give the cache that room. That moves experts off the card, which makes generation slower, and it is not tested yet whether it closes the gap.
 
 Saving a running instance applies the change:
 
