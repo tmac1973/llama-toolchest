@@ -67,6 +67,7 @@
         <a href="#forks">llama.cpp forks</a>
         <a href="#endpoints">External endpoints</a>
         <a href="#radiance">Radiance</a>
+        <a href="#radiance-convert">Radiance Converter</a>
         <a href="#settings">Settings</a>
         <a href="#api">Using the API</a>
         <a href="#troubleshooting">Troubleshooting</a>
@@ -193,6 +194,10 @@
     <h2 id="radiance">Radiance (experimental)</h2>
     <p>Radiance is an inference server for AMD GPUs, with its own model format. Turn it on in <a href="/settings#radiance">Settings</a>. The switch shows only on machines with AMD GPUs. Then add instances on the Radiance tab of the <a href="/server#radiance">Server</a> page: each one runs in its own container on whole GPUs and serves the models you list. Saving checks the config with Radiance first. Toolchest needs access to the container engine for this; setup.sh asks. Download Radiance models with the <em>Models</em> tab (Radiance badge) on the <a href="/models/browse#radiance">Download Models</a> page, where you can also search Hugging Face for community models, or with Download on a curated model row in the instance dialog. When you pick a downloaded community model in a model row, toolchest reads its settings from the model card. <em>Use these</em> puts them in the row. Files from the repo that the settings name, such as a chat template, download with the model. <em>Update</em> on a row of the Radiance models section on <a href="/models">Models</a> checks the repo for new or changed files and downloads only those. It does not change the settings of an instance: click <em>Use these</em> again for that. <em>Idle stop</em> stops an instance after some minutes with no requests, and the next request starts it again. An LLM load or a generation job can also stop such an instance after two idle minutes, when it needs the GPU. <em>Lock</em> keeps it running and its GPUs reserved. <em>Environment</em> in the instance dialog adds variables to the container, for model cards that ask for one.</p>
     <p class="help-more"><a href="{{docsURL "guides/radiance"}}" target="_blank" rel="noopener">More in the docs</a></p>
+
+    <h2 id="radiance-convert">Radiance Converter</h2>
+    <p>With Radiance turned on in Settings, the <a href="/convert">Convert</a> tab turns Hugging Face checkpoints into Radiance <code>.rad</code> files using the container's <code>rad-convert</code> tool. Its wizard checks whether a model fits your target <code>tp</code>, VRAM, host RAM and context before downloading weights, runs optional Hessian calibration and KLD verification in a single batched GPU swap window so your main Radiance server stays hot as long as possible, and offers on-demand help from any chat model toolchest serves. Finished models can be added straight to a Radiance instance or published to Hugging Face (Private by default).</p>
+    <p class="help-more"><a href="{{docsURL "guides/radiance-convert"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="settings">Settings</h2>
     <p>The settings are on tabs: General, Engines, llama-server, GPU memory, API &amp; access, Models and Backup. Type in <em>Find a setting</em> to see the matching settings from all tabs. Links to a setting, such as <a href="/settings#eviction">Settings → Eviction</a>, open its tab.</p>
