@@ -1082,7 +1082,7 @@ LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=8081" "$(grep GEN_ "$SCRIPT_DIR/.env")"
 # engine's socket, writes it to .env, and mounts it through the compose
 # override and the Quadlet unit.
 test_radiance_socket() (
-    load_setup_fns "${GEN_SETUP_FNS[@]}" detect_engine_socket prompt_radiance_socket
+    load_setup_fns "${GEN_SETUP_FNS[@]}" radiance_gpu_tier install_host_podman detect_engine_socket prompt_radiance_socket
     gen_setup_env
     export XDG_RUNTIME_DIR="${TMP_ROOT}/run"
     local sockets="" calls="${TMP_ROOT}/radiance-calls"
@@ -1171,6 +1171,41 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     RADIANCE_SOCKET=true
     prompt_radiance_socket
     check_eq "radiance host: podman picked" "podman ${XDG_RUNTIME_DIR}/podman/podman.sock" "$CONTAINER_CMD $ENGINE_SOCKET_HOST"
+
+    # radiance_gpu_tier classifies RDNA4, RDNA3, and other targets.
+    check_eq "radiance tier: gfx1201 is rdna4" "rdna4" "$(radiance_gpu_tier gfx1201)"
+    check_eq "radiance tier: gfx1200 is rdna4" "rdna4" "$(radiance_gpu_tier gfx1200)"
+    check_eq "radiance tier: gfx1100 is rdna3" "rdna3" "$(radiance_gpu_tier gfx1100)"
+    check_eq "radiance tier: gfx1102 is rdna3" "rdna3" "$(radiance_gpu_tier gfx1102)"
+    check_eq "radiance tier: gfx1030 is other" "other" "$(radiance_gpu_tier gfx1030)"
+    check_eq "radiance tier: gfx1151 is other" "other" "$(radiance_gpu_tier gfx1151)"
+
+    # Host install without Podman/Docker on RDNA4: offers Podman (default no).
+    # Declining installs nothing and leaves RADIANCE_SOCKET=false.
+    local offered="" installed=""
+    need_cmd() { return 1; }
+    prompt_confirm() { offered="$1 [$2]"; return 1; }
+    install_host_podman() { installed="yes"; return 0; }
+    INSTALL_MODE=host CONTAINER_CMD="" GPU_VENDOR=rocm GPU_INFO="Radeon AI PRO R9700" AMD_GFX_TARGET=gfx1201
+    INTERACTIVE=true ASSUME_YES=false RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false
+    prompt_radiance_socket >/dev/null
+    check_true "radiance host rdna4: offered with default no" grep -q "Install rootless Podman.*\[no\]" <<<"$offered"
+    check_eq "radiance host rdna4 decline: nothing installed" " false" "$installed $RADIANCE_SOCKET"
+
+    # Accepting the offer on RDNA3 installs Podman and wires up its socket.
+    offered="" installed=""
+    prompt_confirm() { offered="$1 [$2]"; return 0; }
+    AMD_GFX_TARGET=gfx1100 GPU_INFO="Radeon RX 7900 XTX"
+    CONTAINER_CMD="" RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false
+    sockets="${XDG_RUNTIME_DIR}/podman/podman.sock"
+    prompt_radiance_socket >/dev/null
+    check_eq "radiance host rdna3 accept: podman installed & enabled" "yes podman true" "$installed $CONTAINER_CMD $RADIANCE_SOCKET"
+
+    # Non-RDNA3/4 AMD GPU without Podman/Docker: does not offer Podman.
+    offered="" installed=""
+    AMD_GFX_TARGET=gfx1030 CONTAINER_CMD="" RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false
+    prompt_radiance_socket >/dev/null
+    check_eq "radiance host rdna2: no podman offer" " false" "$offered $RADIANCE_SOCKET"
 )
 
 # Secure mode: Caddy publishes the public range behind the login, the app's
