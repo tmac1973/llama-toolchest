@@ -117,6 +117,9 @@ func (s *Server) radianceGPUOccupants(gpu int, skip string) []string {
 			out = append(out, inst.ID+" (Radiance)")
 		}
 	}
+	if jobID, gpus := s.radConvertActiveGPUs(); jobID != "" && slices.Contains(gpus, gpu) {
+		out = append(out, "convert "+jobID+" (Radiance Convert)")
+	}
 	return out
 }
 
@@ -144,6 +147,17 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 				}
 			}
 			s.reserveWholeGPU(out, gpu, using, wholeGPUName(inst.ID, "Radiance"))
+		}
+	}
+	if jobID, gpus := s.radConvertActiveGPUs(); jobID != "" {
+		for _, gpu := range gpus {
+			using := 0
+			for _, g := range readings {
+				if g.Index == gpu {
+					using = g.VRAMUsedMiB
+				}
+			}
+			s.reserveWholeGPU(out, gpu, using, wholeGPUName("convert", "Radiance Convert"))
 		}
 	}
 }
@@ -242,7 +256,7 @@ func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radiance
 	}
 	if p.Mode == radiance.PlaceHost && inst.Port == 0 {
 		// Added on a container install, or through the API without one.
-		if err := s.radiancePort(&inst, ""); err != nil {
+		if err := s.radiancePort(&inst, "", inst.ID); err != nil {
 			return nil, err
 		}
 		if inst, err = s.radiance.Update(inst); err != nil {
@@ -282,11 +296,15 @@ func (s *Server) startRadiance(afterRouter bool) {
 	}
 	ctx := context.Background()
 	if !s.radianceEnabled() {
+		if s.radConvertRunner != nil {
+			s.recoverRadConvert()
+		}
 		if err := s.radianceMgr.StopAll(ctx); err != nil {
 			slog.Warn("remove Radiance containers", "error", err)
 		}
 		return
 	}
+	s.recoverRadConvert()
 	p, err := s.radiancePlacement(ctx)
 	if err != nil {
 		slog.Warn("could not start the Radiance instances", "error", err)
@@ -327,6 +345,11 @@ func (s *Server) radianceSwitched(was, now bool) {
 			return
 		}
 		if !now {
+			if s.radConvertRunner != nil {
+				if activeID, _ := s.radConvertRunner.Status(); activeID != "" {
+					_ = s.radConvertRunner.Cancel(activeID)
+				}
+			}
 			if s.radianceMgr != nil && s.engine != nil {
 				if err := s.radianceMgr.StopAll(context.Background()); err != nil {
 					slog.Warn("stop Radiance instances", "error", err)
@@ -416,12 +439,15 @@ func (s *Server) radianceGet(ctx context.Context, inst radiance.Instance, path s
 // instance listens on its own port of 127.0.0.1: raw when it names one,
 // else the port it has, else the lowest free port of the generation port
 // range. A container install's instances need none: their port is 0.
-func (s *Server) radiancePort(inst *radiance.Instance, raw string) error {
+func (s *Server) radiancePort(inst *radiance.Instance, raw, skipID string) error {
 	if s.inContainer() {
 		inst.Port = 0
 		return nil
 	}
-	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", inst.ID)); err != nil {
+	if skipID == "" {
+		skipID = inst.ID
+	}
+	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", skipID)); err != nil {
 		return conflictf("%s", capitalize(err.Error()))
 	}
 	return nil
@@ -566,10 +592,15 @@ func (s *Server) handleRadianceInstances(w http.ResponseWriter, r *http.Request)
 }
 
 // checkRadianceInstance checks what the store cannot: model names other
-// things already use, GPUs that exist, and a free port.
-func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
+// things already use, GPUs that exist, and a free port. skipID is the
+// instance's existing ID when editing (or renaming), so its own models
+// and port do not clash with itself.
+func (s *Server) checkRadianceInstance(inst radiance.Instance, skipID string) error {
+	if skipID == "" {
+		skipID = inst.ID
+	}
 	for _, m := range inst.Models {
-		if what := s.modelNameOwner(m.Name, radianceKey(inst.ID)); what != "" {
+		if what := s.modelNameOwner(m.Name, radianceKey(skipID)); what != "" {
 			return conflictf("The model name %q is already %s. Use another name.", m.Name, what)
 		}
 	}
@@ -583,8 +614,26 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance) error {
 		}
 	}
 	if inst.Port != 0 {
-		if who, ok := s.instancePorts("", "", inst.ID)[inst.Port]; ok {
+		if who, ok := s.instancePorts("", "", skipID)[inst.Port]; ok {
 			return conflictf("Port %d is already used by %s.", inst.Port, who)
+		}
+	}
+	return nil
+}
+
+// checkRadianceRename validates renaming oldID to newID.
+func (s *Server) checkRadianceRename(oldID, newID string) error {
+	if newID == oldID {
+		return nil
+	}
+	if _, err := s.radiance.Instance(newID); err == nil {
+		return conflictf("An instance named %q exists already.", newID)
+	}
+	if s.radConvert != nil {
+		for _, job := range s.radConvert.Jobs() {
+			if slices.Contains(job.SuspendedRadianceIDs, oldID) {
+				return conflictf("Radiance instance %s is paused by conversion job %s; restore GPUs or finish the job before renaming it.", oldID, job.ID)
+			}
 		}
 	}
 	return nil
@@ -621,10 +670,10 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 	if err == nil {
 		raw := portText(inst.Port)
 		inst.Port = 0
-		err = s.radiancePort(&inst, raw)
+		err = s.radiancePort(&inst, raw, inst.ID)
 	}
 	if err == nil {
-		err = s.checkRadianceInstance(inst)
+		err = s.checkRadianceInstance(inst, inst.ID)
 	}
 	if err == nil {
 		inst, err = s.radiance.Add(inst)
@@ -648,19 +697,29 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	inst, err := decodeRadianceInstance(r)
-	inst.ID = chi.URLParam(r, "id")
+	oldID := chi.URLParam(r, "id")
+	inst.ID = strings.TrimSpace(inst.ID)
+	if inst.ID == "" {
+		inst.ID = oldID
+	}
 	var old radiance.Instance
 	if err == nil {
 		// No port in the body keeps the instance's own.
-		if old, err = s.radiance.Instance(inst.ID); err == nil {
+		if old, err = s.radiance.Instance(oldID); err == nil {
 			raw := portText(inst.Port)
 			carryStoredFields(&inst, old)
-			err = s.radiancePort(&inst, raw)
+			err = s.radiancePort(&inst, raw, oldID)
 		}
+	}
+	if err == nil {
+		err = radiance.Validate(inst)
+	}
+	if err == nil {
+		err = s.checkRadianceRename(oldID, inst.ID)
 	}
 	var p radiance.Placement
 	if err == nil {
-		err = s.checkRadianceInstance(inst)
+		err = s.checkRadianceInstance(inst, oldID)
 	}
 	if err == nil {
 		p, err = s.radiancePlacement(r.Context())

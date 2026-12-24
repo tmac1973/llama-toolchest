@@ -91,6 +91,21 @@ func radianceFitKey(inst radiance.Instance, m radiance.ModelEntry) string {
 
 func (f *radianceFits) put(id string, fit radianceFit) { f.m.Set(id, fit) }
 
+// rename moves cached context fits when an instance changes its ID so the
+// Server page keeps the last reported fits under the new name.
+func (f *radianceFits) rename(oldID, newID string, inst radiance.Instance) {
+	if oldID == newID {
+		return
+	}
+	for _, m := range inst.Models {
+		oldKey := radianceFitID(oldID, m.Name)
+		if fit, ok := f.m.Get(oldKey); ok {
+			f.m.Set(radianceFitID(newID, m.Name), fit)
+			f.m.Delete(oldKey)
+		}
+	}
+}
+
 // get is the fit of the model entry m of inst; its Seen is zero when none
 // was seen with its current settings.
 func (f *radianceFits) get(inst radiance.Instance, m radiance.ModelEntry) radianceFit {

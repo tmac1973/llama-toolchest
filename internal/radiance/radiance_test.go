@@ -327,3 +327,46 @@ func TestParseEnv(t *testing.T) {
 		t.Errorf("blank text = %q", got)
 	}
 }
+
+func TestStoreRename(t *testing.T) {
+	dir := t.TempDir()
+	s := Load(dir)
+	first := inkling()
+	first.ID = "alpha"
+	added, err := s.Add(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := inkling()
+	second.ID = "beta"
+	second.Models[0].Name = "other-model"
+	if _, err := s.Add(second); err != nil {
+		t.Fatal(err)
+	}
+
+	// Renaming to a taken ID fails.
+	clash := added
+	clash.ID = "beta"
+	if _, err := s.Rename("alpha", clash); !errors.Is(err, ErrIDTaken) {
+		t.Fatalf("rename to taken ID: got %v, want ErrIDTaken", err)
+	}
+
+	// Renaming preserves order, API key, and its own model name without self-clash.
+	renamed := added
+	renamed.ID = "primary"
+	renamed.APIKey = ""
+	got, err := s.Rename("alpha", renamed)
+	if err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got.ID != "primary" || got.APIKey != added.APIKey {
+		t.Errorf("renamed = %+v, want ID=primary APIKey=%q", got, added.APIKey)
+	}
+	if _, err := s.Instance("alpha"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("old ID still present: %v", err)
+	}
+	list := s.Instances()
+	if len(list) != 2 || list[0].ID != "primary" || list[1].ID != "beta" {
+		t.Errorf("order after rename: %+v", list)
+	}
+}
