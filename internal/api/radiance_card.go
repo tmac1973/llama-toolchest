@@ -13,8 +13,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
@@ -193,6 +195,37 @@ func radianceEstimateTP(sizeBytes int64, vramMiB []int) int {
 	return max(1, int(math.Ceil(float64(sizeBytes)/room)))
 }
 
+// localRadianceCardSettings reads serve settings for a locally converted
+// <models>/rad/local--<slug>/ model from its sibling README.md, falling back
+// to generating one from the matching completed conversion job if needed.
+func (s *Server) localRadianceCardSettings(file string) (radiance.CardSettings, bool) {
+	first, _, ok := strings.Cut(file, "/")
+	if !ok || !filepath.IsLocal(file) {
+		return radiance.CardSettings{}, false
+	}
+	readmePath := filepath.Join(s.radModelsDir(), first, "README.md")
+	if raw, err := os.ReadFile(readmePath); err == nil {
+		if c, ok := radiance.FromCard(string(raw), file); ok {
+			c.Source = "local conversion"
+			return c, true
+		}
+	}
+	if s.radConvert != nil {
+		for _, job := range s.radConvert.Jobs() {
+			if job.OutputRelPath == file {
+				md := radconvert.GenerateModelCard(job, "")
+				_ = atomicfile.WriteMode(readmePath, []byte(md), 0o644)
+				if c, ok := radiance.FromCard(md, file); ok {
+					c.Source = "local conversion"
+					return c, true
+				}
+				break
+			}
+		}
+	}
+	return radiance.CardSettings{}, false
+}
+
 // handleRadianceModelCard renders a model row's serve settings line. It
 // takes the row's fields: model_file, or model_file_other when that is
 // "other".
@@ -205,20 +238,26 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 		file = strings.TrimSpace(r.Form.Get("model_file_other"))
 	}
 	respondHTML(w)
-	repo := radianceRepoOf(file)
-	if repo == "" {
-		return // not a download: nothing to read
-	}
 	gpus := radianceGPUChoices(s.gpuReadings())
-	v := radianceCardView{Repo: repo, MaxTP: len(gpus)}
-	c, found, err := s.radianceCardSettings(r.Context(), repo, file)
-	if err != nil && !found {
-		v.Err = err.Error()
-	}
-	v.CardSettings, v.Found = c, found
-	for _, f := range c.Files {
-		if _, err := os.Stat(huggingface.FilePath(s.radModelsDir(), repo, f)); err != nil {
-			v.FilesMissing = append(v.FilesMissing, f)
+	var v radianceCardView
+	if strings.HasPrefix(file, "local--") {
+		c, found := s.localRadianceCardSettings(file)
+		v = radianceCardView{Repo: file, MaxTP: len(gpus), CardSettings: c, Found: found}
+	} else {
+		repo := radianceRepoOf(file)
+		if repo == "" {
+			return // not a download: nothing to read
+		}
+		v = radianceCardView{Repo: repo, MaxTP: len(gpus)}
+		c, found, err := s.radianceCardSettings(r.Context(), repo, file)
+		if err != nil && !found {
+			v.Err = err.Error()
+		}
+		v.CardSettings, v.Found = c, found
+		for _, f := range c.Files {
+			if _, err := os.Stat(huggingface.FilePath(s.radModelsDir(), repo, f)); err != nil {
+				v.FilesMissing = append(v.FilesMissing, f)
+			}
 		}
 	}
 	if v.TP == 0 {

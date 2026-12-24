@@ -1156,6 +1156,7 @@
                 <li><a href="/server"{{if eq .Nav "server"}} aria-current="page"{{end}}><span class="nav-label">Server</span><span class="nav-hint">Models, logs, and chat</span></a></li>
                 <li><a href="/models"{{if eq .Nav "models"}} aria-current="page"{{end}}><span class="nav-label">Models</span><span class="nav-hint">Load and configure</span></a></li>
                 <li><a href="/models/browse"{{if eq .Nav "browse"}} aria-current="page"{{end}}><span class="nav-label">Download Models</span><span class="nav-hint">Get a model</span></a></li>
+                {{if radianceOn}}<li><a href="/convert"{{if eq .Nav "convert"}} aria-current="page"{{end}}><span class="nav-label">Convert</span><span class="nav-hint">Build Radiance .rad models</span></a></li>{{end}}
                 <li><a href="/builds"{{if eq .Nav "builds"}} aria-current="page"{{end}}><span class="nav-label">Builds</span><span class="nav-hint">Compile llama.cpp and backends</span></a></li>
                 <li><a href="/benchmarks"{{if eq .Nav "benchmarks"}} aria-current="page"{{end}}><span class="nav-label">Benchmarks</span><span class="nav-hint">Speed tests</span></a></li>
                 <li><a href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}><span class="nav-label">Settings</span><span class="nav-hint">Port, theme, and tokens</span></a></li>

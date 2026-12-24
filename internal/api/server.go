@@ -41,6 +41,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/patchsets"
 	"github.com/tmac1973/llama-toolchest/internal/presets"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/recommend"
 	"github.com/tmac1973/llama-toolchest/internal/syncmap"
@@ -196,6 +197,11 @@ type Server struct {
 	radianceDLs radianceDownloads
 	// radianceFits are the KV cache sizes seen in running instances.
 	radianceFits radianceFits
+	// radConvert holds conversion jobs, saved calibrations, and custom corpora.
+	radConvert       *radconvert.Store
+	radConvertCoord  *radConvertGPUCoord
+	radConvertRunner *radconvert.Runner
+	radConvertPubs   convertPublishTracker
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).
 	upstreamVideos upstreamVideoJobs
@@ -535,6 +541,9 @@ func (s *Server) Shutdown() {
 	s.genVUpscaleJobs.close()
 	s.genMgr.StopAll()
 	s.forkMgr.StopAll()
+	if s.radConvertRunner != nil {
+		s.radConvertRunner.Stop()
+	}
 	if err := s.process.Stop(); err != nil {
 		// "router not running" is the expected case when nothing was started.
 		slog.Warn("failed to stop the router during shutdown", "error", err)
@@ -589,6 +598,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.endpoints = endpoints.Load(cfg.DataDir)
 	s.endpointProber.Path = filepath.Join(cfg.DataDir, "cache", "endpoint-models.json")
 	s.initRadiance(cfg.DataDir)
+	s.initRadConvert(cfg.DataDir)
 	s.removeAceMusicLeftovers()
 	for _, reason := range s.storeNotices(true) {
 		slog.Warn("settings store is read-only", "reason", reason)
@@ -923,6 +933,8 @@ func (s *Server) templateFuncs() template.FuncMap {
 			}
 			return "HuggingFace"
 		},
+		"radianceOn": func() bool { return s.radianceOn() },
+		"mul100":     func(v float64) float64 { return v * 100 },
 		"version": func() string {
 			v := s.version
 			if v == "" || v == "dev" {
@@ -953,6 +965,7 @@ func (s *Server) parseTemplates() map[string]*template.Template {
 		"builds.html",
 		"models.html",
 		"models_browse.html",
+		"convert.html",
 		"benchmarks.html",
 		"service.html",
 		"server.html",
@@ -990,6 +1003,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Get("/builds", s.handleBuildsPage)
 	r.Get("/models", s.handleModelsPage)
 	r.Get("/models/browse", s.handleModelsBrowsePage)
+	r.Get("/convert", s.handleConvertPage)
 	r.Get("/benchmarks", s.handleBenchmarksPage)
 	r.Get("/benchmarks/visualize", s.handleVisualizePage)
 	r.Get("/server", s.handleServerPage)
@@ -1189,6 +1203,39 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/update", s.handleRadianceUpdateStatus)
 			r.Post("/update", s.handleRadianceUpdateApply)
 			r.Delete("/update", s.handleRadianceUpdateDismiss)
+		})
+		r.Route("/radiance/convert", func(r chi.Router) {
+			r.Get("/images", s.handleConvertImages)
+			r.Get("/sources", s.handleConvertSources)
+			r.Get("/discover", s.handleConvertDiscover)
+			r.Post("/probe", s.handleConvertProbe)
+			r.Post("/inspect", s.handleConvertInspect)
+			r.Get("/jobs", s.handleConvertJobsList)
+			r.Post("/jobs", s.handleConvertJobCreate)
+			r.Get("/jobs/{id}", s.handleConvertJobGet)
+			r.Patch("/jobs/{id}", s.handleConvertJobPatch)
+			r.Post("/jobs/{id}/cancel", s.handleConvertJobCancel)
+			r.Post("/jobs/{id}/resume", s.handleConvertJobResume)
+			r.Post("/jobs/{id}/restore-gpus", s.handleConvertJobRestoreGPUs)
+			r.Delete("/jobs/{id}", s.handleConvertJobDelete)
+			r.Get("/jobs/{id}/logs", s.handleConvertJobLogs)
+			r.Delete("/jobs/{id}/source-checkpoint", s.handleConvertDeleteSourceCheckpoint)
+			r.Get("/publish/whoami", s.handleConvertPublishWhoAmI)
+			r.Post("/jobs/{id}/readme", s.handleConvertJobReadme)
+			r.Post("/jobs/{id}/publish", s.handleConvertJobPublishStart)
+			r.Get("/jobs/{id}/publish/status", s.handleConvertJobPublishStatus)
+			r.Post("/jobs/{id}/publish/cancel", s.handleConvertJobPublishCancel)
+			r.Get("/calibrations", s.handleConvertCalibrationsList)
+			r.Delete("/calibrations/{id}", s.handleConvertCalibrationDelete)
+			r.Get("/corpora", s.handleConvertCorporaList)
+			r.Post("/corpora", s.handleConvertCorpusCreate)
+			r.Delete("/corpora/{id}", s.handleConvertCorpusDelete)
+			r.Get("/assistant/models", s.handleConvertAssistantModels)
+			r.Get("/assistant/readiness", s.handleConvertAssistantReadiness)
+			r.Post("/assistant/advise", s.handleConvertAssistantAdvise)
+			r.Post("/assistant/card", s.handleConvertAssistantCard)
+			r.Post("/assistant/diagnose", s.handleConvertAssistantDiagnose)
+			r.Post("/assistant/corpus", s.handleConvertAssistantCorpus)
 		})
 		r.Route("/endpoints", func(r chi.Router) {
 			r.Get("/", s.handleEndpointsCard)

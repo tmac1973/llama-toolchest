@@ -1,0 +1,98 @@
+{{define "convert_jobs"}}
+{{if not .Jobs}}
+<article>
+    <p class="convert-muted" style="margin:0;">No conversion jobs yet.</p>
+</article>
+{{else}}
+<div style="overflow-x:auto;">
+<table>
+    <thead>
+        <tr>
+            <th>Job / Output</th>
+            <th>Target &amp; Stages</th>
+            <th>Status &amp; Quality</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+    {{$pubs := .ActivePublishes}}
+    {{range .Jobs}}
+        {{$pub := index $pubs .ID}}
+        <tr data-job-id="{{.ID}}" data-job-status="{{.Status}}">
+            <td>
+                <strong>{{.OutputFilename}}</strong><br>
+                <small class="convert-muted">{{if .Source.Repo}}<a href="https://huggingface.co/{{.Source.Repo}}" target="_blank" rel="noopener">{{.Source.Repo}}</a>{{else}}{{.Source.LocalPath}}{{end}} · {{.Image}}</small>
+                {{if .OutputSizeBytes}}<br><small class="convert-muted">{{sizeText .OutputSizeBytes}}{{if .OutputRelPath}} · <code>{{.OutputRelPath}}</code>{{end}}</small>{{end}}
+            </td>
+            <td>
+                <small>tp={{.Target.TP}} · {{if .RunCalibration}}Calibrated{{else}}RTN{{end}}{{if .DraftSource}} · +Draft{{end}}{{if .RunKLD}} · KLD{{end}}</small>
+                <div class="convert-stage-list">
+                {{range .Stages}}
+                    <span class="convert-stage-pill" data-status="{{.Status}}" title="{{.Message}}">{{.Name}}: {{.Status}}</span>
+                {{end}}
+                </div>
+                {{if .SuspendedRadianceIDs}}
+                <small style="color:#b86e00;">Paused Radiance: {{range $i, $id := .SuspendedRadianceIDs}}{{if $i}}, {{end}}{{$id}}{{end}}</small>
+                {{end}}
+            </td>
+            <td>
+                <strong>{{.Status}}</strong>
+                {{if .Error}}<br><small style="color:var(--pico-del-color);">{{.Error}}</small>{{end}}
+                {{if .KLD}}
+                <div class="convert-kld">mean KLD {{printf "%.4f" .KLD.MeanKLD}} · top-1 {{printf "%.1f" (mul100 .KLD.Top1Agreement)}}%</div>
+                {{end}}
+                {{if eq $pub.Status "uploading"}}
+                <div style="margin-top:0.35rem;font-size:0.8rem;color:var(--pico-primary);">
+                    <span aria-busy="true">Uploading to HF{{if gt $pub.Progress.Percent 1}} ({{$pub.Progress.Percent}}%){{end}}</span>
+                    {{if $pub.Progress.Detail}}<br><small class="convert-muted">{{$pub.Progress.Detail}}</small>{{end}}
+                </div>
+                {{end}}
+            </td>
+            <td>
+                <div class="convert-actions">
+                    <button type="button" class="outline secondary" data-convert-logs="{{.ID}}">Logs</button>
+                    {{if or (eq .Status "running") (eq .Status "queued")}}
+                    <button type="button" class="outline secondary"
+                            hx-post="/api/radiance/convert/jobs/{{.ID}}/cancel"
+                            hx-swap="none"
+                            hx-on::after-request="htmx.trigger(document.body,'convertJobsChanged');">Cancel</button>
+                    {{end}}
+                    {{if or (eq .Status "failed") (eq .Status "canceled")}}
+                    <button type="button" class="outline"
+                            hx-post="/api/radiance/convert/jobs/{{.ID}}/resume"
+                            hx-swap="none"
+                            hx-on::after-request="radConvert.watchLogs('{{.ID}}'); htmx.trigger(document.body,'convertJobsChanged');">Resume</button>
+                    {{end}}
+                    {{if eq .Status "failed"}}
+                    <button type="button" class="outline" data-convert-diagnose="{{.ID}}">Diagnose with LLM</button>
+                    {{end}}
+                    {{if .SuspendedRadianceIDs}}
+                    <button type="button" class="outline"
+                            hx-post="/api/radiance/convert/jobs/{{.ID}}/restore-gpus"
+                            hx-swap="none"
+                            hx-on::after-request="htmx.trigger(document.body,'convertJobsChanged');">Restore GPUs</button>
+                    {{end}}
+                    {{if eq .Status "completed"}}
+                    <button type="button" class="outline" data-convert-handoff="{{.ID}}" data-convert-name="{{.OutputFilename}}" data-convert-tp="{{.Target.TP}}">Add to Radiance</button>
+                    <button type="button" class="outline" data-convert-publish="{{.ID}}" data-convert-slug="{{.OutputSlug}}">{{if eq $pub.Status "uploading"}}Upload progress{{if gt $pub.Progress.Percent 1}} ({{$pub.Progress.Percent}}%){{end}}{{else}}Publish to Hugging Face{{end}}</button>
+                    {{if .Publish}}<a role="button" class="outline secondary" href="{{.Publish.RepoURL}}" target="_blank" rel="noopener">View on HF</a>{{end}}
+                    <button type="button" class="outline secondary"
+                            hx-delete="/api/radiance/convert/jobs/{{.ID}}/source-checkpoint"
+                            hx-confirm="Delete the source checkpoint folder to reclaim disk space? Your converted .rad file and saved calibrations stay intact."
+                            hx-swap="none">Clean checkpoint</button>
+                    {{end}}
+                    {{if and (ne .Status "running") (ne .Status "queued")}}
+                    <button type="button" class="outline secondary"
+                            hx-delete="/api/radiance/convert/jobs/{{.ID}}"
+                            hx-target="#convert-jobs-section"
+                            hx-swap="innerHTML">Delete</button>
+                    {{end}}
+                </div>
+            </td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+</div>
+{{end}}
+{{end}}

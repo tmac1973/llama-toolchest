@@ -1,0 +1,128 @@
+{{define "content"}}
+<style>
+    .convert-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .convert-head h2 { margin: 0; }
+    .convert-stage-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0; }
+    .convert-stage-pill { font-size: 0.78rem; padding: 0.15rem 0.55rem; border-radius: 999px; border: 1px solid var(--pico-muted-border-color); }
+    .convert-stage-pill[data-status="completed"] { border-color: var(--pico-ins-color); color: var(--pico-ins-color); }
+    .convert-stage-pill[data-status="running"] { border-color: var(--pico-primary); color: var(--pico-primary); font-weight: 600; }
+    .convert-stage-pill[data-status="failed"] { border-color: var(--pico-del-color); color: var(--pico-del-color); }
+    .convert-log-pre { height: 18rem; overflow: auto; font-size: 0.8rem; margin: 0; }
+    .convert-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .convert-actions button, .convert-actions a[role="button"] { margin: 0; padding: 0.25rem 0.65rem; font-size: 0.8rem; width: auto; }
+    .convert-muted { color: var(--pico-muted-color); font-size: 0.85rem; }
+    .convert-kld { font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem; }
+    #convert-wizard-dialog > article,
+    #convert-diagnose-dialog > article,
+    #convert-publish-dialog > article,
+    #convert-handoff-dialog > article {
+        max-height: 90vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+    #convert-wizard-dialog > article > header,
+    #convert-diagnose-dialog > article > header,
+    #convert-publish-dialog > article > header,
+    #convert-handoff-dialog > article > header,
+    #convert-wizard-dialog > article > footer,
+    #convert-diagnose-dialog > article > footer,
+    #convert-publish-dialog > article > footer,
+    #convert-handoff-dialog > article > footer {
+        flex-shrink: 0;
+    }
+    #convert-wizard-dialog .cw-scroll-body,
+    #convert-diagnose-dialog .cw-scroll-body,
+    #convert-publish-dialog .cw-scroll-body {
+        overflow-y: auto;
+        flex: 1 1 auto;
+        min-height: 0;
+        padding-right: 0.25rem;
+    }
+    #cw-assistant-output, #cd-result {
+        max-height: 16rem;
+        overflow-y: auto;
+    }
+</style>
+
+<div class="convert-head">
+    <div>
+        <h2>Radiance Model Converter</h2>
+        <p class="convert-muted" style="margin:0.2rem 0 0;">Convert Hugging Face checkpoints into Radiance <code>.rad</code> files with target TP/VRAM planning, optional Hessian calibration, KLD quality verification, and LLM guidance. <a href="{{docsURL "guides/radiance-convert"}}" target="_blank" rel="noopener">Docs</a></p>
+    </div>
+    <div id="convert-head-actions">
+        <button type="button" style="width:auto;margin:0;" onclick="radConvert.openWizard()" {{if .EngineErr}}disabled{{end}}>New conversion</button>
+    </div>
+</div>
+
+{{if .EngineErr}}
+<article style="border-left:4px solid var(--pico-del-color);">
+    <strong>Container engine unavailable</strong>
+    <p style="margin:0.35rem 0 0;">{{.EngineErr}}</p>
+    <p class="convert-muted" style="margin:0.35rem 0 0;">
+        {{if .InContainer}}Run <code>./setup.sh install --radiance-socket</code> so llama-toolchest can launch Radiance converter containers.{{else}}Start Podman's user socket (<code>systemctl --user enable --now podman.socket</code>) or grant Docker socket access.{{end}}
+    </p>
+</article>
+{{end}}
+
+{{if .ReadOnly}}
+<article style="border-left:4px solid #b86e00;">
+    <strong>Converter store is read-only:</strong> {{.ReadOnly}}
+</article>
+{{end}}
+
+<section id="convert-jobs-section"
+         hx-get="/api/radiance/convert/jobs"
+         hx-trigger="load, every 4s, convertJobsChanged from:body"
+         hx-swap="innerHTML">
+    <p class="convert-muted">Loading conversion jobs...</p>
+</section>
+
+<article id="convert-log-card" style="margin-top:1rem;">
+    <header style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <strong>Live job log <span id="convert-log-job-label" class="convert-muted"></span></strong>
+        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="document.getElementById('convert-log-output').textContent='';">Clear</button>
+    </header>
+    <div class="log-panel">
+        <pre id="convert-log-output" class="convert-log-pre">Select a job's Logs button to stream live output.</pre>
+    </div>
+</article>
+
+<details style="margin-top:1rem;">
+    <summary><strong>Saved calibrations &amp; corpora</strong></summary>
+    <div id="convert-calibrations-section"
+         hx-get="/api/radiance/convert/calibrations"
+         hx-trigger="load, convertCalibChanged from:body"
+         hx-swap="innerHTML">
+        <p class="convert-muted">Loading saved calibrations and corpora...</p>
+    </div>
+</details>
+
+{{template "convert_wizard" .}}
+{{template "convert_diagnose" .}}
+{{template "convert_publish" .}}
+
+<dialog id="convert-handoff-dialog" style="max-width:560px;width:94vw;">
+    <article>
+        <header style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>Add model to Radiance</strong>
+            <button type="button" aria-label="Close" rel="prev" onclick="document.getElementById('convert-handoff-dialog').close()"></button>
+        </header>
+        <p id="ch-subtitle" class="convert-muted" style="margin-top:0;"></p>
+        <div id="ch-existing-box" style="margin-bottom:1rem;">
+            <strong style="display:block;margin-bottom:0.4rem;">Add to an existing Radiance instance</strong>
+            <small class="convert-muted" style="display:block;margin-bottom:0.5rem;">Appends this model to the instance's config. Saving live-reloads a running instance without restarting it.</small>
+            <div id="ch-existing-list" style="display:grid;gap:0.45rem;"></div>
+        </div>
+        <div style="border-top:1px solid var(--pico-muted-border-color);padding-top:0.75rem;">
+            <strong style="display:block;margin-bottom:0.4rem;">Or start a separate instance</strong>
+            <a id="ch-new-link" role="button" class="outline" href="/server#radiance" style="width:100%;">Create new Radiance instance</a>
+        </div>
+        <footer style="margin-top:1rem;">
+            <button type="button" class="secondary outline" style="width:auto;margin:0;" onclick="document.getElementById('convert-handoff-dialog').close()">Cancel</button>
+        </footer>
+    </article>
+</dialog>
+
+<script src="/static/radiance-convert.js" defer></script>
+{{end}}
