@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.79.0](https://github.com/tmac1973/llama-toolchest/compare/v2.78.0...v2.79.0) (2026-12-24)
+
+
+### Features
+
+* **radiance:** add Radiance Model Converter tab, wizard, calibration/KLD, HF publish, and instance rename ([#1004](https://github.com/tmac1973/llama-toolchest/issues/1004)) ([0a64310](https://github.com/tmac1973/llama-toolchest/commit/0a6431018d0e250b496c177775bea1dbb56b42ee))
+
+
+### Bug Fixes
+
+* **radiance:** stop suggesting a lower and lower context ([#1003](https://github.com/tmac1973/llama-toolchest/issues/1003)) ([824e1e0](https://github.com/tmac1973/llama-toolchest/commit/824e1e00a3f74410708450143499974afbd3d21e))
+* **ui:** remove the slow-chat banner from the Server page ([#1001](https://github.com/tmac1973/llama-toolchest/issues/1001)) ([2a005b8](https://github.com/tmac1973/llama-toolchest/commit/2a005b833fb7db126336d408a3a4b74b122d5997))
+
 ## [2.78.0](https://github.com/tmac1973/llama-toolchest/compare/v2.77.0...v2.78.0) (2026-12-22)
 
 
