@@ -15,6 +15,7 @@ type Engine interface {
 	Self(ctx context.Context) (containerapi.SelfInfo, bool, error)
 
 	ImageExists(ctx context.Context, ref string) (bool, error)
+	InspectImage(ctx context.Context, ref string) (containerapi.ImageInspect, error)
 	PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error
 
 	Create(ctx context.Context, spec containerapi.CreateSpec) (string, error)

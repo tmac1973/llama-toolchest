@@ -1008,15 +1008,62 @@ detect_engine_socket() {
     is_socket "$ENGINE_SOCKET_HOST"
 }
 
+# radiance_gpu_tier classifies an AMD gfx target for Radiance support:
+#   rdna4 — gfx1200/gfx1201 (Radeon AI PRO R9700, RX 9070, RX 9060: primary target)
+#   rdna3 — gfx1100..gfx1103 (RX 7900/7800/7700/7600: experimental, improving upstream)
+#   other — older/integrated targets without tuned Radiance kernels
+radiance_gpu_tier() {
+    case "${1:-}" in
+        gfx1200|gfx1201) echo "rdna4" ;;
+        gfx1100|gfx1101|gfx1102|gfx1103) echo "rdna3" ;;
+        *) echo "other" ;;
+    esac
+}
+
+# install_host_podman installs Podman via the detected package manager and
+# starts its socket unit so a --host install can run Radiance and rad-convert
+# containers. Only called after explicit user confirmation.
+install_host_podman() {
+    [[ -n "$PKG_MANAGER" ]] || detect_distro
+    case "$PKG_MANAGER" in
+        apt)
+            run_sudo apt-get update -qq || return 1
+            run_sudo apt-get install -y podman || return 1
+            ;;
+        dnf)
+            run_sudo dnf install -y podman || return 1
+            ;;
+        pacman)
+            run_sudo pacman -S --needed --noconfirm podman || return 1
+            ;;
+        zypper)
+            run_sudo zypper install -y podman || return 1
+            ;;
+        *)
+            warn "Unsupported package manager (${PKG_MANAGER:-unknown}); install Podman manually to enable Radiance."
+            return 1
+            ;;
+    esac
+    if [[ $EUID -eq 0 ]]; then
+        systemctl enable --now podman.socket 2>/dev/null || true
+    else
+        systemctl --user enable --now podman.socket 2>/dev/null || true
+    fi
+    need_cmd podman
+}
+
 # prompt_radiance_socket asks whether llama-toolchest may start containers
 # of its own (Radiance and ACE Music on AMD GPUs, ACE Music on NVIDIA),
 # which gives it the engine's socket: mounted into its container, or on a
 # host install named in the unit. ROCm and CUDA installs only. The default
 # is no; on a re-run the saved choice is the default.
 prompt_radiance_socket() {
-    local what
+    local what tier=""
     case "$GPU_VENDOR" in
-        rocm) what="Radiance and ACE Music" ;;
+        rocm)
+            what="Radiance and ACE Music"
+            tier="$(radiance_gpu_tier "${AMD_GFX_TARGET:-}")"
+            ;;
         cuda) what="ACE Music" ;;
         *)
             [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance and ACE Music need AMD or NVIDIA GPUs, so they are not set up on a ${GPU_VENDOR} install."
@@ -1025,16 +1072,51 @@ prompt_radiance_socket() {
             ;;
     esac
     # A host install has not looked for an engine yet: Podman when it is
-    # there (rootless is the safer choice), else Docker.
+    # there (rootless is the safer choice), else Docker. When neither is
+    # installed on an RDNA4/RDNA3 host, offer (default no) to install
+    # rootless Podman so Radiance and its .rad converter are available.
     if [[ "$INSTALL_MODE" == "host" && -z "$CONTAINER_CMD" ]]; then
         if need_cmd podman; then
             CONTAINER_CMD=podman
         elif need_cmd docker; then
             CONTAINER_CMD=docker
         else
-            [[ "$RADIANCE_SOCKET" == true ]] && warn "${what} instances need Podman or Docker, and neither is installed."
-            RADIANCE_SOCKET=false
-            return 0
+            if [[ "$GPU_VENDOR" == "rocm" && ( "$tier" == "rdna4" || "$tier" == "rdna3" ) \
+                  && "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
+                echo ""
+                echo -e "${BOLD}Radiance inference & .rad model converter (optional)${NC}"
+                echo ""
+                if [[ "$tier" == "rdna4" ]]; then
+                    echo "  Detected AMD RDNA4 GPU (${GPU_INFO}, ${AMD_GFX_TARGET})."
+                    echo "  Radiance (inference server + rad-convert) is built for RDNA4 cards"
+                    echo "  and runs in rootless Podman containers alongside llama-toolchest."
+                else
+                    echo "  Detected AMD RDNA3 GPU (${GPU_INFO}, ${AMD_GFX_TARGET})."
+                    echo "  Radiance (inference server + rad-convert) has experimental RDNA3"
+                    echo "  support (less tuned than RDNA4, improving upstream) and runs in"
+                    echo "  rootless Podman containers alongside llama-toolchest."
+                fi
+                echo "  Neither Podman nor Docker is currently installed on this host."
+                echo ""
+                if prompt_confirm "Install rootless Podman so llama-toolchest can run Radiance & convert .rad models?" "no"; then
+                    if install_host_podman; then
+                        CONTAINER_CMD=podman
+                        RADIANCE_SOCKET=true
+                        RADIANCE_SOCKET_EXPLICIT=true
+                    else
+                        warn "Could not install Podman; continuing without Radiance container support."
+                        RADIANCE_SOCKET=false
+                        return 0
+                    fi
+                else
+                    RADIANCE_SOCKET=false
+                    return 0
+                fi
+            else
+                [[ "$RADIANCE_SOCKET" == true ]] && warn "${what} instances need Podman or Docker, and neither is installed."
+                RADIANCE_SOCKET=false
+                return 0
+            fi
         fi
     fi
     if [[ "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
@@ -1043,8 +1125,13 @@ prompt_radiance_socket() {
         echo -e "${BOLD}${what}${NC}"
         echo ""
         if [[ "$GPU_VENDOR" == "rocm" ]]; then
-            echo "  llama-toolchest can start Radiance (an inference server for AMD"
-            echo "  GPUs) and ACE Music (a music model) in containers of its own."
+            echo "  llama-toolchest can start Radiance (an inference server and .rad"
+            echo "  model converter for AMD GPUs) and ACE Music (a music model) in"
+            echo "  containers of its own."
+            if [[ "$tier" == "rdna3" ]]; then
+                echo "  Note: Radiance's RDNA3 (${AMD_GFX_TARGET}) support is experimental and"
+                echo "  less tuned than RDNA4, though actively improving upstream."
+            fi
         else
             echo "  llama-toolchest can start ACE Music, a music model, in containers"
             echo "  of its own (this needs the NVIDIA Container Toolkit)."

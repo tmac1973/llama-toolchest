@@ -1,0 +1,55 @@
+{{define "convert_calibrations"}}
+<h5>Saved calibration directories</h5>
+{{if not .Calibrations}}
+<p class="convert-muted">No saved Hessian calibrations yet. Running a calibrated conversion saves its Hessians here for reuse across recipes.</p>
+{{else}}
+<table>
+    <thead>
+        <tr><th>Name</th><th>Source</th><th>Status</th><th>Size</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{range .Calibrations}}
+        <tr>
+            <td><strong>{{.Name}}</strong><br><small class="convert-muted"><code>{{.ID}}</code></small></td>
+            <td><code>{{.SourceKey}}</code></td>
+            <td>{{if .Complete}}Complete{{else}}Partial ({{len .LayersCompleted}} chunks){{end}}{{if .HasKLDRef}} · KLD ref{{end}}</td>
+            <td>{{sizeText .SizeBytes}}</td>
+            <td>
+                <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;"
+                        hx-delete="/api/radiance/convert/calibrations/{{.ID}}"
+                        hx-target="#convert-calibrations-section"
+                        hx-swap="innerHTML"
+                        hx-confirm="Delete saved calibration {{.Name}}?">Delete</button>
+            </td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+{{end}}
+
+<h5 style="margin-top:1rem;">Calibration &amp; KLD corpora</h5>
+<table>
+    <thead>
+        <tr><th>Name</th><th>Kind</th><th>Prompts</th><th>Size</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{range .Corpora}}
+        <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td>{{.Kind}}</td>
+            <td>{{.Lines}}</td>
+            <td>{{sizeText .Bytes}}</td>
+            <td>
+                {{if ne .Kind "bundled"}}
+                <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;"
+                        hx-delete="/api/radiance/convert/corpora/{{.ID}}"
+                        hx-target="#convert-calibrations-section"
+                        hx-swap="innerHTML"
+                        hx-confirm="Delete corpus {{.Name}}?">Delete</button>
+                {{end}}
+            </td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+{{end}}

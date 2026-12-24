@@ -1,0 +1,11 @@
+# inkling2-mini-iq4r-v4.recipe -- Inkling 2 Mini with routed experts in IQR-V4 four-bit trellis
+# and rotated int8 attention.
+
+blk.*.wq                         rtn  codes=i8 group=128 scale=bf16 transform=fwht128 clamp=sym rule=search
+blk.*.wk                         rtn  codes=i8 group=128 scale=bf16 transform=fwht128 clamp=sym rule=search
+blk.*.wv                         rtn  codes=i8 group=128 scale=bf16 transform=fwht128 clamp=sym rule=search
+blk.*.wo                         rtn  codes=i8 group=128 scale=bf16 transform=fwht128 clamp=sym rule=search
+blk.*.e*.gu                      gptq codes=u4 tcq=16 tcq_code=mad tcq_rows=128 block=1x* scale=f32 transform=fwht128 tcq_gain=1.12 damp=0.01 calib=$CALIB tcq_order=1
+blk.*.e*.dn                      gptq codes=u4 tcq=16 tcq_code=mad tcq_rows=256 block=1x* scale=f32 transform=fwht128 tcq_gain=1.12 damp=0.01 calib=$CALIB tcq_order=1
+output.weight                    rtn  codes=i8 group=128 scale=bf16 clamp=sym rule=search
+token_embd.weight                rtn  codes=i8 group=128 scale=bf16 clamp=sym rule=search

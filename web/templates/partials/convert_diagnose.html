@@ -1,0 +1,27 @@
+{{define "convert_diagnose"}}
+<dialog id="convert-diagnose-dialog" style="max-width:760px;width:95vw;">
+    <article>
+        <header style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>Diagnose failed job <span id="cd-job-id" class="convert-muted"></span></strong>
+            <button type="button" aria-label="Close" rel="prev" onclick="document.getElementById('convert-diagnose-dialog').close()"></button>
+        </header>
+
+        <div class="cw-scroll-body">
+        <div style="display:flex;gap:0.5rem;align-items:end;flex-wrap:wrap;margin-bottom:0.75rem;">
+            <label style="flex:1;min-width:14rem;margin:0;">
+                Assistant model
+                <select id="cd-assistant-model"></select>
+            </label>
+            <button type="button" style="width:auto;margin:0;" onclick="radConvert.runDiagnose()">Analyze failure</button>
+        </div>
+
+        <div id="cd-status" class="convert-muted" style="margin-bottom:0.5rem;"></div>
+        <div id="cd-result" hidden></div>
+        </div>
+
+        <footer>
+            <button type="button" class="secondary" style="width:auto;margin:0;" onclick="document.getElementById('convert-diagnose-dialog').close()">Close</button>
+        </footer>
+    </article>
+</dialog>
+{{end}}

@@ -41,6 +41,7 @@ nav = [
     { "llama.cpp forks" = "guides/forks.md" },
     { "External endpoints" = "guides/endpoints.md" },
     { "Radiance" = "guides/radiance.md" },
+    { "Radiance Converter" = "guides/radiance-convert.md" },
     { "Settings" = "guides/settings.md" },
   ] },
   { "API" = "api.md" },

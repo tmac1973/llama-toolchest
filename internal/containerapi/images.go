@@ -12,6 +12,21 @@ import (
 	"strings"
 )
 
+// ImageInspect holds the identifying fields returned by GET /images/{ref}/json.
+type ImageInspect struct {
+	ID          string   `json:"Id"`
+	RepoDigests []string `json:"RepoDigests"`
+}
+
+// InspectImage returns metadata for a locally present image ref.
+func (c *Client) InspectImage(ctx context.Context, ref string) (ImageInspect, error) {
+	var out ImageInspect
+	if err := c.doJSON(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, &out); err != nil {
+		return ImageInspect{}, err
+	}
+	return out, nil
+}
+
 // ImageExists reports whether the engine has the image ref locally.
 func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
 	err := c.doJSON(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, nil)

@@ -1364,4 +1364,38 @@ document.body.addEventListener('forkInstancesChanged', function(e) {
 <script src="/static/traffic.js"></script>
 {{template "sound_try_dialog"}}
 <script src="/static/sound-try.js"></script>
+{{if .RadianceOn}}
+<script>
+(function() {
+    var params = new URLSearchParams(window.location.search);
+    var jobID = params.get('add_radiance_convert');
+    var instID = params.get('radiance_instance');
+    if (!jobID) return;
+    params.delete('add_radiance_convert');
+    params.delete('radiance_instance');
+    var cleanSearch = params.toString();
+    var cleanURL = window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + window.location.hash;
+    if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', cleanURL);
+    }
+    window.addEventListener('DOMContentLoaded', function() {
+        var dlg = document.getElementById('radiance-form-dialog');
+        var body = document.getElementById('radiance-form');
+        var title = document.getElementById('radiance-form-title');
+        if (!dlg || !body) return;
+        var url = '/api/radiance/instances/form?convert_job=' + encodeURIComponent(jobID);
+        if (instID) url += '&id=' + encodeURIComponent(instID);
+        fetch(url)
+            .then(function(r) { return r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)); })
+            .then(function(html) {
+                body.innerHTML = html;
+                if (typeof htmx !== 'undefined') htmx.process(body);
+                if (title) title.textContent = instID ? ('Edit Radiance instance — ' + instID) : 'Add Radiance instance';
+                dlg.showModal();
+            })
+            .catch(function() {});
+    });
+})();
+</script>
+{{end}}
 {{end}}

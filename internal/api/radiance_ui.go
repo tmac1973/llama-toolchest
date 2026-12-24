@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
@@ -252,8 +254,9 @@ func (s *Server) radianceChanged(w http.ResponseWriter, r *http.Request) {
 
 // radianceFormView feeds the radiance_form partial.
 type radianceFormView struct {
-	Editing bool
-	Inst    radiance.Instance
+	Editing    bool
+	OriginalID string
+	Inst       radiance.Instance
 	GPUs    []radianceGPUChoice
 	// Tags are the Hub tags; ImageTag is the chosen one, or "other" with
 	// OtherImage.
@@ -312,7 +315,7 @@ func (v radianceFormView) TPChoices() []int {
 }
 
 func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, editing bool) radianceFormView {
-	v := radianceFormView{Editing: editing, Inst: inst}
+	v := radianceFormView{Editing: editing, OriginalID: inst.ID, Inst: inst}
 	v.Inst.APIKey = ""
 	v.Inst.Env = maskEnvLines(inst.Env)
 	for _, g := range radianceGPUChoices(s.gpuReadings()) {
@@ -391,7 +394,52 @@ func (v radianceFormView) hasFile(f string) bool {
 	return slices.ContainsFunc(v.Files, func(m radiance.ModelFile) bool { return m.Path == f })
 }
 
+func convertJobModelEntry(job radconvert.Job) radiance.ModelEntry {
+	var extraLines []string
+	hasMaxNumSeqs := job.ServeHints != nil && strings.Contains(job.ServeHints.ExtraYAML, "max-num-seqs:")
+	if !hasMaxNumSeqs {
+		extraLines = append(extraLines, "max-num-seqs: 8")
+	}
+	if job.Target.KVCacheDType != "" {
+		extraLines = append(extraLines, "kv-cache-dtype: "+job.Target.KVCacheDType)
+	}
+	if job.PlannedHostPoolMiB > 0 {
+		extraLines = append(extraLines, fmt.Sprintf("host-pool-mib: %d", job.PlannedHostPoolMiB))
+	}
+	if job.ServeHints != nil {
+		if job.ServeHints.Temperature != nil {
+			extraLines = append(extraLines, fmt.Sprintf("temp: %g", *job.ServeHints.Temperature))
+		}
+		if job.ServeHints.TopP != nil {
+			extraLines = append(extraLines, fmt.Sprintf("top-p: %g", *job.ServeHints.TopP))
+		}
+		if job.ServeHints.TopK != nil {
+			extraLines = append(extraLines, fmt.Sprintf("top-k: %d", *job.ServeHints.TopK))
+		}
+		if job.ServeHints.MinP != nil {
+			extraLines = append(extraLines, fmt.Sprintf("min-p: %g", *job.ServeHints.MinP))
+		}
+		if strings.TrimSpace(job.ServeHints.ExtraYAML) != "" {
+			extraLines = append(extraLines, strings.TrimSpace(job.ServeHints.ExtraYAML))
+		}
+	}
+	tp := job.Target.TP
+	if tp <= 0 {
+		tp = 1
+	}
+	return radiance.ModelEntry{
+		Name:        job.OutputSlug,
+		File:        job.OutputRelPath,
+		TP:          tp,
+		MaxModelLen: int(job.Target.TargetContextTokens),
+		ExtraYAML:   strings.Join(extraLines, "\n"),
+	}
+}
+
 // handleRadianceForm is the Add dialog, or with ?id= the Edit dialog.
+// When ?convert_job= is given without ?id=, it pre-fills a new instance; when
+// both ?id= and ?convert_job= are given, it opens the existing instance for
+// editing with the converted model appended as a new row.
 func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceAPIReady(w, r) {
 		return
@@ -405,6 +453,42 @@ func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		editing = true
+	}
+	if convID := r.URL.Query().Get("convert_job"); convID != "" && s.radConvert != nil {
+		if job, err := s.radConvert.Job(convID); err == nil && job.OutputRelPath != "" {
+			entry := convertJobModelEntry(job)
+			if editing {
+				already := false
+				usedNames := map[string]bool{}
+				for _, m := range inst.Models {
+					usedNames[m.Name] = true
+					if m.File == entry.File {
+						already = true
+					}
+				}
+				if !already {
+					if usedNames[entry.Name] {
+						base := entry.Name
+						for n := 2; ; n++ {
+							cand := fmt.Sprintf("%s-%d", base, n)
+							if !usedNames[cand] {
+								entry.Name = cand
+								break
+							}
+						}
+					}
+					inst.Models = append(slices.Clone(inst.Models), entry)
+				}
+			} else {
+				inst.Image = job.Image
+				gpus := slices.Clone(job.GPUs)
+				if entry.TP > 0 && len(gpus) > entry.TP {
+					gpus = gpus[:entry.TP]
+				}
+				inst.GPUs = gpus
+				inst.Models = []radiance.ModelEntry{entry}
+			}
+		}
 	}
 	respondHTML(w)
 	s.renderPartial(w, "radiance_form", s.radianceFormData(r.Context(), inst, editing))
@@ -528,10 +612,14 @@ type radianceSaveView struct {
 func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, editing bool) {
 	inst, err := radianceFromForm(r)
 	var old radiance.Instance
+	oldID := ""
 	if editing {
-		inst.ID = chi.URLParam(r, "id")
+		oldID = chi.URLParam(r, "id")
+		if inst.ID == "" {
+			inst.ID = oldID
+		}
 		var lookupErr error
-		if old, lookupErr = s.radiance.Instance(inst.ID); lookupErr != nil {
+		if old, lookupErr = s.radiance.Instance(oldID); lookupErr != nil {
 			writeRadianceError(w, r, lookupErr)
 			return
 		}
@@ -539,12 +627,15 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 	}
 	fail := func(err error) {
 		v := s.radianceFormData(r.Context(), inst, editing)
+		if editing {
+			v.OriginalID = oldID
+		}
 		v.Error = capitalize(err.Error())
 		respondHTML(w)
 		s.renderPartial(w, "radiance_form", v)
 	}
 	if err == nil {
-		err = s.radiancePort(&inst, r.FormValue("port"))
+		err = s.radiancePort(&inst, r.FormValue("port"), oldID)
 	}
 	if err != nil {
 		fail(err)
@@ -559,8 +650,11 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 			fail(fmt.Errorf("an instance named %q exists already", inst.ID))
 			return
 		}
+	} else if err := s.checkRadianceRename(oldID, inst.ID); err != nil {
+		fail(err)
+		return
 	}
-	if err := s.checkRadianceInstance(inst); err != nil {
+	if err := s.checkRadianceInstance(inst, oldID); err != nil {
 		fail(err)
 		return
 	}
@@ -614,7 +708,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	inst.PrevImage = old.Image
 	p, err := s.radiancePlacement(r.Context())
 	if err == nil {
-		err = s.checkRadianceInstance(inst)
+		err = s.checkRadianceInstance(inst, old.ID)
 	}
 	if err != nil {
 		writeRadianceError(w, r, err)
@@ -654,6 +748,7 @@ func radianceImageWithTag(image, tag string) string {
 // a change that needs a restart is asked about, anything else reloads.
 func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
 	ctx := context.Background()
+	renamed := editing && inst.ID != old.ID
 	set := func(f func()) {
 		job.mu.Lock()
 		f()
@@ -661,6 +756,9 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 	}
 	fail := func(err error) {
 		v := s.radianceFormData(ctx, inst, editing)
+		if editing {
+			v.OriginalID = old.ID
+		}
 		v.Error = capitalize(err.Error())
 		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err.Error(), time.Now() })
 	}
@@ -673,22 +771,54 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 	}
 	set(func() { job.Phase = "check" })
 	if err := s.radianceMgr.Check(ctx, inst, p); err != nil {
+		if renamed {
+			_ = os.Remove(radiance.ConfigDir(p.DataDir, inst.ID))
+		}
 		fail(err)
 		return
 	}
+	wasActive := editing && s.radianceActive(old.ID)
+	if renamed && wasActive {
+		if err := s.radianceMgr.Stop(old.ID); err != nil {
+			_ = os.Remove(radiance.ConfigDir(p.DataDir, inst.ID))
+			fail(fmt.Errorf("stop %s before renaming: %w", old.ID, err))
+			return
+		}
+	}
 	var saved radiance.Instance
-	if editing {
+	if renamed {
+		saved, err = s.radiance.Rename(old.ID, inst)
+	} else if editing {
 		saved, err = s.radiance.Update(inst)
 	} else {
 		saved, err = s.radiance.Add(inst)
 	}
 	if err != nil {
+		if renamed {
+			_ = os.Remove(radiance.ConfigDir(p.DataDir, inst.ID))
+		}
 		fail(err)
 		return
 	}
+	if renamed {
+		_ = os.RemoveAll(radiance.ConfigDir(p.DataDir, old.ID))
+		s.radianceFits.rename(old.ID, saved.ID, saved)
+		s.endpointProber.ForgetEndpoint(radianceKey(old.ID))
+		s.wholeUse.setUserStopped(radianceKey(old.ID), false)
+	}
 	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved), radianceReplacedModels(old, saved))
 	msg, ask := "Saved.", false
-	if editing && s.radianceActive(saved.ID) {
+	if renamed {
+		if wasActive {
+			if err := s.radianceMgr.StartAsync(saved, p, s.gpuReadings()); err != nil {
+				msg = fmt.Sprintf("Saved and renamed %s to %s, but it did not start: %s", old.ID, saved.ID, err.Error())
+			} else {
+				msg = fmt.Sprintf("Saved. Renamed %s to %s and restarted.", old.ID, saved.ID)
+			}
+		} else {
+			msg = fmt.Sprintf("Saved. Renamed %s to %s.", old.ID, saved.ID)
+		}
+	} else if editing && wasActive {
 		switch {
 		case saved.Image != old.Image:
 			if err := s.radianceMgr.RestartAsync(saved, p, s.gpuReadings()); err != nil {
@@ -894,6 +1024,11 @@ func (s *Server) radianceReservationAllocations(firstColor int) []models.GPUAllo
 			continue
 		}
 		if a, ok := s.wholeGPUAllocation(radianceKey(inst.ID), wholeGPUName(inst.ID, "Radiance"), inst.GPUs, firstColor+len(out)); ok {
+			out = append(out, a)
+		}
+	}
+	if jobID, gpus := s.radConvertActiveGPUs(); jobID != "" {
+		if a, ok := s.wholeGPUAllocation("radconvert:"+jobID, wholeGPUName("convert", "Radiance Convert"), gpus, firstColor+len(out)); ok {
 			out = append(out, a)
 		}
 	}

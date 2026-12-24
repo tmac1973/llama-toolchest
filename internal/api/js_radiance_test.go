@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 // TestRadianceFormJS runs the Radiance dialog's tp, file and YAML helpers from
 // server.html.
@@ -14,5 +17,14 @@ func TestRadianceFormJS(t *testing.T) {
 	runNodeTest(t, map[string]string{
 		"radiance.js": extracted,
 		"run.js":      jsTestFile(t, "radiance_form_test.js"),
+	})
+}
+
+// TestRadianceConvertJS runs the Convert wizard and assistant restore-polling
+// unit tests from web/static/radiance-convert.js.
+func TestRadianceConvertJS(t *testing.T) {
+	runNodeTest(t, map[string]string{
+		"radiance-convert.js": mustRead(t, filepath.Join("..", "..", "web", "static", "radiance-convert.js")),
+		"run.js":              jsTestFile(t, "radiance_convert_test.js"),
 	})
 }

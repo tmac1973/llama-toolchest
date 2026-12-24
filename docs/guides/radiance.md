@@ -43,7 +43,7 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
 
 ### Host installs { #host-install }
 
-A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance still runs in containers. On AMD machines `install --host` asks the same question. With yes, setup.sh picks Podman when it is installed (else Docker), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
+A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance (and its `rad-convert` model converter) still runs in containers. On AMD machines `install --host` asks the same question; if an RDNA4 (such as R9700) or RDNA3 GPU is detected and neither Podman nor Docker is installed yet, it offers (opt-in, default no) to install rootless Podman and enable `podman.socket`. With yes, setup.sh picks Podman when it is installed (else Docker), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
 
 - **Rootless Podman** is the recommended engine here too: the socket is your own user's.
 - **Docker** on a user install: your user must be in the `docker` group to reach the socket, and that group is root access to the machine. setup.sh does not add you. If you are not in it, it prints `sudo usermod -aG docker <you>` and leaves Radiance off; run setup.sh again after you log in again.
@@ -65,7 +65,7 @@ If toolchest cannot reach the container engine, the section says why and how to 
 
 **Add instance** opens the dialog:
 
-- **Name**, used for the instance and its container. It cannot change later.
+- **Name**, used for the instance and its container (`llama-toolchest-radiance-<name>`). You can rename an instance later in **Edit**; changing the name of a running instance restarts its container under the new name without affecting API clients, which address model names rather than the instance name.
 - **Port** (host installs only): the port of `127.0.0.1` the instance listens on, in the generation port range. Empty gives the lowest free one.
 - **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`.
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.
@@ -298,6 +298,10 @@ Thinking works the same way. When Radiance says a model can think, the capabilit
 ### When toolchest restarts { #restarts }
 
 Stopping or restarting toolchest leaves Radiance containers running, so their models stay loaded. When toolchest starts again it takes back each running container whose instance, config, image and GPUs are unchanged, and removes the others. It then starts the instances set to start automatically. Switching Radiance off stops and removes every instance's container; while the switch is off, toolchest removes any it finds at startup.
+
+## Convert models to .rad { #convert }
+
+When Radiance is switched on, a **Convert** tab appears right after **Download Models**. Its guided wizard reads a Hugging Face model's `config.json` before downloading weights, checks which quantization recipes fit your target `tp`, VRAM, host RAM and context length, optionally runs Hessian calibration and KLD verification in a single batched GPU swap window, and can publish the resulting `.rad` file to Hugging Face. See [Radiance Model Converter](radiance-convert.md).
 
 ## Benchmarks { #benchmarks }
 

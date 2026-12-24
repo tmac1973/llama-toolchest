@@ -22,6 +22,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
@@ -743,5 +744,209 @@ func TestRadianceEditReportsFormError(t *testing.T) {
 	}
 	if inst, _ := s.radiance.Instance("main"); inst.Image != "stilldeadcode/radiance:2.4.1" {
 		t.Errorf("saved despite the error: image %q", inst.Image)
+	}
+}
+
+func TestRadianceFormPrefillFromConvertJob(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	s.initRadConvert(s.cfg.DataDir)
+	t.Cleanup(s.radConvertRunner.Stop)
+
+	temp := 0.7
+	_ = s.radConvert.AddJob(radconvert.Job{
+		ID:                 "conv-handoff",
+		Image:              "stilldeadcode/radiance:2.4.1",
+		OutputSlug:         "gemma4-31b",
+		OutputRelPath:      "local--gemma4-31b/gemma4-31b-iq4r.rad",
+		PlannedHostPoolMiB: 16384,
+		Target:             radconvert.TargetSpec{TP: 2, TargetContextTokens: 65536, KVCacheDType: "i8"},
+		ServeHints:         &radconvert.ServeHints{Temperature: &temp},
+		Status:             radconvert.JobStatusCompleted,
+	})
+
+	rec := httptest.NewRecorder()
+	s.handleRadianceForm(rec, httptest.NewRequest("GET", "/api/radiance/instances/form?convert_job=conv-handoff", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"gemma4-31b", "local--gemma4-31b/gemma4-31b-iq4r.rad", "max-num-seqs: 8", "host-pool-mib: 16384", "kv-cache-dtype: i8", "temp: 0.7"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("prefilled form missing %q", want)
+		}
+	}
+}
+
+func TestRadianceFormAppendToExistingFromConvertJob(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	s.initRadConvert(s.cfg.DataDir)
+	t.Cleanup(s.radConvertRunner.Stop)
+
+	if _, err := s.radiance.Add(radiance.Instance{
+		ID:    "radiance-llm",
+		Image: "stilldeadcode/radiance:2.12.0",
+		GPUs:  []int{0, 1},
+		Models: []radiance.ModelEntry{{
+			Name: "qwen4-35b-a3b",
+			File: "qwen/qwen4.rad",
+			TP:   2,
+		}},
+	}); err != nil {
+		t.Fatalf("add existing instance: %v", err)
+	}
+	_ = s.radConvert.AddJob(radconvert.Job{
+		ID:            "conv-append",
+		Image:         "stilldeadcode/radiance:2.13.0",
+		OutputSlug:    "liquidai-lfm3-1.7b",
+		OutputRelPath: "local--liquidai-lfm3-1.7b/liquidai-lfm3-1.7b-iq8r.rad",
+		Target:        radconvert.TargetSpec{TP: 1, TargetContextTokens: 262144, KVCacheDType: "i8"},
+		Status:        radconvert.JobStatusCompleted,
+	})
+
+	rec := httptest.NewRecorder()
+	s.handleRadianceForm(rec, httptest.NewRequest("GET", "/api/radiance/instances/form?id=radiance-llm&convert_job=conv-append", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"radiance-llm", "qwen4-35b-a3b", "liquidai-lfm3-1.7b", "local--liquidai-lfm3-1.7b/liquidai-lfm3-1.7b-iq8r.rad", "kv-cache-dtype: i8"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit form missing %q", want)
+		}
+	}
+}
+
+func TestRadianceModelCardLocalConverted(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	s.initRadConvert(s.cfg.DataDir)
+	t.Cleanup(s.radConvertRunner.Stop)
+
+	// Fail if Hugging Face is ever queried for a local--* model.
+	s.radianceCardFake = func(_ context.Context, url string) ([]byte, error) {
+		t.Fatalf("unexpected Hugging Face request for local converted model: %s", url)
+		return nil, nil
+	}
+
+	rel := "local--liquidai-lfm3-1.7b/liquidai-lfm3-1.7b-iq8r.rad"
+	_ = os.MkdirAll(filepath.Join(s.radModelsDir(), "local--liquidai-lfm3-1.7b"), 0o755)
+	_ = s.radConvert.AddJob(radconvert.Job{
+		ID:             "conv-local-card",
+		OutputSlug:     "liquidai-lfm3-1.7b",
+		OutputFilename: "liquidai-lfm3-1.7b-iq8r.rad",
+		OutputRelPath:  rel,
+		Target:         radconvert.TargetSpec{TP: 1, TargetContextTokens: 262144, KVCacheDType: "i8"},
+		Status:         radconvert.JobStatusCompleted,
+	})
+
+	req := httptest.NewRequest("POST", "/api/radiance/models/card", strings.NewReader("model_file="+rel))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	s.handleRadianceModelCard(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"Settings from local conversion:", "TP 1", "context 256K", "Extra YAML", "Use these", "kv-cache-dtype: i8"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("local card settings missing %q in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "could not be read") {
+		t.Errorf("unexpected HF error in local card response:\n%s", body)
+	}
+}
+
+func TestRadianceRenameInstanceStoppedAndRunning(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	eng.Images["stilldeadcode/radiance:2.4.1"] = true
+
+	inst, err := s.radiance.Add(radiance.Instance{
+		ID:     "old-name",
+		GPUs:   []int{0},
+		Image:  "stilldeadcode/radiance:2.4.1",
+		APIKey: "remote-key",
+		Models: []radiance.ModelEntry{{
+			Name:        "inkling",
+			File:        "o--r/inkling.rad",
+			TP:          1,
+			MaxModelLen: 65536,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed a cached context fit and an old config dir to verify migration & cleanup.
+	s.radianceKeepFit(inst, inst.Models[0], radiance.Fit{Model: "inkling", Tokens: 131072, Context: 65536, Loaded: true})
+	if err := radiance.SaveConfig(s.cfg.DataDir, "old-name", []byte("cards: [0]\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Rename stopped instance via HTMX form PUT.
+	form := radianceForm("2.4.1", "0")
+	form["id"] = []string{"new-name"}
+	form["model_name"] = []string{"inkling"}
+	form["model_file"] = []string{"other"}
+	form["model_file_other"] = []string{"o--r/inkling.rad"}
+	form["model_context_k"] = []string{"64"}
+	rec := radianceHTMX(s, "PUT", "/api/radiance/instances/old-name", form)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename PUT code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	doneBody := waitRadianceSave(t, s, rec).Body.String()
+	if !strings.Contains(doneBody, "Renamed old-name to new-name") {
+		t.Errorf("expected rename message, got:\n%s", doneBody)
+	}
+	renamed, err := s.radiance.Instance("new-name")
+	if err != nil {
+		t.Fatalf("renamed instance missing: %v", err)
+	}
+	if renamed.APIKey != inst.APIKey {
+		t.Errorf("API key changed across rename")
+	}
+	if _, err := s.radiance.Instance("old-name"); err == nil {
+		t.Errorf("old instance ID still in store")
+	}
+	if _, err := os.Stat(radiance.ConfigDir(s.cfg.DataDir, "old-name")); !os.IsNotExist(err) {
+		t.Errorf("old config dir still exists: %v", err)
+	}
+	if fit := s.radianceFits.get(renamed, renamed.Models[0]); fit.Tokens != 131072 {
+		t.Errorf("cached fit did not migrate: got %+v", fit)
+	}
+
+	// 2. Refuses rename to an already existing instance name (409 on JSON PUT).
+	if _, err := s.radiance.Add(radiance.Instance{
+		ID:     "taken",
+		GPUs:   []int{1},
+		Image:  "stilldeadcode/radiance:2.4.1",
+		Models: []radiance.ModelEntry{{Name: "other", File: "o--r/other.rad", TP: 1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clashBody := `{"id":"taken","gpus":[0],"image":"stilldeadcode/radiance:2.4.1","models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1}]}`
+	req := httptest.NewRequest("PUT", "/api/radiance/instances/new-name", strings.NewReader(clashBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(w, req)
+	if w.Code != http.StatusConflict {
+		t.Errorf("duplicate rename status=%d, want 409; body=%s", w.Code, w.Body.String())
+	}
+
+	// 3. Rename via JSON PUT while the instance is running stops the old container and starts the new one.
+	if err := s.startRadianceAsync(context.Background(), "new-name"); err != nil {
+		t.Fatalf("startRadianceAsync: %v", err)
+	}
+	waitRadianceState(t, s, "new-name", process.StateRunning)
+
+	renameBody := `{"id":"renamed-live","gpus":[0],"image":"stilldeadcode/radiance:2.4.1","models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1,"max_model_len":65536}]}`
+	req2 := httptest.NewRequest("PUT", "/api/radiance/instances/new-name", strings.NewReader(renameBody))
+	req2.Header.Set("Content-Type", "application/json")
+	w2 := httptest.NewRecorder()
+	s.buildRouter().ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("live rename status=%d body=%s", w2.Code, w2.Body.String())
+	}
+	waitRadianceState(t, s, "renamed-live", process.StateRunning)
+	if s.radianceActive("new-name") {
+		t.Errorf("old container new-name still active after live rename")
 	}
 }

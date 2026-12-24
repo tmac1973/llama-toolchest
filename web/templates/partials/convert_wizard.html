@@ -1,0 +1,287 @@
+{{define "convert_wizard"}}
+<dialog id="convert-wizard-dialog" style="max-width:920px;width:96vw;">
+    <article>
+        <header style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;">
+            <div>
+                <strong>Guided Conversion Wizard</strong>
+                <span id="cw-step-label" class="convert-muted" style="margin-left:0.5rem;">Step 1 of 4</span>
+            </div>
+            <button type="button" aria-label="Close" rel="prev" onclick="radConvert.closeWizard()"></button>
+        </header>
+
+        <div class="cw-scroll-body">
+        <div id="cw-error" role="alert" hidden style="padding:0.6rem 0.8rem;margin-bottom:0.75rem;border-left:4px solid var(--pico-del-color);background:var(--pico-card-background-color);color:var(--pico-del-color);white-space:pre-wrap;"></div>
+
+        <!-- Step 1: Model & Radiance Image -->
+        <section id="cw-step-1" class="cw-step">
+            <h5 style="margin-top:0;">1. Choose source model &amp; Radiance image</h5>
+            <p class="convert-muted">Toolchest reads <code>config.json</code> first so you see whether a model fits your GPUs <em>before</em> downloading large checkpoints.</p>
+
+            <label>
+                Radiance image
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <select id="cw-image-select" style="flex:1;min-width:14rem;"></select>
+                    <input type="text" id="cw-image-custom" placeholder="Or custom image (e.g. radiance:2.5.0)" style="flex:1;min-width:14rem;">
+                </div>
+            </label>
+
+            <fieldset style="display:flex;gap:1.25rem;flex-wrap:wrap;margin-bottom:0.75rem;">
+                <legend>Checkpoint source</legend>
+                <label style="margin:0;"><input type="radio" name="cw-source-kind" value="hf_repo" checked> Hugging Face repo</label>
+                <label style="margin:0;"><input type="radio" name="cw-source-kind" value="local_checkpoint"> Local checkpoint in <code>&lt;models&gt;/rad/</code></label>
+            </fieldset>
+
+            <div id="cw-src-hf-box">
+                <label>
+                    Hugging Face repository ID
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                        <input type="text" id="cw-hf-repo" placeholder="e.g. LiquidAI/LFM3-1.7B or Qwen/Qwen4-35B-A3B" style="flex:1;min-width:14rem;margin:0;">
+                        <button type="button" class="outline" style="width:auto;margin:0;" onclick="radConvert.toggleDiscover()">Browse compatible models</button>
+                    </div>
+                </label>
+
+                <div id="cw-discover-panel" hidden style="margin:0.65rem 0;padding:0.75rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);background:var(--pico-card-background-color);">
+                    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.5rem;">
+                        <input type="search" id="cw-discover-q" placeholder="Search Hugging Face (e.g. gemma-4, qwen4, lfm3, minicpm, glm-5)..." style="flex:1;min-width:12rem;margin:0;" onkeydown="if(event.key==='Enter'){event.preventDefault();radConvert.searchDiscover();}">
+                        <button type="button" class="outline" style="width:auto;margin:0;" onclick="radConvert.searchDiscover()">Search HF</button>
+                    </div>
+                    <div id="cw-discover-filters" style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+                        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.15rem 0.55rem;font-size:0.78rem;" onclick="radConvert.filterDiscover('all')">All</button>
+                        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.15rem 0.55rem;font-size:0.78rem;" onclick="radConvert.filterDiscover('tp1')">1× GPU</button>
+                        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.15rem 0.55rem;font-size:0.78rem;" onclick="radConvert.filterDiscover('multi')">2+ GPUs</button>
+                        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.15rem 0.55rem;font-size:0.78rem;" onclick="radConvert.filterDiscover('rtn')">Fast (RTN)</button>
+                        <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.15rem 0.55rem;font-size:0.78rem;" onclick="radConvert.filterDiscover('calib')">Calibrated (GPTQ)</button>
+                    </div>
+                    <small id="cw-discover-archs" class="convert-muted" style="display:block;margin-bottom:0.45rem;"></small>
+                    <div id="cw-discover-list" style="max-height:15rem;overflow-y:auto;display:grid;gap:0.4rem;"></div>
+                </div>
+            </div>
+            <div id="cw-src-local-box" hidden>
+                <label>
+                    Local checkpoint folder
+                    <select id="cw-local-checkpoint"></select>
+                </label>
+            </div>
+
+            <label>
+                Optional: reuse unchanged tensors from an existing <code>.rad</code> (<code>--reuse</code>)
+                <select id="cw-reuse-rad"><option value="">None (full conversion)</option></select>
+            </label>
+
+            <div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem;">
+                <button type="button" id="cw-inspect-btn" onclick="radConvert.inspectSource()">Inspect model</button>
+                <span id="cw-inspect-status" class="convert-muted"></span>
+            </div>
+
+            <div id="cw-model-summary" hidden style="margin-top:0.75rem;padding:0.75rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);"></div>
+        </section>
+
+        <!-- Step 2: Target Hardware & Goal -->
+        <section id="cw-step-2" class="cw-step" hidden>
+            <h5 style="margin-top:0;">2. Target TP, VRAM &amp; conversion goal</h5>
+            <div id="cw-step2-model-info" hidden style="margin-bottom:0.65rem;padding:0.5rem 0.7rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);font-size:0.85rem;"></div>
+            <p class="convert-muted">Pick how many GPUs (<code>tp</code>) this model should run on. Presets match your detected AMD cards, or enter custom values for another machine.</p>
+
+            <div id="cw-gpu-presets" style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;"></div>
+
+            <div class="grid">
+                <label>
+                    Target TP (GPUs)
+                    <input type="number" id="cw-target-tp" min="1" max="16" value="1">
+                </label>
+                <label>
+                    VRAM per GPU (GiB)
+                    <input type="number" id="cw-target-vram-gb" min="4" max="512" value="32">
+                </label>
+                <label>
+                    Host RAM budget (GiB)
+                    <input type="number" id="cw-target-ram-gb" min="0" max="2048" value="64">
+                </label>
+            </div>
+
+            <div class="grid">
+                <label>
+                    Desired context (K tokens)
+                    <input type="number" id="cw-target-ctx-k" min="4" max="2048" value="32">
+                    <small id="cw-ctx-max-hint" class="convert-muted" hidden></small>
+                </label>
+                <label>
+                    KV-cache precision
+                    <select id="cw-kv-dtype">
+                        <option value="i8" selected>i8 (recommended)</option>
+                        <option value="bf16">bf16 (full precision)</option>
+                    </select>
+                </label>
+                <label>
+                    Priority
+                    <select id="cw-priority">
+                        <option value="balanced" selected>Balanced</option>
+                        <option value="quality">Max quality</option>
+                        <option value="fast">Fastest (RTN)</option>
+                    </select>
+                </label>
+            </div>
+
+            <label>
+                <input type="checkbox" role="switch" id="cw-allow-offload">
+                Allow MoE expert offloading to host RAM (enables large MoE models on fewer GPUs with slower PCIe decode)
+            </label>
+        </section>
+
+        <!-- Step 3: Conversion Plan (Easy + Advanced + LLM Assistant) -->
+        <section id="cw-step-3" class="cw-step" hidden>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                <h5 style="margin:0;">3. Recommended conversion plan</h5>
+                <label style="margin:0;font-size:0.85rem;">
+                    <input type="checkbox" role="switch" id="cw-advanced-toggle" onchange="radConvert.toggleAdvanced()">
+                    Advanced / Edit raw recipe
+                </label>
+            </div>
+
+            <div id="cw-feasibility-banner" style="margin:0.75rem 0;padding:0.75rem;border-radius:var(--pico-border-radius);"></div>
+
+            <div id="cw-recipe-cards" style="display:grid;gap:0.5rem;margin-bottom:0.75rem;"></div>
+
+            <!-- Draft model / speculator (DFlash / DFlash2) -->
+            <details id="cw-draft-details" style="margin-bottom:0.75rem;">
+                <summary><strong>Draft model / speculator (<code>--draft-model</code>, optional)</strong></summary>
+                <p id="cw-draft-hint" class="convert-muted" style="margin:0 0 0.5rem;">Merge a DFlash or DFlash2 speculative drafter into the output <code>.rad</code> container for faster token generation. Auto-filled when you pick a <code>-df</code> / <code>-df2</code> recipe.</p>
+                <div style="display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+                    <label style="margin:0;"><input type="radio" name="cw-draft-kind" value="hf_repo" checked> Hugging Face draft repo</label>
+                    <label style="margin:0;"><input type="radio" name="cw-draft-kind" value="local_checkpoint"> Local draft folder in <code>&lt;models&gt;/rad/</code></label>
+                </div>
+                <div id="cw-draft-hf-box">
+                    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+                        <input type="text" id="cw-draft-hf-repo" placeholder="e.g. RadixArk/Qwen4-35B-A3B-Dflash2 (leave blank for no draft model)" style="flex:1;min-width:14rem;margin:0;" oninput="radConvert.onDraftInput()">
+                        <a id="cw-draft-hf-link" href="#" target="_blank" rel="noopener" hidden style="font-size:0.8rem;white-space:nowrap;">View on HF ↗</a>
+                    </div>
+                </div>
+                <div id="cw-draft-local-box" hidden>
+                    <select id="cw-draft-local" style="margin:0;"><option value="">None (no draft model)</option></select>
+                </div>
+            </details>
+
+            <!-- Calibration, GPU acceleration & KLD options -->
+            <details open style="margin-bottom:0.75rem;">
+                <summary><strong>Calibration, GPU acceleration &amp; KLD quality verification</strong></summary>
+                <div class="grid">
+                    <label>
+                        <input type="checkbox" id="cw-run-calib">
+                        Run Hessian calibration (<code>calib-corpus</code> — better 4-bit accuracy)
+                    </label>
+                    <label>
+                        <input type="checkbox" id="cw-run-kld">
+                        Verify output quality with KLD (<code>kld-record</code> + <code>kld-ref</code>)
+                    </label>
+                </div>
+                <label style="margin-bottom:0.5rem;">
+                    <input type="checkbox" id="cw-use-gpu-convert">
+                    Accelerate quantization on AMD GPUs (<code>rad-convert --gpus</code> — much faster for trellis GPTQ recipes; uncheck for zero-swap CPU conversion)
+                </label>
+                <div class="grid">
+                    <label>
+                        Reuse saved calibration (optional)
+                        <select id="cw-saved-calib"><option value="">Record new calibration</option></select>
+                    </label>
+                    <label>
+                        Calibration / KLD corpus
+                        <select id="cw-corpus-select"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                    </label>
+                </div>
+                <div id="cw-gpu-picker-box">
+                    <small class="convert-muted">Local AMD GPUs to use for GPU stages (calibration / conversion / KLD):</small>
+                    <div id="cw-gpu-checkboxes" style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-top:0.25rem;"></div>
+                </div>
+            </details>
+
+            <!-- On-demand LLM Assistant panel -->
+            <details style="margin-bottom:0.75rem;">
+                <summary><strong>Ask LLM Assistant (on-demand)</strong></summary>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin-bottom:0.5rem;">
+                    <label style="flex:1;min-width:14rem;margin:0;">
+                        Assistant model
+                        <select id="cw-assistant-model"></select>
+                    </label>
+                    <label style="flex:1;min-width:14rem;margin:0;">
+                        Goal or domain note (optional)
+                        <input type="text" id="cw-assistant-goal" placeholder="e.g. coding + tool calls on 1x R9700">
+                    </label>
+                </div>
+                <div class="convert-actions" style="margin-bottom:0.5rem;">
+                    <button type="button" class="outline" onclick="radConvert.askAssistant('explain')">Ask Assistant to explain &amp; recommend</button>
+                    <button type="button" class="outline" onclick="radConvert.askAssistant('draft_recipe')">Draft custom recipe</button>
+                    <button type="button" class="outline" onclick="radConvert.extractModelCard()">Read HF model card</button>
+                    <button type="button" class="outline secondary" onclick="radConvert.generateCorpus('generate')">Generate domain corpus</button>
+                    <button type="button" class="outline secondary" onclick="radConvert.generateCorpus('format')">Format pasted text as JSONL</button>
+                </div>
+                <textarea id="cw-corpus-raw" rows="2" placeholder="Optional: paste raw domain notes here to clean into calibration JSONL..."></textarea>
+                <div id="cw-assistant-output" hidden style="margin-top:0.5rem;padding:0.65rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);font-size:0.85rem;"></div>
+            </details>
+
+            <!-- Advanced mode drawer -->
+            <div id="cw-advanced-panel" hidden style="padding:0.75rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);">
+                <h6 style="margin-top:0;">Advanced conversion settings</h6>
+                <label>
+                    Raw <code>.recipe</code> text
+                    <textarea id="cw-recipe-text" rows="8" style="font-family:'IBM Plex Mono',monospace;font-size:0.8rem;"></textarea>
+                </label>
+                <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.5rem;">
+                    <button type="button" class="outline" style="width:auto;margin:0;" onclick="radConvert.recheckCustomRecipe()">Re-check fit</button>
+                    <label style="margin:0;"><input type="checkbox" id="cw-strip-calib"> Strip <code>calib=$CALIB</code> (fast RTN fallback)</label>
+                </div>
+                <div class="grid">
+                    <label>
+                        <code>calib-layers</code> override (auto: <span id="cw-auto-chunks">single pass</span>)
+                        <input type="text" id="cw-calib-layers" placeholder="e.g. chunk=12 or 0:24,24:48">
+                    </label>
+                    <label>
+                        <code>--reuse</code> base <code>.rad</code>
+                        <select id="cw-reuse-rad-adv"><option value="">None</option></select>
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        <!-- Step 4: Review & Run -->
+        <section id="cw-step-4" class="cw-step" hidden>
+            <h5 style="margin-top:0;">4. Review &amp; start conversion</h5>
+            <div class="grid">
+                <label>
+                    Output folder slug (under <code>&lt;models&gt;/rad/local--&lt;slug&gt;/</code>)
+                    <input type="text" id="cw-output-slug" placeholder="gemma4-31b">
+                </label>
+                <label>
+                    Output <code>.rad</code> filename
+                    <input type="text" id="cw-output-filename" placeholder="gemma4-31b-iq4r.rad">
+                </label>
+            </div>
+
+            <div id="cw-review-summary" style="padding:0.75rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.75rem;font-size:0.9rem;"></div>
+            <div id="cw-disk-summary" style="margin-bottom:0.75rem;font-size:0.85rem;"></div>
+
+            <div id="cw-swap-box" hidden style="padding:0.75rem;border-left:4px solid #b86e00;background:var(--pico-card-background-color);margin-bottom:0.75rem;">
+                <strong>Running Radiance instance(s) share these GPUs</strong>
+                <p id="cw-swap-text" style="margin:0.3rem 0;"></p>
+                <label style="margin:0.35rem 0;">
+                    <input type="checkbox" id="cw-pause-radiance" checked>
+                    Pause conflicting unlocked Radiance instance(s) once for GPU stages &amp; restore automatically when done
+                </label>
+                <label style="margin:0.35rem 0;">
+                    <input type="checkbox" id="cw-keep-gpus-fail">
+                    Keep GPUs free on failure for quick retry (unchecked restores Radiance automatically)
+                </label>
+            </div>
+        </section>
+        </div>
+
+        <footer style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+            <button type="button" id="cw-back-btn" class="secondary" style="width:auto;margin:0;" onclick="radConvert.prevStep()" hidden>Back</button>
+            <div style="display:flex;gap:0.5rem;margin-left:auto;">
+                <button type="button" class="secondary outline" style="width:auto;margin:0;" onclick="radConvert.closeWizard()">Cancel</button>
+                <button type="button" id="cw-next-btn" style="width:auto;margin:0;" onclick="radConvert.nextStep()">Next</button>
+                <button type="button" id="cw-start-btn" style="width:auto;margin:0;" onclick="radConvert.startJob()" hidden>Start conversion</button>
+            </div>
+        </footer>
+    </article>
+</dialog>
+{{end}}

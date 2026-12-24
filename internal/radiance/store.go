@@ -110,10 +110,19 @@ func (s *Store) Add(inst Instance) (Instance, error) {
 // Update replaces the stored instance with the same ID. The stored API
 // key is kept when inst has none.
 func (s *Store) Update(inst Instance) (Instance, error) {
+	return s.Rename(inst.ID, inst)
+}
+
+// Rename updates the stored instance oldID, optionally changing its ID to
+// inst.ID while preserving list order and its API key when inst has none.
+func (s *Store) Rename(oldID string, inst Instance) (Instance, error) {
 	err := s.f.Update(func(d *storeFile) error {
-		i := instanceList.Index(d.Instances, inst.ID)
+		i := instanceList.Index(d.Instances, oldID)
 		if i < 0 {
-			return instanceList.NotFoundErr(inst.ID)
+			return instanceList.NotFoundErr(oldID)
+		}
+		if inst.ID != oldID && instanceList.Index(d.Instances, inst.ID) >= 0 {
+			return instanceList.TakenErr(inst.ID)
 		}
 		if inst.APIKey == "" {
 			inst.APIKey = d.Instances[i].APIKey
@@ -121,10 +130,11 @@ func (s *Store) Update(inst Instance) (Instance, error) {
 		if err := validateInstance(inst); err != nil {
 			return err
 		}
-		if err := nameClash(d.Instances, inst); err != nil {
+		if err := nameClashExcluding(d.Instances, oldID, inst); err != nil {
 			return err
 		}
-		return instanceList.Replace(&d.Instances, inst)
+		d.Instances[i] = inst.clone()
+		return nil
 	})
 	if err != nil {
 		return Instance{}, err
@@ -142,8 +152,12 @@ func (s *Store) Delete(id string) error {
 // Clashes with router models, forks, generation instances and endpoints
 // are the API's to check: the store does not know them.
 func nameClash(instances []Instance, inst Instance) error {
+	return nameClashExcluding(instances, inst.ID, inst)
+}
+
+func nameClashExcluding(instances []Instance, skipID string, inst Instance) error {
 	for _, other := range instances {
-		if other.ID == inst.ID {
+		if other.ID == skipID {
 			continue
 		}
 		for _, m := range inst.Models {

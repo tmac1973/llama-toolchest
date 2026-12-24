@@ -1,0 +1,10 @@
+# gemma4-31b-dense-bf16-w4a8g-df2.recipe -- Gemma 4 31B dense (text) from Google's bf16 checkpoint
+# at w4a8 with the trunk's int4 codes chosen by GPTQ, and RedHatAI's DFlash2 speculator.
+
+blk.*.attn_qkv.weight     gptq codes=i4 group=128 scale=f16 rule=search calib=$CALIB
+blk.*.attn_o.weight       gptq codes=i4 group=128 scale=f16 rule=search calib=$CALIB
+blk.*.ffn_down.weight     gptq codes=i4 group=128 scale=f16 rule=search calib=$CALIB
+blk.*.ffn_gate_up.weight  gptq codes=i4 group=128 scale=f16 rule=search calib=$CALIB
+
+output.weight             rtn  codes=i8 group=128 scale=bf16 clamp=sym
+dflash.fc.weight          rtn  codes=i8 group=128 scale=bf16 transform=fwht128 clamp=sym rule=search

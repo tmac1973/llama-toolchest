@@ -171,3 +171,9 @@ curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_im
 ```
 
 *Open web UI →* on the Server page opens the own web page of each backend and each running fork instance (port 8081 and up). In a container, toolchest publishes those ports only if you chose that in `setup.sh`.
+
+## Radiance Converter API { #radiance-convert-api }
+
+When Radiance is turned on in Settings, the model converter exposes its management routes under `/api/radiance/convert/*`: image probing (`/probe`), pre-download TP/VRAM fit planning (`/inspect`), conversion job lifecycle (`/jobs`, `/jobs/{id}/logs`, `/resume`, `/cancel`, `/restore-gpus`), reusable Hessian calibrations and JSONL corpora (`/calibrations`, `/corpora`), on-demand LLM assistant endpoints (`/assistant/*`), and Hugging Face LFS publishing (`/publish/whoami`, `/jobs/{id}/readme`, `/jobs/{id}/publish`).
+
+Assistant routes return HTTP `202` (`{"status": "restoring", "instance": "…"}`) when the selected Radiance model is still warming back up after a GPU swap; poll `GET /api/radiance/convert/assistant/readiness?model=<ref>` until `status` is `ready`. Job creation returns `409` if a locked Radiance instance holds a selected GPU, if the single-swap pause confirmation was omitted, or if disk space on the models volume is insufficient. See the full endpoint table in [Radiance Model Converter](guides/radiance-convert.md#api).

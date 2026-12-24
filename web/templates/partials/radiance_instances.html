@@ -113,18 +113,14 @@
 {{- /* Adds or edits an instance. The save checks the config with
      Radiance first, which may pull the image; the progress replaces
      the form (radiance_save) until it is done. */}}
-<form id="radiance-edit-form" {{if .Editing}}hx-put="/api/radiance/instances/{{.Inst.ID}}"{{else}}hx-post="/api/radiance/instances"{{end}} hx-target="#radiance-form" hx-swap="innerHTML"
+<form id="radiance-edit-form" {{if .Editing}}hx-put="/api/radiance/instances/{{.OriginalID}}"{{else}}hx-post="/api/radiance/instances"{{end}} hx-target="#radiance-form" hx-swap="innerHTML"
       data-error-label="{{if .Editing}}Instance not changed{{else}}Instance not added{{end}}">
     {{- with .Error}}
     <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;">{{.}}</small></article>
     {{- end}}
     <div class="grid">
-        <label title="The instance's name, also part of its container's name. Lowercase letters, digits, '.', '_' and '-'.{{if .Editing}} It cannot change.{{end}}">Name
-            {{- if .Editing}}
-            <input type="text" value="{{.Inst.ID}}" disabled>
-            {{- else}}
+        <label title="The instance's name, also part of its container's name. Lowercase letters, digits, '.', '_' and '-'.{{if .Editing}} Changing it restarts a running instance.{{end}}">Name
             <input type="text" name="id" required pattern="[a-z0-9._-]+" placeholder="e.g. main" value="{{.Inst.ID}}">
-            {{- end}}
         </label>
         <label title="The Radiance image. Pick a Docker Hub tag, or Other image for a local build such as radiance:2.4.1.">Image
             <select name="image_tag" id="radiance-image-tag" onchange="radianceImageChanged()">
