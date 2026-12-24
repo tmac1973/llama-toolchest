@@ -1,0 +1,9 @@
+{
+  "mean_kld": 0.0184,
+  "median_kld": 0.0072,
+  "p99_kld": 0.1421,
+  "p999_kld": 0.3812,
+  "p9999_kld": 0.7204,
+  "top1_agreement": 0.9642,
+  "positions": 16384
+}

@@ -1,0 +1,32 @@
+{"prompt":"Write a Go function that merges two sorted integer slices without allocating extra slices when one is empty, and explain its time and space complexity.","source":"code"}
+{"prompt":"Explain the difference between TCP flow control and congestion control, including how sliding windows and cwnd interact during packet loss.","source":"systems"}
+{"prompt":"Convert the following requirements into a strict JSON Schema (draft 2020-12) for a webhook delivery event: id (UUID string), attempt (integer >= 1), status (enum: pending, delivered, failed), latency_ms (number >= 0), and optional error_message (string).","source":"json"}
+{"prompt":"A train leaves Chicago at 08:15 traveling east at 96 km/h. Another train leaves Cleveland (550 km east) at 08:45 traveling west at 114 km/h. At what exact time do they pass each other, and how far from Chicago?","source":"math"}
+{"prompt":"Summarize the key trade-offs between round-to-nearest weight quantization and second-order Hessian-guided quantization (GPTQ) for 4-bit transformer weights.","source":"ml"}
+{"prompt":"Debug this Python async snippet where tasks hang on shutdown: explain why cancelling a gather without return_exceptions can leak background coroutines and show the corrected TaskGroup version.","source":"code"}
+{"prompt":"Translate the following technical release note into natural German and Japanese while keeping CLI flags unchanged: 'Run --check before reloading the configuration to validate every model entry without interrupting active streams.'","source":"multilingual"}
+{"prompt":"Design a PostgreSQL schema and composite index strategy for a multi-tenant audit log table receiving 50,000 inserts per second with 90-day retention and fast per-tenant time-range queries.","source":"database"}
+{"prompt":"Write a bash script that atomically replaces a configuration file only after a validation command exits zero, cleans up temporary files on EXIT/INT/TERM traps, and avoids word-splitting bugs.","source":"shell"}
+{"prompt":"Given a binary search tree, prove why an in-order traversal visits keys in non-decreasing order and give an iterative O(1)-amortized-per-step iterator using an explicit stack.","source":"algorithms"}
+{"prompt":"Draft a concise incident postmortem for a 14-minute DNS outage caused by a malformed zone serial update, covering timeline, root cause, contributing factors, and concrete preventative action items.","source":"prose"}
+{"prompt":"You are a tool-calling assistant. Emit a JSON tool call object {\"tool\": \"query_metrics\", \"arguments\": {\"service\": \"inference-router\", \"window\": \"15m\", \"percentiles\": [50, 95, 99]}} followed by a two-sentence explanation of what anomalies to look for.","source":"tool_calling"}
+{"prompt":"Explain how Linux cgroups v2 memory.high and memory.max differ from memory.swap.max, and how OOM kills behave inside rootless containers.","source":"linux"}
+{"prompt":"Solve the differential equation dy/dx + 2xy = x with initial condition y(0) = 1, showing each integration step clearly.","source":"math"}
+{"prompt":"Compare lock-free ring buffers using acquire/release atomic memory ordering against mutex-guarded queues for single-producer single-consumer audio streaming.","source":"systems"}
+{"prompt":"Refactor this SQL query to eliminate the correlated subquery and avoid full table scans: SELECT u.id, (SELECT MAX(o.created_at) FROM orders o WHERE o.user_id = u.id) FROM users u WHERE u.active = true.","source":"database"}
+{"prompt":"Explain why IEEE 754 bfloat16 has the same dynamic range as float32 but lower mantissa precision, whereas float16 has higher mantissa precision and a narrower exponent range.","source":"ml"}
+{"prompt":"Write a Rust function using Result and the ? operator to parse colon-separated key=value pairs from a file, skipping comment lines starting with # and reporting the 1-based line number on syntax errors.","source":"code"}
+{"prompt":"Outline the economic and engineering reasons why high-voltage direct current (HVDC) transmission outperforms AC for undersea interconnectors longer than 80 kilometers.","source":"science"}
+{"prompt":"Review this HTTP middleware for subtle security issues: it trusts X-Forwarded-For from any peer, compares API keys with == instead of constant-time comparison, and logs full Authorization headers on 401.","source":"security"}
+{"prompt":"Explain how tensor parallelism splits attention heads and MLP gate/up/down projections across 4 GPUs, and where all-reduce collectives occur in each transformer block.","source":"ml"}
+{"prompt":"Write a concise TypeScript type guard and parser for a discriminated union representing WebSocket frames: ping, pong, log_line, and error.","source":"code"}
+{"prompt":"A fair six-sided die is rolled until two consecutive sixes appear. Compute the expected number of rolls using a Markov chain.","source":"math"}
+{"prompt":"Explain the difference between WAL-mode SQLite concurrent readers and serialized writers, and when SQLITE_BUSY can still occur despite busy_timeout.","source":"database"}
+{"prompt":"Write a short formal email declining a vendor renewal politely while requesting a 60-day extension to complete data migration.","source":"prose"}
+{"prompt":"Describe how Walsh-Hadamard transforms spread weight outliers across channels before low-bit quantization, and why inverse rotation on activations keeps the matrix product exact.","source":"ml"}
+{"prompt":"Given an array of intervals [start, end], write a C++20 function that merges overlapping intervals in O(n log n) time and returns the sorted disjoint list.","source":"code"}
+{"prompt":"Explain the mechanics of SELinux MCS category isolation in Podman containers and why bind-mounting unlabeled host directories triggers AVC denials.","source":"linux"}
+{"prompt":"Create a compact JSON fixture representing a 3-stage CI pipeline (lint, test, build) with artifact paths, timeout seconds, and retry policies.","source":"json"}
+{"prompt":"Explain how speculative decoding maintains the exact target model output distribution through rejection sampling even when the draft model is much smaller.","source":"ml"}
+{"prompt":"Compare HTTP/2 stream multiplexing head-of-line blocking at the TCP layer with HTTP/3 QUIC independent stream delivery over UDP.","source":"systems"}
+{"prompt":"Translate into clear French and Spanish: 'Calibration completed in 12 minutes across 48 layers; the resulting 4-bit model fits in 21.4 GiB of VRAM with 96.4% top-1 agreement.'","source":"multilingual"}

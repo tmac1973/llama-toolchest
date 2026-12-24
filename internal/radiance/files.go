@@ -31,6 +31,9 @@ func ListModelFiles(modelsDir string) []ModelFile {
 			return
 		}
 		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
 			p := filepath.Join(dir, e.Name())
 			r := joinRel(rel, e.Name())
 			switch {

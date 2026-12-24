@@ -36,10 +36,14 @@ type Thinking struct {
 	Levels []string // reasoning_effort values the template accepts, lowest first
 }
 
-// Target is a model ready to answer: the name the router serves it under,
-// and how to turn its thinking off.
+// Target is a model ready to answer: the name the server serves it under,
+// optional BaseURL and AuthHeader overrides (for Radiance or external
+// endpoints; empty uses Backend.RouterURL() with no auth header), and how
+// to turn its thinking off.
 type Target struct {
 	RouterName string
+	BaseURL    string
+	AuthHeader string
 	Thinking   Thinking
 }
 
@@ -149,12 +153,19 @@ func (c *Client) complete(ctx context.Context, target Target, schemaName string,
 	if err != nil {
 		return "", err
 	}
+	baseURL := target.BaseURL
+	if baseURL == "" {
+		baseURL = c.Backend.RouterURL()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(c.Backend.RouterURL(), "/")+"/v1/chat/completions", bytes.NewReader(body))
+		strings.TrimRight(baseURL, "/")+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if target.AuthHeader != "" {
+		req.Header.Set("Authorization", target.AuthHeader)
+	}
 	httpClient := c.HTTP
 	if httpClient == nil {
 		httpClient = http.DefaultClient

@@ -32,6 +32,11 @@ type FakeEngine struct {
 	CheckLogs []string
 	// CheckEnv is the environment of the last --check container.
 	CheckEnv []string
+	// ImageIDs maps image refs to inspect IDs; default is "sha256:" + ref.
+	ImageIDs map[string]string
+	// OnStart, when set, runs inside Start for custom throwaway containers
+	// (such as radconvert probes or jobs) and may return exit code + logs.
+	OnStart func(spec containerapi.CreateSpec) (handled bool, exitCode int, logs []string)
 }
 
 type fakeCtr struct {
@@ -109,6 +114,19 @@ func (f *FakeEngine) ImageExists(_ context.Context, ref string) (bool, error) {
 	return f.Images[ref], nil
 }
 
+func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.ImageInspect, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if !f.Images[ref] {
+		return containerapi.ImageInspect{}, &containerapi.APIError{Status: http.StatusNotFound, Message: "no such image"}
+	}
+	id := "sha256:" + strings.NewReplacer(":", "_", "/", "_").Replace(ref)
+	if custom, ok := f.ImageIDs[ref]; ok && custom != "" {
+		id = custom
+	}
+	return containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}, nil
+}
+
 func (f *FakeEngine) PullImage(_ context.Context, ref string, progress func(containerapi.PullProgress)) error {
 	f.call("pull " + ref)
 	f.Mu.Lock()
@@ -153,6 +171,19 @@ func (f *FakeEngine) Start(_ context.Context, id string) error {
 		c.history = f.CheckLogs
 		c.running = false
 		c.exit <- f.CheckExit
+	} else if f.OnStart != nil {
+		if handled, code, logs := f.OnStart(c.spec); handled {
+			c.history = logs
+			for _, l := range logs {
+				select {
+				case c.logs <- l:
+				default:
+				}
+			}
+			close(c.logs)
+			c.running = false
+			c.exit <- code
+		}
 	}
 	return nil
 }

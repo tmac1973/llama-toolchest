@@ -1,0 +1,96 @@
+package radconvert
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+)
+
+func TestPromoteStagedOutputAndValidation(t *testing.T) {
+	modelsDir := t.TempDir()
+	stageDir := StagingDir(modelsDir, "j1")
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stageDir, "demo-iq4r.rad"), []byte("RADPAYLOAD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rel, size, err := PromoteStagedOutput(modelsDir, "j1", "demo-model", "demo-iq4r.rad", "blk.*.w rtn codes=i4\n")
+	if err != nil {
+		t.Fatalf("PromoteStagedOutput: %v", err)
+	}
+	if rel != "local--demo-model/demo-iq4r.rad" || size != 10 {
+		t.Errorf("got rel=%q size=%d", rel, size)
+	}
+	if _, err := os.Stat(filepath.Join(modelsDir, "rad", rel)); err != nil {
+		t.Errorf("promoted .rad missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(modelsDir, "rad", "local--demo-model", "demo-iq4r.recipe")); err != nil {
+		t.Errorf("provenance .recipe missing: %v", err)
+	}
+	if _, err := os.Stat(stageDir); !os.IsNotExist(err) {
+		t.Errorf("staging dir was not cleaned up")
+	}
+
+	// Reject path traversal & bad extensions.
+	for _, bad := range [][2]string{
+		{"../evil", "ok.rad"},
+		{".hidden", "ok.rad"},
+		{"ok", "../evil.rad"},
+		{"ok", "notrad.bin"},
+		{"ok", ".hidden.rad"},
+	} {
+		if err := ValidateOutputNames(bad[0], bad[1]); err == nil {
+			t.Errorf("ValidateOutputNames(%q, %q) succeeded, want error", bad[0], bad[1])
+		}
+	}
+}
+
+func TestCheckDiskSpaceAndMounts(t *testing.T) {
+	base := t.TempDir()
+	modelsDir := filepath.Join(base, "models")
+	dataDir := filepath.Join(base, "data")
+	os.MkdirAll(modelsDir, 0o755)
+	os.MkdirAll(dataDir, 0o755)
+
+	res, err := CheckDiskSpace(modelsDir, dataDir, DiskRequirement{ModelsBytes: 1024, DataBytes: 1024})
+	if err != nil || !res.SameFilesystem {
+		t.Fatalf("CheckDiskSpace small: res=%+v err=%v", res, err)
+	}
+	if _, err := CheckDiskSpace(modelsDir, dataDir, DiskRequirement{ModelsBytes: 1 << 60}); err == nil || !strings.Contains(err.Error(), "not enough free") {
+		t.Errorf("huge DiskRequirement err = %v", err)
+	}
+
+	// Host placement mount check: only staging is RW, source/recipe/calib are RO.
+	p := radiance.Placement{Mode: radiance.PlaceHost, DataDir: dataDir, ModelsDir: modelsDir}
+	src := filepath.Join(modelsDir, "rad", "org--m")
+	cal := CalibDir(dataDir, "c1")
+	os.MkdirAll(src, 0o755)
+	os.MkdirAll(cal, 0o755)
+	mounts, err := ConvertMounts(p, src, "", RecipesDir(dataDir), cal, "", StagingDir(modelsDir, "j2"))
+	if err != nil {
+		t.Fatalf("ConvertMounts: %v", err)
+	}
+	rwCount := 0
+	for _, m := range mounts {
+		if !m.ReadOnly {
+			rwCount++
+			if m.Target != StagingDir(modelsDir, "j2") {
+				t.Errorf("unexpected RW mount: %+v", m)
+			}
+		}
+	}
+	if rwCount != 1 {
+		t.Errorf("rwCount = %d, want 1", rwCount)
+	}
+	if got := ContainerUser(radiance.Placement{KeepGroups: true}); got != "0:0" {
+		t.Errorf("rootless podman ContainerUser = %q, want 0:0", got)
+	}
+	if ContainerUser(radiance.Placement{KeepGroups: false}) == "" {
+		t.Errorf("docker/rootful ContainerUser should be uid:gid")
+	}
+}

@@ -36,6 +36,10 @@ type Client struct {
 	apiBase string
 	// siteBase replaces SiteURL for file requests, for tests.
 	siteBase string
+	// lfsMaxBytes overrides the 50 GB Git LFS per-file threshold for Xet upload (tests).
+	lfsMaxBytes int64
+	// xetCmdFn overrides the CLI command used for >50 GB Xet uploads (tests).
+	xetCmdFn func(ctx context.Context, repoID, stageDir, branch, commitMsg string) (string, []string, error)
 }
 
 // The search and file types are shared with the other model sources, so

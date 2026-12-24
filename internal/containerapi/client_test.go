@@ -580,3 +580,26 @@ func TestHubTags(t *testing.T) {
 		t.Errorf("unknown repo: %v", err)
 	}
 }
+
+func TestInspectImage(t *testing.T) {
+	f := newFakeEngine(t)
+	f.mux.HandleFunc("GET /v1.44/images/{ref}/json", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("ref") == "missing:1" {
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"message":"no such image"}`)
+			return
+		}
+		io.WriteString(w, `{"Id":"sha256:abc123def456","RepoDigests":["stilldeadcode/radiance@sha256:deadbeef"]}`)
+	})
+	c := New(f.socket)
+	info, err := c.InspectImage(context.Background(), "stilldeadcode/radiance:2.4.1")
+	if err != nil {
+		t.Fatalf("InspectImage: %v", err)
+	}
+	if info.ID != "sha256:abc123def456" || len(info.RepoDigests) != 1 {
+		t.Errorf("InspectImage = %+v", info)
+	}
+	if _, err := c.InspectImage(context.Background(), "missing:1"); !IsNotFound(err) {
+		t.Errorf("missing image err = %v; want IsNotFound", err)
+	}
+}

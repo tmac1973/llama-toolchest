@@ -1,0 +1,246 @@
+package radconvert
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+)
+
+var safeSlugRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
+
+// ConvertDataDir returns <dataDir>/radiance/convert.
+func ConvertDataDir(dataDir string) string {
+	return filepath.Join(dataDir, "radiance", "convert")
+}
+
+// ImageCacheDir returns <dataDir>/radiance/convert/image-cache.
+func ImageCacheDir(dataDir string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "image-cache")
+}
+
+// CalibDir returns <dataDir>/radiance/convert/calib/<id>.
+func CalibDir(dataDir, id string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "calib", id)
+}
+
+// KLDDir returns <dataDir>/radiance/convert/kld/<id>.
+func KLDDir(dataDir, id string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "kld", id)
+}
+
+// CorporaDir returns <dataDir>/radiance/convert/corpora.
+func CorporaDir(dataDir string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "corpora")
+}
+
+// LogsDir returns <dataDir>/radiance/convert/logs.
+func LogsDir(dataDir string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "logs")
+}
+
+// RecipesDir returns <dataDir>/radiance/convert/recipes.
+func RecipesDir(dataDir string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "recipes")
+}
+
+// ConfigsDir returns <dataDir>/radiance/convert/configs/<jobID>.
+func ConfigsDir(dataDir, jobID string) string {
+	return filepath.Join(ConvertDataDir(dataDir), "configs", jobID)
+}
+
+// JobLogPath returns <dataDir>/radiance/convert/logs/<jobID>.log.
+func JobLogPath(dataDir, jobID string) string {
+	return filepath.Join(LogsDir(dataDir), jobID+".log")
+}
+
+// StagingDir returns <modelsDir>/rad/.staging/<jobID> on the models filesystem
+// so promotion into <modelsDir>/rad/local--<slug>/ is an instant atomic rename.
+func StagingDir(modelsDir, jobID string) string {
+	return filepath.Join(modelsDir, "rad", ".staging", jobID)
+}
+
+// OutputDir returns <modelsDir>/rad/local--<slug>.
+func OutputDir(modelsDir, slug string) string {
+	return filepath.Join(modelsDir, "rad", "local--"+slug)
+}
+
+// SanitizeSlug converts an arbitrary model name into a safe single-segment slug.
+func SanitizeSlug(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, "/", "-")
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteRune('-')
+		}
+	}
+	out := strings.Trim(b.String(), ".-_")
+	if len(out) > 80 {
+		out = out[:80]
+	}
+	if out == "" {
+		return "model"
+	}
+	return strings.ToLower(out)
+}
+
+// ValidateOutputNames verifies slug and filename are safe single path segments
+// with a .rad extension and no path traversal or hidden dot-prefixes.
+func ValidateOutputNames(slug, filename string) error {
+	if !safeSlugRe.MatchString(slug) || strings.Contains(slug, "..") || strings.HasPrefix(slug, ".") {
+		return fmt.Errorf("invalid output slug %q", slug)
+	}
+	if strings.ContainsAny(filename, `/\`) || strings.Contains(filename, "..") || strings.HasPrefix(filename, ".") {
+		return fmt.Errorf("invalid output filename %q", filename)
+	}
+	if !strings.HasSuffix(filename, ".rad") || len(filename) <= 4 {
+		return fmt.Errorf("output filename %q must end with .rad", filename)
+	}
+	if !safeSlugRe.MatchString(filename) {
+		return fmt.Errorf("invalid output filename %q", filename)
+	}
+	return nil
+}
+
+// PromoteStagedOutput verifies the staged .rad file exists and is non-empty,
+// atomically renames it into <modelsDir>/rad/local--<slug>/<filename>, and
+// writes a sibling <stem>.recipe copy for provenance.
+func PromoteStagedOutput(modelsDir, jobID, slug, filename, recipeText string) (relPath string, size int64, err error) {
+	if err := ValidateOutputNames(slug, filename); err != nil {
+		return "", 0, err
+	}
+	stagedPath := filepath.Join(StagingDir(modelsDir, jobID), filename)
+	info, err := os.Stat(stagedPath)
+	if err != nil {
+		return "", 0, fmt.Errorf("staged output missing: %w", err)
+	}
+	if info.IsDir() || info.Size() <= 0 {
+		return "", 0, fmt.Errorf("staged output %s is empty", filename)
+	}
+
+	destDir := OutputDir(modelsDir, slug)
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", 0, fmt.Errorf("create output directory: %w", err)
+	}
+	destPath := filepath.Join(destDir, filename)
+	if err := os.Rename(stagedPath, destPath); err != nil {
+		return "", 0, fmt.Errorf("promote staged .rad: %w", err)
+	}
+	if strings.TrimSpace(recipeText) != "" {
+		stem := strings.TrimSuffix(filename, ".rad")
+		recipePath := filepath.Join(destDir, stem+".recipe")
+		if err := atomicfile.WriteMode(recipePath, []byte(recipeText), 0o644); err != nil {
+			return "", 0, fmt.Errorf("write provenance recipe: %w", err)
+		}
+	}
+	_ = os.RemoveAll(StagingDir(modelsDir, jobID))
+	return path.Join("local--"+slug, filename), info.Size(), nil
+}
+
+// DiskRequirement specifies bytes required on the models and data volumes.
+type DiskRequirement struct {
+	ModelsBytes int64
+	DataBytes   int64
+}
+
+// DiskCheckResult reports available vs required bytes on both volumes.
+type DiskCheckResult struct {
+	ModelsAvailBytes int64 `json:"models_avail_bytes"`
+	DataAvailBytes   int64 `json:"data_avail_bytes"`
+	SameFilesystem   bool  `json:"same_filesystem"`
+	ModelsNeedBytes  int64 `json:"models_need_bytes"`
+	DataNeedBytes    int64 `json:"data_need_bytes"`
+}
+
+// CheckDiskSpace checks available space on modelsDir and dataDir, deduplicating
+// when both reside on the same mount/device so space is not double-counted.
+func CheckDiskSpace(modelsDir, dataDir string, req DiskRequirement) (DiskCheckResult, error) {
+	mDir := existingAncestor(modelsDir)
+	dDir := existingAncestor(dataDir)
+
+	mAvail, mDev, err := fsStats(mDir)
+	if err != nil {
+		return DiskCheckResult{}, fmt.Errorf("check models disk space (%s): %w", mDir, err)
+	}
+	dAvail, dDev, err := fsStats(dDir)
+	if err != nil {
+		return DiskCheckResult{}, fmt.Errorf("check data disk space (%s): %w", dDir, err)
+	}
+
+	res := DiskCheckResult{
+		ModelsAvailBytes: mAvail,
+		DataAvailBytes:   dAvail,
+		SameFilesystem:   mDev == dDev,
+		ModelsNeedBytes:  req.ModelsBytes,
+		DataNeedBytes:    req.DataBytes,
+	}
+
+	const marginBytes = 1 << 30 // keep 1 GiB headroom
+	if res.SameFilesystem {
+		need := req.ModelsBytes + req.DataBytes + marginBytes
+		if mAvail < need {
+			return res, fmt.Errorf("not enough free disk space: need %.1f GiB (models + calibration/staging + 1 GiB headroom), only %.1f GiB free",
+				float64(need)/(1<<30), float64(mAvail)/(1<<30))
+		}
+		return res, nil
+	}
+	if req.ModelsBytes > 0 && mAvail < req.ModelsBytes+marginBytes {
+		return res, fmt.Errorf("not enough free space on models volume: need %.1f GiB, only %.1f GiB free",
+			float64(req.ModelsBytes+marginBytes)/(1<<30), float64(mAvail)/(1<<30))
+	}
+	if req.DataBytes > 0 && dAvail < req.DataBytes+marginBytes {
+		return res, fmt.Errorf("not enough free space on data volume: need %.1f GiB (calibration/KLD), only %.1f GiB free",
+			float64(req.DataBytes+marginBytes)/(1<<30), float64(dAvail)/(1<<30))
+	}
+	return res, nil
+}
+
+func existingAncestor(p string) string {
+	cur := filepath.Clean(p)
+	for {
+		if _, err := os.Stat(cur); err == nil {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cur
+		}
+		cur = parent
+	}
+}
+
+func fsStats(dir string) (availBytes int64, dev uint64, err error) {
+	var st syscall.Stat_t
+	if err := syscall.Stat(dir, &st); err != nil {
+		return 0, 0, err
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(dir, &fs); err != nil {
+		return 0, 0, err
+	}
+	return int64(fs.Bavail) * int64(fs.Bsize), uint64(st.Dev), nil
+}
+
+// DirSize returns total bytes of all regular files under dir (0 on error).
+func DirSize(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}

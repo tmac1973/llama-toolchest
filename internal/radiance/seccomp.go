@@ -37,6 +37,10 @@ func SeccompPath(dataDir string) string {
 // path, which the Podman service opens on its own host: so for Podman
 // the profile is written to the data folder, and the entry names that
 // file by its path on the host.
+// SeccompOpt returns the container SecurityOpt entry that applies Radiance's
+// seccomp profile (JSON text for Docker, host file path for Podman).
+func (p Placement) SeccompOpt() (string, error) { return p.seccompOpt() }
+
 func (p Placement) seccompOpt() (string, error) {
 	if p.Engine.Engine != "podman" {
 		return "seccomp=" + seccompJSON, nil

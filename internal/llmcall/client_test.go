@@ -130,3 +130,33 @@ func TestJSONReportsCutOffAnswer(t *testing.T) {
 		t.Errorf("err = %v, want a cut-off error", err)
 	}
 }
+
+type targetOverrideBackend struct {
+	baseURL, auth string
+}
+
+func (b targetOverrideBackend) Busy() string      { return "" }
+func (b targetOverrideBackend) RouterURL() string { return "http://127.0.0.1:1" }
+func (b targetOverrideBackend) Prepare(context.Context, string) (Target, error) {
+	return Target{RouterName: "rad-m", BaseURL: b.baseURL, AuthHeader: b.auth}, nil
+}
+
+func TestJSONUsesTargetBaseURLAndAuthHeader(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"temperature":0.7,"reason":"ok"}`}, "finish_reason": "stop"}},
+		})
+	}))
+	defer srv.Close()
+
+	c := &Client{Backend: targetOverrideBackend{baseURL: srv.URL, auth: "Bearer rad-key"}}
+	var got answer
+	if err := c.JSON(context.Background(), "radiance:main:rad-m", "advice", schema, nil, &got); err != nil {
+		t.Fatalf("JSON: %v", err)
+	}
+	if gotAuth != "Bearer rad-key" || got.Temperature != 0.7 {
+		t.Errorf("gotAuth=%q got=%+v", gotAuth, got)
+	}
+}

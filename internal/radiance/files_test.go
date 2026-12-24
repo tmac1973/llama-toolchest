@@ -19,6 +19,9 @@ func TestListModelFiles(t *testing.T) {
 	write("o--ckpt/model.safetensors", 30)
 	write("o--repo/README.md", 1)
 	write("a/b/c/deep.rad", 1) // three levels: not listed
+	write(".staging/job-1/partial.rad", 20)
+	write(".hidden.rad", 7)
+	write("o--ckpt-hidden/.nested.rad", 4)
 	got := ListModelFiles(models)
 	want := []ModelFile{
 		{Path: "StillDeadcode--inkling/inkling.rad", SizeBytes: 10},

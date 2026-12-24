@@ -1,0 +1,126 @@
+rad-convert -- safetensors or GGUF in, .rad out
+
+usage: rad-convert [options] <input> -o <model.rad>
+
+  <input>              a .gguf, a .safetensors, an index.json, or a checkpoint directory
+  -o, --out FILE       the container to write
+      --recipe FILE    the quantisation recipe: one rule a line,
+                         PATTERN  QUANTISER  key=value ...
+                       the first rule whose glob matches a logical weight name decides
+                       it; a weight no rule matches keeps the checkpoint's encoding.
+                       $NAME in a value is the environment's
+      --quant RULE     'PATTERN=QUANTISER:key=value,...', ahead of the recipe file's
+                       rules. Repeatable
+      --list-quantizers  every quantiser loaded and the options each takes, then exit
+      --arch ID        override the architecture id from the checkpoint
+      --home DIR       $RADIANCE_HOME (kernels/, architectures/, quantizers/)
+      --kernels A:B    the kernel libraries to load, first wins. Default $RADIANCE_KERNELS,
+                       else every library found
+                       Declare checks the recipe against the kernels it resolves
+      --tokenizer F    tokenizer.json; its declared chain is baked instead of being
+                       reconstructed from a pre-tokenizer name
+      --tokenizer2 F   a second tokenizer.json, baked as the container's second vocab:
+                       a generator that reads its prompt through two tokenizers
+      --add FILE       one more .safetensors file merged into the checkpoint, its tensor
+                       names kept: a release shipped as separate single files (a
+                       diffusion model, a text encoder and a VAE). Repeatable
+      --config DIR     read config.json, generation_config.json and tokenizer.json from
+                       DIR, for a single-file checkpoint that ships none of them
+      --imatrix F      llama.cpp imatrix: the expert-popularity profile, the column
+                       importances handed to each quantiser, and the weighting of the
+                       error report
+      --chat-template F  a jinja template baked as the container's chat template,
+                       overriding the checkpoint's own (or its absence). A release that
+                       ships none (DeepSeek's) needs one, or /v1/chat/completions answers
+                       501. Trailing newlines are stripped
+      --set K=V        a metadata key, seen by declare AND written into the container,
+                       so a convert-time choice that must also hold at serve time is
+                       stated once. Repeatable
+      --max-tok N      the max_tok declare is run at (default 8192, or a generator's
+                       largest pass)
+      --max-ctx N      the context bound declare is run at, as --max-model-len is on
+                       the engine. Default: the checkpoint's training context
+      --draft-model DIR  a drafter that ships as its own repository (DFlash2), merged
+                       under `draft.`
+      --kv-cache-dtype T  bf16 | i8, the cache width declare is run at. Default: the
+                       first of bf16, i8 at which every op resolves -- the container
+                       is the same at either, so this only picks the kernels it checks
+      --max-spec N     the max_spec declare is run at (default 4, or the block a
+                       drafter states; a number given here is used as given); 0
+                       leaves a draft head out
+      --reuse FILE     a container converted earlier from the SAME checkpoint (repeatable;
+                       the first is searched first). A weight
+                       it holds with the same encoding, quantiser, options and shape is
+                       copied from it instead of quantised again
+      --add-vision BASE.rad   add the vision tower to a text-only Gemma 4 MoE or Inkling 2
+                       container.
+                       Input is the vision safetensors with its source config. Copy all
+                       base weight planes, vocab and metadata to a new output.
+                       Supports --config, --home, --kernels and --plan-only.
+      --reuse-only     with --reuse, refuse any weight not found with matching encoding,
+                       quantiser, options, shape and expert slot; no fresh conversion
+      --changed FILE   with --reuse: checkpoint tensors (one name a line) that differ from
+                       the checkpoint the --reuse container was converted from. Every
+                       weight that reads one is converted; the rest are copied
+      --lora FILE|DIR  a PEFT adapter (.safetensors file or directory of them) merged
+                       into the checkpoint tensors it names before they are converted:
+                       W + strength * (alpha/r where the adapter states one) * B @ A.
+                       Repeatable, merged in the order given; each merged tensor joins
+                       the --changed set, so --reuse never copies an unmerged weight
+      --lora-strength F
+                       the strength of every --lora (default 1)
+      --lora-map FILE  with --lora: a JSON map for adapters trained on module names this
+                       checkpoint does not use. {"strip": ["prefix", ...], "modules":
+                       {"<pat>": ["<target>", ...]}}: a pattern holds at most one '*',
+                       which matches one run (the block index) and is substituted into
+                       every target; several targets mean the module is their concate-
+                       nation (a fused qkv), and the adapter's rows split along them
+                       in the order listed
+      --in-place       with --reuse: EXTEND that container (the first --reuse; further
+                       ones only supply planes) instead of writing a new one.
+                       Its weights stay where they are; new ones are written past its
+                       end and the header last. Refused when a weight it holds would
+                       change or a new weight is an expert of a layer it holds experts
+                       of. <file>.pre-append keeps the old header and length
+      --replace GLOB   with --in-place: a weight the glob matches that the container
+                       holds under another encoding or rule is written again past its
+                       end, and the old planes stay behind as unreachable bytes until
+                       the container is converted to a new file (repeatable). A
+                       layer's other experts move with one that is written again,
+                       their planes copied
+      --defer GLOB     leave every weight the glob matches out of this container, for
+                       a later --in-place run to add (repeatable). With --in-place a
+                       weight the container already holds stays. The container loads
+                       once no weight is left out, so a checkpoint larger than the disk
+                       converts a layer at a time: the first run defers the layers
+                       whose tensors are not there yet, each later run adds some
+      --gpus LIST      the cards (HIP device numbers, comma separated) the quantisers
+                       may run on, and large weights then run one per card. A
+                       quantiser writes the same bytes on a card as on the host; with
+                       no quantiser plugin that has a device path, refused
+      --gpu-workers N  with --gpus, reserve N OpenMP workers for trellis GPTQ jobs;
+                       other workers process CPU jobs, either side can steal. N must
+                       be less than OMP_NUM_THREADS and at most the cards in --gpus. Default: one shared queue
+      --cpu            force every quantiser's host path, even when --gpus is given
+      --large-f32-bytes N  a weight of N f32 bytes or more is quantised across every
+                       thread (and with --gpus a card each), a smaller one on one
+                       thread. Default 33554432 (32 MiB)
+      --plan-only      declare, plan every weight's encoding, print the plan, and stop
+                       before writing anything
+      --sources FILE   one JSON line a planned weight: its logical shape, the encoding
+                       planned, how it is stored, and the checkpoint tensors (and rows
+                       of them) its pieces and scales read -- the name map as resolved
+      --dump-f32 SPEC:OUT  SPEC lists 'NAME ROW0 NROWS' a line; the f32 rows a quantiser
+                       is handed for each are appended to OUT in that order (raw
+                       little-endian), to check a checkpoint's decoding against another
+                       converter's
+      --report N       the worst N quantisation errors to print (default 20)
+      --no-error       skip the error report: no quantised weight is decoded back to
+                       measure it (the container's bytes are unchanged; an importing
+                       quantiser, which encodes nothing, spends most of its run there)
+      --resume         continue a killed write from its journal (<out>.journal): finished
+                       large weights are kept, unfinished ones re-quantised. Default: resume
+                       when the journal is there
+      --no-resume      ignore a journal and truncate the output, a fresh write
+  -v, --verbose
+  -h, --help
