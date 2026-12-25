@@ -79,4 +79,6 @@ func TestMultiModelBackendRoutingAndRadianceRestoreReadiness(t *testing.T) {
 	if !errors.As(err, &restoring) || restoring.InstanceID != "main-tp4" {
 		t.Errorf("Prepare err = %v, want ErrModelRestoring{main-tp4}", err)
 	}
+
+	waitRadianceContainer(t, s, inst.ID)
 }

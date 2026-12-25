@@ -123,6 +123,7 @@ func TestConvertInspectJobsCorporaAndCleanup(t *testing.T) {
 	if recDiag.Code != http.StatusAccepted || !strings.Contains(recDiag.Body.String(), `"restoring"`) {
 		t.Errorf("POST /assistant/diagnose restoring: code=%d body=%s", recDiag.Code, recDiag.Body.String())
 	}
+	waitRadianceContainer(t, s, "main")
 
 	// Patch failed job.
 	recPatch := httptest.NewRecorder()
