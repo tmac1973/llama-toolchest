@@ -188,7 +188,7 @@ Radiance's log suggests a larger `host-pool-mib` to give the cache that room. Th
 
 Saving a running instance applies the change:
 
-- a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running;
+- a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running. Each changed model gets up to 30 seconds to finish its requests, then unloads, and its next request loads it again. The save waits for this;
 - a change to the GPUs, to io_uring, to the [environment](#dialog) or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
 - a new image replaces the container straight away.
 

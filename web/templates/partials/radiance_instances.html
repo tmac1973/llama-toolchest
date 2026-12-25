@@ -291,6 +291,9 @@
     <p><small>The first pull of an image is about 1 GB and can take several minutes.</small></p>
     {{- else if eq .Phase "check"}}
     <p aria-busy="true">Checking the config…</p>
+    {{- else if eq .Phase "reload"}}
+    <p aria-busy="true">Saved. Radiance is reloading its config…</p>
+    <p><small>Changed models finish their requests and unload first. This can take a minute.</small></p>
     {{- else if .AskRestart}}
     <p>{{.Message}} Restart {{.ID}} now to apply? Its models unload.</p>
     <footer style="display:flex;gap:0.5rem;">

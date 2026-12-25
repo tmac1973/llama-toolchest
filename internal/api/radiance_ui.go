@@ -559,7 +559,8 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 // config check, then the save and what follows it.
 type radianceSaveJob struct {
 	mu sync.Mutex
-	// Phase is "image", "check" or "done"; Line is the pull's last line.
+	// Phase is "image", "check", "reload" or "done"; Line is the pull's
+	// last line.
 	Phase string
 	Line  string
 	Image string
@@ -832,6 +833,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			oldCfg, _ := p.Config(old)
 			newCfg, _ := p.Config(saved)
 			if string(oldCfg) != string(newCfg) {
+				set(func() { job.Phase = "reload" })
 				if err := s.radianceMgr.Reload(ctx, saved, p); err != nil {
 					msg = "Saved, but Radiance did not reload its config: " + err.Error() + " Restart the instance to apply it."
 				} else {

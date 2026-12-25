@@ -25,14 +25,16 @@ import (
 // --- helpers ---
 
 type rig struct {
-	t     *testing.T
-	eng   *radiancetest.FakeEngine
-	m     *Manager
-	p     Placement
-	gpus  []monitor.GPUInfo
-	up    atomic.Bool // the server answers readyPath
-	paths []string
-	mu    sync.Mutex
+	t    *testing.T
+	eng  *radiancetest.FakeEngine
+	m    *Manager
+	p    Placement
+	gpus []monitor.GPUInfo
+	up   atomic.Bool // the server answers readyPath
+	// reloadWait is how long the server takes to answer a reload.
+	reloadWait atomic.Int64
+	paths      []string
+	mu         sync.Mutex
 }
 
 func newRig(t *testing.T) *rig {
@@ -52,6 +54,13 @@ func newRig(t *testing.T) *rig {
 		if req.URL.Path == readyPath && !r.up.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
+		}
+		if req.URL.Path == "/admin/reload" {
+			select {
+			case <-time.After(time.Duration(r.reloadWait.Load())):
+			case <-req.Context().Done():
+				return
+			}
 		}
 		w.Write([]byte(`{"status":"ok"}`))
 	}))
@@ -487,6 +496,43 @@ func TestReloadKeepsAdoption(t *testing.T) {
 	}
 	if r.eng.Called("remove ") != 0 {
 		t.Errorf("reloaded container removed: %v", r.eng.Calls)
+	}
+}
+
+// Radiance answers a reload when the changed models are unloaded, which
+// takes longer than the short client timeout for a large model.
+func TestReloadWaitsForSlowServer(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	inst := testInstance(0)
+	r.start(inst)
+	r.waitState("main", process.StateRunning)
+	r.m.http.Timeout = 100 * time.Millisecond
+	r.reloadWait.Store(int64(400 * time.Millisecond))
+	inst.Models[0].MaxModelLen = 4096
+	if err := r.m.Reload(context.Background(), inst, r.p); err != nil {
+		t.Fatal(err)
+	}
+	config, err := r.p.Config(inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readServed(r.p.DataDir, "main"); got != ConfigHash(config) {
+		t.Errorf("served hash %q is not the reloaded config's", got)
+	}
+}
+
+// A server that never answers a reload fails it after reloadTimeout.
+func TestReloadGivesUp(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	inst := testInstance(0)
+	r.start(inst)
+	r.waitState("main", process.StateRunning)
+	r.m.reloadTimeout = 50 * time.Millisecond
+	r.reloadWait.Store(int64(time.Minute))
+	if err := r.m.Reload(context.Background(), inst, r.p); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want a deadline error", err)
 	}
 }
 

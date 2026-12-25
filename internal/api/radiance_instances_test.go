@@ -75,6 +75,17 @@ func waitRadianceState(t *testing.T, s *Server, id, want string) {
 		func() string { return fmt.Sprintf("instance %s is %+v, want %s", id, s.radianceStatus(id), want) })
 }
 
+// waitRadianceContainer waits until a background start has its container.
+// The start writes the instance's files to the data folder, and the
+// container ID is set after the last of them: a test that ends earlier
+// races the folder's removal. It works for an instance the fake Radiance
+// refuses (another API key), which stays "starting".
+func waitRadianceContainer(t *testing.T, s *Server, id string) {
+	t.Helper()
+	testutil.EventuallyMsg(t, func() bool { return s.radianceStatus(id).ContainerID != "" },
+		func() string { return fmt.Sprintf("instance %s has no container: %+v", id, s.radianceStatus(id)) })
+}
+
 // addAndStartRadiance adds "main" on GPU 0 through the API and waits
 // until it runs.
 func addAndStartRadiance(t *testing.T, s *Server) {
