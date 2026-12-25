@@ -37,6 +37,11 @@ type FakeEngine struct {
 	// OnStart, when set, runs inside Start for custom throwaway containers
 	// (such as radconvert probes or jobs) and may return exit code + logs.
 	OnStart func(spec containerapi.CreateSpec) (handled bool, exitCode int, logs []string)
+	// OnCall, when set, runs at the start of each call that Calls records,
+	// with the call's context and its text there ("pull radiance:2"). It
+	// may block to hold the call; an error fails the call. Set it while no
+	// call runs.
+	OnCall func(ctx context.Context, call string) error
 }
 
 type fakeCtr struct {
@@ -63,10 +68,19 @@ func NewFakeEngine(dataDir string) *FakeEngine {
 	}
 }
 
-func (f *FakeEngine) call(s string) {
+// call records a call and runs OnCall. Like the real client, it sends
+// nothing when ctx has ended.
+func (f *FakeEngine) call(ctx context.Context, s string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.Mu.Lock()
 	f.Calls = append(f.Calls, s)
 	f.Mu.Unlock()
+	if f.OnCall != nil {
+		return f.OnCall(ctx, s)
+	}
+	return nil
 }
 
 // Called counts the calls that start with prefix ("create ", "remove <name>").
@@ -127,8 +141,10 @@ func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.I
 	return containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}, nil
 }
 
-func (f *FakeEngine) PullImage(_ context.Context, ref string, progress func(containerapi.PullProgress)) error {
-	f.call("pull " + ref)
+func (f *FakeEngine) PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error {
+	if err := f.call(ctx, "pull "+ref); err != nil {
+		return err
+	}
 	f.Mu.Lock()
 	err := f.PullErr
 	f.Mu.Unlock()
@@ -144,8 +160,12 @@ func (f *FakeEngine) PullImage(_ context.Context, ref string, progress func(cont
 	return nil
 }
 
-func (f *FakeEngine) Create(_ context.Context, spec containerapi.CreateSpec) (string, error) {
-	f.call("create " + spec.Name)
+// Create makes the container even when ctx ends during the call, and then
+// gives ctx's error: an engine finishes a create whose client went away.
+func (f *FakeEngine) Create(ctx context.Context, spec containerapi.CreateSpec) (string, error) {
+	if err := f.call(ctx, "create "+spec.Name); err != nil {
+		return "", err
+	}
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	if f.find(spec.Name) != nil {
@@ -154,11 +174,16 @@ func (f *FakeEngine) Create(_ context.Context, spec containerapi.CreateSpec) (st
 	f.n++
 	c := &fakeCtr{id: fmt.Sprintf("c%d", f.n), name: spec.Name, spec: spec, exit: make(chan int, 1), logs: make(chan string, 64)}
 	f.Ctrs[c.id] = c
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	return c.id, nil
 }
 
-func (f *FakeEngine) Start(_ context.Context, id string) error {
-	f.call("start " + id)
+func (f *FakeEngine) Start(ctx context.Context, id string) error {
+	if err := f.call(ctx, "start "+id); err != nil {
+		return err
+	}
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	c := f.find(id)
@@ -207,8 +232,16 @@ func (f *FakeEngine) Emit(id, line string) {
 	c.logs <- line
 }
 
-func (f *FakeEngine) Stop(_ context.Context, id string, _ time.Duration) error {
-	f.call("stop " + id)
+func (f *FakeEngine) Stop(ctx context.Context, id string, _ time.Duration) error {
+	if err := f.call(ctx, "stop "+id); err != nil {
+		return err
+	}
+	f.Mu.Lock()
+	c := f.find(id)
+	f.Mu.Unlock()
+	if c == nil {
+		return notFound()
+	}
 	f.ExitCtr(id, 143)
 	return nil
 }
@@ -229,14 +262,16 @@ func (f *FakeEngine) Wait(ctx context.Context, id string) (int, error) {
 	}
 }
 
-func (f *FakeEngine) Remove(_ context.Context, id string, _ bool) error {
+func (f *FakeEngine) Remove(ctx context.Context, id string, _ bool) error {
 	f.Mu.Lock()
 	c := f.find(id)
 	f.Mu.Unlock()
 	if c == nil {
-		return nil
+		return ctx.Err()
 	}
-	f.call("remove " + c.name)
+	if err := f.call(ctx, "remove "+c.name); err != nil {
+		return err
+	}
 	f.ExitCtr(id, 137)
 	f.Mu.Lock()
 	delete(f.Ctrs, c.id)
@@ -288,14 +323,12 @@ func (f *FakeEngine) Logs(ctx context.Context, id string, follow bool, _ time.Ti
 	return c.logs, nil
 }
 
-func (f *FakeEngine) EnsureNetwork(_ context.Context, name string) error {
-	f.call("network " + name)
-	return nil
+func (f *FakeEngine) EnsureNetwork(ctx context.Context, name string) error {
+	return f.call(ctx, "network "+name)
 }
 
-func (f *FakeEngine) ConnectNetwork(_ context.Context, network, container string) error {
-	f.call("connect " + network + " " + container)
-	return nil
+func (f *FakeEngine) ConnectNetwork(ctx context.Context, network, container string) error {
+	return f.call(ctx, "connect "+network+" "+container)
 }
 
 // Containers returns how many containers exist.
