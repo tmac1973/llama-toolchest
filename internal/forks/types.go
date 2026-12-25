@@ -89,6 +89,12 @@ type SetSpec struct {
 	// NAME=value lines.
 	Args []string
 	Env  []string
+	// SpecTypes is the set's --spec-type value, and PairSpecTypes the
+	// value on two GPUs ("" for the same one). They are not in Args:
+	// llama-server adds a second --spec-type to the first instead of
+	// replacing it, so launch passes only one.
+	SpecTypes     string
+	PairSpecTypes string
 	// DraftVocab reports that the draft head has no vocabulary of its
 	// own. Launch adds --spec-draft-vocab from the fork build's copy of
 	// Avalon's data/draft-vocab lists. The list is AVALON_DRAFT_VOCAB.
@@ -159,6 +165,9 @@ type Model struct {
 	HRXLib string
 	Args   []string
 	Env    []string
+	// SpecTypes and PairSpecTypes are the set's.
+	SpecTypes     string
+	PairSpecTypes string
 }
 
 // SetModel is the launch input of a curated set downloaded to dir. A
@@ -172,12 +181,14 @@ func SetModel(set SetSpec, dir, modelsDir string) Model {
 		return filepath.Join(set.FileDir(p, dir, modelsDir), filepath.FromSlash(p))
 	}
 	return Model{
-		Path:       join(set.ModelFileArg),
-		DraftPath:  join(set.DraftFileArg),
-		MmprojPath: join(set.MmprojFileArg),
-		PLEPath:    join(set.PLEFileArg),
-		Args:       set.Args,
-		Env:        set.Env,
+		Path:          join(set.ModelFileArg),
+		DraftPath:     join(set.DraftFileArg),
+		MmprojPath:    join(set.MmprojFileArg),
+		PLEPath:       join(set.PLEFileArg),
+		Args:          set.Args,
+		Env:           set.Env,
+		SpecTypes:     set.SpecTypes,
+		PairSpecTypes: set.PairSpecTypes,
 	}
 }
 

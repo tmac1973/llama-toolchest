@@ -131,15 +131,20 @@ func TestAvalonModelSet(t *testing.T) {
 			t.Errorf("%s missing from the model files", want)
 		}
 	}
+	if set.Revision != "b0dce3e5f9a6c9f4289a679d63359348d68f5181" || !set.DraftVocab ||
+		set.MmprojFileArg != "mmproj-F16.gguf" || len(set.SideFiles) != 1 {
+		t.Errorf("iq3ks revision %s, draft vocab %v, projector %q, side files %+v",
+			set.Revision, set.DraftVocab, set.MmprojFileArg, set.SideFiles)
+	}
 	q, ok := f.Set("qwen4")
 	if !ok {
 		t.Fatal("avalon has no set qwen4")
 	}
 	if q.Name != "Qwen4-35B-A3B Avalon IQ4_K" || q.Repo != "freriadoc/Qwen4-35B-A3B-Avalon-GGUF" ||
-		q.Revision != "60ea254ef35e4ef918cbcec35a08240c65facf30" ||
+		q.Revision != "dadca510e9868e50db75c1da291661bdf6455313" ||
 		q.ModelFileArg != "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf" ||
 		q.DraftFileArg != "MTP/mtp-Qwen4-35B-A3B-shared-Q8_0.gguf" || len(q.Files) != 4 ||
-		!q.DraftVocab || set.DraftVocab {
+		!q.DraftVocab || q.SpecTypes != "draft-mtp" {
 		t.Errorf("qwen4 set = %+v", q)
 	}
 	if !slices.Equal(q.Env, []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"}) {
@@ -148,15 +153,15 @@ func TestAvalonModelSet(t *testing.T) {
 	if !slices.Contains(q.Args, "32768") || !slices.Contains(q.Args, "1024") || slices.Contains(q.Args, "--spec-draft-vocab") {
 		t.Errorf("qwen4 args = %v", q.Args)
 	}
-	if len(q.SideFiles) != 0 {
-		t.Fatalf("qwen4 side files = %+v", q.SideFiles)
+	if len(q.SideFiles) != 1 || q.SideFiles[0].Path != q.MmprojFileArg {
+		t.Fatalf("qwen4 side files = %+v, projector %q", q.SideFiles, q.MmprojFileArg)
 	}
 	var qwen4 int64
 	for _, m := range q.Files {
 		qwen4 += m.Bytes
 	}
 	if gib := float64(qwen4) / (1 << 30); gib < 37 || gib > 38 {
-		t.Errorf("qwen4 set is %.1f GiB, want about 37.3", gib)
+		t.Errorf("qwen4 set is %.1f GiB, want about 37.2", gib)
 	}
 	launched := SetModel(q, "/models/qwen4", "/m")
 	if !slices.Equal(launched.Env, q.Env) || !strings.HasSuffix(launched.DraftPath, q.DraftFileArg) ||
@@ -308,9 +313,8 @@ func TestLoadUpgradesV1(t *testing.T) {
 	}
 }
 
-// Avalon's launch arguments and environment are the same as before model
-// sets came in.
-func TestAvalonLaunchUnchanged(t *testing.T) {
+// The Qwen3.8 set launches as Avalon's installer does.
+func TestAvalonLaunch(t *testing.T) {
 	_, set := avalonSetSpec(t)
 	inst := Instance{ID: "q", ForkID: "avalon", SetID: "iq3ks", Port: 8085, ExtraArgs: []string{"-c", "32768"},
 		ExtraEnv: []string{"GGML_CUDA_MOE_PIN=0"}}
@@ -318,12 +322,15 @@ func TestAvalonLaunchUnchanged(t *testing.T) {
 	want := []string{
 		"--host", "0.0.0.0", "--port", "8085",
 		"-m", "/m/avalon/Qwen3.8-Flash-Next-Avalon-IQ3KS-00001-of-00033.gguf",
-		"-md", "/m/avalon/MTP/mtp-Qwen3.8-Flash-Next-shared-IQ3K-IQ4NL-FR65k.gguf",
-		"-c", "262144", "-b", "9536", "-ub", "9536",
+		"-md", "/m/avalon/MTP/mtp-Qwen3.8-Flash-Next-shared-IQ3K-IQ4NL-nohead.gguf",
+		"--mmproj", "/m/avalon/mmproj-F16.gguf",
+		"-c", "262144", "-b", "32768", "-ub", "32768",
 		"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
 		"--jinja", "--parallel", "1",
-		"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+		"--spec-draft-n-max", "4",
 		"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
+		"--no-mmproj-offload",
+		"--spec-type", "ngram-simple,draft-mtp",
 		"-c", "32768",
 	}
 	if !slices.Equal(got, want) {
@@ -332,6 +339,37 @@ func TestAvalonLaunchUnchanged(t *testing.T) {
 	if env := Env(SetModel(set, "/m/avalon", "/m"), inst, "rocm", []int{1}, nil); !slices.Equal(env,
 		[]string{"HIP_VISIBLE_DEVICES=1", "GGML_CUDA_MOE_PIN=0"}) {
 		t.Errorf("env = %v", env)
+	}
+}
+
+// llama-server adds a second --spec-type to the first, so launch passes
+// one value: the set's, its two-GPU value, or the instance's own.
+func TestSpecTypes(t *testing.T) {
+	f, set := avalonSetSpec(t)
+	q, _ := f.Set("qwen4")
+	specValues := func(set SetSpec, inst Instance) (out []string) {
+		args := Args(SetModel(set, "/d", "/m"), inst)
+		for i, a := range args {
+			if a == "--spec-type" {
+				out = append(out, args[i+1])
+			}
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		set  SetSpec
+		inst Instance
+		want []string
+	}{
+		"one GPU":                {set, Instance{}, []string{"ngram-simple,draft-mtp"}},
+		"two GPUs":               {set, Instance{ExtraGPUs: []int{1}}, []string{"draft-mtp"}},
+		"two GPUs, no own value": {q, Instance{ExtraGPUs: []int{1}}, []string{"draft-mtp"}},
+		"extra arguments":        {set, Instance{ExtraArgs: []string{"--spec-type", "none"}}, []string{"none"}},
+		"set without one":        {SetSpec{ModelFileArg: "m.gguf"}, Instance{}, nil},
+	} {
+		if got := specValues(c.set, c.inst); !slices.Equal(got, c.want) {
+			t.Errorf("%s: --spec-type %q, want %q", name, got, c.want)
+		}
 	}
 }
 

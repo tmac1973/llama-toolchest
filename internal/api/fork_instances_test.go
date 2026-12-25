@@ -505,10 +505,10 @@ func pinnedLocale(lang string) []string {
 	}
 }
 
-// Qwen4 passes --spec-draft-vocab from the build's copy of Avalon's
-// lists. Qwen3.8 does not. Extra arguments come last, so their path
+// Both Avalon sets pass --spec-draft-vocab from the build's copy of
+// Avalon's lists. Extra arguments come last, so their path
 // replaces the list. full passes no list.
-func TestQwen4LaunchPassesDraftVocab(t *testing.T) {
+func TestAvalonLaunchPassesDraftVocab(t *testing.T) {
 	s, port := forkInstanceServer(t)
 	dir := s.cfg.DataDir
 	vocabDir := filepath.Join(dir, "draft-vocab")
@@ -589,8 +589,8 @@ func TestQwen4LaunchPassesDraftVocab(t *testing.T) {
 	}
 
 	got = start("q38", forks.Instance{SetID: "iq3ks", ExtraEnv: []string{"AVALON_DRAFT_VOCAB=en-fr"}})
-	if slices.Contains(got, "--spec-draft-vocab") {
-		t.Errorf("Qwen3.8 got a draft vocabulary: %q", got)
+	if vocabPath(got) != enfr {
+		t.Errorf("Qwen3.8 vocab = %q, want %s", vocabPath(got), enfr)
 	}
 
 	got = start("q4args", forks.Instance{
