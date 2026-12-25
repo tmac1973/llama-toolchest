@@ -17,6 +17,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/broadcast"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
@@ -51,6 +52,9 @@ const (
 	// servedFile holds the hash of the config the running container
 	// serves; Reload changes it without a new container.
 	servedFile = "served.sha256"
+	// launchEndTimeout is how long a stop waits for a start it cancelled
+	// to end. That takes a moment, unless the engine hangs.
+	launchEndTimeout = 90 * time.Second
 )
 
 // Status is an instance's state, shaped like a fork instance's.
@@ -102,7 +106,16 @@ type run struct {
 	// config is the instance as Radiance last read it: inst at the
 	// start, then what a Reload gave it. The log's fits are for it.
 	// Guarded by the instance's mu.
-	config      Instance
+	config Instance
+	// ctx is for the engine calls of the start, the pull included;
+	// cancelStart, which a stop calls, ends it.
+	ctx         context.Context
+	cancelStart context.CancelFunc
+	// launched closes when the start is over: the container is watched,
+	// or there is none.
+	launched chan struct{}
+	// containerID and cancel, which ends the watchers, are set when the
+	// container runs. Guarded by the instance's mu.
 	containerID string
 	cancel      context.CancelFunc
 	// stopping is set when the stop was asked for.
@@ -217,34 +230,36 @@ func (m *Manager) WaitRunning(ctx context.Context, id string) error {
 // config, and creates and starts its container. It returns once the
 // container runs; the state becomes running when Radiance answers.
 func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
-	in, r, err := m.begin(inst)
+	in, r, err := m.begin(ctx, inst)
 	if err != nil {
 		return err
 	}
-	return m.launch(ctx, in, r, p, gpus)
+	return m.launch(in, r, p, gpus)
 }
 
 // StartAsync is Start that returns once the state is starting; the pull
-// and the container start go on in the background. A failure shows in
-// the status.
+// and the container start go on in the background, until a Stop cancels
+// them. A failure shows in the status.
 func (m *Manager) StartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo) error {
-	in, r, err := m.begin(inst)
+	in, r, err := m.begin(context.Background(), inst)
 	if err != nil {
 		return err
 	}
-	go m.launch(context.Background(), in, r, p, gpus)
+	go m.launch(in, r, p, gpus)
 	return nil
 }
 
-// begin sets an instance starting, refusing one that is active.
-func (m *Manager) begin(inst Instance) (*instance, *run, error) {
+// begin sets an instance starting, refusing one that is active. ctx is
+// for the start's engine calls.
+func (m *Manager) begin(ctx context.Context, inst Instance) (*instance, *run, error) {
 	in := m.instance(inst.ID)
 	in.mu.Lock()
 	if s := in.status.State; s == process.StateStarting || s == process.StateRunning {
 		in.mu.Unlock()
 		return nil, nil, fmt.Errorf("Radiance instance %s is already %s", inst.ID, s)
 	}
-	r := &run{inst: inst, config: inst}
+	r := &run{inst: inst, config: inst, launched: make(chan struct{})}
+	r.ctx, r.cancelStart = context.WithCancel(ctx)
 	in.run = r
 	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: time.Now()}}
 	in.mu.Unlock()
@@ -252,23 +267,35 @@ func (m *Manager) begin(inst Instance) (*instance, *run, error) {
 	return in, r, nil
 }
 
-// launch does the engine side of a start begun by begin.
-func (m *Manager) launch(ctx context.Context, in *instance, r *run, p Placement, gpus []monitor.GPUInfo) error {
-	inst := r.inst
-	cid, err := m.create(ctx, inst, p, gpus)
+// launch does the engine side of a start begun by begin. When a stop
+// cancelled the start, the state is left to the Stop that waits for it.
+func (m *Manager) launch(in *instance, r *run, p Placement, gpus []monitor.GPUInfo) error {
+	defer close(r.launched)
+	defer r.cancelStart()
+	cid, err := m.create(r.ctx, r.inst, p, gpus)
 	if err != nil {
+		in.mu.Lock()
+		stopping := r.stopping
+		in.mu.Unlock()
+		if stopping {
+			m.logf(r.inst.ID)("Cancelled the start")
+			return fmt.Errorf("Radiance instance %s was stopped while it started", r.inst.ID)
+		}
 		m.finish(in, r, process.StateFailed, err.Error())
 		return err
 	}
 	in.mu.Lock()
 	r.containerID = cid
-	in.status.ContainerID = cid
+	if in.run == r {
+		in.status.ContainerID = cid
+	}
 	in.mu.Unlock()
 	m.watch(in, r, p, time.Time{})
 	return nil
 }
 
-// create does the engine side of Start.
+// create does the engine side of Start. When ctx ends it leaves no
+// container.
 func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) (string, error) {
 	logf := m.logf(inst.ID)
 	spec, config, err := BuildSpec(inst, p, gpus)
@@ -289,12 +316,19 @@ func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus [
 	if err := m.eng.Remove(ctx, spec.Name, true); err != nil {
 		return "", fmt.Errorf("remove old container: %w", err)
 	}
-	cid, err := m.eng.Create(ctx, spec)
+	// The end of ctx does not cut the create short: the engine could
+	// still make the container, and nothing here would know its ID.
+	cid, err := m.eng.Create(context.WithoutCancel(ctx), spec)
 	if err != nil {
 		return "", fmt.Errorf("create container: %w", err)
 	}
-	if err := m.eng.Start(ctx, cid); err != nil {
-		m.eng.Remove(context.WithoutCancel(ctx), cid, true)
+	if err = ctx.Err(); err == nil {
+		err = m.eng.Start(ctx, cid)
+	}
+	if err != nil {
+		if rerr := m.eng.Remove(context.WithoutCancel(ctx), cid, true); rerr != nil {
+			logf("Could not remove container " + spec.Name + ": " + rerr.Error())
+		}
 		return "", fmt.Errorf("start container: %w", err)
 	}
 	writeServed(p.DataDir, inst.ID, spec.Labels[LabelConfig])
@@ -427,7 +461,7 @@ func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placeme
 			msg := fmt.Sprintf("Radiance did not answer within %s", m.startTimeout)
 			m.logf(r.inst.ID)(msg + "; stopping its container")
 			if m.finish(in, r, process.StateFailed, msg) {
-				m.removeContainer(r)
+				m.removeContainer(in, r)
 			}
 			return
 		}
@@ -476,24 +510,35 @@ func firstLine(s string) string {
 
 // removeContainer stops and removes a run's container, and ends its
 // watchers.
-func (m *Manager) removeContainer(r *run) error {
+func (m *Manager) removeContainer(in *instance, r *run) error {
+	in.mu.Lock()
+	cid, endWatch := r.containerID, r.cancel
+	in.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout+30*time.Second)
 	defer cancel()
 	var err error
-	if r.containerID != "" {
-		err = m.eng.Stop(ctx, r.containerID, stopTimeout)
-		if rerr := m.eng.Remove(ctx, r.containerID, true); err == nil {
+	if cid != "" {
+		// Another stop of the same run may have removed it already.
+		if err = m.eng.Stop(ctx, cid, stopTimeout); containerapi.IsNotFound(err) {
+			err = nil
+		}
+		if rerr := m.eng.Remove(ctx, cid, true); err == nil {
 			err = rerr
 		}
 	}
-	if r.cancel != nil {
-		r.cancel()
+	if endWatch != nil {
+		endWatch()
 	}
 	return err
 }
 
-// Stop stops an instance's container and removes it. Stopping one that
+// Stop stops an instance's container and removes it. A start still under
+// way, its image pull included, is cancelled. Stopping an instance that
 // is not running is not an error.
+//
+// The state stays starting or running until the container is gone and the
+// start has ended, so a new start does not overlap the old one. Only an
+// engine that hangs in the start (launchEndTimeout) ends that wait early.
 func (m *Manager) Stop(id string) error {
 	in := m.existing(id)
 	if in == nil {
@@ -508,7 +553,18 @@ func (m *Manager) Stop(id string) error {
 	r.stopping = true
 	in.mu.Unlock()
 	m.logf(id)("Stopping container " + ContainerName(id))
-	err := m.removeContainer(r)
+	r.cancelStart()
+	var err error
+	select {
+	case <-r.launched:
+		err = m.removeContainer(in, r)
+	case <-time.After(launchEndTimeout):
+		err = fmt.Errorf("the container engine did not end the start within %s", launchEndTimeout)
+		go func() {
+			<-r.launched
+			m.removeContainer(in, r)
+		}()
+	}
 	in.mu.Lock()
 	if in.run == r {
 		in.status.State = process.StateStopped
@@ -681,7 +737,8 @@ func (m *Manager) adopt(ctx context.Context, inst Instance, cid string, p Placem
 		return err
 	}
 	in := m.instance(inst.ID)
-	r := &run{inst: inst, config: inst, containerID: info.ID}
+	r := &run{inst: inst, config: inst, containerID: info.ID, launched: make(chan struct{}), cancelStart: func() {}}
+	defer close(r.launched)
 	in.mu.Lock()
 	in.run = r
 	in.status = Status{Status: process.Status{State: process.StateStarting, StartedAt: info.StartedAt}, ContainerID: info.ID}

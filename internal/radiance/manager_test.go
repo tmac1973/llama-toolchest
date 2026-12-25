@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
@@ -314,6 +315,268 @@ func TestStartPullsImage(t *testing.T) {
 	if strings.Count(logs, "layer abc 50%") != 1 {
 		t.Errorf("50%% twice:\n%s", logs)
 	}
+}
+
+// holdCalls makes the engine's next call that starts with prefix wait: for
+// its context when byCtx (as a pull does), else for release only (as an
+// engine that is busy with it). held closes when the call has begun.
+func (r *rig) holdCalls(prefix string, byCtx bool) (held chan struct{}, release func()) {
+	held, free := make(chan struct{}), make(chan struct{})
+	var once, onceFree sync.Once
+	r.eng.OnCall = func(ctx context.Context, call string) error {
+		first := false
+		if strings.HasPrefix(call, prefix) {
+			once.Do(func() { first = true })
+		}
+		if !first {
+			return nil
+		}
+		close(held)
+		var done <-chan struct{}
+		if byCtx {
+			done = ctx.Done()
+		}
+		select {
+		case <-free:
+			return nil
+		case <-done:
+			return ctx.Err()
+		}
+	}
+	return held, func() { onceFree.Do(func() { close(free) }) }
+}
+
+// wantStopped checks that nothing is left of a stopped start: the state
+// is stopped without an error, and the engine has no container. It looks
+// twice, since a start that went on would show a moment later.
+func (r *rig) wantStopped(id string) {
+	r.t.Helper()
+	for range 2 {
+		if st := r.m.Status(id); st.State != process.StateStopped || st.Error != "" {
+			r.t.Errorf("after the stop: %+v", st)
+		}
+		if n := r.eng.Containers(); n != 0 {
+			r.t.Errorf("%d containers left: %v", n, r.eng.Calls)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+// A stop while the start is still at work cancels it, whatever engine
+// call it is in, and a start right after it works.
+func TestStopDuringStart(t *testing.T) {
+	for _, tc := range []struct {
+		name, call string
+		byCtx      bool
+		started    int
+	}{
+		{"pull", "pull ", true, 0},
+		// The engine finishes a create, so the stop waits for it and the
+		// container is removed.
+		{"create", "create ", false, 0},
+		{"start", "start ", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.up.Store(true)
+			inst := testInstance(0)
+			inst.Image = "radiance:2"
+			held, release := r.holdCalls(tc.call, tc.byCtx)
+			defer release()
+			if err := r.m.StartAsync(inst, r.p, r.gpus); err != nil {
+				t.Fatal(err)
+			}
+			<-held
+			stopped := make(chan error, 1)
+			go func() { stopped <- r.m.Stop("main") }()
+			if !tc.byCtx {
+				// Until the engine is done, the instance still counts as
+				// active and a new start is refused.
+				select {
+				case err := <-stopped:
+					t.Fatalf("stop returned (%v) during the %s", err, tc.name)
+				case <-time.After(30 * time.Millisecond):
+				}
+				if err := r.m.StartAsync(inst, r.p, r.gpus); err == nil {
+					t.Error("start allowed while the old one ends")
+				}
+				release()
+			}
+			select {
+			case err := <-stopped:
+				if err != nil {
+					t.Errorf("stop: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("stop did not return")
+			}
+			release() // a call the stop did not cancel goes on now
+			r.wantStopped("main")
+			if n := r.eng.Called("start "); n != tc.started {
+				t.Errorf("%d container starts, want %d: %v", n, tc.started, r.eng.Calls)
+			}
+
+			cid := r.start(inst)
+			st := r.waitState("main", process.StateRunning)
+			if st.ContainerID != cid || r.eng.Containers() != 1 {
+				t.Errorf("new start: %+v, %d containers", st, r.eng.Containers())
+			}
+		})
+	}
+}
+
+// Start, unlike StartAsync, tells its caller that a stop ended it.
+func TestStopDuringStartReturnsError(t *testing.T) {
+	r := newRig(t)
+	inst := testInstance(0)
+	inst.Image = "radiance:2"
+	held, release := r.holdCalls("pull ", true)
+	defer release()
+	started := make(chan error, 1)
+	go func() { started <- r.m.Start(context.Background(), inst, r.p, r.gpus) }()
+	<-held
+	if err := r.m.Stop("main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-started; err == nil || !strings.Contains(err.Error(), "was stopped while it started") {
+		t.Errorf("start: %v", err)
+	}
+	r.wantStopped("main")
+}
+
+// A caller that gives up during a start (a cancelled benchmark) fails it,
+// and leaves no container.
+func TestStartCallerGivesUp(t *testing.T) {
+	r := newRig(t)
+	held, release := r.holdCalls("create ", false)
+	defer release()
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan error, 1)
+	go func() { started <- r.m.Start(ctx, testInstance(0), r.p, r.gpus) }()
+	<-held
+	cancel()
+	release()
+	if err := <-started; !errors.Is(err, context.Canceled) {
+		t.Errorf("start: %v", err)
+	}
+	if st := r.m.Status("main"); st.State != process.StateFailed || r.eng.Containers() != 0 {
+		t.Errorf("%+v, %d containers", st, r.eng.Containers())
+	}
+}
+
+// Restarting an instance whose start still pulls replaces that start: one
+// container runs, on the new image.
+func TestRestartDuringPull(t *testing.T) {
+	for name, restart := range map[string]func(*rig, Instance) error{
+		"Restart": func(r *rig, inst Instance) error {
+			return r.m.Restart(context.Background(), inst, r.p, r.gpus)
+		},
+		"RestartAsync": func(r *rig, inst Instance) error { return r.m.RestartAsync(inst, r.p, r.gpus) },
+		"ChangeImage": func(r *rig, inst Instance) error {
+			return r.m.ChangeImage(context.Background(), inst, inst.Image, r.p, r.gpus)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.up.Store(true)
+			inst := testInstance(0)
+			inst.Image = "radiance:2"
+			held, release := r.holdCalls("pull radiance:2", true)
+			defer release()
+			if err := r.m.StartAsync(inst, r.p, r.gpus); err != nil {
+				t.Fatal(err)
+			}
+			<-held
+			inst.Image = "radiance:3"
+			if err := restart(r, inst); err != nil {
+				t.Fatal(err)
+			}
+			st := r.waitState("main", process.StateRunning)
+			release()
+			time.Sleep(30 * time.Millisecond) // the old start must not come back
+			if n := r.eng.Containers(); n != 1 || r.eng.Image(st.ContainerID) != "radiance:3" {
+				t.Errorf("%d containers, image %q: %v", n, r.eng.Image(st.ContainerID), r.eng.Calls)
+			}
+			if now := r.m.Status("main"); now.State != process.StateRunning || now.ContainerID != st.ContainerID {
+				t.Errorf("later %+v, was %+v", now, st)
+			}
+		})
+	}
+}
+
+func TestStopAllDuringPull(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	r.start(testInstance(0))
+	r.waitState("main", process.StateRunning)
+	held, release := r.holdCalls("pull ", true)
+	defer release()
+	b := testInstance(1)
+	b.ID, b.Image = "b", "radiance:2"
+	if err := r.m.StartAsync(b, r.p, r.gpus); err != nil {
+		t.Fatal(err)
+	}
+	<-held
+	if err := r.m.StopAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	r.wantStopped("main")
+	r.wantStopped("b")
+}
+
+// Two stops of one run, as from the Stop button and the converter, both
+// succeed: the container the first one is about to stop may be gone.
+func TestStopTwiceAtOnce(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	r.start(testInstance(0))
+	r.waitState("main", process.StateRunning)
+	held, release := r.holdCalls("stop ", false)
+	defer release()
+	first := make(chan error, 1)
+	go func() { first <- r.m.Stop("main") }()
+	<-held
+	if err := r.m.Stop("main"); err != nil {
+		t.Errorf("second stop: %v", err)
+	}
+	release()
+	if err := <-first; err != nil {
+		t.Errorf("first stop: %v", err)
+	}
+	r.wantStopped("main")
+}
+
+// An engine that hangs in the start does not hang the stop for good: the
+// stop gives up with an error, and the container goes when the engine
+// answers.
+func TestStopGivesUpOnHungStart(t *testing.T) {
+	r := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		held, release := r.holdCalls("create ", false)
+		if err := r.m.StartAsync(testInstance(0), r.p, r.gpus); err != nil {
+			t.Fatal(err)
+		}
+		<-held
+		before := time.Now()
+		if err := r.m.Stop("main"); err == nil || !strings.Contains(err.Error(), "did not end the start") {
+			t.Errorf("stop: %v", err)
+		}
+		if waited := time.Since(before); waited != launchEndTimeout {
+			t.Errorf("stop took %s, want %s", waited, launchEndTimeout)
+		}
+		if st := r.m.Status("main"); st.State != process.StateStopped || st.Error == "" {
+			t.Errorf("status %+v", st)
+		}
+		release()
+		synctest.Wait()
+		if n := r.eng.Containers(); n != 0 || r.eng.Called("start ") != 0 {
+			t.Errorf("%d containers left: %v", n, r.eng.Calls)
+		}
+		if st := r.m.Status("main"); st.State != process.StateStopped {
+			t.Errorf("later %+v", st)
+		}
+	})
 }
 
 func TestUnaskedExitFails(t *testing.T) {
