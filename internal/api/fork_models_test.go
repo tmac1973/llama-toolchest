@@ -36,6 +36,7 @@ func testFork() forks.Fork {
 		{Path: "rank.bin", Bytes: 3},
 	}
 	set.ModelFileArg, set.DraftFileArg = "m-00001-of-00003.gguf", "MTP/draft.gguf"
+	set.SideFiles, set.MmprojFileArg = nil, ""
 	f.Sets = []forks.SetSpec{set}
 	return f
 }
@@ -203,8 +204,9 @@ func TestForkFileGroups(t *testing.T) {
 		t.Fatal("avalon has no set qwen4")
 	}
 	got := forkDownloadGroups(q)
-	if len(got) != 2 || len(got[0].Files) != 3 || got[0].Repo != "" ||
-		got[1].First != q.DraftFileArg || len(got[1].Files) != 1 || got[1].Repo != "" || got[1].Revision != "" {
+	if len(got) != 3 || len(got[0].Files) != 3 || got[0].Repo != "" ||
+		got[1].First != q.DraftFileArg || len(got[1].Files) != 1 || got[1].Repo != "" || got[1].Revision != "" ||
+		got[2].First != q.MmprojFileArg || got[2].Repo != q.SideFiles[0].Repo || got[2].Shared {
 		t.Errorf("qwen4 groups = %+v", got)
 	}
 }

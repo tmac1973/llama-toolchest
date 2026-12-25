@@ -16,7 +16,8 @@ func Find(id string) (Fork, bool) {
 }
 
 const avalonModelFile = "Qwen3.8-Flash-Next-Avalon-IQ3KS-00001-of-00033.gguf"
-const avalonDraftFile = "MTP/mtp-Qwen3.8-Flash-Next-shared-IQ3K-IQ4NL-FR65k.gguf"
+const avalonDraftFile = "MTP/mtp-Qwen3.8-Flash-Next-shared-IQ3K-IQ4NL-nohead.gguf"
+const avalonMmproj = "mmproj-F16.gguf"
 
 // avalon is freriadoc/Avalon, a fork tuned for Qwen3.8-Flash-Next (a
 // 125B MoE) on one RDNA3 GPU: the dense weights, the KV cache and a cache
@@ -45,27 +46,41 @@ func avalon() Fork {
 }
 
 // avalonSet is Avalon's Qwen3.8-Flash-Next set, in quant types only
-// Avalon has.
+// Avalon has. The MTP head has no LM head of its own: Avalon builds it at
+// load from the main model's and --spec-draft-vocab. The vision projector
+// is Unsloth's, as in Avalon's installer.
 func avalonSet() SetSpec {
 	return SetSpec{
 		ID:   "iq3ks",
 		Name: "Qwen3.8-Flash-Next Avalon IQ3_KS",
-		// The launch command of Avalon's README. --fit, on by default,
+		// The launch command of Avalon's installer. --fit, on by default,
 		// puts the dense weights on the GPU and the experts in RAM, and
 		// the expert cache takes the rest of the VRAM; --parallel 1 keeps
-		// other slots from holding part of the KV cache.
+		// other slots from holding part of the KV cache. -ub is a
+		// ceiling: Avalon runs each prompt in the largest ubatch the
+		// expert cache can lend VRAM for. --spec-draft-n-max is also a
+		// ceiling, and 4 is Avalon's default. --no-mmproj-offload keeps
+		// the image encoder in RAM, so its VRAM stays with the cache.
 		Args: []string{
-			"-c", "262144", "-b", "9536", "-ub", "9536",
+			"-c", "262144", "-b", "32768", "-ub", "32768",
 			"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
 			"--jinja", "--parallel", "1",
-			"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+			"--spec-draft-n-max", "4",
 			"-ubd", "256", "-ctkd", "q8_0", "-ctvd", "q8_0",
+			"--no-mmproj-offload",
 		},
-		ModelFileArg: avalonModelFile,
-		DraftFileArg: avalonDraftFile,
-		Repo:         "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
-		Revision:     "372fe3a4e572c5ba75a90e579de0695633d083a8",
-		// Sizes from the Hugging Face tree API on 2026-10-31.
+		SpecTypes: "ngram-simple,draft-mtp",
+		// With ngram-simple, two NVIDIA GPUs can stop in the middle of a
+		// repetitive answer and never finish (Avalon issue 81).
+		PairSpecTypes: "draft-mtp",
+		ModelFileArg:  avalonModelFile,
+		DraftFileArg:  avalonDraftFile,
+		MmprojFileArg: avalonMmproj,
+		DraftVocab:    true,
+		Repo:          "freriadoc/Qwen3.8-Flash-Next-Avalon-GGUF",
+		Revision:      "b0dce3e5f9a6c9f4289a679d63359348d68f5181",
+		// Sizes from the Hugging Face tree API on 2026-12-25. The shards
+		// are the same files as in the 2026-10-31 pin.
 		Files: []ModelFile{
 			{avalonModelFile, 693388160},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00002-of-00033.gguf", 38400184512},
@@ -100,13 +115,22 @@ func avalonSet() SetSpec {
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00031-of-00033.gguf", 1286154880},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00032-of-00033.gguf", 1325736544},
 			{"Qwen3.8-Flash-Next-Avalon-IQ3KS-00033-of-00033.gguf", 1391129888},
-			{avalonDraftFile, 1484237088},
+			{avalonDraftFile, 1305454848},
 			// The expert ranking the cache is filled from at load; Avalon
 			// reads it from beside the model.
 			{"moe-cache-ranking.bin", 177192},
 		},
-		MinRAMGiB:  32,
+		SideFiles: []SideFile{{
+			Path:     avalonMmproj,
+			Bytes:    904004000,
+			Repo:     "unsloth/Qwen3.8-Flash-Next-GGUF",
+			Revision: "f5d175de2cf7f720d45d6064019a81fcf056e986",
+		}},
+		// A 32 GB host reports about 31 GiB, so warn below 28 GiB, as
+		// Avalon's installer does.
+		MinRAMGiB:  28,
 		MinDiskGiB: 98,
+		Notes:      "Avalon's IQ3_KS Qwen3.8-Flash-Next with its MTP head, and most experts in system RAM. Takes images.",
 		// The thinking-mode values on the model card,
 		// https://huggingface.co/Qwen/Qwen3.8-Flash-Next.
 		SamplingDefaults: map[string]any{
@@ -120,13 +144,14 @@ func avalonSet() SetSpec {
 
 const avalonQwen4ModelFile = "Qwen4-35B-A3B-Avalon-IQ4K-00001-of-00003.gguf"
 const avalonQwen4DraftFile = "MTP/mtp-Qwen4-35B-A3B-shared-Q8_0.gguf"
+const avalonQwen4Mmproj = "mmproj-Qwen4-35B-A3B-Q8_0.gguf"
 
 // avalonQwen4Set is Avalon's Qwen4-35B-A3B set. The weights and the
 // shared Q8_0 MTP head are in Avalon's repository. The head has no
 // embeddings and no LM head: Avalon borrows the main model's embeddings
 // and builds the draft LM head at load from --spec-draft-vocab. The
-// launch options and GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB are Avalon's
-// qwen4 installer.
+// vision projector is ggml-org's. The launch options and
+// GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB are Avalon's qwen4 installer.
 func avalonQwen4Set() SetSpec {
 	return SetSpec{
 		ID:   "qwen4",
@@ -135,30 +160,40 @@ func avalonQwen4Set() SetSpec {
 			"-c", "262144", "-b", "32768", "-ub", "32768",
 			"-fa", "on", "-ctk", "q8_0", "-ctv", "q4_0",
 			"--jinja", "--parallel", "1",
-			"--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+			"--spec-draft-n-max", "4",
 			"-ubd", "1024", "-ctkd", "q8_0", "-ctvd", "q8_0",
+			"--no-mmproj-offload",
 		},
-		Env:          []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"},
-		ModelFileArg: avalonQwen4ModelFile,
-		DraftFileArg: avalonQwen4DraftFile,
-		DraftVocab:   true,
-		Repo:         "freriadoc/Qwen4-35B-A3B-Avalon-GGUF",
-		Revision:     "60ea254ef35e4ef918cbcec35a08240c65facf30",
-		// Sizes from the Hugging Face tree API on 2026-12-09. The three
-		// weight shards are the same sizes as the 2026-12-05 pin.
+		SpecTypes:     "draft-mtp",
+		Env:           []string{"GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256"},
+		ModelFileArg:  avalonQwen4ModelFile,
+		DraftFileArg:  avalonQwen4DraftFile,
+		MmprojFileArg: avalonQwen4Mmproj,
+		DraftVocab:    true,
+		Repo:          "freriadoc/Qwen4-35B-A3B-Avalon-GGUF",
+		Revision:      "dadca510e9868e50db75c1da291661bdf6455313",
+		// Sizes from the Hugging Face tree API on 2026-12-25. Shards 1
+		// and 2 have the hyper-connection FFN weights in Q8_0 since
+		// 2026-12-13 (Avalon issue 148); the BF16 ones are in hc-bf16/.
 		Files: []ModelFile{
-			{avalonQwen4ModelFile, 12340568928},
-			{"Qwen4-35B-A3B-Avalon-IQ4K-00002-of-00003.gguf", 11427773088},
+			{avalonQwen4ModelFile, 12261311328},
+			{"Qwen4-35B-A3B-Avalon-IQ4K-00002-of-00003.gguf", 11348515488},
 			{"Qwen4-35B-A3B-Avalon-IQ4K-00003-of-00003.gguf", 15360344256},
 			{avalonQwen4DraftFile, 926117632},
 		},
+		SideFiles: []SideFile{{
+			Path:     avalonQwen4Mmproj,
+			Bytes:    614194208,
+			Repo:     "ggml-org/Qwen4-35B-A3B-GGUF",
+			Revision: "3491e7cd686ae33d406931faf76db98fc6cb9c06",
+		}},
 		// Measured with 64 GB of RAM; the experts and the embedding
 		// table stay in RAM. A 64 GB host reports about 62 GiB, so warn
 		// below 56 GiB, as Avalon's installer does. The files are about
-		// 37 GiB; the installer still asks for 44 GiB free.
+		// 38 GiB; the installer still asks for 44 GiB free.
 		MinRAMGiB:  56,
 		MinDiskGiB: 44,
-		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with its shared Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up.",
+		Notes:      "Avalon's IQ4_K Qwen4-35B-A3B with its shared Q8_0 MTP head, and the expert cache open to experts of 256 KiB and up. Takes images.",
 		SamplingDefaults: map[string]any{
 			"temperature": 1.0,
 			"top_p":       0.95,

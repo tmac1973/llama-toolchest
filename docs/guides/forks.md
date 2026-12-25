@@ -9,7 +9,7 @@ Forks need ROCm or CUDA, so they are not offered on a Mac.
 
 1. **Turn on** *llama.cpp forks (experimental)* in Settings (`/settings`). With eviction set to llama.cpp, toolchest then decides what to unload (see [Eviction](../gpu/eviction.md#modes)). Under that switch, each fork has a switch of its own. Turn off the forks your GPUs can't use, and they disappear from the Server, Models and Builds pages. Turning a fork off stops its running instances but keeps them, and its downloaded model sets, for when you turn it back on.
 2. **Build** the fork on Builds (`/builds`). It builds the newest code of the fork: Avalon's newest commit, and llamAmpere's newest release. llamAmpere makes its releases on separate branches, so its main branch is older than its releases. You can also pick an older llamAmpere release. Some llamAmpere model sets need a recent release (see [llamAmpere](#llamampere)). The forks change fast, so toolchest does not pin one version. Build again to get the newest fixes.
-3. **Download a model set** on Download Models (`/models/browse#forks`), on the *Model sets* tab with the **Forks** badge. It lists the sets of every fork that is switched on, grouped by fork. Each set has its own row and its own Download button. Once a set is downloaded, or partly downloaded, the fork has its own tab on Models (`/models`). Delete a set there. Avalon has two sets: Qwen3.8-Flash-Next (about 90 GiB) and Qwen4-35B-A3B Avalon IQ4_K (about 37 GiB). Downloading an Avalon set also downloads the HRX runtime its newest build's installer names (see [Avalon](#avalon)). llamAmpere has fifteen, from 8.5 to 44 GB, for 8 to 24 GB cards.
+3. **Download a model set** on Download Models (`/models/browse#forks`), on the *Model sets* tab with the **Forks** badge. It lists the sets of every fork that is switched on, grouped by fork. Each set has its own row and its own Download button. Once a set is downloaded, or partly downloaded, the fork has its own tab on Models (`/models`). Delete a set there. Avalon has two sets: Qwen3.8-Flash-Next (about 90 GiB) and Qwen4-35B-A3B Avalon IQ4_K (about 38 GiB). Downloading an Avalon set also downloads the HRX runtime its newest build's installer names (see [Avalon](#avalon)). llamAmpere has fifteen, from 8.5 to 44 GB, for 8 to 24 GB cards.
 4. **Add an instance** on Server (`/server`). For a fork's first instance, press **+ Fork** at the end of the tab bar; once the fork has an instance or a downloaded model set, it has its own tab with an *Add instance* button. Choose the fork, the *Model* (one of the fork's model sets), the GPU, and a *Second GPU* if you want the fork to use two. Avalon also has an *HRX runtime* switch (see [Avalon](#avalon)). The dialog warns when the machine has too little RAM, no AVX2, or another GPU type. You can still start it.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
@@ -103,12 +103,36 @@ Avalon has two model sets. Download the one you want on the Models page, then ch
 
 | Model set | Size | What an instance runs |
 |---|---:|---|
-| Qwen3.8-Flash-Next Avalon IQ3_KS | about 90 GiB | Qwen3.8-Flash-Next, experts in system RAM, 256k context |
-| Qwen4-35B-A3B Avalon IQ4_K | about 37 GiB | Avalon's IQ4_K Qwen4-35B-A3B plus its shared Q8_0 MTP head |
+| Qwen3.8-Flash-Next Avalon IQ3_KS | about 90 GiB | Qwen3.8-Flash-Next, experts in system RAM, 256k context, with its MTP head and Unsloth's vision projector |
+| Qwen4-35B-A3B Avalon IQ4_K | about 38 GiB | Avalon's IQ4_K Qwen4-35B-A3B, 256k context, with its shared Q8_0 MTP head and ggml-org's vision projector |
 
-Qwen4-35B-A3B Avalon IQ4_K launches the way Avalon's installer does for that model: 256k context, a 32768 prompt batch, MTP drafting of 2 tokens, and `GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256` so the GPU expert cache takes experts of 256 KiB and up. The MTP head is the shared Q8_0 file in the model's repository (`MTP/mtp-Qwen4-35B-A3B-shared-Q8_0.gguf`). It uses the main model's embeddings, and Avalon builds the draft LM head at load from a vocabulary list. At start, toolchest passes `--spec-draft-vocab` with a list from that Avalon build. A new build keeps the lists in `draft-vocab` next to `llama-server`. A build from 8 December 2026 or later that does not have them yet uses `data/draft-vocab` in the Avalon checkout. The list is `AVALON_DRAFT_VOCAB` in *Extra environment*. Leave it unset for `auto`, which follows this computer's language: English, French, or no language uses `en-fr` (English, code, and French). The other lists are `en-fr`, `cjk`, `latin`, `fr`, `cyrillic`, `arabic`, and `en`. `full` drafts every token and is slower. A `--spec-draft-vocab` path in *Extra arguments* replaces the list. The set was measured with 64 GB of RAM: the experts and the embedding table stay in RAM. The dialog warns below 56 GiB; the instance still starts. A set downloaded with the previous head is missing the shared file until you resume it on Download Models. Files already the right size stay, and the old ggml-org head left in the set folder is unused.
+Both sets launch the way Avalon's installer does. They need an Avalon build from 8 December 2026 or later, so build Avalon again if yours is older.
+
+- **Prompt batch.** The batch is 32768 tokens. This is a maximum: Avalon uses a smaller one when the GPU has less memory to spare.
+- **Drafting.** The MTP head drafts up to 4 tokens, and Avalon chooses the number for each step. Qwen3.8-Flash-Next also drafts from text that repeats (`ngram-simple`), which makes code edits faster. Two GPUs use the MTP head only (see [Avalon on two GPUs](#two-gpus)). To choose the draft types yourself, put `--spec-type` in *Extra arguments*. It replaces the set's value.
+- **Images.** Both sets take images. The image encoder runs on the CPU, so its memory stays free for the expert cache. An image takes a few seconds before its prompt starts. `--mmproj-offload` in *Extra arguments* moves the encoder to the GPU.
+- **Expert cache.** The Qwen4-35B-A3B set also sets `GGML_CUDA_MOE_CACHE_MIN_EXPERT_KB=256`, so the GPU expert cache takes experts of 256 KiB and up.
 
 An API request that adds an Avalon instance without a `set` gets the first set, Qwen3.8-Flash-Next.
+
+### Draft vocabulary { #draft-vocabulary }
+
+The MTP heads of both sets have no LM head of their own. Avalon builds it at load from the main model and a vocabulary list. At start, toolchest passes `--spec-draft-vocab` with a list from that Avalon build. A new build keeps the lists in `draft-vocab` next to `llama-server`. A build from 8 December 2026 or later that does not have them yet uses `data/draft-vocab` in the Avalon checkout. The list is `AVALON_DRAFT_VOCAB` in *Extra environment*. Leave it unset for `auto`, which follows this computer's language: English, French, or no language uses `en-fr` (English, code, and French). The other lists are `en-fr`, `cjk`, `latin`, `fr`, `cyrillic`, `arabic`, and `en`. `full` drafts every token and is slower. A `--spec-draft-vocab` path in *Extra arguments* replaces the list.
+
+### Memory { #avalon-memory }
+
+Qwen4-35B-A3B was measured with 64 GB of RAM: the experts and the embedding table stay in RAM. The dialog warns below 56 GiB. For Qwen3.8-Flash-Next it warns below 28 GiB. The instance still starts.
+
+### When a set changes { #avalon-set-update }
+
+A toolchest update can change the files of a set. A set you downloaded before then shows as not complete, and its instances do not start until you press *Resume* on Download Models. Files that are still correct stay. The update of December 2026 downloads:
+
+- Qwen3.8-Flash-Next: about 2.2 GB, a new MTP head and the vision projector.
+- Qwen4-35B-A3B: about 24 GB, two of the three model files and the vision projector. A set from before 9 December also gets the shared MTP head.
+
+An old MTP head stays in the set's folder. Nothing uses it, so you can delete it.
+
+### HRX runtime { #hrx }
 
 Each Avalon build reads `install.sh` in the source it compiles and records the HRX release that installer downloads: the tag, its SHA-256, and the file URL. The record is `hrx.json` next to that build's `llama-server`. The next build reads the installer again, so a newer Avalon that changes the release is what toolchest downloads after that. If toolchest cannot read the release from the installer, the build still succeeds and its log shows a warning. HRX then does not start on that build.
 
@@ -125,6 +149,7 @@ Avalon can run Qwen3.8-Flash-Next on two GPUs. This section is about that set. Q
 - Each GPU gets about half of the 48 layers, with its own part of the KV cache and its own expert cache.
 - While the second GPU finishes one part of the prompt, the first GPU starts the next one. Each GPU copies the experts it needs over its own PCIe link. This makes long prompts much faster.
 - Generation speed stays about the same as on one GPU.
+- Drafting uses the MTP head only. With `ngram-simple` too, two NVIDIA GPUs can stop in the middle of an answer that repeats itself, and only a restart helps ([Avalon issue 81](https://github.com/freriadoc/Avalon/issues/81)).
 
 The fork sees only the GPUs of the instance, in the order you chose them. On ROCm those cards are named by their unique id (`ROCR_VISIBLE_DEVICES` set to `GPU-` plus that id) and `HIP_VISIBLE_DEVICES` is `0`, `1`, … in that same order, because HIP's own device numbers are not the numbers in the GPU list. The first GPU gets the first layers. Both GPUs must be empty when the instance starts, and both stay reserved while it runs.
 
