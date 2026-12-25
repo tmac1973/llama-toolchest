@@ -27,9 +27,14 @@ const (
 	// startTimeout is how long a new server may take to answer
 	// readyPath: upstream's healthcheck start period.
 	startTimeout = 15 * time.Minute
-	pollInterval = 2 * time.Second
-	logHistory   = 500
-	tailLines    = 20
+	// reloadTimeout is how long a server may take to answer a reload. It
+	// answers when the changed models are unloaded: each one first gets
+	// 30 s (upstream's drain-timeout) to finish its requests, and a large
+	// model then takes about 10 s to leave the cards.
+	reloadTimeout = 10 * time.Minute
+	pollInterval  = 2 * time.Second
+	logHistory    = 500
+	tailLines     = 20
 	// logDrainTimeout is how long an exit waits for the log stream to
 	// deliver its last lines: the engine can report the exit first, and
 	// those lines hold the error for the failure message.
@@ -66,6 +71,8 @@ type Manager struct {
 	baseURL      func(Instance, Placement) string
 	pollInterval time.Duration
 	startTimeout time.Duration
+	// reloadTimeout is the const; tests shorten it.
+	reloadTimeout time.Duration
 
 	mu    sync.Mutex
 	insts map[string]*instance
@@ -106,12 +113,13 @@ type run struct {
 // NewManager returns a manager with nothing running.
 func NewManager(eng Engine) *Manager {
 	return &Manager{
-		eng:          eng,
-		http:         &http.Client{Timeout: 5 * time.Second},
-		baseURL:      func(inst Instance, p Placement) string { return p.BaseURL(inst) },
-		pollInterval: pollInterval,
-		startTimeout: startTimeout,
-		insts:        map[string]*instance{},
+		eng:           eng,
+		http:          &http.Client{Timeout: 5 * time.Second},
+		baseURL:       func(inst Instance, p Placement) string { return p.BaseURL(inst) },
+		pollInterval:  pollInterval,
+		startTimeout:  startTimeout,
+		reloadTimeout: reloadTimeout,
+		insts:         map[string]*instance{},
 	}
 }
 
@@ -543,7 +551,9 @@ func (m *Manager) ChangeImage(ctx context.Context, inst Instance, newImage strin
 
 // Reload writes the instance's config and asks the running server to
 // read it again (POST /admin/reload). The caller uses it when only model
-// entries or other reloadable keys changed; see the plan's Phase 08.
+// entries or other reloadable keys changed; see the plan's Phase 08. It
+// returns when Radiance has unloaded the changed models, which can take
+// minutes (reloadTimeout).
 func (m *Manager) Reload(ctx context.Context, inst Instance, p Placement) error {
 	config, err := p.Config(inst)
 	if err != nil {
@@ -556,7 +566,9 @@ func (m *Manager) Reload(ctx context.Context, inst Instance, p Placement) error 
 	// lines can come before the answer: the log is read with the new
 	// config from now on, and with the old one again if it is refused.
 	restore := m.setConfig(inst)
-	resp, err := m.Do(ctx, inst, p, http.MethodPost, "/admin/reload")
+	ctx, cancel := context.WithTimeout(ctx, m.reloadTimeout)
+	defer cancel()
+	resp, err := m.doSlow(ctx, inst, p, http.MethodPost, "/admin/reload")
 	if err != nil {
 		restore()
 		return fmt.Errorf("reload Radiance: %w", err)
@@ -735,26 +747,30 @@ func readServed(dataDir, id string) string {
 // Do sends a request with the instance's API key to path on its server,
 // and gives the response; the caller closes its body.
 func (m *Manager) Do(ctx context.Context, inst Instance, p Placement, method, path string) (*http.Response, error) {
+	return m.send(ctx, m.http, inst, p, method, path)
+}
+
+// doSlow is Do for a request Radiance answers only when its work is done:
+// ctx bounds the wait, not the short client timeout.
+func (m *Manager) doSlow(ctx context.Context, inst Instance, p Placement, method, path string) (*http.Response, error) {
+	return m.send(ctx, &http.Client{Transport: m.http.Transport}, inst, p, method, path)
+}
+
+func (m *Manager) send(ctx context.Context, client *http.Client, inst Instance, p Placement, method, path string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, m.baseURL(inst, p)+path, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
-	return m.http.Do(req)
+	return client.Do(req)
 }
 
 // LoadModel asks a running instance to load one of its models now, with
 // Radiance's POST /admin/models/<name>/load. Radiance parks other models
 // if it needs the room, and answers when the model is resident, which can
-// take many minutes: ctx bounds the wait, not the short client timeout.
+// take many minutes: ctx bounds the wait.
 func (m *Manager) LoadModel(ctx context.Context, inst Instance, p Placement, name string) error {
-	path := "/admin/models/" + url.PathEscape(name) + "/load"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL(inst, p)+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+inst.APIKey)
-	resp, err := (&http.Client{Transport: m.http.Transport}).Do(req)
+	resp, err := m.doSlow(ctx, inst, p, http.MethodPost, "/admin/models/"+url.PathEscape(name)+"/load")
 	if err != nil {
 		return err
 	}
