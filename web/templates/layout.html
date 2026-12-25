@@ -81,6 +81,13 @@
             justify-content: space-between;
             align-items: stretch;
             gap: 1rem;
+            /* With several GPUs the sidebar is taller than the window. It
+               scrolls by itself, as main does: if it made the page scroll,
+               main (one window high) would move up and leave an empty area
+               below it that cuts the cards off. */
+            max-height: 100vh;
+            overflow-y: auto;
+            scrollbar-width: thin;
         }
         nav.sidebar .brand {
             display: flex;
@@ -957,6 +964,9 @@
                 border-right: none;
                 background: transparent;
                 justify-content: flex-start;
+                /* The page scrolls here, not the sidebar. */
+                max-height: none;
+                overflow: visible;
             }
             body[data-nav="home"] nav.sidebar { flex: 1 0 auto; }
             body:not([data-nav="home"]) nav.sidebar { flex: 0 0 auto; }
