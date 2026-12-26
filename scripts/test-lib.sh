@@ -1669,6 +1669,218 @@ test_rocm_base_tags() (
     check_eq "Docker Hub down: a typed tag is taken" "10.0.0-full" "$ROCM_BASE_IMAGE"
 )
 
+# ─── Podman and NVIDIA GPUs ──────────────────────────────────────────────────
+
+# Podman before 5.1 cannot read CDI format 0.7.0, which NVIDIA Container
+# Toolkit 1.19 and newer write. setup.sh must see such a file as missing, and
+# write one in the older format.
+test_podman_cdi() (
+    load_setup_fns podman_older_than podman_cdi_dirs podman_reads_cdi_file has_cdi_spec \
+        cdi_generate_command generate_cdi_spec compose_loses_nvidia_gpu check_prerequisites
+    local CDI_SYSTEM_DIR="${TMP_ROOT}/etc-cdi" CDI_RUN_DIR="${TMP_ROOT}/run-cdi"
+    local podman_version podman_dirs="" ctk_flag=true calls="${TMP_ROOT}/cdi-calls"
+    podman() {
+        case "$1" in
+            version) [[ -n "$podman_version" ]] && echo "$podman_version" ;;
+            --help)
+                echo "      --cgroup-manager string       Cgroup manager to use (\"cgroupfs\"|\"systemd\") (default \"systemd\")"
+                [[ -z "$podman_dirs" ]] || echo "      --cdi-spec-dir stringArray    Set the CDI spec directory path (may be set multiple times) (default [$podman_dirs])"
+                ;;
+        esac
+    }
+    # As nvidia-ctk 1.19 and newer: format 0.7.0, or 0.5.0 with the flag.
+    # Without ctk_flag it is an older one, which has no such option.
+    nvidia-ctk() {
+        case "$*" in
+            *--help*) echo "   --output string"; [[ "$ctk_flag" != true ]] || echo "   --feature-flag string, --feature-flags string" ;;
+            "cdi generate"*)
+                echo "nvidia-ctk $*" >> "$calls"
+                case "$*" in
+                    *--feature-flag=no-additional-gids-for-device-nodes*) cdi_file "$CDI_SYSTEM_DIR" 0.5.0 ;;
+                    *) cdi_file "$CDI_SYSTEM_DIR" "$ctk_format" ;;
+                esac ;;
+        esac
+    }
+    run_sudo() { "$@"; }
+    need_cmd() { command -v "$1" >/dev/null 2>&1; }
+    # cdi_file <folder> <format> — writes a file; format "" removes it.
+    cdi_file() {
+        mkdir -p "$1"
+        if [[ -z "$2" ]]; then rm -f "$1/nvidia.yaml"; return; fi
+        printf -- '---\ncdiVersion: %s\nkind: nvidia.com/gpu\n' "$2" > "$1/nvidia.yaml"
+    }
+    # spec_found <podman version> <format in /etc/cdi> <format in /var/run/cdi>
+    spec_found() {
+        podman_version="$1"
+        cdi_file "$CDI_SYSTEM_DIR" "$2"
+        cdi_file "$CDI_RUN_DIR" "$3"
+        has_cdi_spec
+    }
+
+    check_false "cdi: podman 4.9, no file"               spec_found 4.9.3 "" ""
+    check_false "cdi: podman 4.9, format 0.7.0"          spec_found 4.9.3 0.7.0 ""
+    check_false "cdi: podman 4.9, 0.7.0 written at boot" spec_found 4.9.3 "" 0.7.0
+    check_false "cdi: podman 4.9, both files 0.7.0"      spec_found 4.9.3 0.7.0 0.7.0
+    check_true  "cdi: podman 4.9, format 0.5.0"          spec_found 4.9.3 0.5.0 ""
+    check_true  "cdi: podman 4.9, format 0.3.0"          spec_found 4.9.3 0.3.0 ""
+    check_true  "cdi: podman 4.9, 0.5.0 written at boot" spec_found 4.9.3 "" 0.5.0
+    check_true  "cdi: podman 4.9, a good and a bad file" spec_found 4.9.3 0.5.0 0.7.0
+    check_true  "cdi: podman 4.9, a bad and a good file" spec_found 4.9.3 0.7.0 0.5.0
+    check_false "cdi: podman 5.0 is old too"             spec_found 5.0.3 0.7.0 ""
+    check_true  "cdi: podman 5.1 reads 0.7.0"            spec_found 5.1.0 0.7.0 ""
+    check_true  "cdi: podman 5.1, 0.7.0 written at boot" spec_found 5.1.0 "" 0.7.0
+    check_false "cdi: podman 5.1, no file"               spec_found 5.1.0 "" ""
+    check_true  "cdi: unknown podman version"            spec_found "" 0.7.0 ""
+
+    podman_version=4.9.3
+    printf 'kind: nvidia.com/gpu\n' > "$CDI_SYSTEM_DIR/nvidia.yaml"; cdi_file "$CDI_RUN_DIR" ""
+    check_false "cdi: podman 4.9, a file without a format" has_cdi_spec
+    printf '{"cdiVersion": "0.5.0", "kind": "nvidia.com/gpu"}\n' > "$CDI_SYSTEM_DIR/nvidia.yaml"
+    check_true "cdi: podman 4.9, format 0.5.0 as JSON" has_cdi_spec
+    printf '{"cdiVersion": "0.7.0", "kind": "nvidia.com/gpu"}\n' > "$CDI_SYSTEM_DIR/nvidia.yaml"
+    check_false "cdi: podman 4.9, format 0.7.0 as JSON" has_cdi_spec
+    cdi_file "${HOME}/.config/containers/cdi" 0.5.0; cdi_file "$CDI_SYSTEM_DIR" ""
+    check_false "cdi: podman does not read the user's folder" has_cdi_spec
+
+    # Podman 5.5 reads only /etc/cdi, and says so in its help.
+    podman_dirs="$CDI_SYSTEM_DIR"
+    check_false "cdi: podman 5.5 does not read /var/run/cdi" spec_found 5.5.2 "" 0.7.0
+    check_true  "cdi: podman 5.5 reads /etc/cdi"             spec_found 5.5.2 0.7.0 ""
+    podman_dirs="$CDI_SYSTEM_DIR,$CDI_RUN_DIR"
+    check_true  "cdi: podman 5.6 reads /var/run/cdi"         spec_found 5.6.0 "" 0.7.0
+    podman_dirs=""
+
+    local plain="nvidia-ctk cdi generate --output=${CDI_SYSTEM_DIR}/nvidia.yaml" ctk_format=0.7.0
+    local flag="--feature-flag=no-additional-gids-for-device-nodes"
+    podman_version=5.1.0
+    check_eq "cdi command: podman 5.1" "$plain" "$(cdi_generate_command)"
+    podman_version=4.9.3
+    check_eq "cdi command: podman 4.9" "$plain $flag" "$(cdi_generate_command)"
+    ctk_flag=false
+    check_eq "cdi command: podman 4.9, toolkit without the flag" "$plain" "$(cdi_generate_command)"
+
+    # The whole way: the missing file is a prerequisite, and the file that is
+    # then written counts.
+    log() { echo "$*"; }
+    warn() { echo "$*"; }
+    has_nvidia_toolkit() { return 0; }
+    selinux_enforcing() { return 1; }
+    dockerfile() { echo Dockerfile.cuda; }
+    local GPU_VENDOR=cuda CONTAINER_CMD=podman PODMAN_COMPOSE_VERSION=1.0.6 PREREQS ACTIONS
+    ctk_flag=true podman_version=4.9.3
+    cdi_file "$CDI_SYSTEM_DIR" 0.7.0; cdi_file "$CDI_RUN_DIR" 0.7.0
+    check_prerequisites
+    check_eq "cdi prerequisite: podman 4.9, unreadable files" "generate_cdi_spec" "${PREREQS[*]:-}"
+    : > "$calls"
+    generate_cdi_spec > "${TMP_ROOT}/cdi-text"
+    check_eq "cdi written: podman 4.9" "$plain $flag" "$(cat "$calls")"
+    check_true "cdi written: says to write it again after a driver update" \
+        grep -qF "driver update, write it again: sudo $plain $flag" "${TMP_ROOT}/cdi-text"
+    check_prerequisites
+    check_eq "cdi prerequisite: gone after the file is written" "" "${PREREQS[*]:-}"
+
+    # Toolkits before 1.19 write 0.5.0 without a flag.
+    ctk_flag=false ctk_format=0.5.0
+    cdi_file "$CDI_SYSTEM_DIR" ""; : > "$calls"
+    generate_cdi_spec > "${TMP_ROOT}/cdi-text"
+    check_eq "cdi written: old toolkit" "$plain" "$(cat "$calls")"
+    check_true "cdi written: old toolkit, file found" has_cdi_spec
+    ctk_format=0.7.0
+    generate_cdi_spec > "${TMP_ROOT}/cdi-text"
+    check_true "cdi written: a format podman cannot read" grep -q "cannot read the format" "${TMP_ROOT}/cdi-text"
+    podman_version=5.1.0 ctk_flag=true
+    generate_cdi_spec > "${TMP_ROOT}/cdi-text"
+    check_false "cdi written: podman 5.1, no such texts" grep -q "again\|cannot" "${TMP_ROOT}/cdi-text"
+)
+
+# Before 5.4, Docker Compose starts the container without its NVIDIA GPU, so
+# podman-compose does the work there.
+test_podman_compose_choice() (
+    load_setup_fns podman_older_than podman_compose_version compose_loses_nvidia_gpu \
+        use_podman_compose detect_container_runtime check_prerequisites install_podman_compose
+    local podman_version provider="Docker Compose version 2.40.3" have="podman podman-compose"
+    local GPU_VENDOR=cuda CONTAINER_CMD COMPOSE_CMD COMPOSE_VERSION PODMAN_COMPOSE_VERSION CONTAINER_VERSION
+    local calls="${TMP_ROOT}/compose-calls" PREREQS ACTIONS PKG_MANAGER=apt RUNTIME=podman
+    need_cmd() { [[ " $have " == *" $1 "* ]]; }
+    podman() {
+        case "$1" in
+            version) echo "$podman_version" ;;
+            compose) [[ -n "$provider" ]] && echo "$provider" ;;
+            --version) echo "podman version $podman_version" ;;
+        esac
+    }
+    podman-compose() { printf 'podman version 4.9.3\npodman-compose version 1.0.6\n'; }
+    has_nvidia_toolkit() { return 0; }
+    has_cdi_spec() { return 0; }
+    selinux_enforcing() { return 1; }
+    dockerfile() { echo Dockerfile.cuda; }
+    fatal() { echo "fatal: $*"; exit 1; }
+    run_sudo() { echo "$*" >> "$calls"; [[ "$*" != *install* ]] || have+=" podman-compose"; }
+    picked() {
+        GPU_VENDOR="$1" podman_version="$2" provider="$3" have="$4"
+        detect_container_runtime
+        check_prerequisites
+        echo "$COMPOSE_CMD|$PODMAN_COMPOSE_VERSION|${PREREQS[*]:-}"
+    }
+    local dc="Docker Compose version 2.40.3" pc=$'podman version 4.9.3\npodman-compose version 1.0.6'
+    local both="podman podman-compose"
+    check_eq "compose: old podman, both there"         "podman-compose|1.0.6|"  "$(picked cuda 4.9.3 "$dc" "$both")"
+    check_eq "compose: podman 5.3 is old too"          "podman-compose|1.0.6|"  "$(picked cuda 5.3.2 "$dc" "$both")"
+    check_eq "compose: old podman, no podman-compose"  "podman compose||install_podman_compose" "$(picked cuda 4.9.3 "$dc" podman)"
+    check_eq "compose: old podman runs podman-compose" "podman compose|1.0.6|"  "$(picked cuda 4.9.3 "$pc" "$both")"
+    check_eq "compose: podman 5.4 keeps Docker Compose" "podman compose||"      "$(picked cuda 5.4.0 "$dc" "$both")"
+    check_eq "compose: AMD keeps Docker Compose"       "podman compose||"       "$(picked rocm 4.9.3 "$dc" "$both")"
+    check_eq "compose: podman without a compose command" "podman-compose|1.0.6|" "$(picked cuda 4.3.1 "" "$both")"
+
+    # Installing it switches to it.
+    GPU_VENDOR=cuda podman_version=4.9.3 provider="$dc" have=podman
+    detect_container_runtime
+    : > "$calls"
+    install_podman_compose
+    check_eq "compose: podman-compose installed" "apt-get update -qq
+apt-get install -y podman-compose" "$(cat "$calls")"
+    check_eq "compose: podman-compose used after that" "podman-compose 1.0.6 podman-compose version 1.0.6" \
+        "$COMPOSE_CMD $PODMAN_COMPOSE_VERSION $COMPOSE_VERSION"
+
+    podman-compose() { printf "['podman', '--version', '']\nusing podman version: 4.3.1\npodman-composer version  1.0.3\n"; }
+    check_eq "compose: version 1.0.3 calls itself composer" "1.0.3" "$(podman_compose_version podman-compose)"
+    podman-compose() { return 1; }
+    check_false "compose: a command that fails has no version" podman_compose_version podman-compose
+)
+
+# podman-compose before 1.2 stops on the long form of env_file, so it gets a
+# converted copy of the compose file.
+test_compat_compose_file() (
+    load_setup_fns "${GEN_SETUP_FNS[@]}" compat_compose_file
+    gen_setup_env
+    cp "${REPO_DIR}"/docker-compose.*.yml "$SCRIPT_DIR/"
+    GPU_VENDOR=cuda COMPOSE_CMD=podman-compose
+    local copy="$SCRIPT_DIR/docker-compose.compat.yml" f
+    PODMAN_COMPOSE_VERSION=1.2.0
+    check_eq "compat: podman-compose 1.2 reads the file" "podman-compose -f docker-compose.cuda.yml" "$(compose_cmd)"
+    check_false "compat: no copy then" test -e "$copy"
+    PODMAN_COMPOSE_VERSION=""
+    check_eq "compat: Docker Compose reads the file" "podman-compose -f docker-compose.cuda.yml" "$(compose_cmd)"
+    PODMAN_COMPOSE_VERSION=1.0.6
+    write_env_file
+    check_eq "compat: podman-compose 1.0.6 gets the copy" "podman-compose -f docker-compose.compat.yml" "$(compose_cmd)"
+    # Only the env_file entry and the empty defaults differ, in every file.
+    for f in cuda rocm rocm-next cpu; do
+        compat_compose_file "docker-compose.$f.yml" > /dev/null
+        check_eq "compat: $f, the short env_file" "    env_file:
+      - .env
+    environment:" "$(grep -A2 '^    env_file:$' "$copy")"
+        check_false "compat: $f, no empty default is left" grep -q ':-}' "$copy"
+        check_eq "compat: $f, other lines are the same" \
+            "$(grep -v '\.env$\|required: false' "$SCRIPT_DIR/docker-compose.$f.yml" | sed 's/:-}/}/g')" \
+            "$(grep -v '\.env$' "$copy")"
+    done
+    # A missing .env is allowed, as in the original.
+    rm "$SCRIPT_DIR/.env"
+    compat_compose_file docker-compose.cuda.yml > /dev/null
+    check_false "compat: no .env, no env_file" grep -q 'env_file\|\.env$\|required:' "$copy"
+)
+
 # ─── Run ─────────────────────────────────────────────────────────────────────
 
 test_scope_current_user
@@ -1703,6 +1915,9 @@ test_gen_ports_on
 test_gen_port_count
 test_gen_ports_secure
 test_radiance_socket
+test_podman_cdi
+test_podman_compose_choice
+test_compat_compose_file
 test_label_for_build_mount
 test_quick_needs_rebuild
 test_detect_install_mode

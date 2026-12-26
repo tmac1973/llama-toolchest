@@ -14,7 +14,7 @@ fi
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly CDI_SYSTEM_DIR="/etc/cdi"
-readonly CDI_USER_DIR="${HOME}/.config/containers/cdi"
+readonly CDI_RUN_DIR="/var/run/cdi"   # the NVIDIA toolkit writes its file here at boot
 
 # ─── Global state (populated by detect_* functions) ──────────────────────────
 
@@ -71,6 +71,7 @@ CONTAINER_CMD=""        # docker or podman
 COMPOSE_CMD=""          # "docker compose" or "podman-compose" or "podman compose"
 CONTAINER_VERSION=""
 COMPOSE_VERSION=""
+PODMAN_COMPOSE_VERSION=""  # version of podman-compose, empty when Docker Compose does the work
 
 # Tracks whether the user explicitly picked a mode this run (via --host /
 # --container / --cuda / etc. or the INSTALL_MODE env var). Stateful
@@ -377,8 +378,49 @@ detect_container_runtime() {
         else
             fatal "Podman is installed but neither 'podman compose' nor 'podman-compose' found"
         fi
+        PODMAN_COMPOSE_VERSION="$(podman_compose_version "$COMPOSE_CMD")" || PODMAN_COMPOSE_VERSION=""
+        if compose_loses_nvidia_gpu && need_cmd podman-compose; then
+            use_podman_compose
+        elif [[ -n "$PODMAN_COMPOSE_VERSION" ]]; then
+            COMPOSE_VERSION="podman-compose version ${PODMAN_COMPOSE_VERSION}"
+        fi
     fi
     COMPOSE_VERSION="${COMPOSE_VERSION%%$'\n'*}"
+}
+
+# podman_older_than reports whether the installed Podman is older than $1. An
+# unknown version counts as new.
+podman_older_than() {
+    local version
+    version="$(podman version --format '{{.Client.Version}}' 2>/dev/null)" || version=""
+    [[ -n "$version" ]] && ! host_version_ge "$version" "$1"
+}
+
+# podman_compose_version prints the version of podman-compose when the compose
+# command $1 runs it, and fails when that command runs Docker Compose. "podman
+# compose" can run either, and prefers Docker Compose. (Version 1.0.3 calls
+# itself podman-composer.)
+podman_compose_version() {
+    local out pattern='podman-composer? version:? +([0-9][0-9.]*)'
+    # shellcheck disable=SC2086 # "podman compose" is two words
+    out="$($1 version 2>/dev/null)" || return 1
+    [[ "$out" =~ $pattern ]] || return 1
+    echo "${BASH_REMATCH[1]}"
+}
+
+# compose_loses_nvidia_gpu reports whether the compose command would start the
+# container without its NVIDIA GPU. Docker Compose asks for the GPU through
+# Podman's API, and before 5.4 that API leaves it out without an error.
+# podman-compose runs the podman command, which has no such limit.
+compose_loses_nvidia_gpu() {
+    [[ "$GPU_VENDOR" == "cuda" && "$CONTAINER_CMD" == "podman" && -z "$PODMAN_COMPOSE_VERSION" ]] \
+        && podman_older_than 5.4
+}
+
+use_podman_compose() {
+    COMPOSE_CMD="podman-compose"
+    PODMAN_COMPOSE_VERSION="$(podman_compose_version podman-compose)" || PODMAN_COMPOSE_VERSION="unknown"
+    COMPOSE_VERSION="podman-compose version ${PODMAN_COMPOSE_VERSION}"
 }
 
 # ─── Detection: Linux distribution ───────────────────────────────────────────
@@ -443,9 +485,53 @@ has_nvidia_toolkit() {
     need_cmd nvidia-ctk
 }
 
+# podman_cdi_dirs prints the folders where Podman looks for CDI files, with
+# commas between them. From 5.5 on its help shows them, and 5.5 itself reads
+# only /etc/cdi. Older versions read both folders.
+podman_cdi_dirs() {
+    local dirs
+    dirs="$(podman --help 2>/dev/null \
+        | sed -n 's/.*--cdi-spec-dir .*(default \[\(.*\)\]).*/\1/p')" || dirs=""
+    echo "${dirs:-${CDI_SYSTEM_DIR},${CDI_RUN_DIR}}"
+}
+
+# podman_reads_cdi_file reports whether the file $1 exists in a format that
+# the installed Podman can read. NVIDIA Container Toolkit 1.19 and newer write
+# format 0.7.0, and Podman before 5.1 skips such a file. Format 0.5.0 is the
+# newest one that all those versions read (4.9 and 5.0 also read 0.6.0, which
+# the toolkit does not write for GPUs).
+podman_reads_cdi_file() {
+    [[ -f "$1" ]] || return 1
+    podman_older_than 5.1 || return 0
+    local format
+    format="$(sed -n 's/^[ {"]*cdiVersion[" ]*:[" ]*\([0-9][0-9.]*\).*/\1/p' "$1" 2>/dev/null)" || return 1
+    format="${format%%$'\n'*}"
+    [[ -n "$format" ]] && host_version_ge "0.5.0" "$format"
+}
+
+# has_cdi_spec reports whether Podman finds a CDI file for the NVIDIA GPUs. One
+# readable file is enough: Podman skips a file it cannot read and uses the
+# other one.
 has_cdi_spec() {
-    # Check both system and user CDI directories
-    [[ -f "$CDI_SYSTEM_DIR/nvidia.yaml" ]] || [[ -f "$CDI_USER_DIR/nvidia.yaml" ]]
+    local dirs dir
+    IFS=, read -ra dirs <<< "$(podman_cdi_dirs)"
+    for dir in "${dirs[@]}"; do
+        podman_reads_cdi_file "$dir/nvidia.yaml" && return 0
+    done
+    return 1
+}
+
+# cdi_generate_command prints the command that writes the CDI file. For Podman
+# before 5.1 it turns off the group IDs, the part that needs format 0.7.0. The
+# group IDs and the flag came together in toolkit 1.19. 1.18 ignores a feature
+# flag that it does not know, and older toolkits have no such option.
+cdi_generate_command() {
+    local cmd="nvidia-ctk cdi generate --output=${CDI_SYSTEM_DIR}/nvidia.yaml" help
+    if podman_older_than 5.1; then
+        help="$(nvidia-ctk cdi generate --help 2>/dev/null)" || help=""
+        [[ "$help" == *--feature-flag* ]] && cmd+=" --feature-flag=no-additional-gids-for-device-nodes"
+    fi
+    echo "$cmd"
 }
 
 docker_has_nvidia_runtime() {
@@ -526,8 +612,13 @@ container_deps() {
             if has_cdi_spec; then
                 printf "    %-25s %s\n" "Podman CDI spec" "OK"
             else
-                printf "    %-25s %s\n" "Podman CDI spec" "missing"
-                echo "            sudo nvidia-ctk cdi generate --output=$CDI_SYSTEM_DIR/nvidia.yaml"
+                printf "    %-25s %s\n" "Podman CDI spec" "missing, or in a format this Podman cannot read"
+                echo "            sudo $(cdi_generate_command)"
+                rc=1
+            fi
+            if compose_loses_nvidia_gpu; then
+                printf "    %-25s %s\n" "podman-compose" "not installed (with Docker Compose, this Podman gives the container no GPU)"
+                echo "            $inst_cmd podman-compose"
                 rc=1
             fi
         fi
@@ -613,6 +704,10 @@ check_prerequisites() {
                 PREREQS+=("generate_cdi_spec")
                 ACTIONS+=("Generate NVIDIA CDI spec for Podman")
             fi
+            if compose_loses_nvidia_gpu; then
+                PREREQS+=("install_podman_compose")
+                ACTIONS+=("Install podman-compose (with Docker Compose, this Podman gives the container no GPU)")
+            fi
         fi
     fi
 
@@ -695,14 +790,40 @@ configure_docker_nvidia() {
 generate_cdi_spec() {
     log "Generating NVIDIA CDI spec..."
     run_sudo mkdir -p "$CDI_SYSTEM_DIR"
-    run_sudo nvidia-ctk cdi generate --output="$CDI_SYSTEM_DIR/nvidia.yaml"
+    local cmd
+    cmd="$(cdi_generate_command)"
+    # shellcheck disable=SC2086 # a command and its arguments
+    run_sudo $cmd
     ok "CDI spec written to $CDI_SYSTEM_DIR/nvidia.yaml"
+    if podman_older_than 5.1; then
+        if podman_reads_cdi_file "$CDI_SYSTEM_DIR/nvidia.yaml"; then
+            log "After an NVIDIA driver update, write it again: sudo $cmd"
+        else
+            warn "This Podman cannot read the format of that file. Update Podman to 5.1 or newer, or use Docker."
+        fi
+    fi
 
     # Verify
     if need_cmd nvidia-ctk; then
         log "Verifying CDI devices..."
         nvidia-ctk cdi list 2>/dev/null | head -5 || true
     fi
+}
+
+install_podman_compose() {
+    log "Installing podman-compose..."
+    case "$PKG_MANAGER" in
+        apt)
+            run_sudo apt-get update -qq
+            run_sudo apt-get install -y podman-compose
+            ;;
+        dnf)    run_sudo dnf install -y podman-compose ;;
+        pacman) run_sudo pacman -S --needed --noconfirm podman-compose ;;
+        zypper) run_sudo zypper install -y podman-compose ;;
+        *)      fatal "Cannot install podman-compose: unsupported package manager" ;;
+    esac
+    use_podman_compose
+    ok "podman-compose installed"
 }
 
 selinux_device_bool() {
@@ -717,6 +838,7 @@ install_prerequisites() {
             install_nvidia_toolkit)  install_nvidia_toolkit ;;
             configure_docker_nvidia) configure_docker_nvidia ;;
             generate_cdi_spec)       generate_cdi_spec ;;
+            install_podman_compose)  install_podman_compose ;;
             selinux_device_bool)     selinux_device_bool ;;
             *)                       warn "Unknown prerequisite: $prereq" ;;
         esac
@@ -1623,9 +1745,29 @@ compose_file() {
     echo "docker-compose.${GPU_VENDOR}.yml"
 }
 
+# compat_compose_file writes a copy of the compose file $1 that podman-compose
+# before 1.2 can read, and prints its name. Ubuntu 24.04 has 1.0.6 and Debian
+# 12 has 1.0.3. They stop on the long form of env_file, and 1.0.3 does not
+# replace a variable with an empty default (${VAR:-}). The copy stays next to
+# the original, because its paths are relative to that folder.
+compat_compose_file() {
+    local copy="docker-compose.compat.yml"
+    local -a env_file=(-e 's/^\( *- \)path: \.env$/\1.env/')
+    # The long form says that .env may be missing; the short form cannot.
+    [[ -f "${SCRIPT_DIR}/.env" ]] || env_file=(-e '/^ *env_file:$/d' -e '/^ *- path: \.env$/d')
+    sed "${env_file[@]}" -e '/^ *required: false$/d' -e 's/:-}/}/g' \
+        "${SCRIPT_DIR}/$1" > "${SCRIPT_DIR}/${copy}"
+    echo "$copy"
+}
+
 # compose_cmd builds the full compose command with all required -f flags.
 compose_cmd() {
-    local cmd="$COMPOSE_CMD -f $(compose_file)"
+    local file
+    file="$(compose_file)"
+    if [[ -n "${PODMAN_COMPOSE_VERSION:-}" ]] && ! host_version_ge "$PODMAN_COMPOSE_VERSION" "1.2"; then
+        file="$(compat_compose_file "$file")"
+    fi
+    local cmd="$COMPOSE_CMD -f $file"
     # Add models volume override if a host directory is configured
     if [[ -n "${LLAMA_TOOLCHEST_MODELS_DIR:-}" ]]; then
         cmd+=" -f docker-compose.models.yml"
@@ -3599,13 +3741,13 @@ main() {
             exit 1
         fi
         detect_distro
-        detect_container_runtime
         if [[ -n "${GPU:-}" ]]; then
             GPU_VENDOR="$GPU"
             GPU_INFO="(manually set: $GPU)"
         else
             detect_gpu
         fi
+        detect_container_runtime  # after the GPU: the compose command can depend on it
         case "$MIGRATE_DIRECTION" in
             to-host)
                 # Resolve SDK backends the same way `install --host` does:

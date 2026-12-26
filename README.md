@@ -293,6 +293,8 @@ A ROCm 10.x install is always built against this way, even on its own: its packa
 
 CUDA 12.8 requires NVIDIA driver >= 570. The CUDA build auto-detects GPU architecture at compile time — no manual target configuration needed.
 
+Podman older than 5.4, such as the one in Ubuntu 24.04, needs an older CDI file format and `podman-compose` for a container install. `setup.sh` takes care of both; see [Podman with an NVIDIA GPU](https://tmac1973.github.io/llama-toolchest/getting-started/#podman-nvidia).
+
 ### Vulkan
 
 Vulkan is **host-install only** — container mode would need GPU driver / ICD passthrough that this project doesn't manage. Use it as a portable fallback alongside CUDA or ROCm, or as the sole backend on hardware where the vendor SDK isn't a fit.
