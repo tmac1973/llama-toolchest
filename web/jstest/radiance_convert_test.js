@@ -470,12 +470,15 @@ async function testRecipeChoice() {
     });
     // The server's plan: a custom recipe is in the list, but not first.
     let listed = ['a', 'b', 'c'].map(n => recipe(n + '.recipe', n + '.* gptq calib=$CALIB\n'));
+    // Without a recipe for the model in the image, the plan has generic
+    // recipes, but not next to a custom one.
+    let generic = false;
     routes = Object.fromEntries(['images', 'sources', 'calibrations', 'corpora', 'assistant/models'].map(p => ['GET ' + api + p, reply(200, {})]));
     routes['POST ' + api + 'inspect'] = body => {
         if (body.custom_recipe_text.includes('bad')) return reply(400, { error: 'custom recipe: line 1' });
         const custom = body.custom_recipe_text ? [recipe('custom.recipe', body.custom_recipe_text)] : [];
         return reply(200, { model_spec: {}, image_info: {}, disk: { models_avail_bytes: 2 ** 40, data_avail_bytes: 2 ** 40 },
-            fit_plan: { feasible: true, candidates: listed.concat(custom).map(c => Object.assign({ host_pool_mib: body.target.tp }, c)) } });
+            fit_plan: { feasible: true, candidates: (generic && custom.length ? custom : listed.concat(custom)).map(c => Object.assign({ host_pool_mib: body.target.tp }, c)) } });
     };
     routes['POST ' + JOBS] = reply(200, { id: 'conv-9' });
     const step = () => $('cw-step-label').textContent;
@@ -580,6 +583,25 @@ async function testRecipeChoice() {
     await rc.nextStep();
     assert.equal((await startJob()).recipe_text, 'mine.* gptq calib=$CALIB\n');
 
+    // The same when the last check had only the user's text: the list comes
+    // back with the recipe that the user picked in it.
+    await open('org/m');
+    generic = true;
+    pick(1);
+    $('cw-advanced-toggle').checked = true;
+    $('cw-recipe-text').value = 'mine.* rtn\n';
+    await rc.recheckCustomRecipe();
+    assert.equal(radios().length, 1);
+    $('cw-advanced-toggle').checked = false;
+    await rc.toggleAdvanced();
+    assert.equal(radios().length, 3);
+    assert.equal(picked(), 1);
+    assert.doesNotMatch($('cw-feasibility-banner').innerHTML, /not available/);
+    assert.equal($('cw-recipe-text').value, 'mine.* rtn\n');
+    await rc.nextStep();
+    assert.equal((await startJob()).recipe_name, 'b.recipe');
+    generic = false;
+
     // A text that the server refuses does not block the steps before it.
     await open('org/m');
     $('cw-advanced-toggle').checked = true;
@@ -606,6 +628,20 @@ async function testRecipeChoice() {
     job = await startJob();
     assert.equal(job.recipe_name, 'b.recipe');
     assert.equal(job.run_calibration, false);
+    // It can also recommend the text that the user wrote.
+    await open('org/m');
+    $('cw-advanced-toggle').checked = true;
+    $('cw-recipe-text').value = 'mine.* rtn\n';
+    await rc.recheckCustomRecipe();
+    routes['POST ' + api + 'assistant/advise'] = reply(200, { summary: 's', recommended_recipe: 'custom.recipe', recommend_calibration: false });
+    await rc.askAssistant('explain');
+    await rc.applyAssistantAdvice();
+    assert.equal(picked(), 3);
+    await rc.nextStep();
+    assert.equal(lastCustom(), 'mine.* rtn\n');
+    job = await startJob();
+    assert.equal(job.recipe_name, 'custom.recipe');
+    assert.equal(job.recipe_text, 'mine.* rtn\n');
     await open('org/m');
     const text = 'theirs.* gptq calib=$CALIB\n';
     routes['POST ' + api + 'assistant/advise'] = reply(200, { summary: 's', custom_recipe_text: text, recommend_calibration: true, recommended_context_k: 128,
@@ -623,6 +659,53 @@ async function testRecipeChoice() {
     assert.equal(job.run_calibration, true);
     assert.equal(job.planned_host_pool_mib, 1, 'the numbers are from before the last check');
     $('cw-advanced-toggle').checked = false;
+
+    // The suggested output names follow the recipe and the model, so that a
+    // job does not replace the file of another one.
+    const names = () => [$('cw-output-slug').value, $('cw-output-filename').value];
+    listed = [recipe('a.recipe', 'a.* rtn\n', { quant_family: 'W4A8' }), recipe('b.recipe', 'b.* rtn\n')];
+    await open('org/m');
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-w4a8.rad']);
+    rc.prevStep();
+    pick(1);
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-iq4r.rad']);
+    job = await startJob();
+    assert.deepEqual([job.output_slug, job.output_filename], ['org-m', 'org-m-iq4r.rad']);
+    await open('org/other');
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-other', 'org-other-w4a8.rad']);
+
+    // A name that the user typed stays when the recipe changes. A folder
+    // that they typed is in the suggested file name.
+    $('cw-output-slug').value = 'My folder';
+    rc.prevStep();
+    await rc.nextStep();
+    assert.deepEqual(names(), ['My folder', 'my-folder-w4a8.rad']);
+    $('cw-output-filename').value = 'mine.rad';
+    rc.prevStep();
+    pick(1);
+    await rc.nextStep();
+    assert.deepEqual(names(), ['My folder', 'mine.rad']);
+
+    // It does not stay for another model in the same wizard.
+    for (let i = 0; i < 3; i++) rc.prevStep();
+    $('cw-hf-repo').value = 'org/m';
+    for (let i = 0; i < 3; i++) await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-w4a8.rad']);
+
+    // A local checkpoint gives its own name, not the one of a repository
+    // that is still in the other field.
+    const kind = add(wizard, 'kind', 'input');
+    Object.assign(kind, { value: 'local_checkpoint', checked: true });
+    kind.setAttribute('name', 'cw-source-kind');
+    $('cw-local-checkpoint').value = 'my-tiny';
+    for (let i = 0; i < 3; i++) rc.prevStep();
+    for (let i = 0; i < 3; i++) await rc.nextStep();
+    kind.remove();
+    assert.deepEqual(names(), ['my-tiny', 'my-tiny-w4a8.rad']);
+    wizard.close();
 }
 
 async function testStartJob() {
