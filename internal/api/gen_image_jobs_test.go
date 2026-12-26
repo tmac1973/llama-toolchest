@@ -382,7 +382,11 @@ func TestImageJobStartingPhase(t *testing.T) {
 		s := vramServer(t)
 		s.cfg.GenEvict, s.cfg.Eviction = evict, config.EvictionToolchest
 		addInstance(t, s, generation.Instance{ID: "ming", Port: 8089, Enabled: true, ReservedMiB: 4096})
+		// The start waits for this lock, so it cannot fail before the
+		// answer is written.
+		s.genMove.mu.Lock()
 		rec := postImageJob(s, `{"model":"ming","prompt":"x"}`)
+		s.genMove.mu.Unlock()
 		var created map[string]any
 		json.Unmarshal(rec.Body.Bytes(), &created)
 		if rec.Code != http.StatusAccepted || created["status"] != "running" || created["phase"] != "starting" {

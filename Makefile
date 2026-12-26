@@ -83,6 +83,13 @@ update-sd-recipes:
 	@test -n "$(SD)" || { echo "usage: make update-sd-recipes SD=<stable-diffusion.cpp checkout>"; exit 2; }
 	go run ./scripts/update-sd-recipes $(SD)
 
+# Runs the tests of internal/api in parts at the same time. That takes one
+# or two minutes; `go test ./internal/api` takes 6 to 10. RACE=1 turns the
+# race detector on. The other packages are fast with plain `go test`.
+.PHONY: api-test
+api-test:
+	scripts/go-test-api-parts.sh $(if $(RACE),-race)
+
 # Runs the page JavaScript that is worth executing — the benchmark job
 # form's parameter controls, and the visualization's metric filter —
 # against a DOM stub. Part of `go test ./...`, but skipped when node is
