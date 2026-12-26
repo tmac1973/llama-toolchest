@@ -1,9 +1,11 @@
 package radconvert
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,9 +57,9 @@ func (r LayerRange) Format() string {
 
 // TargetPreset is a one-click hardware target derived from detected GPUs.
 type TargetPreset struct {
-	Label         string     `json:"label"`
-	GPUIndices    []int      `json:"gpu_indices"`
-	Target        TargetSpec `json:"target"`
+	Label      string     `json:"label"`
+	GPUIndices []int      `json:"gpu_indices"`
+	Target     TargetSpec `json:"target"`
 }
 
 // RecipeFit is the deterministic feasibility evaluation of one recipe.
@@ -285,7 +287,7 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		}
 	}
 
-	chunks, calibRAM := PlanCalibLayerChunks(spec, target.HostRAMBudgetMiB, "")
+	chunks, calibRAM := PlanCalibLayerChunks(spec, target.HostRAMBudgetMiB)
 	plan := FitPlan{
 		Target:               target,
 		ArchSupported:        archOK,
@@ -505,39 +507,43 @@ func sortCandidates(c []RecipeFit, priority string) {
 			return 2
 		}
 	}
-	sort.SliceStable(c, func(i, j int) bool {
-		vi, vj := verdictRank(c[i].Verdict), verdictRank(c[j].Verdict)
-		if vi != vj {
-			return vi < vj
+	trueFirst := func(a, b bool) int {
+		switch {
+		case a == b:
+			return 0
+		case a:
+			return -1
 		}
-		if c[i].ExactRepoMatch != c[j].ExactRepoMatch {
-			return c[i].ExactRepoMatch
-		}
-		if c[i].ArchMatched != c[j].ArchMatched {
-			return c[i].ArchMatched
-		}
-		// Prefer standalone recipes over recipes that require an extra --draft-model checkpoint.
-		if c[i].Recipe.NeedsDraftModel != c[j].Recipe.NeedsDraftModel {
-			return !c[i].Recipe.NeedsDraftModel
+		return 1
+	}
+	slices.SortStableFunc(c, func(a, b RecipeFit) int {
+		if d := cmp.Or(
+			cmp.Compare(verdictRank(a.Verdict), verdictRank(b.Verdict)),
+			trueFirst(a.ExactRepoMatch, b.ExactRepoMatch),
+			trueFirst(a.ArchMatched, b.ArchMatched),
+			// Prefer standalone recipes over recipes that require an extra --draft-model checkpoint.
+			trueFirst(!a.Recipe.NeedsDraftModel, !b.Recipe.NeedsDraftModel),
+		); d != 0 {
+			return d
 		}
 		switch priority {
 		case PriorityQuality:
-			if c[i].Recipe.EstBPW != c[j].Recipe.EstBPW {
-				return c[i].Recipe.EstBPW > c[j].Recipe.EstBPW
-			}
-			return c[i].Recipe.NeedsCalib && !c[j].Recipe.NeedsCalib
+			return cmp.Or(
+				cmp.Compare(b.Recipe.EstBPW, a.Recipe.EstBPW),
+				trueFirst(a.Recipe.NeedsCalib, b.Recipe.NeedsCalib),
+			)
 		case PriorityFast:
-			if c[i].Recipe.NeedsCalib != c[j].Recipe.NeedsCalib {
-				return !c[i].Recipe.NeedsCalib
-			}
-			return c[i].EstimatedRADBytes < c[j].EstimatedRADBytes
+			return cmp.Or(
+				trueFirst(!a.Recipe.NeedsCalib, !b.Recipe.NeedsCalib),
+				cmp.Compare(a.EstimatedRADBytes, b.EstimatedRADBytes),
+			)
 		default: // balanced: prefer ~4-6 bpw sweet spot with positive headroom
-			di := math.Abs(c[i].Recipe.EstBPW - 4.8)
-			dj := math.Abs(c[j].Recipe.EstBPW - 4.8)
-			if math.Abs(di-dj) > 0.25 {
-				return di < dj
+			da := math.Abs(a.Recipe.EstBPW - 4.8)
+			db := math.Abs(b.Recipe.EstBPW - 4.8)
+			if math.Abs(da-db) > 0.25 {
+				return cmp.Compare(da, db)
 			}
-			return c[i].PerGPUFreeHeadroomMiB > c[j].PerGPUFreeHeadroomMiB
+			return cmp.Compare(b.PerGPUFreeHeadroomMiB, a.PerGPUFreeHeadroomMiB)
 		}
 	})
 }
@@ -688,9 +694,8 @@ func fallbackReferenceRecipes() []StockRecipe {
 
 // PlanCalibLayerChunks estimates host RAM required to accumulate per-layer
 // calibration Gram/Hessian matrices and splits layers into contiguous LO:HI
-// chunks when RAM is tight (or parses an explicit Advanced-mode override such
-// as "0:16,16:32" or "chunk=8").
-func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string) ([]LayerRange, int64) {
+// chunks when RAM is tight.
+func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64) ([]LayerRange, int64) {
 	if spec.NumLayers <= 0 {
 		return nil, 0
 	}
@@ -709,13 +714,6 @@ func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string
 	perLayerMiB := math.Max(16, perLayerBytes/(1<<20))
 	totalRAMMiB := int64(math.Ceil(perLayerMiB * float64(spec.NumLayers)))
 
-	override = strings.TrimSpace(override)
-	if override != "" {
-		if chunks, err := ParseCalibLayersOverride(override, spec.NumLayers); err == nil && len(chunks) > 0 {
-			return chunks, totalRAMMiB
-		}
-	}
-
 	budgetMiB := float64(availHostRAMMiB) * 0.50
 	if budgetMiB <= 0 || float64(totalRAMMiB) <= budgetMiB {
 		return []LayerRange{{Start: 0, End: spec.NumLayers}}, totalRAMMiB
@@ -732,8 +730,9 @@ func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string
 	return chunks, totalRAMMiB
 }
 
-// ParseCalibLayersOverride parses either "chunk=N" or comma-separated "LO:HI"
-// layer ranges and validates them against numLayers.
+// ParseCalibLayersOverride parses an explicit Advanced-mode override of the
+// chunks, either "chunk=N" or comma-separated "LO:HI" layer ranges, and
+// validates it against numLayers.
 func ParseCalibLayersOverride(override string, numLayers int) ([]LayerRange, error) {
 	override = strings.TrimSpace(override)
 	if override == "" {
@@ -765,7 +764,7 @@ func ParseCalibLayersOverride(override string, numLayers int) ([]LayerRange, err
 		out = append(out, LayerRange{Start: lo, End: hi})
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("empty calib-layers override")
+		return nil, errors.New("empty calib-layers override")
 	}
 	return out, nil
 }

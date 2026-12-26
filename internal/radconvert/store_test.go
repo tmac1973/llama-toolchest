@@ -1,6 +1,7 @@
 package radconvert
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -14,26 +15,26 @@ func TestStoreRoundTripAndReadOnly(t *testing.T) {
 	}
 
 	job := Job{
-		ID:                 "job-1",
-		Name:               "Gemma4 IQ4R",
-		Image:              "stilldeadcode/radiance:2.4.1",
-		Source:             SourceSpec{Kind: SourceHFRepo, Repo: "google/gemma-4-31b-it"},
-		Target:             TargetSpec{TP: 1, VRAMPerGPUMiB: 32768, TargetContextTokens: 65536, KVCacheDType: "i8"},
-		PlannedHostPoolMiB: 16384,
-		RecipeText:         "blk.*.attn_q.weight rtn codes=i4 group=128 scale=f16\n",
-		OutputSlug:         "gemma4-31b",
-		OutputFilename:     "gemma4-31b-iq4r.rad",
+		ID:                   "job-1",
+		Name:                 "Gemma4 IQ4R",
+		Image:                "stilldeadcode/radiance:2.4.1",
+		Source:               SourceSpec{Kind: SourceHFRepo, Repo: "google/gemma-4-31b-it"},
+		Target:               TargetSpec{TP: 1, VRAMPerGPUMiB: 32768, TargetContextTokens: 65536, KVCacheDType: "i8"},
+		PlannedHostPoolMiB:   16384,
+		RecipeText:           "blk.*.attn_q.weight rtn codes=i4 group=128 scale=f16\n",
+		OutputSlug:           "gemma4-31b",
+		OutputFilename:       "gemma4-31b-iq4r.rad",
 		SuspendedRadianceIDs: []string{"main-tp4"},
-		ServeHints:         &ServeHints{DraftMethod: "dflash2", Notes: []string{"keep bf16 norms"}},
-		KLD:                &KLDReport{MeanKLD: 0.018, Top1Agreement: 0.964, ScoredPositions: 16384},
-		Publish:            &PublishRecord{RepoID: "me/gemma4-rad", Private: true, PublishedAt: time.Now().UTC()},
-		Status:             JobStatusCompleted,
-		CreatedAt:          time.Now().UTC(),
+		ServeHints:           &ServeHints{DraftMethod: "dflash2", Notes: []string{"keep bf16 norms"}},
+		KLD:                  &KLDReport{MeanKLD: 0.018, Top1Agreement: 0.964, ScoredPositions: 16384},
+		Publish:              &PublishRecord{RepoID: "me/gemma4-rad", Private: true, PublishedAt: time.Now().UTC()},
+		Status:               JobStatusCompleted,
+		CreatedAt:            time.Now().UTC(),
 	}
 	if err := s.AddJob(job); err != nil {
 		t.Fatalf("AddJob: %v", err)
 	}
-	if err := s.AddJob(job); err != ErrIDTaken {
+	if err := s.AddJob(job); !errors.Is(err, ErrIDTaken) {
 		t.Fatalf("duplicate AddJob err = %v, want ErrIDTaken", err)
 	}
 
@@ -69,5 +70,33 @@ func TestStoreRoundTripAndReadOnly(t *testing.T) {
 	sRO := LoadStore(dir)
 	if sRO.ReadOnlyReason() == "" {
 		t.Errorf("expected non-empty ReadOnlyReason for newer schema")
+	}
+}
+
+func TestStoreListsNewestFirst(t *testing.T) {
+	s := LoadStore(t.TempDir())
+	start := time.Now().UTC()
+	for i, id := range []string{"b", "c", "a"} {
+		at := start.Add(time.Duration(i) * time.Minute)
+		if err := errors.Join(
+			s.AddJob(Job{ID: id, CreatedAt: at}),
+			s.UpsertCalibration(CalibrationRecord{ID: id, CreatedAt: at}),
+			s.AddCorpus(CorpusEntry{ID: id, CreatedAt: at}),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var jobs, calibrations, corpora string
+	for _, j := range s.Jobs() {
+		jobs += j.ID
+	}
+	for _, c := range s.Calibrations() {
+		calibrations += c.ID
+	}
+	for _, c := range s.Corpora() {
+		corpora += c.ID
+	}
+	if jobs != "acb" || calibrations != "acb" || corpora != "acb" {
+		t.Errorf("jobs %s, calibrations %s, corpora %s; want acb", jobs, calibrations, corpora)
 	}
 }

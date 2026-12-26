@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -146,7 +147,7 @@ func PolishModelCard(ctx context.Context, llm *llmcall.Client, modelRef, draftMa
 	}
 	polished := strings.TrimSpace(raw.Markdown) + "\n"
 	if !strings.HasPrefix(polished, "---\n") || !strings.Contains(polished, "models:\n") {
-		return draftMarkdown, fmt.Errorf("LLM polish dropped required YAML frontmatter or models: serve block; kept deterministic draft")
+		return draftMarkdown, errors.New("LLM polish dropped required YAML frontmatter or models: serve block; kept deterministic draft")
 	}
 	return polished, nil
 }

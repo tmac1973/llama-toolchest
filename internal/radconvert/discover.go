@@ -362,15 +362,15 @@ func AnnotateHFSearchForRadiance(results []huggingface.TaggedModel, img ImageInf
 			}
 		}
 		item := DiscoverModel{
-			Repo:        m.ID,
-			Name:        m.ID,
-			Summary:     m.PipelineTag,
-			ArchFamily:  archFam,
-			Supported:   ok,
-			Source:      "huggingface",
-			Downloads:   m.Downloads,
-			Likes:       m.Likes,
-			Gated:       m.Gated,
+			Repo:       m.ID,
+			Name:       m.ID,
+			Summary:    m.PipelineTag,
+			ArchFamily: archFam,
+			Supported:  ok,
+			Source:     "huggingface",
+			Downloads:  m.Downloads,
+			Likes:      m.Likes,
+			Gated:      m.Gated,
 		}
 		if ok {
 			supported = append(supported, item)

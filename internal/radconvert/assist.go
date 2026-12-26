@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -77,9 +78,9 @@ func AdviseRecipe(ctx context.Context, llm *llmcall.Client, modelRef, mode strin
 		"has_stock_recipe":        plan.HasStockRecipe,
 		"recipe_warning":          plan.RecipeWarning,
 		"feasible":                plan.Feasible,
-		"min_viable":      plan.MinViableTarget,
-		"min_viable_note": plan.MinViableReason,
-		"candidates":      compactCandidates(plan.Candidates, 8),
+		"min_viable":              plan.MinViableTarget,
+		"min_viable_note":         plan.MinViableReason,
+		"candidates":              compactCandidates(plan.Candidates, 8),
 	})
 
 	sysPrompt := `You are a Radiance model conversion advisor inside llama-toolchest.
@@ -351,7 +352,7 @@ Return JSON {"prompts": [...]} with rich multi-sentence prompts covering varied 
 func FormatCorpusText(ctx context.Context, llm *llmcall.Client, modelRef, rawText string) ([]string, error) {
 	trimmed := strings.TrimSpace(rawText)
 	if trimmed == "" {
-		return nil, fmt.Errorf("input text is empty")
+		return nil, errors.New("input text is empty")
 	}
 	if len(trimmed) > 32000 {
 		trimmed = trimmed[:32000]
@@ -399,23 +400,23 @@ func compactCandidates(c []RecipeFit, limit int) []map[string]any {
 	out := make([]map[string]any, 0, len(c))
 	for _, f := range c {
 		out = append(out, map[string]any{
-			"name":              f.Recipe.Name,
-			"description":       f.Recipe.Description,
-			"quant_family":      f.Recipe.QuantFamily,
-			"est_bpw":           f.Recipe.EstBPW,
+			"name":                 f.Recipe.Name,
+			"description":          f.Recipe.Description,
+			"quant_family":         f.Recipe.QuantFamily,
+			"est_bpw":              f.Recipe.EstBPW,
 			"needs_calib":          f.Recipe.NeedsCalib,
 			"needs_draft_model":    f.Recipe.NeedsDraftModel,
 			"suggested_draft_repo": f.Recipe.SuggestedDraftRepo,
 			"input_format":         f.Recipe.InputFormat,
-			"exact_repo_match":  f.ExactRepoMatch,
-			"verdict":           f.Verdict,
-			"est_rad_gib":     float64(f.EstimatedRADBytes) / (1 << 30),
-			"headroom_gib":    float64(f.PerGPUFreeHeadroomMiB) / 1024.0,
-			"host_pool_mib":   f.HostPoolMiB,
-			"max_context_k":   f.EstimatedMaxContextTokens / 1024,
-			"reason":          f.Reason,
-			"arch_matched":    f.ArchMatched,
-			"recommended":     f.Recommended,
+			"exact_repo_match":     f.ExactRepoMatch,
+			"verdict":              f.Verdict,
+			"est_rad_gib":          float64(f.EstimatedRADBytes) / (1 << 30),
+			"headroom_gib":         float64(f.PerGPUFreeHeadroomMiB) / 1024.0,
+			"host_pool_mib":        f.HostPoolMiB,
+			"max_context_k":        f.EstimatedMaxContextTokens / 1024,
+			"reason":               f.Reason,
+			"arch_matched":         f.ArchMatched,
+			"recommended":          f.Recommended,
 		})
 	}
 	return out

@@ -62,13 +62,10 @@ func ConvertMounts(p radiance.Placement, sourceDir, draftDir, recipeDir, calibDi
 //   - configDir (RO): throwaway YAML config directory
 //   - optional corpusDir (RO): parent directory of the JSONL corpus file
 //   - optional refDir (RO): existing KLD reference directory (for kld-ref)
-//   - outDir (RW): writable directory for calibration Hessians or KLD output
-func CalibKLDMounts(p radiance.Placement, modelPath, configDir, corpusPath, refDir, outDir string) ([]containerapi.Mount, error) {
+//   - outDirs (RW): writable directories for calibration Hessians or KLD output
+func CalibKLDMounts(p radiance.Placement, modelPath, configDir, corpusPath, refDir string, outDirs ...string) ([]containerapi.Mount, error) {
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create config dir: %w", err)
-	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create output dir: %w", err)
 	}
 	modelDir := modelPath
 	if info, err := os.Stat(modelPath); err == nil && !info.IsDir() {
@@ -77,7 +74,12 @@ func CalibKLDMounts(p radiance.Placement, modelPath, configDir, corpusPath, refD
 	wanted := []mountSpec{
 		{modelDir, true},
 		{configDir, true},
-		{outDir, false},
+	}
+	for _, dir := range outDirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("create output dir: %w", err)
+		}
+		wanted = append(wanted, mountSpec{dir, false})
 	}
 	if corpusPath != "" {
 		wanted = append(wanted, mountSpec{filepath.Dir(corpusPath), true})

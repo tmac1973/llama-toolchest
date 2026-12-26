@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,36 +12,36 @@ import (
 // ModelSpec captures the architecture and parameter dimensions extracted from
 // a Hugging Face checkpoint's config.json (and optional safetensors index).
 type ModelSpec struct {
-	ModelType               string   `json:"model_type"`
-	SourceRepo              string   `json:"source_repo,omitempty"`
-	QuantMethod             string   `json:"quant_method,omitempty"`
-	Architectures           []string `json:"architectures,omitempty"`
-	NumLayers               int      `json:"num_layers"`
-	FullAttentionLayers     int      `json:"full_attention_layers,omitempty"`
-	HiddenSize              int      `json:"hidden_size"`
-	IntermediateSize        int      `json:"intermediate_size"`
-	NumAttentionHeads       int      `json:"num_attention_heads"`
-	NumKVHeads              int      `json:"num_kv_heads"`
-	HeadDim                 int      `json:"head_dim"`
-	KVLoRARank              int      `json:"kv_lora_rank,omitempty"`
-	VocabSize               int      `json:"vocab_size"`
-	MaxPositionEmbeddings   int      `json:"max_position_embeddings"`
-	TieWordEmbeddings       bool     `json:"tie_word_embeddings"`
-	IsMoE                   bool     `json:"is_moe"`
-	NumExperts              int      `json:"num_experts,omitempty"`
-	NumExpertsPerTok        int      `json:"num_experts_per_tok,omitempty"`
-	MoEIntermediateSize     int      `json:"moe_intermediate_size,omitempty"`
-	NumSharedExperts        int      `json:"num_shared_experts,omitempty"`
-	MoELayers               int      `json:"moe_layers,omitempty"`
-	HasVisionTower          bool     `json:"has_vision_tower,omitempty"`
-	HasAudioTower           bool     `json:"has_audio_tower,omitempty"`
-	HasMTPDraft             bool     `json:"has_mtp_draft,omitempty"`
-	HasNGramTable           bool     `json:"has_ngram_table,omitempty"`
-	IndexTotalBytes         int64    `json:"index_total_bytes,omitempty"`
-	EstimatedTotalParams    int64    `json:"estimated_total_params"`
-	EstimatedActiveParams   int64    `json:"estimated_active_params"`
-	EstimatedDenseBytesBF16 int64    `json:"estimated_dense_bytes_bf16"`
-	EstimatedExpertBytesBF16 int64   `json:"estimated_expert_bytes_bf16"`
+	ModelType                string   `json:"model_type"`
+	SourceRepo               string   `json:"source_repo,omitempty"`
+	QuantMethod              string   `json:"quant_method,omitempty"`
+	Architectures            []string `json:"architectures,omitempty"`
+	NumLayers                int      `json:"num_layers"`
+	FullAttentionLayers      int      `json:"full_attention_layers,omitempty"`
+	HiddenSize               int      `json:"hidden_size"`
+	IntermediateSize         int      `json:"intermediate_size"`
+	NumAttentionHeads        int      `json:"num_attention_heads"`
+	NumKVHeads               int      `json:"num_kv_heads"`
+	HeadDim                  int      `json:"head_dim"`
+	KVLoRARank               int      `json:"kv_lora_rank,omitempty"`
+	VocabSize                int      `json:"vocab_size"`
+	MaxPositionEmbeddings    int      `json:"max_position_embeddings"`
+	TieWordEmbeddings        bool     `json:"tie_word_embeddings"`
+	IsMoE                    bool     `json:"is_moe"`
+	NumExperts               int      `json:"num_experts,omitempty"`
+	NumExpertsPerTok         int      `json:"num_experts_per_tok,omitempty"`
+	MoEIntermediateSize      int      `json:"moe_intermediate_size,omitempty"`
+	NumSharedExperts         int      `json:"num_shared_experts,omitempty"`
+	MoELayers                int      `json:"moe_layers,omitempty"`
+	HasVisionTower           bool     `json:"has_vision_tower,omitempty"`
+	HasAudioTower            bool     `json:"has_audio_tower,omitempty"`
+	HasMTPDraft              bool     `json:"has_mtp_draft,omitempty"`
+	HasNGramTable            bool     `json:"has_ngram_table,omitempty"`
+	IndexTotalBytes          int64    `json:"index_total_bytes,omitempty"`
+	EstimatedTotalParams     int64    `json:"estimated_total_params"`
+	EstimatedActiveParams    int64    `json:"estimated_active_params"`
+	EstimatedDenseBytesBF16  int64    `json:"estimated_dense_bytes_bf16"`
+	EstimatedExpertBytesBF16 int64    `json:"estimated_expert_bytes_bf16"`
 }
 
 // ParseConfigJSON parses a Hugging Face config.json into ModelSpec, handling
@@ -51,7 +52,7 @@ func ParseConfigJSON(data []byte) (ModelSpec, error) {
 		return ModelSpec{}, fmt.Errorf("parse config.json: %w", err)
 	}
 	if len(root) == 0 {
-		return ModelSpec{}, fmt.Errorf("config.json is empty")
+		return ModelSpec{}, errors.New("config.json is empty")
 	}
 
 	text := root

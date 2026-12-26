@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/huggingface"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 var safeSlugRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
@@ -59,15 +61,49 @@ func JobLogPath(dataDir, jobID string) string {
 	return filepath.Join(LogsDir(dataDir), jobID+".log")
 }
 
+// privateDir makes a folder that only toolchest's user can enter, also when it
+// is there from an older version. The converter's containers run as that user
+// (ContainerUser), so they can read what is in it.
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// Best effort: not every filesystem has modes.
+	_ = os.Chmod(dir, 0o700)
+	return nil
+}
+
+// radDir returns <modelsDir>/rad, which holds the checkpoints and .rad files.
+func radDir(modelsDir string) string {
+	return filepath.Join(modelsDir, models.RadModelsDirName)
+}
+
+// checkRadPath refuses a path, relative to the rad folder, that does not name
+// something inside it.
+func checkRadPath(rel string) error {
+	if !filepath.IsLocal(rel) || filepath.Clean(rel) == "." {
+		return fmt.Errorf("the path %q is not inside the %s models folder", rel, models.RadModelsDirName)
+	}
+	return nil
+}
+
+// radPath returns the full path of something in the rad folder.
+func radPath(modelsDir, rel string) (string, error) {
+	if err := checkRadPath(rel); err != nil {
+		return "", err
+	}
+	return filepath.Join(radDir(modelsDir), rel), nil
+}
+
 // StagingDir returns <modelsDir>/rad/.staging/<jobID> on the models filesystem
 // so promotion into <modelsDir>/rad/local--<slug>/ is an instant atomic rename.
 func StagingDir(modelsDir, jobID string) string {
-	return filepath.Join(modelsDir, "rad", ".staging", jobID)
+	return filepath.Join(radDir(modelsDir), ".staging", jobID)
 }
 
 // OutputDir returns <modelsDir>/rad/local--<slug>.
 func OutputDir(modelsDir, slug string) string {
-	return filepath.Join(modelsDir, "rad", "local--"+slug)
+	return filepath.Join(radDir(modelsDir), "local--"+slug)
 }
 
 // SanitizeSlug converts an arbitrary model name into a safe single-segment slug.
@@ -162,44 +198,39 @@ type DiskCheckResult struct {
 }
 
 // CheckDiskSpace checks available space on modelsDir and dataDir, deduplicating
-// when both reside on the same mount/device so space is not double-counted.
+// when both reside on the same mount/device so space is not double-counted. It
+// keeps the same reserve free as a download does. Free space that cannot be
+// read is -1 in the result, and passes.
 func CheckDiskSpace(modelsDir, dataDir string, req DiskRequirement) (DiskCheckResult, error) {
 	mDir := existingAncestor(modelsDir)
 	dDir := existingAncestor(dataDir)
-
-	mAvail, mDev, err := fsStats(mDir)
-	if err != nil {
-		return DiskCheckResult{}, fmt.Errorf("check models disk space (%s): %w", mDir, err)
-	}
-	dAvail, dDev, err := fsStats(dDir)
-	if err != nil {
-		return DiskCheckResult{}, fmt.Errorf("check data disk space (%s): %w", dDir, err)
-	}
-
 	res := DiskCheckResult{
-		ModelsAvailBytes: mAvail,
-		DataAvailBytes:   dAvail,
-		SameFilesystem:   mDev == dDev,
+		ModelsAvailBytes: freeBytes(mDir),
+		DataAvailBytes:   freeBytes(dDir),
+		SameFilesystem:   sameDevice(mDir, dDir),
 		ModelsNeedBytes:  req.ModelsBytes,
 		DataNeedBytes:    req.DataBytes,
 	}
 
-	const marginBytes = 1 << 30 // keep 1 GiB headroom
-	if res.SameFilesystem {
-		need := req.ModelsBytes + req.DataBytes + marginBytes
-		if mAvail < need {
-			return res, fmt.Errorf("not enough free disk space: need %.1f GiB (models + calibration/staging + 1 GiB headroom), only %.1f GiB free",
-				float64(need)/(1<<30), float64(mAvail)/(1<<30))
+	const gib = float64(1 << 30)
+	check := func(where string, avail, need int64) error {
+		need += huggingface.DiskSafetyMarginBytes
+		if avail < 0 || avail >= need {
+			return nil
 		}
-		return res, nil
+		return fmt.Errorf("not enough free space %s: need %.1f GiB (with %.0f GiB that must stay free), only %.1f GiB free",
+			where, float64(need)/gib, float64(huggingface.DiskSafetyMarginBytes)/gib, float64(avail)/gib)
 	}
-	if req.ModelsBytes > 0 && mAvail < req.ModelsBytes+marginBytes {
-		return res, fmt.Errorf("not enough free space on models volume: need %.1f GiB, only %.1f GiB free",
-			float64(req.ModelsBytes+marginBytes)/(1<<30), float64(mAvail)/(1<<30))
+	if res.SameFilesystem {
+		return res, check("on the disk with the models and the data", res.ModelsAvailBytes, req.ModelsBytes+req.DataBytes)
 	}
-	if req.DataBytes > 0 && dAvail < req.DataBytes+marginBytes {
-		return res, fmt.Errorf("not enough free space on data volume: need %.1f GiB (calibration/KLD), only %.1f GiB free",
-			float64(req.DataBytes+marginBytes)/(1<<30), float64(dAvail)/(1<<30))
+	if req.ModelsBytes > 0 {
+		if err := check("on the models volume", res.ModelsAvailBytes, req.ModelsBytes); err != nil {
+			return res, err
+		}
+	}
+	if req.DataBytes > 0 {
+		return res, check("on the data volume (calibration and KLD)", res.DataAvailBytes, req.DataBytes)
 	}
 	return res, nil
 }
@@ -218,16 +249,19 @@ func existingAncestor(p string) string {
 	}
 }
 
-func fsStats(dir string) (availBytes int64, dev uint64, err error) {
-	var st syscall.Stat_t
-	if err := syscall.Stat(dir, &st); err != nil {
-		return 0, 0, err
-	}
+// freeBytes returns the free space of the filesystem that holds dir, or -1
+// when it cannot be read.
+func freeBytes(dir string) int64 {
 	var fs syscall.Statfs_t
 	if err := syscall.Statfs(dir, &fs); err != nil {
-		return 0, 0, err
+		return -1
 	}
-	return int64(fs.Bavail) * int64(fs.Bsize), uint64(st.Dev), nil
+	return int64(fs.Bavail) * int64(fs.Bsize)
+}
+
+func sameDevice(a, b string) bool {
+	var sa, sb syscall.Stat_t
+	return syscall.Stat(a, &sa) == nil && syscall.Stat(b, &sb) == nil && sa.Dev == sb.Dev
 }
 
 // DirSize returns total bytes of all regular files under dir (0 on error).
