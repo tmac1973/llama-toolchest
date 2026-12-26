@@ -14,7 +14,7 @@ Forks need ROCm or CUDA, so they are not offered on a Mac.
 5. **Start it**. Then send API requests with the instance name as `model`. Because of that, the name can't be one that something else already answers to: a downloaded model, the default model name, a generation instance, a model routed to an endpoint, or a Radiance model.
 
 - A fork instance uses its **whole GPU**, or both whole GPUs on two. It does not start while a router model, a generation instance or another fork instance is on one of its GPUs, and the router cannot load a model there while it runs.
-- Autotune and Autoconfigure do not cover fork instances. Benchmarks do, with speed tests: see [Fork and Radiance models](benchmarks.md#fork-and-radiance-models).
+- Autotune and Autoconfigure do not cover fork instances. Benchmarks do, with speed tests: see [Fork, Radiance and Basalt models](benchmarks.md#fork-and-radiance-models).
 - While the instance loads, a request waits up to two minutes, then gets HTTP 503 with `Retry-After`. A large model can take several minutes.
 - *Idle stop (minutes)* in the instance dialog stops the instance after that many minutes with no request, and the next request starts it again. *Lock* keeps it running and its GPUs reserved, also while it is stopped. Both work the same as for Radiance, and so does being [stopped to make room](radiance.md#make-room) for an LLM or a generation job: see [Idle stop and lock](radiance.md#idle-stop).
 - `/props` and `/slots` of a fork instance are on its own port, not on the toolchest port.

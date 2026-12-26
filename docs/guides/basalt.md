@@ -4,7 +4,7 @@
 
 llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#files) from Hugging Face. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
 
-Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). Benchmarks from the app are not there yet.
+Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)).
 
 ## What you need { #needs }
 

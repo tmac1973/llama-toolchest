@@ -47,10 +47,10 @@
                 <th style="width:2rem;"><input type="checkbox" id="cell-check-all-{{$j.ID}}" style="margin:0;"
                     onchange="this.closest('table').querySelectorAll('.cell-check').forEach(function(c){c.checked=this.checked}.bind(this));"></th>
                 <th>Model</th>
-                {{if .HasEngine}}<th title="What served the model: llama.cpp, or a fork or Radiance instance.">Engine</th>{{end}}
+                {{if .HasEngine}}<th title="What served the model: llama.cpp, or a fork, Radiance or Basalt instance.">Engine</th>{{end}}
                 {{if .HasProfiles}}<th title="The start point of the cell: the current settings of the model, or a copy of a saved profile.">Profile</th>{{end}}
                 <th>Quant</th>
-                <th{{if .HasEngine}} title="The build that ran. For Radiance: the image version."{{end}}>Build</th>
+                <th{{if .HasEngine}} title="The build that ran. For Radiance and Basalt: the image version."{{end}}>Build</th>
                 <th>Preset</th>
                 <th class="sweep-cell">Sweep</th>
                 <th class="status-cell">Status</th>

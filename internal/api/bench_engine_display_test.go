@@ -65,13 +65,25 @@ func TestRunDetailShowsTheEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	for _, want := range []string{"Radiance · main", "<kbd>stilldeadcode/radiance:2.5.0</kbd>", "Not measured for fork and Radiance runs"} {
+	for _, want := range []string{"Radiance · main", "<kbd>stilldeadcode/radiance:2.5.0</kbd>", "Not measured for fork, Radiance and Basalt runs"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("run detail is missing %q\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "too little for normal use") || strings.Contains(out, "KV Quant") {
 		t.Errorf("run detail shows router-only notes for a Radiance run\n%s", out)
+	}
+
+	bas := engineRuns()[2]
+	bas.Engine = &benchmark.EngineSnapshot{Kind: "basalt", Instance: "main", Name: "Basalt", Model: "qwen4", Image: "ghcr.io/tmac1973/basalt:0.11.0", ContextSize: 131072, KVCache: "int8"}
+	b.Reset()
+	if err := benchTemplates(t).ExecuteTemplate(&b, "benchmark_detail", &bas); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Basalt · main", "<kbd>ghcr.io/tmac1973/basalt:0.11.0</kbd>", "Context: 131072 | KV cache: int8"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("Basalt run detail is missing %q\n%s", want, b.String())
+		}
 	}
 }
 

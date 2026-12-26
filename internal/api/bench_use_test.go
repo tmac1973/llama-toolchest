@@ -116,7 +116,7 @@ func TestBenchUseRefusesARunWithoutLaunchConfig(t *testing.T) {
 	}
 }
 
-// A fork or Radiance run keeps its settings on the instance, so it is
+// A fork, Radiance or Basalt run keeps its settings on the instance, so it is
 // never offered as a profile, even when it completed.
 func TestBenchUseRefusesAnInstanceRun(t *testing.T) {
 	run := &benchmark.BenchmarkRun{Status: benchmark.StatusCompleted, Engine: &benchmark.EngineSnapshot{Kind: "fork"}}

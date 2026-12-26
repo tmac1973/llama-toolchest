@@ -181,9 +181,9 @@ type JobEnv interface {
 	// said about the failure.
 	RecentServerLog() []string
 
-	// ResolveInstance describes a fork or Radiance target for a cell. It
-	// fails when the instance (or the Radiance model) no longer exists,
-	// or names an image model.
+	// ResolveInstance describes a fork, Radiance or Basalt target for a
+	// cell. It fails when the instance, or the model it served, no longer
+	// exists.
 	ResolveInstance(t Target) (InstanceInfo, error)
 
 	// StartInstance starts the target's instance when it is stopped and
@@ -202,8 +202,8 @@ type JobEnv interface {
 	ClaimInstanceGPUs(ctx context.Context, gpus []int, who, owner string, makeRoom bool) (release func(), err error)
 
 	// ProxyURL is the toolchest's own address, whose /v1 API sends a
-	// fork or Radiance model name to its instance, and ProxyAPIKey the
-	// key that API requires ("" when it requires none).
+	// fork, Radiance or Basalt model name to its instance, and ProxyAPIKey
+	// the key that API requires ("" when it requires none).
 	ProxyURL() string
 	ProxyAPIKey() string
 
@@ -211,10 +211,11 @@ type JobEnv interface {
 	InstanceLog(t Target) []string
 }
 
-// InstanceInfo is what a fork or Radiance cell needs about its target.
+// InstanceInfo is what a fork, Radiance or Basalt cell needs about its
+// target.
 type InstanceInfo struct {
 	Engine EngineSnapshot
-	// Build is the fork build the instance runs; empty for Radiance.
+	// Build is the fork build the instance runs; empty for the others.
 	Build BuildSnapshot
 	// DisplayName is "<model> · <instance>".
 	DisplayName string
@@ -427,8 +428,8 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 	var prevBuildID string
 	var anyCompleted bool
 	var lastApplied appliedConfig
-	// The fork or Radiance instance the current cells measure. One this
-	// job started is stopped when the job moves on to another target, and
+	// The fork, Radiance or Basalt instance the current cells measure. One
+	// this job started is stopped when the job moves on to another target, and
 	// at the end (the deferred stop below), so the machine ends as it
 	// began.
 	var active activeInstance
@@ -602,8 +603,9 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		"job", job.ID, "model", cell.ModelID, "build", cell.BuildID,
 		"preset", cell.Preset, "sweep", cell.SweepValues)
 
-	// A fork or Radiance model never touches the router: no build switch,
-	// no registry model, no config apply. prevBuildID stays as it is.
+	// A fork, Radiance or Basalt model never touches the router: no build
+	// switch, no registry model, no config apply. prevBuildID stays as it
+	// is.
 	if t := ParseTarget(cell.ModelID); t.IsInstance() {
 		return q.runInstanceCell(ctx, job, cell, t, active)
 	}
@@ -1313,8 +1315,8 @@ func ExpandCellsWithSweeps(modelIDs, buildIDs, presets []string, sweeps []SweepA
 // router reloads once per profile on each build rather than once per
 // cell. Capability cells still come last in the (build, model) group.
 //
-// Fork and Radiance models (instance targets) follow every router cell,
-// in the order listed, one cell per preset with no build, starting point
+// Fork, Radiance and Basalt models (instance targets) follow every router
+// cell, in the order listed, one cell per preset with no build, starting point
 // or sweep values: none of those reach an instance. Putting them last
 // means no router restart follows an instance cell, and each instance's
 // cells sit together, so it is started and stopped once.
@@ -1328,8 +1330,8 @@ func ExpandCellsWithStarts(modelIDs []string, starts map[string][]string, buildI
 			routerIDs = append(routerIDs, m)
 		}
 	}
-	// The models of one Radiance instance go together, in the order the
-	// instance first appears, so it is not stopped and started again
+	// The models of one instance go together, in the order the instance
+	// first appears, so it is not stopped and started again
 	// between them.
 	first := map[string]int{}
 	for i, m := range instanceIDs {

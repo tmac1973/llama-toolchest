@@ -195,7 +195,7 @@ assert.strictEqual(modBox.querySelectorAll('.spec-param-input').find(i=>i.getAtt
 assert.strictEqual(modBox.querySelectorAll('.spec-param-input').find(i=>i.getAttribute('data-key')==='assist_n_min').value, '',
    'a key the saved value omits is cleared, not left at its default');
 
-// 14. Fork and Radiance models: capability presets, saved profiles and
+// 14. Fork, Radiance and Basalt models: capability presets, saved profiles and
 // server parameters turn off while one is checked; the count adds one
 // cell per instance model and preset, with no build needed.
 paramRows(form).forEach(function(r){
@@ -228,7 +228,7 @@ assert.strictEqual(echo.disabled, true, 'and turned off');
 assert.strictEqual(row('ubatch_size').hidden, true, 'a server parameter is hidden');
 assert.strictEqual(row('temperature').hidden, false, 'a sampling parameter stays');
 assert.strictEqual(document.getElementById('job-instance-note').hidden, false, 'the note shows');
-assert.ok(preview.textContent.indexOf('1 models × 1 builds × 1 presets + 1 fork or Radiance model × 1 presets = 2 cells')!==-1,
+assert.ok(preview.textContent.indexOf('1 models × 1 builds × 1 presets + 1 fork, Radiance or Basalt model × 1 presets = 2 cells')!==-1,
    'mixed count: '+preview.textContent);
 
 // A server value set before is not sent while it is off.
@@ -240,7 +240,7 @@ assert.strictEqual(readParams(form), null, 'a hidden server parameter is not sen
 form.querySelectorAll('input[name=model]').forEach(c=>{ c.checked = c===fork; });
 form.querySelectorAll('input[name=build]').forEach(c=>{ c.checked=false; });
 updateMatrixCount();
-assert.ok(preview.textContent.indexOf('1 fork or Radiance model × 1 presets = 1 cells')!==-1, 'fork-only count: '+preview.textContent);
+assert.ok(preview.textContent.indexOf('1 fork, Radiance or Basalt model × 1 presets = 1 cells')!==-1, 'fork-only count: '+preview.textContent);
 assert.strictEqual(btn.disabled, false, 'a fork-only job needs no build');
 
 // A sampling sweep with a fork model is refused before it is sent.

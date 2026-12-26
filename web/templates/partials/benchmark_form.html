@@ -1,7 +1,7 @@
 {{define "benchmark_form"}}
 <article>
-    <header>Quick Benchmark <small style="color:var(--pico-muted-color);">(creates a 1-cell job: llama.cpp models use the active build, fork and Radiance models use their instance)</small></header>
-    {{if not (or .Running .Forks .Radiance)}}
+    <header>Quick Benchmark <small style="color:var(--pico-muted-color);">(creates a 1-cell job: llama.cpp models use the active build, fork, Radiance and Basalt models use their instance)</small></header>
+    {{if not (or .Running .Instances)}}
     <p>Start the server before running benchmarks.</p>
     {{else}}
     <form hx-post="/api/benchmarks"
@@ -9,7 +9,7 @@
           hx-swap="innerHTML"
           hx-on::after-request="if(event.detail.successful){this.reset();quickBenchModelChanged(this);}">
         <div class="grid">
-            <label title="The model to benchmark. It loads when needed. A stopped fork or Radiance instance starts for the run and stops again.">
+            <label title="The model to benchmark. It loads when needed. A stopped fork, Radiance or Basalt instance starts for the run and stops again.">
                 Model
                 <select name="model_id" required onchange="quickBenchModelChanged(this.form)">
                     {{if .Running}}{{if .Models}}
@@ -19,16 +19,9 @@
                         {{end}}
                     </optgroup>
                     {{end}}{{end}}
-                    {{if .Forks}}
-                    <optgroup label="Fork instances">
-                        {{range .Forks}}
-                        <option value="{{.ID}}" data-engine="{{.Engine}}">{{.Label}} ({{if .Running}}running{{else}}stopped{{end}})</option>
-                        {{end}}
-                    </optgroup>
-                    {{end}}
-                    {{if .Radiance}}
-                    <optgroup label="Radiance models">
-                        {{range .Radiance}}
+                    {{range .Instances}}
+                    <optgroup label="{{.Title}}">
+                        {{range .Models}}
                         <option value="{{.ID}}" data-engine="{{.Engine}}">{{.Label}} ({{if .Running}}running{{else}}stopped{{end}})</option>
                         {{end}}
                     </optgroup>

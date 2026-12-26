@@ -337,8 +337,8 @@ func writeCSVSummary(cw *csv.Writer, runs []benchmark.BenchmarkRun, jobs jobLook
 	return nil
 }
 
-// engineExportHeader names the last columns of both CSV scopes: the fork
-// or Radiance instance a run measured. They come last so the columns
+// engineExportHeader names the last columns of both CSV scopes: the fork,
+// Radiance or Basalt instance a run measured. They come last so the columns
 // before them keep their places.
 var engineExportHeader = []string{"engine", "instance", "image"}
 

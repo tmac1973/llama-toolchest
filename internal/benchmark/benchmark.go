@@ -76,10 +76,10 @@ type BenchmarkRun struct {
 	BuildProfile string        `json:"build_profile"`
 	Build        BuildSnapshot `json:"build,omitempty"`
 
-	// Engine names the fork or Radiance instance a run measured, through
-	// the /v1 API. Nil for llama.cpp router runs, which every run before
-	// instance targets existed is. A fork run also fills Build with the
-	// fork build it ran; a Radiance run leaves Build empty and names its
+	// Engine names the fork, Radiance or Basalt instance a run measured,
+	// through the /v1 API. Nil for llama.cpp router runs, which every run
+	// before instance targets existed is. A fork run also fills Build with
+	// the fork build it ran; the others leave Build empty and name their
 	// image here.
 	Engine *EngineSnapshot `json:"engine,omitempty"`
 
@@ -237,7 +237,7 @@ func CardsInUse(m monitor.Metrics, cfg ConfigSnapshot) []CardMemory {
 }
 
 // CardsOnGPUs reads the memory of the given GPUs (toolchest indices),
-// the cards a fork or Radiance instance holds whole. Integrated GPUs and
+// the cards a fork, Radiance or Basalt instance holds whole. Integrated GPUs and
 // cards the monitor could not size are left out, as in CardsInUse.
 func CardsOnGPUs(m monitor.Metrics, gpus []int) []CardMemory {
 	var out []CardMemory
@@ -388,18 +388,36 @@ type BuildSnapshot struct {
 	BinaryPath string            `json:"binary_path,omitempty"`
 }
 
-// EngineSnapshot records the fork or Radiance instance behind a run.
+// EngineSnapshot records the fork, Radiance or Basalt instance behind a
+// run.
 type EngineSnapshot struct {
-	Kind     string `json:"kind"`     // "fork" | "radiance"
+	Kind     string `json:"kind"`     // "fork" | "radiance" | "basalt"
 	Instance string `json:"instance"` // instance ID
-	// Name is the engine's display name: the curated fork's name, or
-	// "Radiance". Stored so every view labels the run without a lookup.
+	// Name is the engine's display name: the curated fork's name,
+	// "Radiance" or "Basalt". Stored so every view labels the run without a lookup.
 	Name string `json:"name"`
 	// Model is the name requests sent.
 	Model  string `json:"model,omitempty"`
 	ForkID string `json:"fork_id,omitempty"` // fork runs: the curated fork
-	Image  string `json:"image,omitempty"`   // Radiance runs: the container image
+	Image  string `json:"image,omitempty"`   // Radiance and Basalt runs: the container image
 	GPUs   []int  `json:"gpus,omitempty"`    // the instance's GPUs
+	// ContextSize and KVCache are the context and the KV cache format of
+	// a Basalt model's entry. 0 and "" are the engine's own default, or an
+	// engine that does not say.
+	ContextSize int    `json:"context_size,omitempty"`
+	KVCache     string `json:"kv_cache,omitempty"`
+}
+
+// setting is the engine's value for a named config column or dimension,
+// "" when it has none to show.
+func (e *EngineSnapshot) setting(name string) string {
+	switch name {
+	case "context":
+		return itoaOrEmpty(e.ContextSize)
+	case "KV cache":
+		return e.KVCache
+	}
+	return ""
 }
 
 // BenchmarkResult is one test point.
@@ -512,8 +530,8 @@ type EvalScores = evaluate.Result
 type TimingSample struct {
 	Timestamp time.Time `json:"ts"`
 	// Engine is the target that served the request, as the live traffic
-	// viewer names it: "router", "fork:<id>", "radiance:<id>" or
-	// "endpoint:<id>". RecordTiming fills in "router" when it is empty.
+	// viewer names it: "router", "fork:<id>", "radiance:<id>",
+	// "basalt:<id>" or "endpoint:<id>". RecordTiming fills in "router" when it is empty.
 	Engine          string  `json:"engine,omitempty"`
 	ModelID         string  `json:"model"`
 	PromptTokens    int     `json:"prompt_n"`

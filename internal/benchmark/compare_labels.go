@@ -122,12 +122,12 @@ func comparisonDimensions(runs []BenchmarkRun) []runDimension {
 		if swept[configFieldForDimension(d.Name)] {
 			continue
 		}
-		// A fork or Radiance run has no config of the job's: its
-		// settings are the instance's own, so it has no value to show.
+		// A fork, Radiance or Basalt run has no config of the job's: its
+		// settings are the instance's own, and only some are known.
 		value := d.Value
 		d.Value = func(r BenchmarkRun) string {
 			if r.Engine != nil {
-				return ""
+				return r.Engine.setting(d.Name)
 			}
 			return value(r)
 		}
@@ -219,15 +219,15 @@ func onOff(b bool) string {
 }
 
 // compareBuildLabel renders a run's build the way the compare view does:
-// profile and git ref when known, else the build id. A Radiance run has
-// no build; its image tag stands in.
+// profile and git ref when known, else the build id. A Radiance or Basalt
+// run has no build; its image tag stands in.
 func compareBuildLabel(r BenchmarkRun) string {
 	return r.VersionLabel()
 }
 
 // EngineLabel names the engine a run measured: "llama.cpp" for the
 // router, else "<engine> · <instance>" ("Avalon · avalon-1",
-// "Radiance · main").
+// "Radiance · main", "Basalt · main").
 func (r BenchmarkRun) EngineLabel() string {
 	if r.Engine == nil {
 		return "llama.cpp"
@@ -236,9 +236,9 @@ func (r BenchmarkRun) EngineLabel() string {
 }
 
 // VersionLabel names what ran: the build (profile and git ref when known,
-// else its ID), or a Radiance run's image tag.
+// else its ID), or the image tag of a Radiance or Basalt run.
 func (r BenchmarkRun) VersionLabel() string {
-	if r.Engine != nil && r.Engine.Kind == string(TargetRadiance) {
+	if r.Engine != nil && r.Engine.Image != "" {
 		return ImageTag(r.Engine.Image)
 	}
 	b := r.EffectiveBuild()

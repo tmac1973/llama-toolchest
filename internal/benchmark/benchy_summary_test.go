@@ -1,6 +1,9 @@
 package benchmark
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // summarizeBenchy fills the run's list-view summary from llama-benchy's
 // results. It reads the concurrency-1 result when there is one, because
@@ -85,5 +88,46 @@ func TestSummarizeBenchy(t *testing.T) {
 				t.Errorf("summarizeBenchy = %+v\nwant %+v", *got, *c.want)
 			}
 		})
+	}
+}
+
+// Basalt sends an empty message before it reads the prompt, which
+// llama-benchy takes for the end of the prompt. The first case is a real
+// result of Basalt 0.11.0, for a prompt of 469 tokens.
+func TestDropEarlyReply(t *testing.T) {
+	m := func(values ...float64) *LlamaBenchyMetric {
+		mean, std := meanStd(values)
+		return &LlamaBenchyMetric{Mean: mean, Std: std, Values: values}
+	}
+	const latency = 7.981
+	results := []LlamaBenchyResult{
+		{Concurrency: 1, PromptSize: 512, PPThroughput: m(888035.57), PPReqThroughput: m(888035.57), TGThroughput: m(256),
+			TTFR: m(8.509), EstPPT: m(0.528132), E2ETTFT: m(152.906)},
+		// Only the second run's first message took longer than the latency.
+		{Concurrency: 1, PromptSize: 512, PPThroughput: m(1e6), TTFR: m(7, 8.481), EstPPT: m(0, 0.5), E2ETTFT: m(107.981, 57.981)},
+		// No run did, so the prompt has the size that was asked for.
+		{Concurrency: 1, PromptSize: 512, TTFR: m(7), EstPPT: m(0), E2ETTFT: m(107.981)},
+		{Concurrency: 1, PromptSize: 512},
+		// Several requests at once: timed to the first token already.
+		{Concurrency: 4, PromptSize: 512, PPThroughput: m(4000), PPReqThroughput: m(900000), TTFR: m(9), EstPPT: m(1), E2ETTFT: m(400)},
+	}
+	dropEarlyReply(results, latency)
+	near := func(got *LlamaBenchyMetric, want float64) bool { return got != nil && math.Abs(got.Mean-want) < 1 }
+	if !near(results[0].PPThroughput, 3236) || !near(results[0].PPReqThroughput, 3236) || results[0].TGThroughput.Mean != 256 {
+		t.Errorf("real result = %+v", results[0].PPThroughput)
+	}
+	if got := results[1].PPThroughput; !near(got, 7500) || len(got.Values) != 2 || !near(&LlamaBenchyMetric{Mean: got.Values[0]}, 5000) {
+		t.Errorf("two runs = %+v, want 5000 and 10000", got)
+	}
+	if !near(results[2].PPThroughput, 5120) || results[3].PPThroughput != nil {
+		t.Errorf("no first message in time = %+v, no first token = %+v", results[2].PPThroughput, results[3].PPThroughput)
+	}
+	if !near(results[4].PPThroughput, 4000) || results[4].PPReqThroughput != nil {
+		t.Errorf("several requests = %+v and %+v", results[4].PPThroughput, results[4].PPReqThroughput)
+	}
+	for i, r := range results {
+		if r.TTFR != nil || r.EstPPT != nil {
+			t.Errorf("result %d still times the first message", i)
+		}
 	}
 }

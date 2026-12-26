@@ -63,8 +63,8 @@
     </label>
 
     <fieldset>
-        <legend>Models {{if not (or .Models .Forks .Radiance)}}<small style="color:var(--pico-del-color);">(no enabled models — enable at least one on the Models tab)</small>{{end}}</legend>
-        {{if or .Forks .Radiance}}{{if .Models}}<small style="display:block;margin-bottom:0.25rem;color:var(--pico-muted-color);">llama.cpp models</small>{{end}}{{end}}
+        <legend>Models {{if not (or .Models .Instances)}}<small style="color:var(--pico-del-color);">(no enabled models — enable at least one on the Models tab)</small>{{end}}</legend>
+        {{if and .Instances .Models}}<small style="display:block;margin-bottom:0.25rem;color:var(--pico-muted-color);">llama.cpp models</small>{{end}}
         {{range $m := .Models}}
         <label>
             <input type="checkbox" name="model" value="{{.ID}}" data-engine="router" onchange="updateMatrixCount()">
@@ -91,18 +91,9 @@
         </div>
         {{end}}
         {{end}}
-        {{if .Forks}}
-        <small style="display:block;margin:0.5rem 0 0.25rem;color:var(--pico-muted-color);">Fork instances</small>
-        {{range .Forks}}
-        <label title="{{if .Running}}The instance is running.{{else}}The instance is stopped. The job starts it for its cells and stops it again.{{end}}">
-            <input type="checkbox" name="model" value="{{.ID}}" data-engine="{{.Engine}}" onchange="updateMatrixCount()">
-            <span>{{.Label}} <small style="color:var(--pico-muted-color);">({{if .Running}}running{{else}}stopped{{end}})</small></span>
-        </label>
-        {{end}}
-        {{end}}
-        {{if .Radiance}}
-        <small style="display:block;margin:0.5rem 0 0.25rem;color:var(--pico-muted-color);">Radiance models</small>
-        {{range .Radiance}}
+        {{range .Instances}}
+        <small style="display:block;margin:0.5rem 0 0.25rem;color:var(--pico-muted-color);">{{.Title}}</small>
+        {{range .Models}}
         <label title="{{if .Running}}The instance is running.{{else}}The instance is stopped. The job starts it for its cells and stops it again.{{end}}">
             <input type="checkbox" name="model" value="{{.ID}}" data-engine="{{.Engine}}" onchange="updateMatrixCount()">
             <span>{{.Label}} <small style="color:var(--pico-muted-color);">({{if .Running}}running{{else}}stopped{{end}})</small></span>
@@ -110,7 +101,7 @@
         {{end}}
         {{end}}
         <p id="job-instance-note" hidden style="margin:0.4rem 0 0;font-size:0.85em;">
-            Fork and Radiance models run with the settings of their instance.
+            Fork, Radiance and Basalt models run with the settings of their instance.
             Saved profiles, server settings, sweeps and capability tests apply to
             llama.cpp models only, so they are off while one is picked. Builds
             apply to the llama.cpp models in the job only.

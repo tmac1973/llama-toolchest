@@ -23,6 +23,14 @@ func radianceRun(id string) BenchmarkRun {
 	}
 }
 
+func basaltRun(id string) BenchmarkRun {
+	return BenchmarkRun{
+		ID: id, ModelName: "Qwen · main", Preset: "internal-quick", Status: StatusCompleted,
+		Engine:  &EngineSnapshot{Kind: "basalt", Instance: "main", Name: "Basalt", Image: "ghcr.io/tmac1973/basalt:0.11.0", ContextSize: 131072, KVCache: "int8"},
+		Summary: &BenchmarkSummary{AvgGenTokPerSec: 290, AvgPromptTokPerSec: 20000},
+	}
+}
+
 func routerRun(id string) BenchmarkRun {
 	return BenchmarkRun{
 		ID: id, ModelName: "Qwen", Quant: "Q4_K_M", Preset: "internal-quick", Status: StatusCompleted,
@@ -40,6 +48,7 @@ func TestEngineAndVersionLabels(t *testing.T) {
 		{routerRun("a"), "llama.cpp", "rocm · b12600"},
 		{forkRun("b"), "Avalon · avalon-1", "rocm · main"},
 		{radianceRun("c"), "Radiance · main", "2.5.0"},
+		{basaltRun("d"), "Basalt · main", "0.11.0"},
 	}
 	for _, c := range cases {
 		if got := c.run.EngineLabel(); got != c.engine {
@@ -100,5 +109,32 @@ func TestCompareLabelsByEngine(t *testing.T) {
 		if c.Name == "engine" {
 			t.Errorf("router-only comparison lists the engine as shared: %+v", c)
 		}
+	}
+}
+
+// A Basalt run shows the context and the KV cache format of its model's
+// entry, and no other setting.
+func TestCompareShowsBasaltSettings(t *testing.T) {
+	bas, router := basaltRun("b"), routerRun("r")
+	for name, want := range map[string]string{
+		"context": "131072", "KV cache": "int8", "build": "0.11.0", "flash attention": "—", "batch": "—", "size": "—",
+	} {
+		if got := CompareCellText(name, bas); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	// Left to the engine's defaults: a dash, not 0 or f16.
+	unset := basaltRun("u")
+	unset.Engine.ContextSize, unset.Engine.KVCache = 0, ""
+	if c, k := CompareCellText("context", unset), CompareCellText("KV cache", unset); c != "—" || k != "—" {
+		t.Errorf("default settings = %q and %q, want dashes", c, k)
+	}
+	// The label's tooltip has them too.
+	if full := BuildRunLabels([]BenchmarkRun{bas, router})["b"].Full; !strings.Contains(full, "131072") || !strings.Contains(full, "int8") || strings.Contains(full, "flash attention") {
+		t.Errorf("tooltip = %s", full)
+	}
+	router.Config.ContextSize = 131072
+	if varies, _ := compareColumnVariance([]BenchmarkRun{bas, router}); varies["context"] || !varies["KV cache"] {
+		t.Errorf("varies = %v, want the KV cache and not the context", varies)
 	}
 }

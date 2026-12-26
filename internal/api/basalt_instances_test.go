@@ -41,6 +41,8 @@ type fakeBasalt struct {
 	metrics string
 	// onLoad, when set, runs during POST /v1/load.
 	onLoad func()
+	// timings, when set, makes the timings of a chat answer.
+	timings func(body map[string]any) string
 }
 
 // The rows are as Basalt 0.11.0 lists them, without what toolchest does
@@ -96,7 +98,11 @@ func newFakeBasalt(t *testing.T) *fakeBasalt {
 			fmt.Fprint(w, `{"status":"loaded"}`)
 			return
 		}
-		writeChatAnswer(w, body, `{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`)
+		timings := `{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`
+		if f.timings != nil {
+			timings = f.timings(body)
+		}
+		writeChatAnswer(w, body, timings)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f

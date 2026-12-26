@@ -24,8 +24,8 @@ type RunConfig struct {
 	Preset     Preset
 	RouterURL  string // e.g. "http://localhost:8080"; the /v1 proxy for an instance
 	RouterName string // model name the router (or the instance) knows
-	// Instance measures a fork or Radiance model through the toolchest's
-	// /v1 API: the router steps (unload all, load) are skipped, and the
+	// Instance measures a fork, Radiance or Basalt model through the
+	// toolchest's /v1 API: the router steps (unload all, load) are skipped, and the
 	// warmup waits for the instance's first answer.
 	Instance bool
 	// Speech is set for a model that only speaks. Warmup and the
@@ -180,7 +180,7 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 
 	if cfg.Instance {
 		// The job started the instance; the warmup below waits for its
-		// first answer, which also loads a cold Radiance model.
+		// first answer, which also loads a cold Radiance or Basalt model.
 		send("loading", "Waiting for the instance to answer...", 5)
 	} else {
 		// Step 0: Unload all models to ensure clean VRAM for benchmarking
@@ -284,6 +284,7 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig, progress chan<- Progres
 			Concurrency:     concurrency,
 			HFToken:         cfg.HFToken,
 			HFHome:          cfg.HFHome,
+			EarlyReply:      run.Engine != nil && run.Engine.Kind == string(TargetBasalt),
 		})
 		run.BenchyCommand = cmdStr
 		if err != nil {
@@ -736,7 +737,7 @@ var errBenchTimedOut = errors.New("the request took longer than the time limit")
 var benchStallTimeout = 3 * time.Minute
 
 // errBenchStalled ends a request that stopped making progress.
-var errBenchStalled = errors.New("llama-server stopped responding in the middle of the request")
+var errBenchStalled = errors.New("the server stopped responding in the middle of the request")
 
 func (r *Runner) sendCompletionWithTimings(ctx context.Context, routerURL, model string, promptTokens, genTokens, repetition int, sampling SamplingParams, nonce string, opts promptOptions) (*timingsResponse, error) {
 	prompt := buildPromptFor(nonce, promptTokens, repetition, opts.Style)
@@ -808,7 +809,7 @@ func (r *Runner) sendCompletionWithTimings(ctx context.Context, routerURL, model
 		if err == nil && timings == nil {
 			// The headers went out, so the request had started: a reply
 			// that stops short of its last message was cut off.
-			err = errors.New("the reply ended before it was finished; llama-server probably crashed (its log on the Server page says why)")
+			err = errors.New("the reply ended before it was finished; the server probably crashed (its log on the Server page says why)")
 		}
 	} else {
 		// A server that answers in one piece despite the stream request.
@@ -861,7 +862,7 @@ func readStreamTimings(body io.Reader, progress func()) (*timingsResponse, error
 			return nil, fmt.Errorf("parse response: %w", err)
 		}
 		if chunk.Error != nil {
-			return nil, fmt.Errorf("llama-server reported an error: %s", chunk.Error.Message)
+			return nil, fmt.Errorf("the server reported an error: %s", chunk.Error.Message)
 		}
 		if chunk.Timings != nil {
 			timings = chunk.Timings

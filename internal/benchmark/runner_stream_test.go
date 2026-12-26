@@ -282,3 +282,29 @@ func TestHangAfterSomeTestsFailsTheCell(t *testing.T) {
 		t.Errorf("server got %d benchmark requests, want 2", n)
 	}
 }
+
+// Basalt sends a comment line every 10 seconds while it loads a model. A
+// load that takes longer than the stall limit is then no stall, in the
+// warmup and in a measured request (another client can make the instance
+// load a different model in between).
+func TestKeepAliveCommentsAreProgress(t *testing.T) {
+	shortTimeouts(t, 200*time.Millisecond, time.Minute)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		// Three stall timeouts long.
+		for range 30 {
+			io.WriteString(w, ": keep-alive\n\n")
+			w.(http.Flusher).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+		writeTimings(w)
+	}))
+	t.Cleanup(srv.Close)
+	r := &Runner{}
+	for _, loaded := range []bool{false, true} {
+		got, err := r.sendCompletionWithTimings(context.Background(), srv.URL, "m", 64, 16, 1, SamplingParams{}, "", promptOptions{Loaded: loaded})
+		if err != nil || got.PredictedN != 16 {
+			t.Errorf("loaded %v: %+v, %v", loaded, got, err)
+		}
+	}
+}

@@ -71,7 +71,7 @@ func extractFunctions(src string, names []string) (string, []string) {
 }
 
 // TestQuickBenchmarkFormJS runs the Quick Benchmark form's preset switch
-// for fork and Radiance models.
+// for models of other engines than llama.cpp.
 func TestQuickBenchmarkFormJS(t *testing.T) {
 	runNodeTest(t, map[string]string{
 		"benchmarks.js": mustRead(t, filepath.Join("..", "..", "web", "static", "benchmarks.js")),

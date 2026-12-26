@@ -60,7 +60,7 @@ func (s *Server) benchUseRun(r *http.Request) (*benchmark.BenchmarkRun, string, 
 func benchUseUnavailable(run *benchmark.BenchmarkRun) string {
 	switch {
 	case run.Engine != nil:
-		return "Settings of fork and Radiance runs are set on the instance."
+		return "Settings of fork, Radiance and Basalt runs are set on the instance."
 	case run.Status != benchmark.StatusCompleted:
 		return "Only a completed run can be saved as a profile."
 	case run.LaunchConfig == nil:
