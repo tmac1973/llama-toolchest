@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -22,12 +23,16 @@ const APIKeyEnv = "RADIANCE_API_KEY"
 const ContainerPort = 8000
 
 // Defaults written for every instance; the instance YAML may override
-// them. 160 MiB of headroom per GPU and a 10 minute load timeout are
-// upstream's own compose values.
+// them. They are upstream's own compose values.
 const (
-	defaultGPUHeadroomMiB = 160
-	defaultLoadTimeout    = "600s"
+	// GPUHeadroomMiB is what Radiance leaves free on each GPU.
+	GPUHeadroomMiB     = 160
+	defaultLoadTimeout = "600s"
 )
+
+// FreeHostMiB is the host RAM that Radiance keeps free (its free-host
+// floor). toolchest does not write it into the config.
+const FreeHostMiB = 8 * 1024
 
 // ConfigDir is the folder that holds an instance's config file:
 // <data>/radiance/<id>. Radiance's container mounts it read-only.
@@ -75,7 +80,7 @@ func ConfigPath(dataDir, id string) string {
 // config.
 func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte, error) {
 	cfg := map[string]any{
-		"memory":    map[string]any{"gpu-headroom-mib": defaultGPUHeadroomMiB},
+		"memory":    map[string]any{"gpu-headroom-mib": GPUHeadroomMiB},
 		"scheduler": map[string]any{"load-timeout": defaultLoadTimeout},
 	}
 	needs, kernels := curatedNeeds(inst)
@@ -106,7 +111,7 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 	}
 	cfg["cards"] = cards
 
-	models := map[string]any{}
+	entries := map[string]any{}
 	for _, m := range inst.Models {
 		entry := map[string]any{"tp": m.TP}
 		if m.MaxModelLen > 0 {
@@ -117,10 +122,10 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 			return nil, fmt.Errorf("model %s YAML: %w", m.Name, err)
 		}
 		mergeMaps(entry, extra)
-		entry["model"] = path.Join(modelsDir, "rad", m.File)
-		models[m.Name] = entry
+		entry["model"] = path.Join(modelsDir, models.RadModelsDirName, m.File)
+		entries[m.Name] = entry
 	}
-	cfg["models"] = models
+	cfg["models"] = entries
 
 	var buf bytes.Buffer
 	buf.WriteString("# Written by llama-toolchest for Radiance instance " + inst.ID + ". Changes here are\n# overwritten: edit the instance on the Server page instead.\n")

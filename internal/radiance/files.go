@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // ModelFile is a model Radiance can load from <models>/rad/: a .rad file,
@@ -22,7 +23,7 @@ type ModelFile struct {
 // ListModelFiles finds the models under <modelsDir>/rad/, one and two
 // levels down: downloads put them in <Owner>--<repo>/. Sorted by path.
 func ListModelFiles(modelsDir string) []ModelFile {
-	root := filepath.Join(modelsDir, "rad")
+	root := filepath.Join(modelsDir, models.RadModelsDirName)
 	var out []ModelFile
 	var walk func(dir, rel string, depth int)
 	walk = func(dir, rel string, depth int) {

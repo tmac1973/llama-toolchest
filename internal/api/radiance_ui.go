@@ -32,10 +32,6 @@ import (
 // radianceRepo is the Docker Hub repository of Radiance's images.
 const radianceRepo = "stilldeadcode/radiance"
 
-// radianceFreeHostMiB is the host RAM Radiance keeps free for itself
-// (its free-host floor), counted in the dialog's RAM warning.
-const radianceFreeHostMiB = 8 * 1024
-
 // --- the instance table ---
 
 // radianceSectionView is the Radiance card's body.
@@ -955,7 +951,7 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 	if _, note := s.radianceSupported(); note != "" {
 		out = append(out, note)
 	}
-	needMiB := radianceFreeHostMiB
+	needMiB := radiance.FreeHostMiB
 	for _, m := range inst.Models {
 		needMiB += hostPoolMiB(m.ExtraYAML)
 	}
