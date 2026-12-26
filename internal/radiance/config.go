@@ -35,6 +35,19 @@ func ConfigDir(dataDir, id string) string {
 	return filepath.Join(dataDir, "radiance", id)
 }
 
+// RemoveConfigDir deletes an instance's config folder. The store refuses
+// a name whose folder is not the instance's own, but a store file written
+// before that rule, or by hand, can still have one: ".." is the data
+// folder itself. So it deletes only a folder directly in <data>/radiance,
+// and not one that toolchest uses for other things.
+func RemoveConfigDir(dataDir, id string) error {
+	dir := ConfigDir(dataDir, id)
+	if filepath.Dir(dir) != filepath.Join(dataDir, "radiance") || filepath.Base(dir) != id || CheckNewID(id) != nil {
+		return fmt.Errorf("%s is not the folder of Radiance instance %q alone, so it was not deleted", dir, id)
+	}
+	return os.RemoveAll(dir)
+}
+
 // ConfigPath is an instance's config file, <data>/radiance/<id>/radiance.yaml.
 func ConfigPath(dataDir, id string) string {
 	return filepath.Join(ConfigDir(dataDir, id), "radiance.yaml")

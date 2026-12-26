@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -116,6 +117,8 @@ func TestValidateInstance(t *testing.T) {
 		want string
 	}{
 		{"bad ID", mod(func(i *Instance) { i.ID = "Rad 0" }), "lowercase letters"},
+		{"ID is the radiance folder", mod(func(i *Instance) { i.ID = "." }), `instance name "." needs a letter or a digit`},
+		{"ID is the data folder", mod(func(i *Instance) { i.ID = ".." }), `instance name ".." needs a letter or a digit`},
 		{"no GPU", mod(func(i *Instance) { i.GPUs = nil }), "at least one GPU"},
 		{"negative GPU", mod(func(i *Instance) { i.GPUs = []int{-1} }), "does not exist"},
 		{"GPU twice", mod(func(i *Instance) { i.GPUs = []int{1, 1} }), "listed twice"},
@@ -159,6 +162,90 @@ func TestValidateInstance(t *testing.T) {
 	})
 	if err := validateInstance(ok); err != nil {
 		t.Errorf("a valid two-GPU instance: %v", err)
+	}
+}
+
+// A name whose config folder is not the instance's own is refused for a
+// new and for a renamed instance.
+func TestStoreRefusesFolderNames(t *testing.T) {
+	s := Load(t.TempDir())
+	if _, err := s.Add(inkling()); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		".":                                "needs a letter or a digit",
+		"..":                               "needs a letter or a digit",
+		filepath.Base(SeccompPath("data")): "used by llama-toolchest itself",
+		"convert":                          "used by llama-toolchest itself",
+	} {
+		inst := inkling()
+		inst.ID, inst.Models[0].Name = id, "other"
+		if _, err := s.Add(inst); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("add %q: %v; want an error with %q", id, err, want)
+		}
+		if _, err := s.Rename("rad0", inst); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("rename to %q: %v; want an error with %q", id, err, want)
+		}
+	}
+	if list := s.Instances(); len(list) != 1 || list[0].ID != "rad0" {
+		t.Errorf("instances = %+v, want rad0 alone", list)
+	}
+	// Names that only look like them are fine.
+	for _, id := range []string{"...", "a..b", ".a", "convert-1"} {
+		inst := inkling()
+		inst.ID = id
+		if _, err := s.Rename(s.Instances()[0].ID, inst); err != nil {
+			t.Errorf("rename to %q: %v", id, err)
+		}
+	}
+}
+
+// RemoveConfigDir deletes the instance's own folder and nothing else,
+// whatever ID a store file has.
+func TestRemoveConfigDir(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	keep := []string{
+		filepath.Join(data, "config", "radiance.json"),
+		filepath.Join(data, "models", "a.gguf"),
+		filepath.Join(data, "radiance", "convert", "corpora", "c.jsonl"),
+		filepath.Join(data, "radiance", "other", "radiance.yaml"),
+		filepath.Join(filepath.Dir(data), "outside"),
+		SeccompPath(data),
+	}
+	for _, f := range keep {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"", ".", "..", "../..", "../models", "main/../other", "other/", "convert", "seccomp-radiance.json"} {
+		if err := RemoveConfigDir(data, id); err == nil {
+			t.Errorf("RemoveConfigDir(%q) gave no error", id)
+		}
+		for _, f := range keep {
+			if _, err := os.Stat(f); err != nil {
+				t.Fatalf("RemoveConfigDir(%q) deleted %s", id, f)
+			}
+		}
+	}
+
+	if err := SaveConfig(data, "main", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time there is nothing to delete
+		if err := RemoveConfigDir(data, "main"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(ConfigDir(data, "main")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("main's folder is still there: %v", err)
+	}
+	for _, f := range keep {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("RemoveConfigDir(main) deleted %s", f)
+		}
 	}
 }
 

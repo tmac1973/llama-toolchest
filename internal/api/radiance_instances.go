@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -626,6 +625,9 @@ func (s *Server) checkRadianceRename(oldID, newID string) error {
 	if newID == oldID {
 		return nil
 	}
+	if err := radiance.CheckNewID(newID); err != nil {
+		return err
+	}
 	if _, err := s.radiance.Instance(newID); err == nil {
 		return conflictf("An instance named %q exists already.", newID)
 	}
@@ -764,7 +766,7 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 		writeRadianceError(w, r, err)
 		return
 	}
-	if err := os.RemoveAll(radiance.ConfigDir(s.cfgCopy().DataDir, id)); err != nil {
+	if err := radiance.RemoveConfigDir(s.cfgCopy().DataDir, id); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
 	s.endpointProber.ForgetEndpoint(radianceKey(id))

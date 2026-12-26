@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -647,6 +648,10 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !editing {
+		if err := radiance.CheckNewID(inst.ID); err != nil {
+			fail(err)
+			return
+		}
 		if _, err := s.radiance.Instance(inst.ID); err == nil {
 			fail(fmt.Errorf("an instance named %q exists already", inst.ID))
 			return
@@ -802,7 +807,9 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		return
 	}
 	if renamed {
-		_ = os.RemoveAll(radiance.ConfigDir(p.DataDir, old.ID))
+		if err := radiance.RemoveConfigDir(p.DataDir, old.ID); err != nil {
+			slog.Warn("remove Radiance config folder", "instance", old.ID, "error", err)
+		}
 		s.radianceFits.rename(old.ID, saved.ID, saved)
 		s.endpointProber.ForgetEndpoint(radianceKey(old.ID))
 		s.wholeUse.setUserStopped(radianceKey(old.ID), false)

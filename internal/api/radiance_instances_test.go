@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
@@ -187,6 +189,110 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 	if rec := radianceAPI(s, "DELETE", "/api/radiance/instances/main", ""); rec.Code != http.StatusNoContent {
 		t.Errorf("delete stopped: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// storeRadianceInstance writes radiance.json with one instance of any ID,
+// also one the store refuses now, and puts files in the data folder that
+// no delete or rename of an instance may take. The check it returns
+// reports the ones that are gone. The data folder is a t.TempDir().
+func storeRadianceInstance(t *testing.T, s *Server, id string) (check func()) {
+	t.Helper()
+	path := radiance.StorePath(s.cfg.DataDir)
+	inst := strings.Replace(radianceMainJSON, `"main"`, fmt.Sprintf("%q", id), 1)
+	files := map[string]string{
+		path: `{"schema_version": 1, "instances": [` + inst + `]}`,
+		filepath.Join(s.cfg.DataDir, "models", "a.gguf"):                           "x",
+		filepath.Join(radconvert.CorporaDir(s.cfg.DataDir), "c.jsonl"):             "x",
+		filepath.Join(radiance.ConfigDir(s.cfg.DataDir, "other"), "radiance.yaml"): "x",
+	}
+	for f, text := range files {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.radiance = radiance.Load(s.cfg.DataDir)
+	if _, err := s.radiance.Instance(id); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		for f := range files {
+			if _, err := os.Stat(f); err != nil {
+				t.Errorf("%s is gone: %v", f, err)
+			}
+		}
+	}
+}
+
+// A name whose folder is not the instance's own is refused for a new
+// instance, in the API and in the dialog.
+func TestRadianceRefusesFolderNames(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	for id, want := range map[string]string{
+		".": "needs a letter or a digit", "..": "needs a letter or a digit", "convert": "used by llama-toolchest itself",
+	} {
+		body := strings.Replace(radianceMainJSON, `"main"`, fmt.Sprintf("%q", id), 1)
+		if rec := radianceAPI(s, "POST", "/api/radiance/instances", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("add %q: %d %s", id, rec.Code, rec.Body)
+		}
+		form := radianceForm("2.4.1", "0")
+		form.Set("id", id)
+		if rec := radianceHTMX(s, "POST", "/api/radiance/instances", form); !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("add %q in the dialog: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	if list := s.radiance.Instances(); len(list) != 0 {
+		t.Errorf("instances = %+v, want none", list)
+	}
+}
+
+// An instance stored with such a name before it was refused can be
+// deleted and renamed, and takes nothing with it but itself.
+func TestRadianceStoredFolderNames(t *testing.T) {
+	for _, id := range []string{".", "..", "convert"} {
+		t.Run("delete "+id, func(t *testing.T) {
+			s, _, _ := radianceServer(t)
+			check := storeRadianceInstance(t, s, id)
+			if rec := radianceAPI(s, "DELETE", "/api/radiance/instances/"+id, ""); rec.Code != http.StatusNoContent {
+				t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+			}
+			if list := s.radiance.Instances(); len(list) != 0 {
+				t.Errorf("instances = %+v, want none", list)
+			}
+			check()
+		})
+		t.Run("rename "+id, func(t *testing.T) {
+			s, eng, _ := radianceServer(t)
+			eng.Images["radiance:1"] = true
+			check := storeRadianceInstance(t, s, id)
+			if rec := radianceAPI(s, "PUT", "/api/radiance/instances/"+id, radianceMainJSON); rec.Code != http.StatusOK {
+				t.Fatalf("rename: %d %s", rec.Code, rec.Body)
+			}
+			if list := s.radiance.Instances(); len(list) != 1 || list[0].ID != "main" {
+				t.Errorf("instances = %+v, want main alone", list)
+			}
+			check()
+		})
+	}
+}
+
+// A stopped instance's folder goes with it, and nothing else does.
+func TestRadianceDeleteRemovesConfigDir(t *testing.T) {
+	s, _, _ := radianceServer(t)
+	check := storeRadianceInstance(t, s, "main")
+	if err := radiance.SaveConfig(s.cfg.DataDir, "main", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if rec := radianceAPI(s, "DELETE", "/api/radiance/instances/main", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(radiance.ConfigDir(s.cfg.DataDir, "main")); !os.IsNotExist(err) {
+		t.Errorf("main's folder is still there: %v", err)
+	}
+	check()
 }
 
 func TestRadianceStartingAnswers503(t *testing.T) {
