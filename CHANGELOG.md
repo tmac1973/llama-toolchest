@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.80.0](https://github.com/tmac1973/llama-toolchest/compare/v2.79.0...v2.80.0) (2026-12-26)
+
+
+### Features
+
+* **basalt:** add the tested Basalt models and the field test ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1025](https://github.com/tmac1973/llama-toolchest/issues/1025)) ([bb61f3f](https://github.com/tmac1973/llama-toolchest/commit/bb61f3f544977b110c6bf9150349e68dd4607c1d))
+* **basalt:** describe Basalt's container and check its config ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1018](https://github.com/tmac1973/llama-toolchest/issues/1018)) ([79ff1fe](https://github.com/tmac1973/llama-toolchest/commit/79ff1fe4df672674c47799172f7e427940e0fa83))
+* **basalt:** download and search Basalt models ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1023](https://github.com/tmac1973/llama-toolchest/issues/1023)) ([830bdb0](https://github.com/tmac1973/llama-toolchest/commit/830bdb0e125d5e7c18a25c9f86c51c0770f97782))
+* **basalt:** manage Basalt instances on the Server page ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1022](https://github.com/tmac1973/llama-toolchest/issues/1022)) ([2a9d60b](https://github.com/tmac1973/llama-toolchest/commit/2a9d60bdf83518d2ad05fb71929714b90f89acd2))
+* **basalt:** run Basalt instances and route their models ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1021](https://github.com/tmac1973/llama-toolchest/issues/1021)) ([28e77f9](https://github.com/tmac1973/llama-toolchest/commit/28e77f9e01d61172abf3f8069205139eb2fcbc01))
+* **basalt:** store instances and write Basalt's config ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1015](https://github.com/tmac1973/llama-toolchest/issues/1015)) ([e3972f9](https://github.com/tmac1973/llama-toolchest/commit/e3972f9c148cd238c8f57f171d17fc53f684c3c6))
+* **basalt:** support host installs and finish the Basalt guide ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1027](https://github.com/tmac1973/llama-toolchest/issues/1027)) ([de5a44e](https://github.com/tmac1973/llama-toolchest/commit/de5a44e62a44a3ccc153e3b462add65915917cac))
+* **basalt:** update and roll back the Basalt image ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1024](https://github.com/tmac1973/llama-toolchest/issues/1024)) ([ff2fa3b](https://github.com/tmac1973/llama-toolchest/commit/ff2fa3b8985ddb2e28fed8abf1745429a60bb5a0))
+* **benchmark:** run benchmarks on Basalt models ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1026](https://github.com/tmac1973/llama-toolchest/issues/1026)) ([7a5b0ae](https://github.com/tmac1973/llama-toolchest/commit/7a5b0aeb6416213d18552b399df9b6337e74a9cb))
+* **containerapi:** support read-only root, tmpfs, dropped capabilities and a process limit ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1014](https://github.com/tmac1973/llama-toolchest/issues/1014)) ([70bf832](https://github.com/tmac1973/llama-toolchest/commit/70bf832b5576e78c6fa514cabcf928d47db1a84f))
+* **endpoints:** read context, vision and reasoning from Basalt's model list ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1012](https://github.com/tmac1973/llama-toolchest/issues/1012)) ([84eb67d](https://github.com/tmac1973/llama-toolchest/commit/84eb67d561763646c18d60b10d108aa4793fcf4a))
+* **forks:** bring both Avalon model sets up to its current installer ([#1009](https://github.com/tmac1973/llama-toolchest/issues/1009)) ([ca7b89d](https://github.com/tmac1973/llama-toolchest/commit/ca7b89dcaaee5e0b8ffd2afd08b07081f632c8da))
+* **settings:** add the Basalt switch ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)) ([#1020](https://github.com/tmac1973/llama-toolchest/issues/1020)) ([b7a1701](https://github.com/tmac1973/llama-toolchest/commit/b7a1701146f92bd9677b18b1026a5be6fa8a6788))
+
+
+### Bug Fixes
+
+* **radiance:** cancel a start when its instance is stopped ([#1006](https://github.com/tmac1973/llama-toolchest/issues/1006)) ([2f45ae3](https://github.com/tmac1973/llama-toolchest/commit/2f45ae3fe2e1ee790a30a9f5edb178b5b3eba774))
+* **radiance:** keep the config check away from other instances' containers ([#1019](https://github.com/tmac1973/llama-toolchest/issues/1019)) ([7e83ac3](https://github.com/tmac1973/llama-toolchest/commit/7e83ac3e5e1c4b96b340c32797cfb7bd103a9cc9))
+* **radiance:** never delete the data folder with an instance ([#1016](https://github.com/tmac1973/llama-toolchest/issues/1016)) ([e60f969](https://github.com/tmac1973/llama-toolchest/commit/e60f969d94ce6a94c729c0d3d57be7cd0f63df44))
+* **radiance:** wait for a config reload as long as Radiance needs ([#1005](https://github.com/tmac1973/llama-toolchest/issues/1005)) ([54898e2](https://github.com/tmac1973/llama-toolchest/commit/54898e2c5632f84d6df6af502a3241d59b40d217))
+* **setup:** give containers the NVIDIA GPU on Podman before 5.4 ([#1028](https://github.com/tmac1973/llama-toolchest/issues/1028)) ([9dc6fa5](https://github.com/tmac1973/llama-toolchest/commit/9dc6fa5e9ccd29c21591bbdf862f76beb9965c3f))
+* **ui:** check instance names and build tags in the browser again ([#1017](https://github.com/tmac1973/llama-toolchest/issues/1017)) ([2723678](https://github.com/tmac1973/llama-toolchest/commit/2723678224e87c0114181c7bd0d4c384ee79eb01))
+* **ui:** stop cards being cut off when the page scrolls ([#1008](https://github.com/tmac1973/llama-toolchest/issues/1008)) ([2a70ef6](https://github.com/tmac1973/llama-toolchest/commit/2a70ef68f0a485d0875a709f2bbf84daa47c194a))
+
 ## [2.79.0](https://github.com/tmac1973/llama-toolchest/compare/v2.78.0...v2.79.0) (2026-12-24)
 
 
