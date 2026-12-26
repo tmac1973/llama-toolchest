@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +32,9 @@ const (
 	// existing disk caches refresh once automatically.
 	probeSchemaVersion = 2
 )
+
+// probeSlot holds the one probe that may run.
+var probeSlot = make(chan struct{}, 1)
 
 // probeShellScript inspects rad-convert --help, rad-info --plugins, architecture
 // plugins, and stock recipes inside a Radiance image in a single throwaway run.
@@ -103,56 +107,78 @@ func ProbeImage(ctx context.Context, eng radiance.Engine, p radiance.Placement, 
 		return cached, nil
 	}
 
-	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
+	// One probe at a time: probes of the same image use the same container
+	// name, and the one that waited finds the result in the cache.
+	select {
+	case probeSlot <- struct{}{}:
+		defer func() { <-probeSlot }()
+	case <-ctx.Done():
+		return ImageInfo{}, fmt.Errorf("wait for another image probe: %w", ctx.Err())
+	}
+	if cached, ok := defaultProbeCache.get(cacheDir, cacheKey); ok {
+		cached.ImageRef = imageRef
+		return cached, nil
+	}
 
-	name := "llama-toolchest-radconv-probe-" + shortID(cacheKey)
-	if err := eng.Remove(pctx, name, true); err != nil {
-		return ImageInfo{}, fmt.Errorf("remove old probe container: %w", err)
-	}
-	var secOpts []string
-	if p.LabelDisable {
-		secOpts = append(secOpts, "label=disable")
-	}
-	cid, err := eng.Create(pctx, containerapi.CreateSpec{
-		Name:        name,
+	spec := containerapi.CreateSpec{
+		Name:        "llama-toolchest-radconv-probe-" + shortID(cacheKey),
 		Image:       imageRef,
 		Entrypoint:  []string{"/bin/sh", "-c"},
 		Cmd:         []string{probeShellScript},
 		Labels:      map[string]string{LabelProbe: "1"},
 		Init:        true,
 		NetworkMode: "none",
-		SecurityOpt: secOpts,
-	})
+	}
+	useCPU(&spec, p)
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	code, lines, err := runProbe(pctx, eng, spec)
 	if err != nil {
-		return ImageInfo{}, fmt.Errorf("create probe container: %w", err)
-	}
-	defer eng.Remove(context.WithoutCancel(ctx), cid, true)
-
-	if err := eng.Start(pctx, cid); err != nil {
-		return ImageInfo{}, fmt.Errorf("start probe container: %w", err)
-	}
-	code, err := eng.Wait(pctx, cid)
-	if err != nil {
-		return ImageInfo{}, fmt.Errorf("wait for probe container: %w", err)
-	}
-	var lines []string
-	if ch, lerr := eng.Logs(pctx, cid, false, time.Time{}); lerr == nil {
-		for l := range ch {
-			lines = append(lines, l)
-		}
+		return ImageInfo{}, err
 	}
 	if code != 0 {
-		tail := lines
-		if len(tail) > 20 {
-			tail = tail[len(tail)-20:]
-		}
-		return ImageInfo{}, fmt.Errorf("image probe failed (exit code %d):\n%s", code, strings.Join(tail, "\n"))
+		return ImageInfo{}, fmt.Errorf("image probe failed (exit code %d):\n%s", code, strings.Join(lastLines(lines, 20), "\n"))
 	}
 
 	info := ParseProbeOutput(imageRef, cacheKey, lines)
 	defaultProbeCache.set(cacheDir, cacheKey, info)
 	return info, nil
+}
+
+// runProbe runs the probe container to its end and removes it in every case.
+// It returns the exit code and the output.
+func runProbe(ctx context.Context, eng radiance.Engine, spec containerapi.CreateSpec) (int, []string, error) {
+	if err := eng.Remove(ctx, spec.Name, true); err != nil {
+		return -1, nil, fmt.Errorf("remove old probe container: %w", err)
+	}
+	// By name, and before Create returns: an engine finishes a create whose
+	// client went away.
+	defer func() {
+		if err := removeContainer(ctx, eng, spec.Name); err != nil {
+			slog.Warn("could not remove the probe container of a Radiance image", "container", spec.Name, "error", err)
+		}
+	}()
+	cid, err := eng.Create(ctx, spec)
+	if err != nil {
+		return -1, nil, fmt.Errorf("create probe container: %w", err)
+	}
+	if err := eng.Start(ctx, cid); err != nil {
+		return -1, nil, fmt.Errorf("start probe container: %w", err)
+	}
+	code, err := eng.Wait(ctx, cid)
+	if err != nil {
+		return -1, nil, fmt.Errorf("wait for probe container: %w", err)
+	}
+	out, err := eng.Logs(ctx, cid, false, time.Time{})
+	if err != nil {
+		return -1, nil, fmt.Errorf("read the output of the probe container: %w", err)
+	}
+	var lines []string
+	for line := range out {
+		lines = append(lines, line)
+	}
+	// An output that was cut off must not get into the cache.
+	return code, lines, ctx.Err()
 }
 
 // ParseProbeOutput parses the delimiter-framed stdout lines from
