@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 var safeSlugRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
@@ -59,15 +60,37 @@ func JobLogPath(dataDir, jobID string) string {
 	return filepath.Join(LogsDir(dataDir), jobID+".log")
 }
 
+// radDir returns <modelsDir>/rad, which holds the checkpoints and .rad files.
+func radDir(modelsDir string) string {
+	return filepath.Join(modelsDir, models.RadModelsDirName)
+}
+
+// checkRadPath refuses a path, relative to the rad folder, that does not name
+// something inside it.
+func checkRadPath(rel string) error {
+	if !filepath.IsLocal(rel) || filepath.Clean(rel) == "." {
+		return fmt.Errorf("the path %q is not inside the %s models folder", rel, models.RadModelsDirName)
+	}
+	return nil
+}
+
+// radPath returns the full path of something in the rad folder.
+func radPath(modelsDir, rel string) (string, error) {
+	if err := checkRadPath(rel); err != nil {
+		return "", err
+	}
+	return filepath.Join(radDir(modelsDir), rel), nil
+}
+
 // StagingDir returns <modelsDir>/rad/.staging/<jobID> on the models filesystem
 // so promotion into <modelsDir>/rad/local--<slug>/ is an instant atomic rename.
 func StagingDir(modelsDir, jobID string) string {
-	return filepath.Join(modelsDir, "rad", ".staging", jobID)
+	return filepath.Join(radDir(modelsDir), ".staging", jobID)
 }
 
 // OutputDir returns <modelsDir>/rad/local--<slug>.
 func OutputDir(modelsDir, slug string) string {
-	return filepath.Join(modelsDir, "rad", "local--"+slug)
+	return filepath.Join(radDir(modelsDir), "local--"+slug)
 }
 
 // SanitizeSlug converts an arbitrary model name into a safe single-segment slug.

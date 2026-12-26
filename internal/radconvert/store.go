@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
+	"github.com/tmac1973/llama-toolchest/internal/readonly"
 )
 
 // SchemaVersion is the radiance_convert.json format this build reads and writes.
@@ -49,6 +50,12 @@ func LoadStore(dataDir string) *Store {
 
 // ReadOnlyReason returns "" when writable, or the reason the store is read-only.
 func (s *Store) ReadOnlyReason() string { return s.f.ReadOnlyReason() }
+
+// writable returns the error of a read-only store. A delete checks it before
+// it removes files whose record would stay.
+func (s *Store) writable() error {
+	return readonly.Check(s.ReadOnlyReason(), jsonstore.ErrReadOnly)
+}
 
 func cloneValue[T any](v T) T {
 	raw, err := json.Marshal(v)
@@ -138,6 +145,10 @@ func (s *Store) updateJobAlways(id string, fn func(*Job)) error {
 // addPaused adds ids to the Radiance instances that a job has paused, and
 // returns all of them: an earlier run that kept its GPUs can have left some.
 func (s *Store) addPaused(jobID string, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		job, err := s.Job(jobID)
+		return job.SuspendedRadianceIDs, err
+	}
 	job, err := s.UpdateJob(jobID, func(j *Job) error {
 		for _, id := range ids {
 			if !slices.Contains(j.SuspendedRadianceIDs, id) {

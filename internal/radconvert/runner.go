@@ -208,13 +208,14 @@ func (r *Runner) isActive(id string) bool {
 }
 
 // Enqueue validates and persists a new conversion job and wakes the worker.
+// It uses only what a client may choose: the ID, the state and the results in
+// job are replaced.
 func (r *Runner) Enqueue(job Job) (Job, error) {
 	if r.store == nil {
 		return Job{}, errors.New("converter store is unavailable")
 	}
-	if job.ID == "" {
-		job.ID = NewJobID("conv")
-	}
+	clearServerFields(&job)
+	job.ID = NewJobID("conv")
 	if strings.TrimSpace(job.Image) == "" {
 		return Job{}, errors.New("Radiance image is required")
 	}
@@ -226,6 +227,29 @@ func (r *Runner) Enqueue(job Job) (Job, error) {
 	}
 	if job.Source.Kind == SourceLocalCheckpoint && strings.TrimSpace(job.Source.LocalPath) == "" {
 		return Job{}, errors.New("local checkpoint path is required")
+	}
+	for _, rel := range []string{job.Source.LocalPath, job.ReuseRADPath} {
+		if rel == "" {
+			continue
+		}
+		if err := checkRadPath(rel); err != nil {
+			return Job{}, err
+		}
+	}
+	if job.CalibrationID != "" {
+		if _, err := r.store.Calibration(job.CalibrationID); err != nil {
+			return Job{}, fmt.Errorf("the saved calibration %q does not exist", job.CalibrationID)
+		}
+	}
+	if job.CorpusID != "" && job.CorpusID != StarterCorpusID {
+		if _, err := r.store.Corpus(job.CorpusID); err != nil {
+			return Job{}, fmt.Errorf("the corpus %q does not exist", job.CorpusID)
+		}
+	}
+	if job.RunCalibration {
+		if err := r.checkCalibLayers(job.CalibLayersOverride, job.Source); err != nil {
+			return Job{}, err
+		}
 	}
 	if job.DraftSource != nil {
 		if err := validateDraftSource(*job.DraftSource); err != nil {
@@ -267,6 +291,39 @@ func (r *Runner) Enqueue(job Job) (Job, error) {
 	return job, nil
 }
 
+// clearServerFields removes what only the server sets on a job. Some of it
+// names files and Radiance instances that later steps act on.
+func clearServerFields(job *Job) {
+	job.ID = ""
+	job.OutputRelPath = ""
+	job.OutputSizeBytes = 0
+	job.SuspendedRadianceIDs = nil
+	job.Status = ""
+	job.CurrentStage = ""
+	job.Stages = nil
+	job.KLD = nil
+	job.Error = ""
+	job.CreatedAt = time.Time{}
+	job.StartedAt = time.Time{}
+	job.FinishedAt = time.Time{}
+	job.Publish = nil
+}
+
+// checkCalibLayers checks the layer ranges that a user set for calibration.
+// The checkpoint gives the number of layers. When it is not downloaded yet,
+// only the form is checked here, and the calibration stage checks the rest.
+func (r *Runner) checkCalibLayers(override string, src SourceSpec) error {
+	const moreThanAnyModel = 4096
+	layers := moreThanAnyModel
+	if dir, err := radPath(r.modelsDir, src.LocalPath); err == nil {
+		if spec, err := ReadLocalConfigJSON(dir); err == nil {
+			layers = spec.NumLayers
+		}
+	}
+	_, err := ParseCalibLayersOverride(override, layers)
+	return err
+}
+
 func buildInitialStages(job Job) []JobStage {
 	var stages []JobStage
 	if job.Source.Kind == SourceHFRepo || (job.DraftSource != nil && job.DraftSource.Kind == SourceHFRepo) {
@@ -293,6 +350,15 @@ func (r *Runner) UpdateJobForResume(id string, patch JobPatch) (Job, error) {
 	if patch.RecipeText != nil {
 		if err := ValidateRecipe(*patch.RecipeText); err != nil {
 			return Job{}, fmt.Errorf("recipe: %w", err)
+		}
+	}
+	if patch.CalibLayersOverride != nil {
+		job, err := r.store.Job(id)
+		if err != nil {
+			return Job{}, err
+		}
+		if err := r.checkCalibLayers(*patch.CalibLayersOverride, job.Source); err != nil {
+			return Job{}, err
 		}
 	}
 	return r.store.UpdateJob(id, func(j *Job) error {
@@ -424,14 +490,38 @@ func (r *Runner) Delete(id string) error {
 	if job.Status == JobStatusRunning || job.Status == JobStatusQueued {
 		return fmt.Errorf("cannot delete %s job %s; cancel it first", job.Status, id)
 	}
+	if err := r.store.writable(); err != nil {
+		return err
+	}
 	// The job is the only record of the instances it paused.
 	if err := r.RestoreJobGPUs(context.Background(), id); err != nil {
 		return fmt.Errorf("cannot delete job %s: could not start its paused Radiance instance(s) %s again: %w",
 			id, strings.Join(job.SuspendedRadianceIDs, ", "), err)
 	}
-	_ = os.Remove(JobLogPath(r.dataDir, id))
-	_ = os.RemoveAll(StagingDir(r.modelsDir, id))
+	r.removeStaging(id)
+	removeAll(JobLogPath(r.dataDir, id))
 	return r.store.DeleteJob(id)
+}
+
+// removeStaging deletes what a job left in the staging folder.
+func (r *Runner) removeStaging(jobID string) {
+	// The ID of a job from an older version can be anything, also "..".
+	if !safeSlugRe.MatchString(jobID) {
+		slog.Warn("did not delete the staging folder of a Radiance conversion with an unsafe ID", "job", jobID)
+		return
+	}
+	removeAll(StagingDir(r.modelsDir, jobID))
+}
+
+// removeAll deletes a file or folder whose record goes away too. An error is
+// logged, since the disk space stays in use.
+func removeAll(path string) {
+	if path == "" {
+		return
+	}
+	if err := os.RemoveAll(path); err != nil {
+		slog.Warn("could not delete a file of the Radiance converter", "path", path, "error", err)
+	}
 }
 
 // DeleteCalibration removes a saved calibration directory (and any KLD ref
@@ -449,12 +539,11 @@ func (r *Runner) DeleteCalibration(id string) error {
 			return fmt.Errorf("calibration %s is in use by %s job %s", id, j.Status, j.ID)
 		}
 	}
-	if rec.DirPath != "" {
-		_ = os.RemoveAll(rec.DirPath)
+	if err := r.store.writable(); err != nil {
+		return err
 	}
-	if rec.KLDRefDir != "" {
-		_ = os.RemoveAll(rec.KLDRefDir)
-	}
+	removeAll(rec.DirPath)
+	removeAll(rec.KLDRefDir)
 	return r.store.DeleteCalibration(id)
 }
 
@@ -476,9 +565,10 @@ func (r *Runner) DeleteCorpus(id string) error {
 			return fmt.Errorf("corpus %s is in use by %s job %s", id, j.Status, j.ID)
 		}
 	}
-	if entry.Path != "" {
-		_ = os.Remove(entry.Path)
+	if err := r.store.writable(); err != nil {
+		return err
 	}
+	removeAll(entry.Path)
 	return r.store.DeleteCorpus(id)
 }
 
@@ -726,7 +816,9 @@ func (r *Runner) saveOutcome(id string, fn func(*Job)) {
 	}
 }
 
-func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) error {
+// runJobStages runs what is left of a job. It marks the stages that it starts
+// and completes; endJob marks the one that an error ends.
+func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) (err error) {
 	// Stage 1: Checkpoint (and optional draft model) acquisition (no GPUs required;
 	// main Radiance stays running).
 	checkpointDir, draftDir, err := r.resolveCheckpoints(ctx, job, logf)
@@ -775,23 +867,24 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		return nil
 	}
 	closeSwap := func(failed bool) {
-		if cerr := swap.Close(context.WithoutCancel(ctx), failed, job.KeepGPUsOnFailure); cerr != nil {
+		var cerr error
+		if errors.Is(context.Cause(ctx), errShutdown) {
+			// A start would not end before toolchest does. The next start of
+			// toolchest finds the instances on record and starts them.
+			cerr = swap.hold(context.WithoutCancel(ctx), "Leaving Radiance paused until llama-toolchest starts again")
+		} else {
+			cerr = swap.Close(context.WithoutCancel(ctx), failed, job.KeepGPUsOnFailure)
+		}
+		if cerr != nil {
 			slog.Warn("could not start the Radiance instances again after a conversion", "job", job.ID, "error", cerr)
 			logf("[llama-toolchest] Could not start the paused Radiance instance(s) again: " + cerr.Error() + ". Click Restore GPUs to try again.")
 		}
 		swap = nil
 	}
 	defer func() {
-		if swap == nil {
-			return
+		if swap != nil {
+			closeSwap(err != nil && ctx.Err() == nil)
 		}
-		if errors.Is(context.Cause(ctx), errShutdown) {
-			// A start would not end before toolchest does. The next start of
-			// toolchest finds the instances on record and starts them.
-			swap.hold(context.WithoutCancel(ctx), "Leaving Radiance paused until llama-toolchest starts again")
-			return
-		}
-		closeSwap(err != nil && ctx.Err() == nil)
 	}()
 
 	r.mu.Lock()
@@ -829,8 +922,7 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		}
 		r.markStage(job, StageConvert, StageRunning, "")
 		if err = r.runConvertStage(ctx, *job, p, gpus, checkpointDir, draftDir, logf); err != nil {
-			r.markStage(job, StageConvert, StageFailed, err.Error())
-			_ = os.RemoveAll(StagingDir(r.modelsDir, job.ID))
+			r.removeStaging(job.ID)
 			return err
 		}
 		r.markStage(job, StageConvert, StageCompleted, "")
@@ -843,11 +935,9 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		if job.StripCalib {
 			effRecipe = StripCalibration(effRecipe)
 		}
-		rel, size, perr := PromoteStagedOutput(r.modelsDir, job.ID, job.OutputSlug, job.OutputFilename, effRecipe)
-		if perr != nil {
-			err = perr
-			r.markStage(job, StagePromote, StageFailed, perr.Error())
-			return perr
+		rel, size, err := PromoteStagedOutput(r.modelsDir, job.ID, job.OutputSlug, job.OutputFilename, effRecipe)
+		if err != nil {
+			return err
 		}
 		job.OutputRelPath = rel
 		job.OutputSizeBytes = size
@@ -887,6 +977,9 @@ func validateDraftSource(ds SourceSpec) error {
 	default:
 		return fmt.Errorf("invalid draft source kind %q", ds.Kind)
 	}
+	if ds.LocalPath != "" {
+		return checkRadPath(ds.LocalPath)
+	}
 	return nil
 }
 
@@ -900,91 +993,41 @@ func validateExtraSetFlags(flags []string) error {
 	return nil
 }
 
-func (r *Runner) resolveCheckpoints(ctx context.Context, job *Job, logf func(string)) (string, string, error) {
-	needMainDL := job.Source.Kind == SourceHFRepo
-	needDraftDL := job.DraftSource != nil && job.DraftSource.Kind == SourceHFRepo
-
-	resolveLocal := func(localPath, label string) (string, error) {
-		dir := filepath.Join(r.modelsDir, "rad", localPath)
-		if _, err := os.Stat(dir); err != nil {
-			return "", fmt.Errorf("%s %s not found: %w", label, localPath, err)
-		}
-		return dir, nil
-	}
-
-	var mainDir, draftDir string
-	var err error
-	if !needMainDL {
-		mainDir, err = resolveLocal(job.Source.LocalPath, "local checkpoint")
-		if err != nil {
-			return "", "", err
-		}
-	}
-	if job.DraftSource != nil && !needDraftDL {
-		draftDir, err = resolveLocal(job.DraftSource.LocalPath, "local draft checkpoint")
-		if err != nil {
-			return "", "", err
-		}
-	}
-	if !needMainDL && !needDraftDL {
-		return mainDir, draftDir, nil
-	}
-
-	mainCached := !needMainDL
-	if needMainDL && job.Source.LocalPath != "" {
-		dir := filepath.Join(r.modelsDir, "rad", job.Source.LocalPath)
-		if radiance.CheckpointComplete(dir) {
-			mainDir = dir
-			mainCached = true
-		}
-	}
-	draftCached := !needDraftDL
-	if needDraftDL && job.DraftSource.LocalPath != "" {
-		dir := filepath.Join(r.modelsDir, "rad", job.DraftSource.LocalPath)
-		if radiance.CheckpointComplete(dir) {
-			draftDir = dir
-			draftCached = true
-		}
-	}
-	if stageDone(job, StageDownload) && mainCached && draftCached {
-		return mainDir, draftDir, nil
-	}
-
-	dlDesc := job.Source.Repo
-	if needDraftDL {
-		if dlDesc != "" {
-			dlDesc += " + draft " + job.DraftSource.Repo
-		} else {
-			dlDesc = "draft " + job.DraftSource.Repo
-		}
-	}
-	r.markStage(job, StageDownload, StageRunning, dlDesc)
-	if r.fetcher == nil {
-		err := errors.New("checkpoint downloader is not configured")
-		r.markStage(job, StageDownload, StageFailed, err.Error())
+// resolveCheckpoints returns the folders of the model and of the draft model
+// ("" without one), after it downloaded what is not there yet.
+func (r *Runner) resolveCheckpoints(ctx context.Context, job *Job, logf func(string)) (mainDir, draftDir string, err error) {
+	if mainDir, err = r.checkpointHere(job.Source, "local checkpoint"); err != nil {
 		return "", "", err
 	}
-	if needMainDL && !mainCached {
-		dir, derr := r.fetcher.EnsureCheckpoint(ctx, job.Source.Repo, logf)
-		if derr != nil {
-			r.markStage(job, StageDownload, StageFailed, derr.Error())
-			return "", "", derr
+	download := job.Source.Kind == SourceHFRepo
+	repos := []string{}
+	if download {
+		repos = append(repos, job.Source.Repo)
+	}
+	if job.DraftSource != nil {
+		if draftDir, err = r.checkpointHere(*job.DraftSource, "local draft checkpoint"); err != nil {
+			return "", "", err
 		}
-		mainDir = dir
-		if rel, rerr := filepath.Rel(filepath.Join(r.modelsDir, "rad"), dir); rerr == nil {
-			job.Source.LocalPath = filepath.ToSlash(rel)
+		if job.DraftSource.Kind == SourceHFRepo {
+			download = true
+			repos = append(repos, "draft "+job.DraftSource.Repo)
 		}
 	}
-	if needDraftDL && !draftCached {
-		logf("[llama-toolchest] Acquiring draft model checkpoint: " + job.DraftSource.Repo)
-		dir, derr := r.fetcher.EnsureCheckpoint(ctx, job.DraftSource.Repo, logf)
-		if derr != nil {
-			r.markStage(job, StageDownload, StageFailed, derr.Error())
-			return "", "", derr
+	allHere := mainDir != "" && (job.DraftSource == nil || draftDir != "")
+	if !download || (allHere && stageDone(job, StageDownload)) {
+		return mainDir, draftDir, nil
+	}
+
+	r.markStage(job, StageDownload, StageRunning, strings.Join(repos, " + "))
+	if mainDir == "" {
+		if mainDir, err = r.fetchCheckpoint(ctx, &job.Source, logf); err != nil {
+			return "", "", err
 		}
-		draftDir = dir
-		if rel, rerr := filepath.Rel(filepath.Join(r.modelsDir, "rad"), dir); rerr == nil {
-			job.DraftSource.LocalPath = filepath.ToSlash(rel)
+	}
+	if job.DraftSource != nil && draftDir == "" {
+		logf("[llama-toolchest] Acquiring draft model checkpoint: " + job.DraftSource.Repo)
+		if draftDir, err = r.fetchCheckpoint(ctx, job.DraftSource, logf); err != nil {
+			return "", "", err
 		}
 	}
 	doneMsg := job.Source.LocalPath
@@ -993,6 +1036,42 @@ func (r *Runner) resolveCheckpoints(ctx context.Context, job *Job, logf func(str
 	}
 	r.markStage(job, StageDownload, StageCompleted, doneMsg)
 	return mainDir, draftDir, nil
+}
+
+// checkpointHere returns the folder of a checkpoint that is on this machine.
+// It returns "" for a Hugging Face one that is not here in full. A local one
+// must exist; label names it in the error.
+func (r *Runner) checkpointHere(src SourceSpec, label string) (string, error) {
+	dir, err := radPath(r.modelsDir, src.LocalPath)
+	if src.Kind == SourceHFRepo {
+		if err != nil || !radiance.CheckpointComplete(dir) {
+			return "", nil
+		}
+		return dir, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", label, err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return "", fmt.Errorf("%s %s not found: %w", label, src.LocalPath, err)
+	}
+	return dir, nil
+}
+
+// fetchCheckpoint downloads a Hugging Face checkpoint, and notes in src where
+// it is.
+func (r *Runner) fetchCheckpoint(ctx context.Context, src *SourceSpec, logf func(string)) (string, error) {
+	if r.fetcher == nil {
+		return "", errors.New("checkpoint downloader is not configured")
+	}
+	dir, err := r.fetcher.EnsureCheckpoint(ctx, src.Repo, logf)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(radDir(r.modelsDir), dir); err == nil && filepath.IsLocal(rel) {
+		src.LocalPath = filepath.ToSlash(rel)
+	}
+	return dir, nil
 }
 
 func (r *Runner) needsPreConvertGPU(job *Job) bool {
@@ -1300,7 +1379,7 @@ func (r *Runner) markStage(job *Job, name, status, msg string) {
 		job.Stages = append(job.Stages, st)
 	}
 	if r.store != nil {
-		_, _ = r.store.UpdateJob(job.ID, func(j *Job) error {
+		_, err := r.store.UpdateJob(job.ID, func(j *Job) error {
 			j.CurrentStage = job.CurrentStage
 			j.Stages = slices.Clone(job.Stages)
 			j.Source = job.Source
@@ -1314,5 +1393,8 @@ func (r *Runner) markStage(job *Job, name, status, msg string) {
 			j.KLD = job.KLD
 			return nil
 		})
+		if err != nil {
+			slog.Warn("could not save the progress of a Radiance conversion", "job", job.ID, "stage", name, "error", err)
+		}
 	}
 }

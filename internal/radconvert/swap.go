@@ -109,7 +109,7 @@ func (w *SwapWindow) Open(ctx context.Context, job Job) error {
 	w.opened = true
 	if w.suspended, err = w.record(job.ID, suspended); err != nil {
 		// Without the record, the instances would stay down after a crash.
-		return errors.Join(err, w.Close(ctx, false, false))
+		return errors.Join(err, w.Close(context.WithoutCancel(ctx), false, false))
 	}
 	return nil
 }
