@@ -9,10 +9,11 @@ There is one tab for each engine that is on:
 - **llama.cpp** is always there. It holds the [Server card](#server-card), the [Engine notes](#engine-notes) and the [Server Logs](#server-logs).
 - **Generation** lists the [generation instances](generation.md) (image, video, music and upscale). Its **Add instance** button opens the Generation tab of the Models page, where each model set has a *New instance* button.
 - **Radiance** lists the [Radiance instances](radiance.md#instances).
+- **Basalt** lists the [Basalt instances](basalt.md#instances).
 - Each [fork](forks.md) in use has its own tab, named after the fork, with its instances. A fork is in use when it has an instance or a downloaded model set. To add the first instance of another fork, press **+ Fork** at the end of the tab bar; the fork then gets its tab.
 - **Endpoints** lists the [external endpoints](endpoints.md) and their model names, when at least one is set up. Change them in Settings.
 
-On the Generation, Radiance and fork tabs, each instance row has one button, Stop while it runs, Start while it is stopped, or Enable while it is disabled, and a **⋯** menu with the other actions: Restart, Logs, Measure, Lock or Unlock, Disable, Roll back, Edit and Delete, each where it applies. Under the list, one log panel shows the log of one instance: choose it in the list at the top of the panel, or press Logs in the instance's menu. The panel picks a running instance first. Like the server log, it is connected only while its tab is open.
+On the Generation, Radiance, Basalt and fork tabs, each instance row has one button, Stop while it runs, Start while it is stopped, or Enable while it is disabled, and a **⋯** menu with the other actions: Restart, Logs, Measure, Lock or Unlock, Disable, Roll back, Edit and Delete, each where it applies. Under the list, one log panel shows the log of one instance: choose it in the list at the top of the panel, or press Logs in the instance's menu. The panel picks a running instance first. Like the server log, it is connected only while its tab is open.
 
 Each tab shows a status dot (green when everything runs, amber when some instances do, grey when none do) and a count. The open tab is in the page address, for example `/server#radiance`, so a link or a reload opens that tab. A click on a row in the Engines card opens its tab too. Only the open tab's lists refresh, and the server log is connected only while the llama.cpp tab is open. With only llama.cpp on, the page has that one tab.
 
@@ -29,17 +30,18 @@ Every model name clients can call now, from every engine. llama.cpp comes first:
 
 - **Generation**: each enabled and measured instance, with its kind (image, video, music, upscale). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
 - **Radiance**: the models of each running instance, with the state Radiance reports. Radiance loads and parks its models itself.
+- **Basalt**: the models of each instance that runs, or that a request starts again. An instance has one model loaded at a time. The load icon of another one loads it now, and unloads the first.
 - **A fork** (for example Avalon): each running fork instance. A stopped fork instance does not answer, so it is not listed.
 - **Endpoints**: the model names routed to each endpoint that answers.
 
-Only llama.cpp models have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher on the llama-server tab of Settings (`/settings#llama-server`). The use that a card reports is a few hundred MiB higher, for driver overhead.
+Models of llama.cpp, Radiance and Basalt have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher on the llama-server tab of Settings (`/settings#llama-server`). The use that a card reports is a few hundred MiB higher, for driver overhead.
 
 ## Engines { #engines }
 
 One row per engine, with a status dot, its state and how many model names clients can call on it now:
 
 - **llama.cpp** is always there: running (with its uptime), starting, stopped or failed.
-- **Generation**, **Radiance**, each **fork** in use and **Endpoints** show when they are on. A fork is in use when it has an instance or a downloaded model set. Endpoints show when at least one endpoint is set up.
+- **Generation**, **Radiance**, **Basalt**, each **fork** in use and **Endpoints** show when they are on. A fork is in use when it has an instance or a downloaded model set. Endpoints show when at least one endpoint is set up.
 - The dot is green when every instance runs, amber when some do, grey when none do, and red when llama.cpp failed or no endpoint answers. An endpoint that has not been asked yet counts as not running.
 
 ## API Endpoint and Agent Configs { #api-endpoint-and-agent-configs }
@@ -48,9 +50,9 @@ The base URL for clients, for every engine: the model name in a request picks th
 
 ## Live Performance { #live-performance }
 
-Average generation and prompt speed per model, taken from real chat requests to llama-server, to [fork instances](forks.md), to [Radiance instances](radiance.md) and to [external endpoints](endpoints.md). The figures are kept in memory, so a restart starts them again.
+Average generation and prompt speed per model, taken from real chat requests to llama-server, to [fork instances](forks.md), to [Radiance](radiance.md) and [Basalt](basalt.md) instances and to [external endpoints](endpoints.md). The figures are kept in memory, so a restart starts them again.
 
-- **Engine** names what served the requests: `llama.cpp` for the router, the fork's name and the instance (for example `Avalon · qwen-next`), `Radiance · <instance>`, or `Endpoint · <id>`. A row is one model on one engine, so the same model name served by two engines has two rows. A fork instance's row is under its instance name, the name clients send as the model. A llama.cpp row shows the model's public name, as Available Models does.
+- **Engine** names what served the requests: `llama.cpp` for the router, the fork's name and the instance (for example `Avalon · qwen-next`), `Radiance · <instance>`, `Basalt · <instance>`, or `Endpoint · <id>`. A row is one model on one engine, so the same model name served by two engines has two rows. A fork instance's row is under its instance name, the name clients send as the model. A llama.cpp row shows the model's public name, as Available Models does.
 
 - **Generation instances** have a row each, under the engine `Generation · <instance>`, once a job succeeds. In place of tokens per second, the row shows the average time per output, for example `6.0 s / image`: the total job time divided by the images, videos, songs or upscales made. Requests shows the number of jobs. Only successful jobs count. The time starts when the backend begins the work, so time in the queue and the backend's start are left out. A synchronous image request counts the images it asked for (`n`, 1 when not set).
 - **Cache** shows how much of the prompt llama-server took from its prompt cache instead of processing it again, for example `92% · 14/15`. The percentage is the part of all prompt tokens that came from the cache. The count is how many requests reused the cache at all, out of the requests that reported it. The first request of a conversation always misses, which is why the count can be lower than the number of requests.
@@ -66,7 +68,7 @@ On the llama.cpp tab. Live output from llama-server. To change the height, drag 
 
 *Live traffic*, in the Server Logs header, opens a window that shows the requests clients send to the API and the responses as they arrive. It is for troubleshooting: you see the request as the engine gets it, and what the engine sends back, token by token.
 
-- **What it records.** Every POST that goes through toolchest's API to llama-server (the router), to a [fork instance](forks.md), to a [Radiance instance](radiance.md) or to an [external endpoint](endpoints.md): chat, completions, embeddings, rerank, speech and the rest. Model lists and other GETs are left out. The request shown is the one sent on to the engine, after toolchest added the model's sampling defaults and system prompt.
+- **What it records.** Every POST that goes through toolchest's API to llama-server (the router), to a [fork instance](forks.md), to a [Radiance](radiance.md) or [Basalt](basalt.md) instance or to an [external endpoint](endpoints.md): chat, completions, embeddings, rerank, speech and the rest. Model lists and other GETs are left out. The request shown is the one sent on to the engine, after toolchest added the model's sampling defaults and system prompt.
 - **When it records.** Only while the window is open. With the window closed, toolchest records nothing, keeps nothing and writes nothing to disk. Requests from before you opened it do not show.
 - **Parallel requests.** Each request has its own row, newest first, with its model, its engine, its path and its state (waiting, streaming, or the status and time). Responses never mix: select a row to see that one request. *Model* and *Engine* filter the list. *Engine* tells llama.cpp apart from each fork instance, Radiance instance and endpoint, so you can watch, for example, only the Avalon instance. Engines show by name, as in Live Performance. *Pause* keeps the list as it is while you read; the responses of the requests in it still come in. *Clear* empties the list. The window keeps the last 50 requests.
 - **What a request shows.** The request body, the answer put together from the streamed pieces (the reasoning, the text and any tool calls, each in its own block, and why the engine stopped (for example `length` when it reached `max_tokens`)), and the raw response. *Copy* copies either one.

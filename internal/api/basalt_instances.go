@@ -47,6 +47,10 @@ const (
 	// basaltLastLogLines is how much of the log a failed instance shows
 	// with its status.
 	basaltLastLogLines = 20
+	// basaltMetricsTimeout and basaltMetricsMax bound the read of a running
+	// instance's /metrics for its row.
+	basaltMetricsTimeout = 2 * time.Second
+	basaltMetricsMax     = 4 << 20
 )
 
 // initBasalt loads the store and removes the containers that an earlier
@@ -490,8 +494,8 @@ func (s *Server) basaltInstanceView(inst basalt.Instance) basaltInstanceJSON {
 
 // writeBasaltError answers a refused Basalt request: 409 for a conflict,
 // a name in use or a read-only store, 404 for an unknown instance, 400
-// otherwise.
-func writeBasaltError(w http.ResponseWriter, err error) {
+// otherwise. The page gets the text alone.
+func writeBasaltError(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *radianceConflict
 	code := http.StatusBadRequest
 	switch {
@@ -500,21 +504,34 @@ func writeBasaltError(w http.ResponseWriter, err error) {
 	case errors.Is(err, basalt.ErrNotFound):
 		code = http.StatusNotFound
 	}
+	if isHTMX(r) {
+		http.Error(w, capitalize(err.Error()), code)
+		return
+	}
 	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
 }
 
 // basaltAPIReady refuses the API while Basalt is off.
-func (s *Server) basaltAPIReady(w http.ResponseWriter) bool {
+func (s *Server) basaltAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	if !s.basaltEnabled() {
-		writeBasaltError(w, conflictf(basaltOff+"."))
+		writeBasaltError(w, r, conflictf(basaltOff+"."))
 		return false
 	}
 	return true
 }
 
-// handleBasaltInstances lists the instances with their status.
+// handleBasaltInstances lists the instances with their status; for htmx,
+// the Server page's Basalt tab.
 func (s *Server) handleBasaltInstances(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w) {
+	if isHTMX(r) {
+		if s.basaltOn() {
+			s.renderBasaltSection(w, r)
+		} else {
+			respondHTML(w)
+		}
+		return
+	}
+	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	out := []basaltInstanceJSON{}
@@ -526,9 +543,10 @@ func (s *Server) handleBasaltInstances(w http.ResponseWriter, r *http.Request) {
 
 // handleBasaltAddInstance adds an instance from a JSON body, after an
 // image pull when it is needed and Basalt's own check of the config. A new
-// instance gets a random API key unless the body has one.
+// instance gets a random API key unless the body has one. The dialog's
+// form goes through saveBasaltFromForm instead, in the background.
 func (s *Server) handleBasaltAddInstance(w http.ResponseWriter, r *http.Request) {
-	s.saveBasaltFromJSON(w, r, false)
+	s.saveBasaltRequest(w, r, false)
 }
 
 // handleBasaltEditInstance replaces an instance from a JSON body, in the
@@ -536,34 +554,38 @@ func (s *Server) handleBasaltAddInstance(w http.ResponseWriter, r *http.Request)
 // one, and another ID renames it. A running instance starts
 // again when the change needs it.
 func (s *Server) handleBasaltEditInstance(w http.ResponseWriter, r *http.Request) {
-	s.saveBasaltFromJSON(w, r, true)
+	s.saveBasaltRequest(w, r, true)
 }
 
-func (s *Server) saveBasaltFromJSON(w http.ResponseWriter, r *http.Request, editing bool) {
-	if !s.basaltAPIReady(w) {
+func (s *Server) saveBasaltRequest(w http.ResponseWriter, r *http.Request, editing bool) {
+	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	var old basalt.Instance
 	if editing {
 		var err error
 		if old, err = s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-			writeBasaltError(w, err)
+			writeBasaltError(w, r, err)
 			return
 		}
 	}
+	if isHTMX(r) {
+		s.saveBasaltFromForm(w, r, old)
+		return
+	}
 	var inst basalt.Instance
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&inst); err != nil {
-		writeBasaltError(w, fmt.Errorf("read the instance: %w", err))
+		writeBasaltError(w, r, fmt.Errorf("read the instance: %w", err))
 		return
 	}
 	job := &basaltSaveJob{}
 	s.runBasaltSave(job, inst, old)
 	if job.Err != nil {
-		writeBasaltError(w, job.Err)
+		writeBasaltError(w, r, job.Err)
 		return
 	}
-	view := s.basaltInstanceView(job.Saved)
-	view.Message = job.Message
+	view := s.basaltInstanceView(job.Saved.Inst)
+	view.Message = job.Saved.Message
 	code := http.StatusCreated
 	if editing {
 		code = http.StatusOK
@@ -573,24 +595,28 @@ func (s *Server) saveBasaltFromJSON(w http.ResponseWriter, r *http.Request, edit
 
 // handleBasaltDeleteInstance removes a stopped instance and its folder.
 func (s *Server) handleBasaltDeleteInstance(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w) {
+	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	s.basaltMu.Lock()
 	defer s.basaltMu.Unlock()
 	if s.basaltActive(id) {
-		writeBasaltError(w, conflictf("Basalt instance %s is running; stop it first.", id))
+		writeBasaltError(w, r, conflictf("Basalt instance %s is running; stop it first.", id))
 		return
 	}
 	if err := s.basalt.Delete(id); err != nil {
-		writeBasaltError(w, err)
+		writeBasaltError(w, r, err)
 		return
 	}
 	if err := basalt.RemoveDir(s.cfgCopy().DataDir, id); err != nil {
 		slog.Warn("remove a Basalt instance's folder", "instance", id, "error", err)
 	}
 	s.forgetBasalt(id)
+	if isHTMX(r) {
+		s.basaltChanged(w, r)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -607,12 +633,12 @@ func (s *Server) forgetBasalt(id string) {
 // checks pass; the pull and the container's start go on in the background,
 // and the status says how they went.
 func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w) {
+	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	if _, err := s.basalt.Instance(id); err != nil {
-		writeBasaltError(w, err)
+		writeBasaltError(w, r, err)
 		return
 	}
 	code := http.StatusOK
@@ -627,7 +653,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		err = s.basaltMgr.Stop(id)
 	case "load":
 		if err := s.loadBasaltModel(id, r.FormValue("model")); err != nil {
-			writeBasaltError(w, err)
+			writeBasaltError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -639,12 +665,16 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err != nil {
-		writeBasaltError(w, err)
+		writeBasaltError(w, r, err)
+		return
+	}
+	if isHTMX(r) {
+		s.basaltChanged(w, r)
 		return
 	}
 	inst, err := s.basalt.Instance(id)
 	if err != nil {
-		writeBasaltError(w, err)
+		writeBasaltError(w, r, err)
 		return
 	}
 	respondJSONStatus(w, code, s.basaltInstanceView(inst))
@@ -688,11 +718,11 @@ func (s *Server) lockBasalt(id string, lock bool) error {
 }
 
 func (s *Server) handleBasaltInstanceLogs(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w) {
+	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	if _, err := s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-		writeBasaltError(w, err)
+		writeBasaltError(w, r, err)
 		return
 	}
 	streamInstanceLogs(w, r, s.basaltMgr)

@@ -116,6 +116,21 @@ s.readyState = FakeStream.CLOSED;
 s.onerror();
 assert.match(pre.textContent, /has not run yet/);
 
+// The next list asks for the log again, since the instance may run by now.
+// The note stays until the log comes.
+const asked = streams.length;
+swapped();
+assert.strictEqual(streams.length, asked + 1);
+assert.ok(s.closed, 'the refused stream is closed for good');
+assert.match(pre.textContent, /has not run yet/);
+const again = streams[asked];
+assert.strictEqual(again.url, url('ace'));
+again.onopen();
+again.onmessage({ data: 'started' });
+assert.strictEqual(pre.textContent, 'started');
+swapped();
+assert.strictEqual(streams.length, asked + 1);
+
 // --- ⋯ menus ---
 const menu = new El('details');
 menu.className = 'instance-menu';

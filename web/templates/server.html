@@ -139,6 +139,21 @@
     .instance-log-tools button { margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; width: auto; }
     /* An instance row's actions: one button, then the ⋯ menu. */
     .instance-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
+    /* The Live Performance table is wide: it scrolls in its card, or the
+       page, and on a phone each dialog, would get its width. */
+    #timings-summary { overflow-x: auto; }
+    /* On a phone (layout.html's phone shell) each row of a .phone-rows
+       table is a block with one cell per line, so the page does not
+       scroll sideways. A cell's data-label stands in for its heading. */
+    @media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
+        .phone-rows thead { display: none; }
+        .phone-rows, .phone-rows tbody, .phone-rows tr, .phone-rows td { display: block; }
+        .phone-rows tr { padding: 0.6rem 0; border-bottom: 1px solid var(--pico-muted-border-color); }
+        .phone-rows td { padding: 0.15rem 0.75rem; border: none; background: none; }
+        .phone-rows td[data-label]::before { content: attr(data-label) " "; color: var(--pico-muted-color); }
+        .phone-rows .instance-actions { justify-content: flex-start; padding-top: 0.4rem; }
+        .phone-rows .instance-menu > ul { direction: ltr; left: 0; right: auto; }
+    }
     .instance-menu { margin: 0; }
     .instance-menu > summary {
         margin: 0; padding: 0.1rem 0.6rem; font-size: 0.9rem; line-height: 1.3; height: auto;
@@ -428,6 +443,19 @@
             </div>
             <div id="radiance-instances" hx-get="/api/radiance/instances"
                  hx-trigger="load, every 5s [engineTabs.isOpen('radiance') &amp;&amp; !this.querySelector('.instance-menu[open]')], radianceInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+            {{template "instance_log_panel" .}}
+        </div>
+        {{- else if eq .Kind "basalt"}}
+        <div role="tabpanel" id="panel-basalt" aria-labelledby="basalt" class="engine-panel" hidden>
+            <div class="engine-panel-head">
+                <small title="Basalt inference servers, each in its own container on one whole NVIDIA Blackwell GPU. One instance can have several models.">Basalt (experimental). Clients reach a Basalt instance's models through the normal API address, with the model name as the model. <a href="{{docsURL "guides/basalt"}}" target="_blank" rel="noopener">More in the docs</a></small>
+                <button type="button" class="outline"
+                        hx-get="/api/basalt/instances/form" hx-target="#basalt-form" hx-swap="innerHTML"
+                        hx-on::after-request="basaltForm.open(event, 'Add Basalt instance')"
+                        data-error-label="Form not loaded">Add instance</button>
+            </div>
+            <div id="basalt-instances" hx-get="/api/basalt/instances"
+                 hx-trigger="load, every 5s [engineTabs.isOpen('basalt') &amp;&amp; !this.querySelector('.instance-menu[open]')], basaltInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
             {{template "instance_log_panel" .}}
         </div>
         {{- else if eq .Kind "fork"}}
@@ -760,6 +788,23 @@ document.body.addEventListener('radianceFormDone', function() {
 function openRadianceLog(id) {
     instanceLogs.show('radiance', id);
 }
+</script>
+{{end}}
+
+{{if .BasaltOn}}
+<dialog id="basalt-form-dialog" style="max-width:860px;width:95vw;">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            <span id="basalt-form-title">Add Basalt instance</span>
+        </header>
+        <div id="basalt-form"></div>
+    </article>
+</dialog>
+<script src="/static/basalt-form.js"></script>
+<script>
+document.body.addEventListener('basaltFormDone', basaltForm.done);
+document.body.addEventListener('basaltSaveFailed', basaltForm.failed);
 </script>
 {{end}}
 
@@ -1279,10 +1324,10 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
     }
 });
 
-// Each Generation, Radiance and fork tab has a log panel for one of its
+// Each Generation, Radiance, Basalt and fork tab has a log panel for one of its
 // instances (instance-logs.js).
 document.querySelectorAll('.instance-log').forEach(function(panel) {
-    var base = {generation: '/api/gen/instances/', radiance: '/api/radiance/instances/', fork: '/api/forks/instances/'}[panel.dataset.engine];
+    var base = {generation: '/api/gen/instances/', radiance: '/api/radiance/instances/', basalt: '/api/basalt/instances/', fork: '/api/forks/instances/'}[panel.dataset.engine];
     instanceLogs.attach(panel, function(id) { return base + encodeURIComponent(id) + '/logs'; });
 });
 

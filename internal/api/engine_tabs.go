@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ const (
 	tabLlama      = "llama"
 	tabGeneration = "generation"
 	tabRadiance   = "radiance"
+	tabBasalt     = "basalt"
 	tabFork       = "fork"
 	tabEndpoints  = "endpoints"
 )
@@ -39,6 +41,7 @@ var engineTabLabels = map[string]string{
 	tabLlama:      "llama.cpp",
 	tabGeneration: "Generation",
 	tabRadiance:   "Radiance",
+	tabBasalt:     "Basalt",
 	tabEndpoints:  "Endpoints",
 }
 
@@ -51,10 +54,10 @@ func fixedTab(kind string) engineTab {
 // always, then each engine that is on and in use.
 type engineTab struct {
 	// ID is the tab's URL hash and DOM id: "llama", "generation",
-	// "radiance", "fork-<fork ID>" or "endpoints".
+	// "radiance", "basalt", "fork-<fork ID>" or "endpoints".
 	ID    string
 	Label string
-	// Kind is "llama", "generation", "radiance", "fork" or "endpoints":
+	// Kind is "llama", "generation", "radiance", "basalt", "fork" or "endpoints":
 	// what the tab's panel holds. ForkID is the fork's ID for a fork tab.
 	Kind   string
 	ForkID string
@@ -110,6 +113,8 @@ func (s *Server) engineTabBarData() engineTabBar {
 // every set can be deleted.
 func (s *Server) modelsTabBar() engineTabBar {
 	bar := engineTabBar{Page: "models", Tabs: s.engineTabsWith(s.modelsForkTabs())}
+	// The page has no panel for Basalt's models yet (#1010, phase 09).
+	bar.Tabs = slices.DeleteFunc(bar.Tabs, func(t engineTab) bool { return t.Kind == tabBasalt })
 	for i := range bar.Tabs {
 		t := &bar.Tabs[i]
 		switch t.Kind {
@@ -163,8 +168,9 @@ func (s *Server) handleEndpointsStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // engineTabs lists the engines in page order: llama.cpp, Generation,
-// Radiance, each fork in use (in curated order), Endpoints. It reads only
-// what toolchest holds in memory or on disk; it sends no requests.
+// Radiance, Basalt, each fork in use (in curated order), Endpoints. It
+// reads only what toolchest holds in memory or on disk; it sends no
+// requests.
 func (s *Server) engineTabs() []engineTab {
 	return s.engineTabsWith(s.forkTabs())
 }
@@ -176,6 +182,9 @@ func (s *Server) engineTabsWith(forkTabs []engineTab) []engineTab {
 		tabs = append(tabs, t)
 	}
 	if t, ok := s.radianceTab(); ok {
+		tabs = append(tabs, t)
+	}
+	if t, ok := s.basaltTab(); ok {
 		tabs = append(tabs, t)
 	}
 	tabs = append(tabs, forkTabs...)
@@ -248,6 +257,25 @@ func (s *Server) radianceTab() (engineTab, bool) {
 	running := 0
 	for _, inst := range insts {
 		if s.radianceStatus(inst.ID).State == process.StateRunning {
+			running++
+			t.Models += len(inst.Models)
+		}
+	}
+	t.State = groupState(running, len(insts))
+	t.Summary = fmt.Sprintf("%d of %d running", running, len(insts))
+	t.Count = fmt.Sprintf("%d / %d", running, len(insts))
+	return t, true
+}
+
+func (s *Server) basaltTab() (engineTab, bool) {
+	if !s.basaltOn() || !s.basaltEnabled() {
+		return engineTab{}, false
+	}
+	t := fixedTab(tabBasalt)
+	insts := s.basalt.Instances()
+	running := 0
+	for _, inst := range insts {
+		if s.basaltStatus(inst.ID).State == process.StateRunning {
 			running++
 			t.Models += len(inst.Models)
 		}

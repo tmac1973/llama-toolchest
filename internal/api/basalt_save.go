@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
@@ -35,10 +36,30 @@ type basaltSaveJob struct {
 	Line string
 	// Err is why the save failed. The stored instance is then as before.
 	Err error
-	// Saved is the stored instance, and Message says how the change was
-	// applied. Set at the end.
-	Saved   basalt.Instance
-	Message string
+	// Saved is set at the end of a save that did not fail.
+	Saved basaltSaved
+	done  time.Time
+	// Asked is the instance as the dialog sent it, and OriginalID the name
+	// of the stored one, "" for a new instance. A failed save shows the
+	// dialog again with them.
+	Asked      basalt.Instance
+	OriginalID string
+}
+
+// basaltSaved is the result of a save.
+type basaltSaved struct {
+	Inst basalt.Instance
+	// Message says how the change was applied. NotStarted is set when an
+	// instance that ran did not start again; Message has the reason.
+	Message    string
+	NotStarted bool
+}
+
+// ended is when the save ended, the zero time while it runs.
+func (j *basaltSaveJob) ended() time.Time {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.done
 }
 
 func (j *basaltSaveJob) update(f func()) {
@@ -55,20 +76,21 @@ func (j *basaltSaveJob) setPhase(phase string) {
 // instance old to it, and runs to the end of the save. old is the zero
 // value for a new instance.
 func (s *Server) runBasaltSave(job *basaltSaveJob, asked, old basalt.Instance) {
-	saved, message, err := s.saveBasalt(job, asked, old)
+	saved, err := s.saveBasalt(job, asked, old)
 	job.update(func() {
+		job.done = time.Now()
 		if err != nil {
 			job.Phase, job.Err = basaltSaveFailed, err
 			return
 		}
-		job.Phase, job.Saved, job.Message = basaltSaveDone, saved, message
+		job.Phase, job.Saved = basaltSaveDone, saved
 	})
 }
 
 // saveBasalt is runBasaltSave without the end of the job. It does not
 // stop when the client goes away: an image pull would start again.
-func (s *Server) saveBasalt(job *basaltSaveJob, asked, old basalt.Instance) (saved basalt.Instance, message string, err error) {
-	fail := func(err error) (basalt.Instance, string, error) { return basalt.Instance{}, "", err }
+func (s *Server) saveBasalt(job *basaltSaveJob, asked, old basalt.Instance) (basaltSaved, error) {
+	fail := func(err error) (basaltSaved, error) { return basaltSaved{}, err }
 	ctx := context.Background()
 	inst, err := s.completeBasalt(asked, old)
 	if err != nil {
@@ -157,11 +179,13 @@ func (s *Server) completeBasalt(asked, old basalt.Instance) (basalt.Instance, er
 
 // applyBasalt stores an instance that Basalt accepted, and starts a
 // running one again when it needs the change. The caller has basaltMu.
-func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (saved basalt.Instance, message string, err error) {
+func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (basaltSaved, error) {
 	if old.ID == "" {
-		saved, err = s.basalt.Add(inst)
-		return saved, "Saved.", err
+		saved, err := s.basalt.Add(inst)
+		return basaltSaved{Inst: saved, Message: "Saved."}, err
 	}
+	var saved basalt.Instance
+	var err error
 	restart := s.basaltActive(old.ID) && basalt.NeedsRestart(old, inst)
 	if inst.ID != old.ID {
 		saved, err = s.renameBasalt(ctx, inst, old, restart)
@@ -169,11 +193,11 @@ func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (sa
 		saved, err = s.basalt.Update(inst)
 	}
 	if err != nil {
-		return saved, "", err
+		return basaltSaved{}, err
 	}
 	s.endpointProber.ForgetModels(basaltKey(saved.ID), nil, basaltChangedModels(old, saved))
 	if !restart {
-		return saved, "Saved.", nil
+		return basaltSaved{Inst: saved, Message: "Saved."}, nil
 	}
 	err = s.basaltMgr.Stop(saved.ID) // a renamed one is stopped already
 	if err == nil {
@@ -181,9 +205,9 @@ func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (sa
 	}
 	if err != nil {
 		slog.Warn("a Basalt instance did not start again after a change", "instance", saved.ID, "error", err)
-		return saved, "Saved, but the instance did not start again: " + err.Error(), nil
+		return basaltSaved{Inst: saved, Message: "Saved, but the instance did not start again: " + err.Error(), NotStarted: true}, nil
 	}
-	return saved, "Saved. The instance starts again with the change.", nil
+	return basaltSaved{Inst: saved, Message: "Saved. The instance starts again with the change."}, nil
 }
 
 // renameBasalt gives the instance old the name and the settings of inst,

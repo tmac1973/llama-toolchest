@@ -120,7 +120,7 @@ Four folders directly inside the models folder belong to other parts of toolches
 | `gen-models/` | Image, video and music model files ([Image, video and music](generation.md)) |
 | `fork-models/` | Model sets for the [llama.cpp forks](forks.md) |
 | `rad/` | [Radiance](radiance.md) models |
-| `basalt/` | Reserved for Basalt models, which toolchest does not run yet |
+| `basalt/` | [Basalt](basalt.md#files) models |
 
 Do not put chat models there, and do not copy files into them by hand unless the matching page tells you to.
 

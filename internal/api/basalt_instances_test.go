@@ -37,6 +37,8 @@ type fakeBasalt struct {
 	mu  sync.Mutex
 	// list is the answer of /v1/models.
 	list string
+	// metrics is the answer of /metrics; "" answers with an error.
+	metrics string
 	// onLoad, when set, runs during POST /v1/load.
 	onLoad func()
 }
@@ -72,6 +74,15 @@ func newFakeBasalt(t *testing.T) *fakeBasalt {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			fmt.Fprint(w, f.list)
+			return
+		}
+		if r.URL.Path == "/metrics" {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.metrics == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+			fmt.Fprint(w, f.metrics)
 			return
 		}
 		body := f.record(r)
@@ -515,8 +526,9 @@ func TestBasaltModelLists(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"basalt":"main"`) {
 		t.Errorf("/v1/models/qwen4: %d %s", rec.Code, rec.Body)
 	}
-	for _, group := range r.otherModelGroups(context.Background()) {
-		t.Errorf("Basalt's models are in the group %s", group.Label)
+	// A request starts it, so the Server page lists its models too.
+	if groups := r.otherModelGroups(context.Background()); len(groups) != 1 || len(groups[0].Rows) != 2 {
+		t.Errorf("groups while idle-stopped = %+v", groups)
 	}
 
 	// Stopped by the user: not listed.
