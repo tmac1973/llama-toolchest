@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +21,8 @@ const (
 	AssistantStatusRestoring     = "restoring"
 	AssistantStatusBusy          = "busy"
 	AssistantStatusMissingHelper = "missing_helper"
+	// AssistantStatusFailed is a Radiance instance that did not start.
+	AssistantStatusFailed = "failed"
 )
 
 // ErrModelRestoring is returned by multiModelBackend.Prepare when a Radiance
@@ -48,14 +51,16 @@ type AssistantModelOption struct {
 // AssistantReadinessResult is returned by AssistantReadiness and
 // GET /api/radiance/convert/assistant/readiness.
 type AssistantReadinessResult struct {
-	Status     string `json:"status"` // ready | restoring | busy | missing_helper
+	Status     string `json:"status"` // one of the AssistantStatus… constants
 	InstanceID string `json:"instance,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 }
 
 // ListAssistantModels enumerates all chat models toolchest can call for
-// conversion assistance: running/configured Radiance models, external endpoints,
-// registered llama-server chat models, and the built-in default helper model.
+// conversion assistance: the running Radiance models, the built-in helper
+// model, the other Radiance models, the llama-server chat models, and the
+// external endpoints. The endpoints are last, because the page selects the
+// first model: text leaves this machine only when the user selects one.
 func (s *Server) ListAssistantModels() []AssistantModelOption {
 	var resident, other []AssistantModelOption
 
@@ -85,23 +90,6 @@ func (s *Server) ListAssistantModels() []AssistantModelOption {
 				} else {
 					other = append(other, opt)
 				}
-			}
-		}
-	}
-
-	// External endpoints (always ready, zero GPU swap).
-	if s.endpoints != nil {
-		for _, ep := range s.endpoints.List() {
-			if ep.Disabled {
-				continue
-			}
-			for _, m := range ep.Models {
-				resident = append(resident, AssistantModelOption{
-					Ref:       "endpoint:" + ep.ID + ":" + m,
-					Label:     fmt.Sprintf("%s (%s)", m, ep.ID),
-					Engine:    "Endpoint",
-					Readiness: "resident",
-				})
 			}
 		}
 	}
@@ -144,12 +132,30 @@ func (s *Server) ListAssistantModels() []AssistantModelOption {
 		}
 	}
 
+	// External endpoints use no GPU here, and are always ready.
+	if s.endpoints != nil {
+		for _, ep := range s.endpoints.List() {
+			if ep.Disabled {
+				continue
+			}
+			for _, m := range ep.Models {
+				out = append(out, AssistantModelOption{
+					Ref:       "endpoint:" + ep.ID + ":" + m,
+					Label:     fmt.Sprintf("%s (%s)", m, ep.ID),
+					Engine:    "Endpoint",
+					Readiness: "resident",
+				})
+			}
+		}
+	}
+
 	return out
 }
 
 // AssistantReadiness checks whether modelRef can answer right now; if modelRef
 // names a Radiance instance suspended by a converter job, it triggers
-// RestoreInstance and returns status "restoring" until Radiance answers.
+// RestoreInstance and returns status "restoring" until Radiance answers. An
+// instance that cannot start gives status "failed" with the reason.
 func (s *Server) AssistantReadiness(ctx context.Context, modelRef string) AssistantReadinessResult {
 	ref := strings.TrimSpace(modelRef)
 	if ref == "" || ref == "default" {
@@ -197,25 +203,25 @@ func (s *Server) AssistantReadiness(ctx context.Context, modelRef string) Assist
 				}
 			}
 		}
-		st := s.radianceStatus(instID).State
-		if st == process.StateRunning {
+		st := s.radianceStatus(instID)
+		if st.State == process.StateRunning {
 			return AssistantReadinessResult{Status: AssistantStatusReady, InstanceID: instID}
 		}
-		if st == process.StateStarting {
+		if st.State == process.StateStarting {
 			return AssistantReadinessResult{
 				Status:     AssistantStatusRestoring,
 				InstanceID: instID,
 				Reason:     "Restoring Radiance instance " + instID + "...",
 			}
 		}
-		// Stopped: if suspended by converter, restore it now.
-		if s.radConvertRunner != nil {
-			_ = s.radConvertRunner.RestoreInstance(ctx, instID)
+		if st.State == process.StateFailed {
+			// Not started again here: the page asks every few seconds.
+			why, _, _ := strings.Cut(strings.TrimSpace(st.Error), "\n")
+			return assistantFailed(instID, "Radiance instance %s failed (%s). Start it on the Server page, or choose another model.", instID, why)
 		}
-		if !s.radianceActive(instID) {
-			if p, err := s.radiancePlacement(ctx); err == nil && s.radianceMgr != nil {
-				_ = s.radianceMgr.StartAsync(inst, p, s.gpuReadings())
-			}
+		if err := s.restoreAssistantInstance(ctx, instID); err != nil {
+			slog.Warn("could not start a Radiance instance for the converter's assistant", "instance", instID, "error", err)
+			return assistantFailed(instID, "Radiance instance %s cannot start: %v", instID, err)
 		}
 		return AssistantReadinessResult{
 			Status:     AssistantStatusRestoring,
@@ -240,6 +246,26 @@ func (s *Server) AssistantReadiness(ctx context.Context, modelRef string) Assist
 	}
 }
 
+func assistantFailed(instID, format string, args ...any) AssistantReadinessResult {
+	return AssistantReadinessResult{
+		Status:     AssistantStatusFailed,
+		InstanceID: instID,
+		Reason:     fmt.Sprintf(format, args...),
+	}
+}
+
+// restoreAssistantInstance starts a stopped Radiance instance for the
+// assistant: through the converter when it paused the instance, so its job
+// no longer lists it, else like the Server page does.
+func (s *Server) restoreAssistantInstance(ctx context.Context, instID string) error {
+	if s.radConvertRunner != nil {
+		if err := s.radConvertRunner.RestoreInstance(ctx, instID); err != nil {
+			return err
+		}
+	}
+	return s.startRadianceAsync(ctx, instID)
+}
+
 // multiModelBackend implements llmcall.Backend for all converter assistant models.
 type multiModelBackend struct {
 	s *Server
@@ -259,7 +285,7 @@ func (b *multiModelBackend) Prepare(ctx context.Context, modelRef string) (llmca
 		return llmcall.Target{}, &ErrModelRestoring{InstanceID: readiness.InstanceID}
 	case AssistantStatusBusy:
 		return llmcall.Target{}, fmt.Errorf("%w: %s", llmcall.ErrBusy, readiness.Reason)
-	case AssistantStatusMissingHelper:
+	case AssistantStatusMissingHelper, AssistantStatusFailed:
 		return llmcall.Target{}, errors.New(readiness.Reason)
 	}
 

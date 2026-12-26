@@ -1,17 +1,20 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
@@ -24,6 +27,9 @@ type radConvertGPUCoord struct {
 	mu         sync.Mutex
 	activeJob  string
 	activeGPUs []int
+
+	// recovery runs the startup recovery once (recoverRadConvert).
+	recovery sync.Once
 }
 
 func (c *radConvertGPUCoord) ActiveJobGPUs() (string, []int) {
@@ -65,7 +71,12 @@ func (c *radConvertGPUCoord) CheckConflicts(gpus []int) (radconvert.GPUConflictR
 			for _, m := range inst.Models {
 				modelNames = append(modelNames, m.Name)
 			}
-			inFlight := int(s.radianceInFlightCount(inst.ID))
+			inFlight, unknown := s.radianceInFlight(inst)
+			if unknown != "" && !inst.Locked {
+				report.BlockingOccupants = append(report.BlockingOccupants, fmt.Sprintf(
+					"Radiance instance %s: toolchest cannot see if it is busy (%s) Try again, or stop the instance on the Server page",
+					inst.ID, unknown))
+			}
 			info := radconvert.RadianceConflictInfo{
 				ID:       inst.ID,
 				GPUs:     slices.Clone(inst.GPUs),
@@ -110,6 +121,10 @@ func isRadianceOccupantLabel(occ string) bool {
 	return len(occ) > 11 && occ[len(occ)-11:] == " (Radiance)"
 }
 
+// AcquireGPUs unloads the idle router models on gpus, stops the Radiance
+// instances pauseRadianceIDs and holds gpus for the job. It returns the
+// instances it stopped. When a stop fails it starts those instances again;
+// the IDs it then returns with the error are the ones that are still down.
 func (c *radConvertGPUCoord) AcquireGPUs(ctx context.Context, jobID string, gpus []int, pauseRadianceIDs []string) ([]string, error) {
 	s := c.s
 	// Unload idle llama-server models (including the 4B helper model) first.
@@ -124,11 +139,16 @@ func (c *radConvertGPUCoord) AcquireGPUs(ctx context.Context, jobID string, gpus
 			continue
 		}
 		if err := s.radianceMgr.Stop(instID); err != nil {
-			// Best-effort restore any instances we already stopped on partial failure.
-			for _, prev := range suspended {
-				_ = s.startRadianceInstance(context.WithoutCancel(ctx), prev)
+			err = fmt.Errorf("pause Radiance instance %s: %w", instID, err)
+			// A stop that fails can leave the instance down too.
+			down, downErr := c.startAgain(ctx, append(suspended, instID))
+			if len(down) == 0 {
+				return nil, err
 			}
-			return nil, fmt.Errorf("pause Radiance instance %s: %w", instID, err)
+			slog.Warn("Radiance instances stopped for a conversion job could not start again",
+				"job", jobID, "instances", down, "error", downErr)
+			return down, fmt.Errorf("%w. These Radiance instances are stopped and could not start again: %s (%w)",
+				err, strings.Join(down, ", "), downErr)
 		}
 		suspended = append(suspended, instID)
 	}
@@ -138,6 +158,19 @@ func (c *radConvertGPUCoord) AcquireGPUs(ctx context.Context, jobID string, gpus
 	c.activeGPUs = slices.Clone(gpus)
 	c.mu.Unlock()
 	return suspended, nil
+}
+
+// startAgain starts the instances ids that are down, and returns the ones
+// that did not start, with the reasons.
+func (c *radConvertGPUCoord) startAgain(ctx context.Context, ids []string) (down []string, err error) {
+	var errs []error
+	for _, id := range ids {
+		if err := c.s.startRadianceInstance(context.WithoutCancel(ctx), id); err != nil {
+			down = append(down, id)
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+		}
+	}
+	return down, errors.Join(errs...)
 }
 
 func (c *radConvertGPUCoord) ReleaseGPUs(ctx context.Context, jobID string, restoreIDs []string) error {
@@ -179,34 +212,48 @@ func (c *radConvertGPUCoord) WaitRadianceReady(ctx context.Context, instanceID s
 	return c.s.radianceMgr.WaitRunning(ctx, instanceID)
 }
 
-// radianceInFlightCount returns how many HTTP requests are currently in flight
-// to Radiance instance instID.
-func (s *Server) radianceInFlightCount(instID string) int64 {
-	if s.radiance == nil || s.radianceMgr == nil || !s.radianceActive(instID) {
-		return 0
+// radianceInFlight returns how many requests a Radiance instance is
+// working on. unknown is not "" when a running instance does not say: it is
+// the reason, and the instance can be busy. An instance that is still
+// starting answers nothing yet, so it is busy only when toolchest holds a
+// request for it.
+func (s *Server) radianceInFlight(inst radiance.Instance) (n int, unknown string) {
+	state := s.radianceStatus(inst.ID).State
+	if state != process.StateStarting && state != process.StateRunning {
+		return 0, ""
 	}
-	inst, err := s.radiance.Instance(instID)
-	if err != nil {
-		return 0
+	if s.wholeUse.busy(radianceKey(inst.ID)) {
+		n = 1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	fleet, fleetErr := s.radianceFleet(ctx, inst)
+	if state == process.StateStarting {
+		return n, ""
+	}
+	fleet, fleetErr := s.radianceFleet(context.Background(), inst)
 	if fleetErr != "" {
-		return 0
+		if n > 0 {
+			return n, ""
+		}
+		return 0, fleetErr
 	}
-	var total int64
+	total := 0
 	for _, m := range fleet {
-		total += int64(m.InFlight + m.Waiting)
+		total += m.InFlight + m.Waiting
 	}
-	return total
+	return max(n, total), ""
 }
 
 // radConvertFetcher downloads a Hugging Face checkpoint into <models>/rad/<Owner>--<repo>/
 // through toolchest's existing resumable Radiance downloader.
 type radConvertFetcher struct {
 	s *Server
+	// poll is how often it looks at a running download, 0 for each second.
+	poll time.Duration
 }
+
+// checkpointSettle is how many looks in a row must find that nothing
+// downloads and the checkpoint is still not complete, before the download
+// counts as ended.
+const checkpointSettle = 3
 
 func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, logf func(string)) (string, error) {
 	s := f.s
@@ -225,9 +272,9 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 		return "", fmt.Errorf("start checkpoint download for %s: %w", repo, err)
 	}
 	key := target.Key()
-	t := time.NewTicker(1 * time.Second)
+	t := time.NewTicker(cmp.Or(f.poll, time.Second))
 	defer t.Stop()
-	lastPct := -1
+	lastPct, idle := -1, 0
 	for {
 		st := s.radianceDownloadView(target)
 		switch st.State {
@@ -239,6 +286,7 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 		case "failed":
 			return "", fmt.Errorf("checkpoint download %s failed: %s", repo, st.Error)
 		case "downloading":
+			idle = 0
 			if st.Percent >= lastPct+5 && logf != nil {
 				lastPct = st.Percent
 				logf(fmt.Sprintf("[llama-toolchest] Downloading %s: %d%%", repo, st.Percent))
@@ -250,6 +298,9 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 			if _, ok := s.radianceDLs.get(key); !ok {
 				return "", fmt.Errorf("checkpoint download %s did not complete", repo)
 			}
+			if idle++; idle >= checkpointSettle {
+				return "", fmt.Errorf("checkpoint download %s ended, but its folder has no config.json, or has an unfinished file", repo)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -259,7 +310,8 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 	}
 }
 
-// initRadConvert initializes the converter store, GPU coordinator, and runner.
+// initRadConvert initializes the converter store, GPU coordinator, and
+// runner. The runner's worker starts later, in recoverRadConvert.
 func (s *Server) initRadConvert(dataDir string) {
 	s.radConvert = radconvert.LoadStore(dataDir)
 	s.radConvertCoord = &radConvertGPUCoord{s: s}
@@ -279,17 +331,34 @@ func (s *Server) initRadConvert(dataDir string) {
 		dataDir,
 		cfg.ModelsPath(),
 	)
-	s.radConvertRunner.Start()
+	if s.engine == nil || s.radianceMgr == nil {
+		// startRadiance stops before it recovers then. The jobs that the
+		// restart interrupted must still not stay "running".
+		s.recoverRadConvert()
+	}
 }
 
-// recoverRadConvert runs startup cleanup for orphaned converter containers and
-// suspended Radiance instances.
+// recoverRadConvert cleans up what a restart left: converter containers,
+// jobs marked running, and paused Radiance instances. Then it starts the
+// worker, so a job that was queued before the restart does not lose its
+// container to the recovery.
+//
+// startRadiance calls it at toolchest's start, and again each time the user
+// switches Radiance on. The recovery runs only the first time: later, a
+// converter container can belong to a job of this process. The worker does
+// not start while Radiance is off or without a container engine: the jobs
+// then stay queued.
 func (s *Server) recoverRadConvert() {
 	if s.radConvertRunner == nil {
 		return
 	}
-	if err := s.radConvertRunner.RecoverOnStartup(context.Background()); err != nil {
-		slog.Warn("Radiance converter startup recovery failed", "error", err)
+	s.radConvertCoord.recovery.Do(func() {
+		if err := s.radConvertRunner.RecoverOnStartup(context.Background()); err != nil {
+			slog.Warn("Radiance converter startup recovery failed", "error", err)
+		}
+	})
+	if s.engine != nil && s.radianceOn() {
+		s.radConvertRunner.Start()
 	}
 }
 

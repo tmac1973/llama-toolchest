@@ -19,7 +19,6 @@ func setupConvertTestServer(t *testing.T) *Server {
 	s, _, _ := radianceServer(t)
 	s.initRadConvert(s.cfg.DataDir)
 	t.Cleanup(s.radConvertRunner.Stop)
-	s.pages = s.parseTemplates()
 	s.router = s.buildRouter()
 	return s
 }
