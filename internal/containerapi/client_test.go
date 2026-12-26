@@ -300,6 +300,33 @@ func TestCreateBody(t *testing.T) {
 	}
 }
 
+// The limits go in HostConfig. A spec without them sends the same JSON as
+// before they existed.
+func TestCreateBodyLimits(t *testing.T) {
+	spec := CreateSpec{
+		Name: "n", Image: "radiance:2", Cmd: []string{"--config", "/c.yaml"}, User: "1000:1000", Init: true,
+		NetworkMode: "net", Devices: []string{"/dev/kfd"}, GroupAdd: []string{"105"},
+		SecurityOpt: []string{"label=disable"}, MemlockUnlimited: true,
+		Mounts:      []Mount{{Type: "bind", Source: "/m", Target: "/models", ReadOnly: true}},
+		StopTimeout: 60,
+	}
+	const before = `{"Cmd":["--config","/c.yaml"],"HostConfig":{"Devices":[{"CgroupPermissions":"rwm","PathInContainer":"/dev/kfd","PathOnHost":"/dev/kfd"}],"GroupAdd":["105"],"Init":true,"Mounts":[{"ReadOnly":true,"Source":"/m","Target":"/models","Type":"bind"}],"NetworkMode":"net","RestartPolicy":{"Name":"no"},"SecurityOpt":["label=disable"],"Ulimits":[{"Hard":-1,"Name":"memlock","Soft":-1}]},"Image":"radiance:2","StopTimeout":60,"User":"1000:1000"}`
+	if got, _ := json.Marshal(spec.createBody()); string(got) != before {
+		t.Errorf("without limits:\n%s\nwant\n%s", got, before)
+	}
+
+	spec.ReadOnlyRootfs, spec.CapDrop, spec.PidsLimit = true, []string{"ALL"}, 2048
+	spec.Tmpfs = map[string]string{"/tmp": "", "/run": "size=16m"}
+	got, _ := json.Marshal(spec.createBody())
+	for _, want := range []string{
+		`"ReadonlyRootfs":true`, `"CapDrop":["ALL"]`, `"PidsLimit":2048`, `"Tmpfs":{"/run":"size=16m","/tmp":""}`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("create body lacks %s:\n%s", want, got)
+		}
+	}
+}
+
 // CDI devices go in one device request of the "cdi" driver; a spec with
 // none sends no device requests.
 func TestCreateBodyCDIDevices(t *testing.T) {

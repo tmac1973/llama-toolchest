@@ -62,6 +62,10 @@ type Placement struct {
 	Self containerapi.SelfInfo
 	// Engine is the engine's version: its name and subpath support.
 	Engine containerapi.Version
+	// Rootless is an engine that runs as a normal user. A container's root
+	// is then that user on the host, and its other users are IDs that own
+	// none of that user's files.
+	Rootless bool
 	// KeepGroups passes the user's own groups to the container (rootless
 	// Podman, through the keepGroupsAnnotation); otherwise GroupAdd lists
 	// the render and video GIDs.
@@ -120,7 +124,7 @@ func NewContainerPlacement(ctx context.Context, eng Engine, dataDir, modelsDir s
 	}
 	p := Placement{
 		Mode: PlaceContainer, SelfName: self.Name, Network: NetworkName, Self: self,
-		Engine: ver, Bind: "0.0.0.0", DataDir: dataDir, ModelsDir: modelsDir,
+		Engine: ver, Rootless: info.Rootless, Bind: "0.0.0.0", DataDir: dataDir, ModelsDir: modelsDir,
 	}
 	p.setGroups(ver, info)
 	return p, nil
@@ -139,7 +143,7 @@ func NewHostPlacement(ctx context.Context, eng Engine, dataDir, modelsDir string
 		return Placement{}, err
 	}
 	p := Placement{
-		Mode: PlaceHost, Network: "host", Engine: ver, Bind: "127.0.0.1",
+		Mode: PlaceHost, Network: "host", Engine: ver, Rootless: info.Rootless, Bind: "127.0.0.1",
 		DataDir: dataDir, ModelsDir: modelsDir, LabelDisable: selinuxEnforcing(selinuxEnforceFile),
 	}
 	p.setGroups(ver, info)
