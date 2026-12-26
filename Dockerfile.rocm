@@ -28,7 +28,7 @@ FROM registry.fedoraproject.org/fedora:45
 # the one on the running image, and offers a full rebuild when the image is
 # older. It sits right after FROM so that raising it also makes every later
 # step build again, even from cache.
-LABEL io.github.tmac1973.llama-toolchest.image-revision="2"
+LABEL io.github.tmac1973.llama-toolchest.image-revision="3"
 
 ARG INSTALL_PACKAGE=""
 ARG LLAMA_TOOLCHEST_VERSION="latest"
