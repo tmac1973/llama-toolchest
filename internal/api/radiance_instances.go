@@ -756,8 +756,8 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	// reloads its config, or restarts on a new image.
 	job := &radianceSaveJob{}
 	s.runRadianceSave(job, inst, old, true, p)
-	if job.Err != "" {
-		writeRadianceError(w, r, errors.New(job.Err))
+	if job.Err != nil {
+		writeRadianceError(w, r, job.Err)
 		return
 	}
 	saved, err := s.radiance.Instance(inst.ID)

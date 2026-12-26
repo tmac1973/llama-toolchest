@@ -982,3 +982,68 @@ func TestRadianceStoppedByUserFollowsTheName(t *testing.T) {
 		t.Error("the user's stop outlives the instance")
 	}
 }
+
+// A save that fails after its check answers with the status code of its
+// reason: 409 for a name taken meanwhile and for a store that is not
+// saved, 404 for an instance deleted meanwhile, 400 for a refused config.
+func TestRadianceSaveStatusCodes(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	add := func(id, model string) {
+		t.Helper()
+		if _, err := s.radiance.Add(radiance.Instance{ID: id, GPUs: []int{0}, Image: "stilldeadcode/radiance:2.4.1", APIKey: "remote-key",
+			Models: []radiance.ModelEntry{{Name: model, File: "o--r/inkling.rad", TP: 1}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("main", "inkling")
+	put := func(id, image string, code int, text string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"id":%q,"gpus":[0],"image":%q,"models":[{"name":"inkling","file":"o--r/inkling.rad","tp":1}]}`, id, image)
+		rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", body)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), text) {
+			t.Errorf("save as %s on %s: %d %s, want %d with %q", id, image, rec.Code, rec.Body, code, text)
+		}
+	}
+	// during runs f while the image of a save is pulled.
+	during := func(f func()) {
+		eng.OnCall = func(_ context.Context, call string) error {
+			if strings.HasPrefix(call, "pull ") {
+				f()
+			}
+			return nil
+		}
+	}
+
+	eng.CheckExit = 2
+	put("main", "radiance:refused", http.StatusBadRequest, "Radiance refused the config")
+	eng.CheckExit = 0
+	during(func() { add("big", "other") })
+	put("big", "radiance:2", http.StatusConflict, "name already in use")
+	during(func() {
+		if err := s.radiance.Delete("main"); err != nil {
+			t.Error(err)
+		}
+	})
+	put("main", "radiance:3", http.StatusNotFound, "not found")
+	eng.OnCall = nil
+
+	// A store file of a newer version is read, and not written.
+	storeRadianceInstance(t, s, "main")
+	path := radiance.StorePath(s.cfg.DataDir)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"schema_version": 1`, `"schema_version": 99`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.radiance = radiance.Load(s.cfg.DataDir)
+	put("main", "radiance:1", http.StatusConflict, "")
+
+	// The Hub cannot be read: that is not the client's fault.
+	s.radianceTagsFn = func(context.Context) ([]containerapi.Tag, error) { return nil, errors.New("no route to host") }
+	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/update", "")
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "no route to host") {
+		t.Errorf("update without tags: %d %s", rec.Code, rec.Body)
+	}
+}

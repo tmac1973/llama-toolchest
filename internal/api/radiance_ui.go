@@ -571,9 +571,9 @@ type radianceSaveJob struct {
 	Phase string
 	Line  string
 	Image string
-	// Form is the dialog to show again when the check fails (Err).
+	// Form is the dialog to show again when the save fails, with Err.
 	Form radianceFormView
-	Err  string
+	Err  error
 	// Saved instance; Message says what was done after the save;
 	// AskRestart asks to restart a running instance to apply it.
 	ID         string
@@ -712,7 +712,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	tags, err := s.radianceTags(r.Context())
 	if err != nil {
-		writeRadianceError(w, r, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
+		answerError(w, r, http.StatusBadGateway, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
 		return
 	}
 	_, tag := radianceImageInfo(old.Image, tags)
@@ -737,8 +737,8 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	job := &radianceSaveJob{}
 	s.runRadianceSave(job, inst, old, true, p)
-	if job.Err != "" {
-		writeRadianceError(w, r, errors.New(job.Err))
+	if job.Err != nil {
+		writeRadianceError(w, r, job.Err)
 		return
 	}
 	// Answer with the instance as the save stored it.
@@ -777,7 +777,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			v.OriginalID = old.ID
 		}
 		v.Error = capitalize(err.Error())
-		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err.Error(), time.Now() })
+		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err, time.Now() })
 	}
 	err := radiance.EnsureImage(ctx, s.engine, inst.Image, func(line string) {
 		set(func() { job.Line = line })
@@ -933,7 +933,7 @@ func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request
 	job.mu.Lock()
 	v := radianceSaveView{Token: token, Phase: job.Phase, Line: job.Line, Image: job.Image, ID: job.ID,
 		Message: job.Message, AskRestart: job.AskRestart}
-	form, failed := job.Form, job.Err != ""
+	form, failed := job.Form, job.Err != nil
 	job.mu.Unlock()
 	respondHTML(w)
 	switch {
