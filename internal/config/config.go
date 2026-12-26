@@ -95,6 +95,11 @@ type Config struct {
 	// Off by default; while off, nothing about them is shown or run.
 	RadianceEnabled bool `yaml:"radiance_enabled,omitempty"`
 
+	// BasaltEnabled turns on Basalt instances: Basalt inference servers in
+	// their own containers, each on one NVIDIA Blackwell GPU (#1010). Off
+	// by default; while off, nothing about them is shown or run.
+	BasaltEnabled bool `yaml:"basalt_enabled,omitempty"`
+
 	// DefaultModel is the virtual model name clients can send instead of
 	// a real one; see DefaultModelConfig.
 	DefaultModel DefaultModelConfig `yaml:"default_model,omitempty"`
@@ -258,10 +263,10 @@ const (
 
 // HoldsVRAMOutsideRouter reports whether a switched-on feature runs
 // servers that hold GPU memory the router cannot see: generation
-// backends, llama.cpp forks or Radiance instances. The router cannot
+// backends, llama.cpp forks, Radiance or Basalt instances. The router cannot
 // decide what to unload while it does (EffectiveEviction).
 func (c *Config) HoldsVRAMOutsideRouter() bool {
-	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled
+	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled || c.BasaltEnabled
 }
 
 // ForkOn reports whether the curated fork with this ID is on: forks are
@@ -289,8 +294,8 @@ func ValidEviction(v string) bool {
 }
 
 // EffectiveEviction is the eviction mode a router start uses. llama.cpp
-// gives way to toolchest while generation backends, forks or Radiance
-// are on, because the router cannot see their reservations; the saved
+// gives way to toolchest while generation backends, forks, Radiance or
+// Basalt are on, because the router cannot see their reservations; the saved
 // choice stays. The build check (llama.cpp too old for the router option) is
 // the caller's, since the config does not know the build.
 func (c *Config) EffectiveEviction() string {

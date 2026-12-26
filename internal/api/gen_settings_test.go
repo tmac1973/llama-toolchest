@@ -189,6 +189,7 @@ func TestSettingsPageGenerationSection(t *testing.T) {
 			RadianceEnabled   bool
 			RadianceSupported bool
 			RadianceNote      string
+			Basalt            basaltCard
 			Eviction          evictionView
 			GenPortStart      int
 			GenPortEnd        int

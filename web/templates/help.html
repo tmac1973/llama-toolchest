@@ -100,7 +100,7 @@
     </dl>
 
     <h2 id="eviction">Eviction</h2>
-    <p>Eviction is how toolchest makes room on a GPU for a new model. <strong>Off</strong>: the llama-server router keeps up to <em>Max loaded models</em>, of any size. <strong>llama.cpp</strong>: the router unloads idle models by VRAM; it cannot run with generation backends, forks or Radiance. <strong>llama-toolchest</strong>: toolchest unloads idle LLMs on the GPUs that are short, and keeps the generation reservations free. Set it in <a href="/settings#eviction">Settings → Eviction</a>; a new mode applies at the next server start.</p>
+    <p>Eviction is how toolchest makes room on a GPU for a new model. <strong>Off</strong>: the llama-server router keeps up to <em>Max loaded models</em>, of any size. <strong>llama.cpp</strong>: the router unloads idle models by VRAM; it cannot run with generation backends, forks, Radiance or Basalt. <strong>llama-toolchest</strong>: toolchest unloads idle LLMs on the GPUs that are short, and keeps the generation reservations free. Set it in <a href="/settings#eviction">Settings → Eviction</a>; a new mode applies at the next server start.</p>
     <p class="help-more"><a href="{{docsURL "gpu/eviction#modes"}}" target="_blank" rel="noopener">More in the docs</a>: a diagram of each mode, and the rules for small models.</p>
     <h3 id="eviction-reservations">Why generation models need reservations</h3>
     <p>A generation backend takes its memory only when a job starts, so toolchest keeps that room free for it. <a class="help-more" href="{{docsURL "gpu/reservations#what"}}" target="_blank" rel="noopener">More in the docs</a></p>

@@ -1,6 +1,7 @@
-# Optional override: let llama-toolchest start Radiance containers (#746).
+# Optional override: let llama-toolchest start containers of its own:
+# Radiance (#746), ACE Music (#906) and Basalt (#1010).
 # Used automatically by setup.sh when LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 is in
-# .env (the "Let llama-toolchest start Radiance containers?" question, or
+# .env (the "Let llama-toolchest start ... containers?" question, or
 # --radiance-socket).
 #
 # It mounts the container engine's API socket into llama-toolchest. With a

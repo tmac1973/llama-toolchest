@@ -261,6 +261,29 @@
             <div id="radiance-status"></div>
         </article>
         {{end}}
+        {{if .Basalt.Show}}
+        <article id="basalt">
+            <header>Basalt</header>
+            <p>Runs Basalt, an inference server for NVIDIA Blackwell GPUs (RTX 50
+               series), in its own container on one GPU. This version has only the
+               switch: you cannot add instances yet.
+               <a href="{{docsURL "guides/settings#basalt"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
+            {{with .Basalt.Note}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
+            <form hx-put="/api/settings"
+                  hx-target="#basalt-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change"
+                  hx-on::before-request="history.replaceState(null, '', '#basalt')">
+                <input type="hidden" name="basalt_touched" value="1">
+                <label title="Run Basalt instances in containers. Each instance uses one GPU. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+                    <input type="checkbox" role="switch" name="basalt_enabled"
+                           {{if .Basalt.Enabled}}checked{{end}}>
+                    Basalt (experimental)
+                </label>
+            </form>
+            <div id="basalt-status"></div>
+        </article>
+        {{end}}
         <article id="endpoints" hx-get="/api/endpoints" hx-trigger="load" hx-swap="outerHTML">
             <header>External endpoints</header>
             <p aria-busy="true">Loading…</p>
