@@ -65,6 +65,25 @@ basaltForm.failed();
 basaltForm.failed();
 assert.ok(dialog.open);
 
+// An update that failed at once: the dialog is open when its title comes.
+basaltForm.open({ detail: { successful: true } }, 'Update Basalt instance');
+assert.strictEqual(title.textContent, 'Update Basalt instance');
+
+// Another image has its own field, which must have a name then.
+{
+  const label = el('label', 'image-label');
+  const select = el('select', 'image', label);
+  const other = el('input', 'image-other', label);
+  other.setAttribute('name', 'image_other');
+  let focused = 0;
+  other.focus = () => { focused++; };
+  for (const [value, shown] of [['other', true], ['ghcr.io/tmac1973/basalt:0.11.0', false]]) {
+    select.value = value;
+    basaltForm.imageChanged(select);
+    assert.deepStrictEqual([other.hidden, other.required, focused], [!shown, shown, 1]);
+  }
+}
+
 basaltForm.addEntry();
 basaltForm.addEntry();
 assert.strictEqual(entries.children.length, 2);

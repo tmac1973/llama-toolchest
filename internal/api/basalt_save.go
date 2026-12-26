@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ type basaltSaveJob struct {
 	// dialog again with them.
 	Asked      basalt.Instance
 	OriginalID string
+	// ImageOnly is set for an update and a roll back: of Asked, only the
+	// image counts. The rest is as the store has it when the pull is done.
+	ImageOnly bool
 }
 
 // basaltSaved is the result of a save.
@@ -72,11 +76,11 @@ func (j *basaltSaveJob) setPhase(phase string) {
 	j.update(func() { j.Phase = phase })
 }
 
-// runBasaltSave adds the instance asked for, or changes the stored
-// instance old to it, and runs to the end of the save. old is the zero
-// value for a new instance.
-func (s *Server) runBasaltSave(job *basaltSaveJob, asked, old basalt.Instance) {
-	saved, err := s.saveBasalt(job, asked, old)
+// runBasaltSave adds the instance that the job asks for, or changes the
+// stored instance old to it, and runs to the end of the save. old is the
+// zero value for a new instance.
+func (s *Server) runBasaltSave(job *basaltSaveJob, old basalt.Instance) {
+	saved, err := s.saveBasalt(job, job.Asked, old)
 	job.update(func() {
 		job.done = time.Now()
 		if err != nil {
@@ -85,6 +89,31 @@ func (s *Server) runBasaltSave(job *basaltSaveJob, asked, old basalt.Instance) {
 		}
 		job.Phase, job.Saved = basaltSaveDone, saved
 	})
+}
+
+// followBasaltSave runs a save in the background, and answers the page
+// with its progress.
+func (s *Server) followBasaltSave(w http.ResponseWriter, job *basaltSaveJob, old basalt.Instance) {
+	token := s.basaltSaves.add(job)
+	go s.runBasaltSave(job, old)
+	s.renderBasaltSave(w, token, job)
+}
+
+// answerBasaltSave runs a save to its end, and answers with the instance
+// as JSON.
+func (s *Server) answerBasaltSave(w http.ResponseWriter, r *http.Request, job *basaltSaveJob, old basalt.Instance) {
+	s.runBasaltSave(job, old)
+	if job.Err != nil {
+		writeBasaltError(w, r, job.Err)
+		return
+	}
+	view := s.basaltInstanceView(job.Saved.Inst)
+	view.Message = job.Saved.Message
+	code := http.StatusOK
+	if old.ID == "" {
+		code = http.StatusCreated
+	}
+	respondJSONStatus(w, code, view)
 }
 
 // saveBasalt is runBasaltSave without the end of the job. It does not
@@ -117,6 +146,12 @@ func (s *Server) saveBasalt(job *basaltSaveJob, asked, old basalt.Instance) (bas
 		if old, err = s.basalt.Instance(old.ID); err != nil {
 			return fail(err)
 		}
+	}
+	if job.ImageOnly {
+		image := asked.Image
+		asked = old
+		asked.Image = image
+		job.update(func() { job.Asked = asked })
 	}
 	if inst, err = s.completeBasalt(asked, old); err != nil {
 		return fail(err)

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,9 +42,13 @@ type basaltRow struct {
 	basalt.Instance
 	GPUName string
 	// ImageLabel is the tag of toolchest's own image, else the whole
-	// reference.
-	ImageLabel string
-	Status     process.Status
+	// reference, and PrevLabel that of the image before, "" when there is
+	// none.
+	ImageLabel, PrevLabel string
+	// Update is a newer version of toolchest's own image, "" when there is
+	// none.
+	Update string
+	Status process.Status
 	// Wakes is set while the instance is stopped and a request would start
 	// it (idle stop on, not stopped with the Stop button).
 	Wakes bool
@@ -108,8 +111,14 @@ func (s *Server) basaltSection(ctx context.Context) basaltSectionView {
 	for _, g := range s.gpuReadings() {
 		names[g.Index] = g.Name
 	}
-	for _, inst := range s.basalt.Instances() {
-		row := basaltRow{Instance: inst, GPUName: names[inst.GPU], ImageLabel: basaltImageLabel(inst.Image), Status: s.basaltStatus(inst.ID)}
+	instances := s.basalt.Instances()
+	var versions []string
+	if slices.ContainsFunc(instances, func(inst basalt.Instance) bool { return basalt.ImageVersion(inst.Image) != "" }) {
+		versions, _ = s.basaltVersions(0)
+	}
+	for _, inst := range instances {
+		row := basaltRow{Instance: inst, GPUName: names[inst.GPU], Status: s.basaltStatus(inst.ID),
+			ImageLabel: basaltImageLabel(inst.Image), PrevLabel: basaltImageLabel(inst.PrevImage), Update: basalt.NewerVersion(inst.Image, versions)}
 		row.Wakes = !row.Active() && s.wakeable(s.basaltWhole(inst))
 		var listed map[string]endpoints.RemoteModel
 		if row.Status.State == process.StateRunning {
@@ -176,11 +185,7 @@ func (s *Server) basaltModelMemory(ctx context.Context, inst basalt.Instance, mo
 
 // basaltImageLabel is an image's tag when it is toolchest's own image.
 func basaltImageLabel(image string) string {
-	own, _, _ := strings.Cut(basalt.DefaultImage, ":")
-	if tag, ok := strings.CutPrefix(image, own+":"); ok {
-		return tag
-	}
-	return image
+	return strings.TrimPrefix(image, basalt.ImageRepo+":")
 }
 
 func (s *Server) renderBasaltSection(w http.ResponseWriter, r *http.Request) {
@@ -217,11 +222,38 @@ type basaltFormView struct {
 	// has its own port, from PortStart to PortEnd.
 	HostInstall        bool
 	PortStart, PortEnd int
-	// DefaultImage is the image of a new instance.
-	DefaultImage string
+	// Images are the versions of toolchest's own image. OtherImage is any
+	// other image the instance has, and ImagesErr says why the published
+	// versions are not in the list.
+	Images     []basaltImageChoice
+	OtherImage string
+	ImagesErr  string
 	// SettingsURL is Basalt's page on its settings, for the version of the
 	// instance's image.
 	SettingsURL string
+}
+
+// basaltImageChoice is one version of the image select. Default marks the
+// one of a new instance.
+type basaltImageChoice struct {
+	Image, Version   string
+	Checked, Default bool
+}
+
+// basaltOtherImage is the value of the image select that stands for the
+// name in the field beside it.
+const basaltOtherImage = "other"
+
+// basaltImageChoices lists the published versions, and also the default
+// one and the one of image, which are known when the list cannot be read.
+func (s *Server) basaltImageChoices(image string) ([]basaltImageChoice, error) {
+	versions, err := s.basaltVersions(basaltTagsWait)
+	var out []basaltImageChoice
+	for _, v := range basalt.Versions(append(versions, basalt.ImageVersion(basalt.DefaultImage), basalt.ImageVersion(image))) {
+		ref := basalt.ImageRepo + ":" + v
+		out = append(out, basaltImageChoice{Image: ref, Version: v, Checked: ref == image, Default: ref == basalt.DefaultImage})
+	}
+	return out, err
 }
 
 // basaltGPUChoice is one GPU of the select. Holds names what holds it now;
@@ -261,11 +293,17 @@ const basaltNewContext = 32768
 func (s *Server) basaltFormData(inst basalt.Instance, originalID string) basaltFormView {
 	v := basaltFormView{
 		Editing: originalID != "", OriginalID: originalID, Active: originalID != "" && s.basaltActive(originalID),
-		Inst: inst, DefaultImage: basalt.DefaultImage,
-		SettingsURL: basaltSettingsURL(cmp.Or(inst.Image, basalt.DefaultImage)),
+		Inst: inst, SettingsURL: basaltSettingsURL(cmp.Or(inst.Image, basalt.DefaultImage)),
 	}
 	v.Inst.APIKey = ""
 	v.Inst.Image = cmp.Or(inst.Image, basalt.DefaultImage)
+	var err error
+	if v.Images, err = s.basaltImageChoices(v.Inst.Image); err != nil {
+		v.ImagesErr = err.Error()
+	}
+	if basalt.ImageVersion(v.Inst.Image) == "" {
+		v.OtherImage = v.Inst.Image
+	}
 	if inst.IdleStopMin != 0 {
 		v.IdleStop = strconv.Itoa(inst.IdleStopMin)
 	}
@@ -340,14 +378,12 @@ func (v basaltFormView) KVFormats() []string {
 	return []string{"fp16", "int8", "nvfp4", "k8v4", "k8v5"}
 }
 
-var releaseTag = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-
 // basaltSettingsURL is the page on Basalt's settings in its repository, at
 // the release of the image, or the newest one when the image's tag is not
 // a release.
 func basaltSettingsURL(image string) string {
 	ref := "main"
-	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") && releaseTag.MatchString(image[i+1:]) {
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") && basalt.IsVersion(image[i+1:]) {
 		ref = "v" + image[i+1:]
 	}
 	return "https://github.com/jesdga95/basalt/blob/" + ref + "/docs/configuration/index.md"
@@ -420,6 +456,11 @@ func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, e
 		}
 		return n
 	}
+	if inst.Image == basaltOtherImage {
+		if inst.Image = text(r.FormValue("image_other")); inst.Image == "" {
+			keep(fmt.Errorf("type the name of the other image"))
+		}
+	}
 	if text(r.FormValue("gpu")) == "" {
 		keep(fmt.Errorf("choose a GPU"))
 	}
@@ -474,10 +515,7 @@ func (s *Server) saveBasaltFromForm(w http.ResponseWriter, r *http.Request, old 
 		s.renderPartial(w, "basalt_form", v)
 		return
 	}
-	job := &basaltSaveJob{Phase: basaltSaveImage, Asked: inst, OriginalID: old.ID}
-	token := s.basaltSaves.add(job)
-	go s.runBasaltSave(job, inst, old)
-	s.renderBasaltSave(w, token, job)
+	s.followBasaltSave(w, &basaltSaveJob{Phase: basaltSaveImage, Asked: inst, OriginalID: old.ID}, old)
 }
 
 // basaltSaveView feeds the basalt_save partial.

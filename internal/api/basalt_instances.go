@@ -574,19 +574,7 @@ func (s *Server) saveBasaltRequest(w http.ResponseWriter, r *http.Request, editi
 		writeBasaltError(w, r, fmt.Errorf("read the instance: %w", err))
 		return
 	}
-	job := &basaltSaveJob{}
-	s.runBasaltSave(job, inst, old)
-	if job.Err != nil {
-		writeBasaltError(w, r, job.Err)
-		return
-	}
-	view := s.basaltInstanceView(job.Saved.Inst)
-	view.Message = job.Saved.Message
-	code := http.StatusCreated
-	if editing {
-		code = http.StatusOK
-	}
-	respondJSONStatus(w, code, view)
+	s.answerBasaltSave(w, r, &basaltSaveJob{Asked: inst}, old)
 }
 
 // handleBasaltDeleteInstance removes a stopped instance and its folder.
@@ -624,21 +612,21 @@ func (s *Server) forgetBasalt(id string) {
 	s.wholeUse.setUserStopped(basaltKey(id), false)
 }
 
-// handleBasaltInstanceAction starts, stops, restarts, locks or unlocks an
-// instance, or loads one of its models. A start answers 202 once its
-// checks pass; the pull and the container's start go on in the background,
-// and the status says how they went.
+// handleBasaltInstanceAction starts, stops, restarts, locks, unlocks,
+// updates or rolls back an instance, or loads one of its models. A start
+// answers 202 once its checks pass; the pull and the container's start go
+// on in the background, and the status says how they went.
 func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Request) {
 	if !s.basaltAPIReady(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if _, err := s.basalt.Instance(id); err != nil {
+	inst, err := s.basalt.Instance(id)
+	if err != nil {
 		writeBasaltError(w, r, err)
 		return
 	}
 	code := http.StatusOK
-	var err error
 	switch action := chi.URLParam(r, "action"); action {
 	case "start", "restart":
 		code = http.StatusAccepted
@@ -656,6 +644,9 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		return
 	case "lock", "unlock":
 		err = s.lockBasalt(id, action == "lock")
+	case "update", "rollback":
+		s.changeBasaltImage(w, r, inst, action == "rollback")
+		return
 	default:
 		http.Error(w, "unknown action "+action, http.StatusNotFound)
 		return
@@ -668,8 +659,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		s.basaltChanged(w, r)
 		return
 	}
-	inst, err := s.basalt.Instance(id)
-	if err != nil {
+	if inst, err = s.basalt.Instance(id); err != nil {
 		writeBasaltError(w, r, err)
 		return
 	}

@@ -24,7 +24,7 @@
     </thead>
     <tbody>
     {{- range .Rows}}
-        {{- $id := .ID}}
+        {{- $id := .ID}}{{$active := .Active}}
         <tr data-engine="basalt" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}">
             <td><strong>{{.ID}}</strong>{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .Locked}} <small title="Locked: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped.">locked</small>{{else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use its GPU. An LLM load or a generation job can stop it after 2 idle minutes. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}</td>
             <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
@@ -39,7 +39,13 @@
                     {{- if .RAMMiB}}{{if .VRAMMiB}} · {{end}}<span title="The experts of the model that are in RAM. The most used ones are on the GPU.">{{printf "%.1f" .RAMGiB}} GiB in RAM</span>{{end}}
                     {{- if .DiskBytes}}{{if or .VRAMMiB .RAMMiB}} · {{end}}<span style="color:#cba76a;" title="This part of the model does not fit in VRAM and RAM. Basalt reads it from the disk while it generates, which is slower. To have less on the disk, free some RAM and load the model again, or use a smaller pack.">{{printf "%.1f" .DiskGiB}} GiB on disk</span>{{end}}
                 </small>{{end}}</td>
-            <td data-label="Image"><kbd>{{.ImageLabel}}</kbd></td>
+            <td data-label="Image"><kbd>{{.ImageLabel}}</kbd>
+                {{- with .Update}} <button type="button" class="outline" style="margin:0;padding:0.05rem 0.45rem;font-size:0.75rem;width:auto;"
+                        hx-post="/api/basalt/instances/{{$id}}/update" hx-target="#basalt-form" hx-swap="innerHTML"
+                        {{- if $active}} hx-confirm="Update {{$id}} to Basalt {{.}}? When the new image is here and accepts the settings, the instance restarts: its model unloads, and requests in progress stop."{{end}}
+                        hx-on::after-request="basaltForm.open(event, 'Update Basalt instance')"
+                        title="Gets the image of Basalt {{.}} and checks the settings with it. If Basalt refuses them, nothing changes. Roll back, in the menu, goes back to the image of now."
+                        data-error-label="Not updated">Update to {{.}}</button>{{end}}</td>
             <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
                 {{- if eq .Status.State "starting"}}<span aria-busy="true" title="Getting the image and starting Basalt. The first pull of an image can take several minutes.">starting…</span>
                 {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
@@ -64,6 +70,12 @@
                         <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/lock" hx-target="#basalt-instances" title="Lock: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped. Refused if something else uses its GPU now." data-error-label="Not locked">Lock</button></li>
                 {{- end}}
                         <li><button type="button" class="menu-item" hx-get="/api/basalt/instances/form?id={{$id}}" hx-target="#basalt-form" hx-swap="innerHTML" hx-on::after-request="basaltForm.open(event, 'Edit Basalt instance')" data-error-label="Form not loaded">Edit</button></li>
+                {{- with .PrevLabel}}
+                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/rollback" hx-target="#basalt-form" hx-swap="innerHTML"
+                                {{- if $active}} hx-confirm="Go back to the image {{.}}? {{$id}} restarts: its model unloads, and requests in progress stop."{{end}}
+                                hx-on::after-request="basaltForm.open(event, 'Roll back Basalt instance')"
+                                title="Go back to the image before the last change: {{.}}. Basalt checks the settings with it first." data-error-label="Not rolled back">Roll back</button></li>
+                {{- end}}
                 {{- if not .Active}}
                         <li><button type="button" class="menu-item danger" hx-delete="/api/basalt/instances/{{$id}}" hx-confirm="Delete Basalt instance {{$id}}? Its model files are kept." hx-target="#basalt-instances" data-error-label="Not deleted">Delete</button></li>
                 {{- end}}
@@ -98,8 +110,13 @@
         </label>
     </div>
     <div class="grid">
-        <label title="The Basalt image, by its full name. llama-toolchest's own image is {{.DefaultImage}}.">Image
-            <input type="text" name="image" required value="{{.Inst.Image}}" placeholder="{{.DefaultImage}}">
+        <label title="The version of Basalt. The default one was tested with this version of llama-toolchest. Other image takes the full name of any image, such as one you built yourself.">Image
+            <select name="image" required onchange="basaltForm.imageChanged(this)">
+                {{- range .Images}}<option value="{{.Image}}"{{if .Checked}} selected{{end}}>{{.Version}}{{if .Default}} (default){{end}}</option>{{end}}
+                <option value="other"{{if .OtherImage}} selected{{end}}>Other image…</option>
+            </select>
+            <input type="text" name="image_other" aria-label="Other image" placeholder="e.g. basalt:0.11.0" value="{{.OtherImage}}"{{if .OtherImage}} required{{else}} hidden{{end}}>
+            {{- with .ImagesErr}}<small>The list may not be complete: the published versions could not be read ({{.}}).</small>{{end}}
         </label>
         {{- if .HostInstall}}
         <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: automatic.">Port

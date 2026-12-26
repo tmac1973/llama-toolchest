@@ -4,7 +4,7 @@
 
 llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#files) from Hugging Face. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
 
-Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). Benchmarks and image updates from the app are not there yet.
+Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). Benchmarks from the app are not there yet.
 
 ## What you need { #needs }
 
@@ -50,7 +50,7 @@ Hugging Face takes no file larger than 500 GB, so the largest models come in par
 
 ## Instances { #instances }
 
-An instance is one Basalt server in its own container, named `llama-toolchest-basalt-<instance>`, on one whole GPU. With the switch on, the Server page has a **Basalt** tab that lists them. Each row has Start or Stop, and a **⋯** menu with Restart, Logs, Edit, Lock or Unlock, and Delete. The log of one instance shows under the list.
+An instance is one Basalt server in its own container, named `llama-toolchest-basalt-<instance>`, on one whole GPU. With the switch on, the Server page has a **Basalt** tab that lists them. Each row has Start or Stop, and a **⋯** menu with Restart, Logs, Edit, Lock or Unlock, [Roll back](#updates) and Delete. The log of one instance shows under the list.
 
 A row shows the state of each model and its context. While a model is loaded, the row also shows where it is: the GPU memory in use, the experts in RAM, and what is [on the disk](#larger-than-memory).
 
@@ -60,7 +60,7 @@ A row shows the state of each model and its context. While a model is loaded, th
 
 - **Name**: the instance's name, with lowercase letters, digits, `.`, `_` and `-`. Clients do not use it.
 - **GPU**: the list has the Blackwell GPUs only, and says what uses each one now. You can choose a GPU that is in use, but the instance starts only when it is free.
-- **Image**: a new instance gets the image this version of toolchest was made for. You can type another one.
+- **Image**: the version of Basalt. A new instance gets the default one, which this version of toolchest was tested with. **Other image…** takes the full name of any image, such as one you built yourself. See [Updates and roll back](#updates).
 - **Port** (host installs only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
 - **Start with llama-toolchest** and **Idle stop**: see [Sharing the GPU](#sharing).
 - **Extra settings for the instance (JSON)**: more settings for all its models, as an object with the sections `server` and `engine`. For example, `{"engine": {"resident-budget-gib": 24}}`.
@@ -81,6 +81,20 @@ You can edit an instance while it runs. The dialog then asks before it saves, be
 ### Several models in one instance { #several-models }
 
 An instance can have several models, but it has only one loaded at a time. A request that names another one makes Basalt swap: it unloads the first model and loads the second, while the request waits. On an RTX 5080, Qwen4-35B-A3B loaded in about 11 seconds. To load a model before the first request for it, press the load icon next to its name in [Available Models](server.md#available-models).
+
+### Updates and roll back { #updates }
+
+Each instance stays on its version of Basalt until you change it. Toolchest builds and publishes the images itself, as `ghcr.io/tmac1973/basalt:<version>`, so a new Basalt release can take some time to appear.
+
+When a newer version is there, the row of the instance shows an **Update to …** button. Toolchest gets the new image and lets it check the instance's settings while the old version keeps running. Only then does it restart a running instance on the new version. A stopped instance stays stopped.
+
+If the new version refuses the settings, nothing changes and the dialog opens with Basalt's message. Change the settings there and save, or close the dialog to stay on the old version. A Basalt release can remove or rename settings, so this can happen when you use the JSON boxes.
+
+After any change of the image, **Roll back** in the **⋯** menu returns to the one before, with the same check. It changes only the image: settings you changed in the meantime stay. Roll back again to go forward.
+
+You can also pick a version yourself: edit the instance and choose it under **Image**. An instance with an image from somewhere else gets no Update button. The update does not change the default for new instances, which comes with toolchest.
+
+Old images stay on the disk, at about 6 GB each. To free the space, remove one that no instance needs, for example with `docker image rm ghcr.io/tmac1973/basalt:0.11.0`.
 
 ## Sharing the GPU { #sharing }
 
@@ -113,6 +127,8 @@ Keep the models folder on an NVMe disk for such a model. To limit the RAM that B
 **The tab says that no container engine answered.** See [What you need](#needs). After you allow the access, restart toolchest.
 
 **The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest.
+
+**There is no Update button.** Toolchest offers an update only for its own image, and only when a newer version is published. It reads the list from GitHub's registry, `ghcr.io`, every 10 minutes. When it cannot, the **Image** field of the dialog says why.
 
 **A request answers HTTP 503 and names KV cache formats.** The model does not have the format in its **KV cache format** field. The answer lists the formats it has. Choose one of them, or empty the field.
 

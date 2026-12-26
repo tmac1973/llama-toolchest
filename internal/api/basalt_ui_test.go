@@ -135,7 +135,7 @@ func TestBasaltFormKeepsEveryField(t *testing.T) {
 		},
 	}
 	form = url.Values{
-		"id": {"main"}, "gpu": {"1"}, "port": {"42105"}, "image": {"basalt:1"}, "auto_start": {"on"}, "idle_stop_min": {"15"},
+		"id": {"main"}, "gpu": {"1"}, "port": {"42105"}, "image": {"other"}, "image_other": {" basalt:1 "}, "auto_start": {"on"}, "idle_stop_min": {"15"},
 		"extra_json": {want.ExtraJSON},
 		"model_name": {"qwen4", "gemma", "other"}, "model_file": {"q4.basalt", "gemma.basalt", "other.basalt"},
 		"model_context_k": {"97.6572265625", "", ""}, "model_kv": {"int8", "", ""}, "model_vision": {"cpu", "off", ""},
@@ -178,7 +178,7 @@ func TestBasaltFormKeepsEveryField(t *testing.T) {
 func TestBasaltFormShowsRefusals(t *testing.T) {
 	r := newBasaltRig(t)
 	form := url.Values{
-		"id": {"main"}, "gpu": {"1"}, "image": {"basalt:1"}, "idle_stop_min": {"15"}, "extra_json": {`{"engine": {"nope": 1}}`},
+		"id": {"main"}, "gpu": {"1"}, "image": {"other"}, "image_other": {"basalt:1"}, "idle_stop_min": {"15"}, "extra_json": {`{"engine": {"nope": 1}}`},
 		"model_name": {"qwen4", "gemma"}, "model_file": {"q4.basalt", "gemma.basalt"}, "model_context_k": {"128", "x64"},
 		"model_kv": {"int8", ""}, "model_vision": {"dynamic", "off"}, "model_json": {`{"max-running": 4}`, ""}, "model_curated": {"", ""},
 	}

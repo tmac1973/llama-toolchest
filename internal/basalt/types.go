@@ -11,10 +11,6 @@ import (
 	"slices"
 )
 
-// DefaultImage is the image of a new instance, built and published by
-// .github/workflows/basalt-image.yml.
-const DefaultImage = "ghcr.io/tmac1973/basalt:0.11.0"
-
 // Instance is one Basalt server: a container on one GPU that serves its
 // model entries, one at a time.
 type Instance struct {

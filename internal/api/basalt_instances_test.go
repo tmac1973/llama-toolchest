@@ -118,6 +118,11 @@ type basaltRig struct {
 	// checks counts the checks. Both are under eng.Mu.
 	refuse string
 	checks int
+	// tags is the tag list of GHCR, or tagsErr why there is none, and
+	// tagReads counts its reads. They are under eng.Mu too.
+	tags     []string
+	tagsErr  error
+	tagReads int
 }
 
 func newBasaltRig(t *testing.T) *basaltRig {
@@ -145,6 +150,18 @@ func setupBasalt(t *testing.T, s *Server) *basaltRig {
 	s.radiance = radiance.Load(s.cfg.DataDir)
 	s.engine = r.eng
 	s.radianceMgr = radiance.NewManager(r.eng)
+	s.testBasalt.tags = func(_ context.Context, repo string) ([]string, error) {
+		r.eng.Mu.Lock()
+		defer r.eng.Mu.Unlock()
+		r.tagReads++
+		if repo != "tmac1973/basalt" {
+			return nil, fmt.Errorf("asked for the tags of %s", repo)
+		}
+		if r.tagsErr != nil {
+			return nil, r.tagsErr
+		}
+		return r.tags, nil
+	}
 	s.testBasalt.url, s.testBasalt.poll, s.testBasalt.keepOwner = r.fake.srv.URL, 10*time.Millisecond, true
 	r.eng.Images = map[string]bool{"basalt:1": true}
 	r.eng.OnStart = func(spec containerapi.CreateSpec) (bool, int, []string) {

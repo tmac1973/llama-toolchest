@@ -195,6 +195,8 @@ After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completio
 | `DELETE /api/basalt/instances/{id}` | Deletes a stopped instance and its folder. The model files stay. |
 | `POST /api/basalt/instances/{id}/start` | Starts the instance. `stop` and `restart` work the same way. |
 | `POST /api/basalt/instances/{id}/lock` | Keeps the instance running, and its GPU reserved while it is stopped. `unlock` ends that. |
+| `POST /api/basalt/instances/{id}/update` | Moves the instance to the newest published version of toolchest's Basalt image. `409` when it has that already, or uses another image; `502` when the list of versions cannot be read. |
+| `POST /api/basalt/instances/{id}/rollback` | Goes back to the image before the last change, `prev_image`. A second one goes forward again. `409` when there is none. |
 | `POST /api/basalt/instances/{id}/load?model=qwen4` | Loads one model of a running instance now, before the first request for it. |
 | `GET /api/basalt/instances/{id}/logs` | The instance's log as server-sent events. |
 
@@ -213,7 +215,7 @@ An instance has these fields. Only `id`, `gpu` and `models` are needed.
 | `models[].max_context`, `models[].kv`, `models[].vision` | The context in tokens, the format of the KV cache, and where the vision part runs. Left out, Basalt decides. |
 | `models[].extra_json`, `extra_json` | More Basalt settings as JSON text, for one model or for the whole instance (with the sections `server` and `engine`). |
 
-A save first pulls the image when it is not there, which can take minutes. Then Basalt checks the settings, and a setting it refuses gives HTTP `400` with its own words and changes nothing. A running instance starts again when the change needs it, and `message` says so. That check does not find every mistake: a wrong `kv`, for example, shows only when the model loads.
+A save first pulls the image when it is not there, which can take minutes. `update` and `rollback` are saves too, and answer in the same way. Then Basalt checks the settings, and a setting it refuses gives HTTP `400` with its own words and changes nothing. A running instance starts again when the change needs it, and `message` says so. That check does not find every mistake: a wrong `kv`, for example, shows only when the model loads.
 
 A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. A running instance loads each model at the first request for it, and that request waits for the load.
 
