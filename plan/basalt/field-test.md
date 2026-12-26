@@ -133,6 +133,13 @@ On 2026-12-26, with builds of the Phase 13 branch. The container install was sto
 - The container also answered as uid 1234, so a user ID other than 1000 works.
 - `./setup.sh uninstall --host` removed the program and the service, and kept the settings and the data.
 
+### Radiance and ACE Music are unchanged
+
+The same day, both machines went from release 2.78.0 to the build of this branch (63b95a6f), with no job running. `inspect` of each container before and after shows the same settings, mounts, command, labels and environment. Only the random host name differs.
+
+- **Radiance** on asmodean (two R9700, rootless Podman 6.2.1): Inkling 2 Mini restarted and answered a chat. Its container ran on through the restart of toolchest. A restart request came in before toolchest had taken it over again, so that step was not seen; the labels it compares are the same.
+- **ACE Music** on compute2 (RTX A4000, Docker 29.10.2): the instance started, and a 30-second song took 34 s. Its log in toolchest now shows the service's own lines (finding 7).
+
 ## Findings
 
 1. **The first start cut every open connection to toolchest** (fixed). The start joins toolchest's own container to the network of the instances. Docker gives a container's default route, and with it the published ports, to the network whose name sorts first, and `llama-toolchest-radiance` sorts before `llama-toolchest_default`. The browser got "connection closed" for the start, live pages lost their stream, and the start itself stopped, because its request was gone. Radiance and ACE Music use the same step. Now toolchest joins with a lower gateway priority, so the route stays: an open stream went on through a first start. Docker before 28 and Podman do not know this setting. Podman 6.2.1 was checked: it accepts the request, also for a container that is on the network already. For older Docker, a Basalt start also goes on now when its client is gone.
