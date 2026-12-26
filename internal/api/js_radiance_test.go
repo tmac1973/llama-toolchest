@@ -25,6 +25,9 @@ func TestRadianceFormJS(t *testing.T) {
 func TestRadianceConvertJS(t *testing.T) {
 	runNodeTest(t, map[string]string{
 		"radiance-convert.js": mustRead(t, filepath.Join("..", "..", "web", "static", "radiance-convert.js")),
+		"errors.js":           mustRead(t, filepath.Join("..", "..", "web", "static", "errors.js")),
+		"live-stream.js":      mustRead(t, filepath.Join("..", "..", "web", "static", "live-stream.js")),
+		"dom.js":              jsTestFile(t, "dom.js"),
 		"run.js":              jsTestFile(t, "radiance_convert_test.js"),
 	})
 }
