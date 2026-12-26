@@ -112,6 +112,10 @@ func forkServerFor(t *testing.T, f forks.Fork) (*Server, *forkFake) {
 			return srv.URL + "/" + repo + "/" + rev + "/" + file
 		},
 	})
+	// A set is complete as soon as one callback sees all its files, while
+	// the callbacks of its other files can still read curatedForks. This
+	// cleanup runs before the ones above.
+	t.Cleanup(func() { testutil.Eventually(t, s.downloader.Idle, "the downloads did not end") })
 	return s, fake
 }
 
