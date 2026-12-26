@@ -230,7 +230,7 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		}
 	}
 
-	var matched, customFits []RecipeFit
+	var matched []RecipeFit
 	customNames := map[string]bool{}
 	for _, cr := range customRecipes {
 		customNames[cr.Name] = true
@@ -243,10 +243,9 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		isMatch := recipeMatchesSpec(r, spec)
 		fit := evaluateRecipe(spec, r, target, isMatch)
 		fit.ExactRepoMatch = recipeMatchesExactRepo(r, spec)
-		if customNames[r.Name] {
-			customFits = append(customFits, fit)
-		}
-		if isMatch || fit.ExactRepoMatch {
+		// A custom recipe is always in the plan: the user wrote it for this
+		// model, also when its text does not name the architecture.
+		if isMatch || fit.ExactRepoMatch || customNames[r.Name] {
 			matched = append(matched, fit)
 			if !customNames[r.Name] && len(img.Recipes) > 0 {
 				hasStockMatch = true
@@ -258,12 +257,9 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 	if len(candidates) == 0 {
 		// No stock recipe in this Radiance image matches this model family.
 		// Never dump unrelated other-architecture stock recipes; instead offer
-		// any user/assistant custom recipes plus generic reference tiers.
-		candidates = append(candidates, customFits...)
-		if len(customFits) == 0 {
-			for _, g := range fallbackReferenceRecipes() {
-				candidates = append(candidates, evaluateRecipe(spec, g, target, false))
-			}
+		// generic reference tiers.
+		for _, g := range fallbackReferenceRecipes() {
+			candidates = append(candidates, evaluateRecipe(spec, g, target, false))
 		}
 	}
 

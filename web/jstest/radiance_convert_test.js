@@ -39,7 +39,8 @@ const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-err
     'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
     'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-assistant-model:select', 'cw-inspect-btn:button',
     'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
-    'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
+    'cw-recipe-cards', 'cw-advanced-toggle:input', 'cw-run-calib:input', 'cw-use-gpu-convert:input', 'cw-hf-repo:input',
+    'cw-assistant-output', 'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
     'cw-blocked-box', 'cw-blocked-list:ul', 'cw-start-btn:button']);
 const diagnose = addDialog('convert-diagnose-dialog', ['cd-job-id:span', 'cd-assistant-model:select', 'cd-status', 'cd-result']);
 const publish = addDialog('convert-publish-dialog', ['cp-job-label:span', 'cp-error', 'cp-progress-box', 'cp-progress-title:strong',
@@ -273,6 +274,7 @@ assert.equal(cpuOK.ok, true, 'CPU-only job does not need GPUs even if Radiance i
         recommended_calib_gpus: 2,
     }, candList, allGPUs);
     assert.equal(wizState.selectedRecipeName, 'gemma4-iq4r.recipe');
+    assert.equal(wizState.pickedRecipe, 'gemma4-iq4r.recipe');
     assert.equal(wizState.runCalibration, true);
     assert.equal(wizState.runKLD, true);
     assert.equal(wizState.target.ctxK, 128);
@@ -330,6 +332,7 @@ assert.equal(cpuOK.ok, true, 'CPU-only job does not need GPUs even if Radiance i
     assert.match(pubMid.detail, /48\.2 MB\/s/);
 
     await testWizard();
+    await testRecipeChoice();
     await testStartJob();
     await testWatchLogs();
     await testDiagnose();
@@ -418,6 +421,7 @@ async function testWizard() {
 
     // Step 4 says why the job cannot start, what else uses the GPUs, and
     // that the free disk space is unknown.
+    $('cw-advanced-toggle').checked = true;
     $('cw-recipe-text').value = 'a rtn';
     $('cw-run-kld').checked = true;
     const review = (disk, extra) => reply(200, Object.assign({}, inspected, {
@@ -453,6 +457,172 @@ async function testWizard() {
     await rc.openWizard();
     assert.equal(noticeText(), '');
     wizard.close();
+}
+
+// The recipe that the user picks or writes stays in use until the job
+// starts, with the other choices of step 3. Each step checks the model again.
+async function testRecipeChoice() {
+    reset();
+    const api = '/api/radiance/convert/';
+    const recipe = (name, content, extra) => ({
+        arch_matched: true, verdict: 'fits_vram',
+        recipe: Object.assign({ name, content, quant_family: 'IQ4R', needs_calib: content.includes('calib=') }, extra),
+    });
+    // The server's plan: a custom recipe is in the list, but not first.
+    let listed = ['a', 'b', 'c'].map(n => recipe(n + '.recipe', n + '.* gptq calib=$CALIB\n'));
+    routes = Object.fromEntries(['images', 'sources', 'calibrations', 'corpora', 'assistant/models'].map(p => ['GET ' + api + p, reply(200, {})]));
+    routes['POST ' + api + 'inspect'] = body => {
+        if (body.custom_recipe_text.includes('bad')) return reply(400, { error: 'custom recipe: line 1' });
+        const custom = body.custom_recipe_text ? [recipe('custom.recipe', body.custom_recipe_text)] : [];
+        return reply(200, { model_spec: {}, image_info: {}, disk: { models_avail_bytes: 2 ** 40, data_avail_bytes: 2 ** 40 },
+            fit_plan: { feasible: true, candidates: listed.concat(custom).map(c => Object.assign({ host_pool_mib: body.target.tp }, c)) } });
+    };
+    routes['POST ' + JOBS] = reply(200, { id: 'conv-9' });
+    const step = () => $('cw-step-label').textContent;
+    const radios = () => $('cw-recipe-cards').children.map(c => c.children[0]);
+    const picked = () => radios().findIndex(r => r.checked);
+    const pick = i => { radios().forEach((r, j) => { r.checked = i === j; }); radios()[i].onchange(); };
+    const lastCustom = () => sent('POST ' + api + 'inspect').at(-1).body.custom_recipe_text;
+    const open = async repo => {
+        $('cw-advanced-toggle').checked = false;
+        await rc.openWizard();
+        $('cw-hf-repo').value = repo;
+        for (let i = 0; i < 2; i++) await rc.nextStep();
+        assert.equal(step(), 'Step 3 of 4');
+    };
+    const startJob = async () => {
+        await rc.startJob();
+        assert.equal(noticeText(), '');
+        return sent('POST ' + JOBS).at(-1).body;
+    };
+
+    // The best match is selected with its defaults. The third recipe and a
+    // changed checkbox go to step 4 and into the job.
+    await open('org/m');
+    assert.equal(picked(), 0);
+    assert.equal($('cw-run-calib').checked, true);
+    pick(2);
+    $('cw-run-calib').checked = false;
+    await rc.nextStep();
+    assert.equal(step(), 'Step 4 of 4');
+    assert.equal(picked(), 2);
+    let job = await startJob();
+    assert.equal(job.recipe_name, 'c.recipe');
+    assert.equal(job.recipe_text, 'c.* gptq calib=$CALIB\n');
+    assert.equal(job.run_calibration, false);
+
+    // Back to step 2 and forward again keeps it too.
+    await open('org/m');
+    assert.equal(picked(), 0, 'the choice of the last job is still there');
+    pick(1);
+    rc.prevStep();
+    await rc.nextStep();
+    assert.equal(picked(), 1);
+
+    // A recipe further down than the cards go stays in view. One that is
+    // gone gives way to the best match, and the banner says so.
+    const few = listed;
+    listed = ['d', 'e', 'f', 'g', 'h', 'i'].map(n => recipe(n + '.recipe', n + '.* rtn\n')).concat(few);
+    await rc.inspectSource();
+    assert.equal(radios().length, 7);
+    assert.equal(picked(), 6);
+    assert.match($('cw-recipe-cards').children[6].children[1].innerHTML, /b\.recipe/);
+    listed = [few[0], few[2]];
+    await rc.inspectSource();
+    assert.equal(picked(), 0);
+    assert.match($('cw-feasibility-banner').innerHTML, /b\.recipe is not available/);
+    await rc.inspectSource();
+    assert.doesNotMatch($('cw-feasibility-banner').innerHTML, /not available/);
+    listed = few;
+    await rc.inspectSource();
+
+    // Another model starts with its own best match.
+    pick(2);
+    $('cw-hf-repo').value = 'org/other';
+    await rc.inspectSource();
+    assert.equal(picked(), 0);
+
+    // The user's own text goes to the check and into the job.
+    await open('org/m');
+    $('cw-run-calib').checked = false;
+    $('cw-advanced-toggle').checked = true;
+    $('cw-recipe-text').value = 'mine.* rtn\n';
+    await rc.nextStep();
+    assert.equal(step(), 'Step 4 of 4');
+    assert.equal(lastCustom(), 'mine.* rtn\n');
+    assert.equal(picked(), 3);
+    assert.equal($('cw-recipe-text').value, 'mine.* rtn\n');
+    job = await startJob();
+    assert.equal(job.recipe_name, 'custom.recipe');
+    assert.equal(job.recipe_text, 'mine.* rtn\n');
+    assert.equal(job.run_calibration, false);
+
+    // "Re-check fit" keeps the text, and sets the options that it needs.
+    await open('org/m');
+    $('cw-run-calib').checked = false;
+    $('cw-advanced-toggle').checked = true;
+    $('cw-recipe-text').value = 'mine.* gptq calib=$CALIB\n';
+    await rc.recheckCustomRecipe();
+    assert.equal(picked(), 3);
+    assert.equal($('cw-recipe-text').value, 'mine.* gptq calib=$CALIB\n');
+    assert.equal($('cw-run-calib').checked, true);
+
+    // Without Advanced a recipe of the list is in use. The text comes back
+    // with Advanced.
+    $('cw-advanced-toggle').checked = false;
+    rc.toggleAdvanced();
+    assert.equal(picked(), 0);
+    await rc.nextStep();
+    assert.equal(lastCustom(), '');
+    assert.equal((await startJob()).recipe_name, 'a.recipe');
+    $('cw-advanced-toggle').checked = true;
+    rc.prevStep();
+    await rc.nextStep();
+    assert.equal((await startJob()).recipe_text, 'mine.* gptq calib=$CALIB\n');
+
+    // A text that the server refuses does not block the steps before it.
+    await open('org/m');
+    $('cw-advanced-toggle').checked = true;
+    $('cw-recipe-text').value = 'bad';
+    await rc.nextStep();
+    assert.equal(step(), 'Step 3 of 4');
+    assert.match(noticeText(), /line 1/);
+    rc.prevStep();
+    await rc.nextStep();
+    assert.equal(step(), 'Step 3 of 4');
+    assert.equal(lastCustom(), '');
+    assert.equal($('cw-recipe-text').value, 'bad');
+    await rc.nextStep();
+    assert.equal(step(), 'Step 3 of 4', 'a refused recipe went to step 4');
+
+    // The assistant's choices stay as well: a recipe of the list, and one
+    // of its own.
+    await open('org/m');
+    routes['POST ' + api + 'assistant/advise'] = reply(200, { summary: 's', recommended_recipe: 'b.recipe', recommend_calibration: false, recommended_context_k: 128 });
+    await rc.askAssistant('explain');
+    await rc.applyAssistantAdvice();
+    assert.equal(picked(), 1);
+    await rc.nextStep();
+    job = await startJob();
+    assert.equal(job.recipe_name, 'b.recipe');
+    assert.equal(job.run_calibration, false);
+    await open('org/m');
+    const text = 'theirs.* gptq calib=$CALIB\n';
+    routes['POST ' + api + 'assistant/advise'] = reply(200, { summary: 's', custom_recipe_text: text, recommend_calibration: true, recommended_context_k: 128,
+        verified_fit: Object.assign({ host_pool_mib: 7 }, recipe('assistant-custom.recipe', text)) });
+    await rc.askAssistant('draft_recipe');
+    await rc.applyAssistantAdvice();
+    assert.equal($('cw-advanced-toggle').checked, true);
+    assert.equal(radios().length, 4, 'the proposal is there twice');
+    assert.equal(picked(), 3);
+    await rc.nextStep();
+    assert.equal(lastCustom(), text);
+    job = await startJob();
+    assert.equal(job.recipe_name, 'assistant-custom.recipe');
+    assert.equal(job.recipe_text, text);
+    assert.equal(job.run_calibration, true);
+    assert.equal(job.planned_host_pool_mib, 1, 'the numbers are from before the last check');
+    $('cw-advanced-toggle').checked = false;
 }
 
 async function testStartJob() {
