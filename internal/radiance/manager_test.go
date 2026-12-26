@@ -662,6 +662,32 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// A check container must not have the name of another instance's container:
+// Check removes a container of that name first.
+func TestCheckLeavesOtherInstances(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	others := []string{"main-check", "check-main", "check-radiance-main"}
+	for _, id := range others {
+		inst := testInstance(0)
+		inst.ID = id
+		r.start(inst)
+		r.waitState(id, process.StateRunning)
+	}
+	if err := r.m.Check(context.Background(), testInstance(0), r.p); err != nil {
+		t.Errorf("check of main: %v", err)
+	}
+	for _, id := range others {
+		if n := r.eng.Called("remove " + ContainerName(id)); n != 0 {
+			t.Errorf("the check of main removed the container of %s", id)
+		}
+		info, err := r.eng.Inspect(context.Background(), ContainerName(id))
+		if err != nil || !info.Running {
+			t.Errorf("container of %s: running %v, err %v", id, info.Running, err)
+		}
+	}
+}
+
 func TestChangeImagePullFails(t *testing.T) {
 	r := newRig(t)
 	r.up.Store(true)
