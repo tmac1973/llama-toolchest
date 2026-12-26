@@ -18,6 +18,7 @@ Tracked in issue #1010.
 - **Update and roll back.** Toolchest lists the tags on GHCR, offers a newer one, pulls it before it stops the running container, and keeps the previous tag for Roll back.
 - **Edit with few fields plus JSON.** The dialog has fields for the model file, name, context size, KV cache format and vision. A free JSON box per model and one per instance take every other key. Basalt's own `config check` runs before a save.
 - **Get models.** Download packs from a short curated list and from a Hugging Face search on the `basalt` tag.
+- **Run models larger than memory.** Basalt reads the experts that fit neither in VRAM nor in RAM from the disk while it generates. Toolchest does not block such a model, and shows how much of it is on the disk.
 - **Benchmark** Basalt models with Quick Benchmark and benchmark jobs, so the same model can be compared with llama.cpp.
 - **Read Basalt's `/v1/models` fields** in the endpoint probe, for managed instances and for external endpoints.
 - Support **container installs and host installs** of toolchest.
@@ -59,7 +60,8 @@ The user runs toolchest on a Linux host with a Blackwell GPU, and serves models 
 - **Container limits.** The container runs with a read-only root, a `/tmp` tmpfs, all capabilities dropped, `no-new-privileges`, a process limit of 2048 and an unlimited memlock. This exact set was tested on baphomet.
 - **User and files.** The image runs as uid 1000 by default and writes to `/data`, the instance's folder. That folder must be writable by the container's user, which Phase 05 sets for each install type. Models are mounted read-only.
 - **API key.** Each instance gets a random key. It reaches Basalt through a file, because Basalt refuses a key in its config, and a command-line key would show in the process list. `/health` answers without a key.
-- **Host RAM.** Experts that do not fit in VRAM stay in RAM: about 16 GB for Qwen4-35B-A3B on a 16 GB card. That memory is not part of toolchest's VRAM numbers, so the instance page shows it.
+- **RAM and disk.** Basalt puts experts in VRAM first, then in RAM, and leaves the rest in the model file. It decides this by itself when it loads a model, from the memory that is free at that moment. For Qwen4-35B-A3B on a 16 GB card, about 16 GB of experts are in RAM. Toolchest's VRAM numbers contain neither the RAM nor the disk part, so the instance's row shows both.
+- **Speed from the disk.** On baphomet (NVMe), Qwen4-35B-A3B with 4.6 GiB of experts on the disk ran at 274 to 306 tok/s, against 296 to 311 tok/s with all of them in memory. A larger share costs much more: upstream measured 2.8 tok/s for DeepSeek V4.1 Flash with 173 GiB on the disk. The models folder must be on an NVMe disk for such a model.
 - **Driver.** Basalt needs driver branch R580 or newer.
 - **Upstream pace.** The image tag is pinned per instance. Keys outside the form pass through untouched, and the config is checked with the image that will run it, also before an update.
 - **Repository rules.** Each phase is one branch and one pull request. A phase that changes what a user sees updates its docs page in the same pull request.
@@ -74,6 +76,7 @@ The user runs toolchest on a Linux host with a Blackwell GPU, and serves models 
 - A wrong key in the JSON box is refused, and the message names the key.
 - An image tag can be changed and rolled back in the UI. The new image is pulled and the config is checked with it before the old container stops.
 - Every curated pack has started on baphomet and answered a chat request.
+- On baphomet, a model whose experts do not fit in VRAM and RAM together answers a chat request, and its row shows how much is on the disk.
 - A benchmark job compares Basalt and llama.cpp on the same model on baphomet.
 - A host install starts an instance, answers a chat request and stops cleanly.
 - On a machine without a Blackwell GPU, no Basalt switch, tab or menu entry is visible.
@@ -90,6 +93,10 @@ Asked in the interview:
 - **Extras in this plan** → All four: benchmarks, host installs, Hugging Face search, and the image update button.
 - **Settings** → A few fields plus free JSON, checked by Basalt before saving.
 - **Curated list** → Only packs we have tested on baphomet, about five.
+
+Asked after the plan was approved:
+
+- **Models larger than memory** → Supported and shown, with one such pack in the field test.
 
 Set by this plan, not asked:
 

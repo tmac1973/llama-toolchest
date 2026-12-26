@@ -24,7 +24,7 @@ The user downloads `.basalt` packs from the curated list or from a Hugging Face 
 3. `ownerBasalt` in `download_resume.go` carries the repo and the file. A restart resumes it as it does a Radiance file, and only while Basalt is on.
 4. **Download Models page.** A Basalt tab in `models_browse.html` shows the curated list first, then the search. A curated entry shows its size and tested values, and its download state.
 5. **Search.** `SearchTag` with the tag `basalt`, cached as `radianceHubSearch` does. The tag works today: Hugging Face returns the first 100 repos with it, so there are at least that many, and the list shows the most downloaded first. A text query searches the rest. Opening a row lists the repo's `.basalt` files with their sizes. An unknown license is shown as such.
-6. Each file shows its size next to this machine's VRAM and RAM. No "fits" verdict: Basalt places experts in RAM by itself, and toolchest cannot predict that.
+6. Each file shows its size next to this machine's VRAM and RAM. There is no "fits" verdict and no refusal, because Basalt can read experts from the disk, and toolchest cannot predict the split. When a file is larger than the VRAM of the largest `sm_120` GPU plus the host's total RAM (`hostRAMMiB()`), a note says: "Larger than this machine's VRAM and RAM. Basalt may read a part from the disk, which is slower." The note links to `#larger-than-memory` in the Basalt guide. It says "may", because a file also holds tables that Basalt always reads from the disk.
 7. **Models page.** A Basalt tab in `models.html` lists the files on disk: file, repo, size, the instances that use it, and Delete. Delete is refused while an instance uses the file.
 8. A file that no instance uses has a menu "Add to an instance". It lists "New instance" and each instance. The choice opens that dialog with a new model row for the file.
 
@@ -38,6 +38,7 @@ The user downloads `.basalt` packs from the curated list or from a Hugging Face 
 ## Test plan
 
 - With a fake Hub: search, list files, download, resume after a restart, a wrong size, too little disk space.
+- The note about size: just below the limit, just above it, and on a machine whose RAM size is unknown (no note).
 - `../` in a repo or a file name is refused.
 - Delete is refused for a file in use, and works after the entry is removed.
 - With Basalt off, none of the tabs or routes is there, and an interrupted download waits.
