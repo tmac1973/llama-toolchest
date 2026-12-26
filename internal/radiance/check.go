@@ -21,8 +21,9 @@ func EnsureImage(ctx context.Context, eng Engine, ref string, logf func(string))
 	return containerapi.EnsureImage(ctx, eng, ref, logf)
 }
 
-// checkContainerName is the throwaway container of a config check.
-func checkContainerName(id string) string { return ContainerName(id) + "-check" }
+// checkContainerName is the throwaway container of a config check. An
+// instance ID cannot give the name of another instance's container.
+func checkContainerName(id string) string { return "llama-toolchest-check-radiance-" + id }
 
 // Check runs `radiance --check` on the instance's config in a throwaway
 // container with the same image and mounts, but no GPUs and no network.
