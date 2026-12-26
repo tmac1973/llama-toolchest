@@ -48,7 +48,7 @@ A Basalt endpoint also says how a model thinks. `meta.reasoning_effort_levels` t
 
 ## Live Performance { #live-performance }
 
-When the endpoint's chat answers carry llama.cpp's `timings` object, the speeds show on the Server page under Live Performance, under the model name, with the engine `Endpoint · <id>`. Radiance sends this object. Servers that do not send it are not shown there.
+When the endpoint's chat answers carry llama.cpp's `timings` object, the speeds show on the Server page under Live Performance, under the model name, with the engine `Endpoint · <id>`. This works for `/v1/chat/completions` and `/v1/messages`. Radiance and Basalt send this object. Servers that do not send it are not shown there.
 
 ## Names that clash { #names }
 

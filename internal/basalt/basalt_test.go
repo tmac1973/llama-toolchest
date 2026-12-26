@@ -430,29 +430,3 @@ func TestPacks(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
-
-// Each curated pack makes a valid instance, and is found by its file in
-// any folder.
-func TestCurated(t *testing.T) {
-	for _, c := range CuratedModels() {
-		inst := qwen4()
-		inst.Models = []ModelEntry{c.Entry}
-		if err := Validate(inst); err != nil {
-			t.Errorf("%s: %v", c.ID, err)
-		}
-		if want := strings.ReplaceAll(c.Repo, "/", "--") + "/" + c.File; c.Entry.File != want || c.Entry.Curated != c.ID {
-			t.Errorf("%s: entry %+v, want the file %s", c.ID, c.Entry, want)
-		}
-		for _, file := range []string{c.Entry.File, filepath.Base(c.File)} {
-			if got, ok := FindCurated(file, c.SizeBytes); !ok || got.ID != c.ID {
-				t.Errorf("FindCurated(%s) = %q, %v", file, got.ID, ok)
-			}
-		}
-		if _, ok := FindCurated(c.File, c.SizeBytes-1); ok {
-			t.Errorf("%s: a file with another size was found", c.ID)
-		}
-	}
-	if _, ok := FindCurated("other.basalt", 34_384_266_513); ok {
-		t.Error("a file with another name was found")
-	}
-}

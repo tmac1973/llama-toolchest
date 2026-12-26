@@ -271,6 +271,8 @@ func TestBasaltRoutesAndHoldsItsGPU(t *testing.T) {
 			t.Errorf("Basalt got %+v for %s", q, paths[i])
 		}
 	}
+	// The speeds of both chat APIs are recorded, the other two paths' not.
+	testutil.Eventually(t, func() bool { return len(r.bench.Timings("qwen4")) == 2 }, "the speeds of two chats")
 	waitForTiming(t, r.Server, "qwen4")
 	if got := r.engineLabel("basalt:main"); got != "Basalt · main" {
 		t.Errorf("label = %q", got)
@@ -381,7 +383,7 @@ func TestBasaltStartConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	addInstance(t, s, generation.Instance{ID: "ming", ModelSetID: "ming-image", GPU: 0, Port: 8091, Enabled: true, ReservedMiB: 4096})
-	refused("ming (generation)")
+	refused("ming (generation, stopped, but its memory stays reserved: disable it, or turn on eviction in Settings)")
 	s.cfg.GenerationEnabled = false
 
 	// A model that a request uses refuses the start; an idle one is
@@ -780,4 +782,25 @@ func TestBasaltHostInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.call(t, "POST", "/two/start", "", http.StatusAccepted, port(start+1))
+}
+
+// A start goes on when its client goes away: Docker can drop the client's
+// connection when toolchest's container joins the network.
+func TestBasaltStartOutlivesItsClient(t *testing.T) {
+	r := newBasaltRig(t)
+	r.call(t, "POST", "", basaltMainJSON, http.StatusCreated, "")
+	gone, leave := context.WithCancel(context.Background())
+	r.eng.OnCall = func(ctx context.Context, call string) error {
+		if strings.HasPrefix(call, "connect ") {
+			leave()
+		}
+		return ctx.Err()
+	}
+	req := httptest.NewRequestWithContext(gone, "POST", "/api/basalt/instances/main/start", nil)
+	rec := httptest.NewRecorder()
+	r.buildRouter().ServeHTTP(rec, req)
+	if gone.Err() == nil || rec.Code != http.StatusAccepted {
+		t.Errorf("start: %d %s", rec.Code, rec.Body)
+	}
+	r.wait(t, "main", process.StateRunning)
 }

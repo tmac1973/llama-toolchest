@@ -28,9 +28,12 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
 }
 
 // ConnectNetwork attaches a container to a network. A container that is
-// already on it is not an error.
+// already on it is not an error. The container keeps its default route:
+// Docker otherwise gives it to the network whose name sorts first, moves
+// the published ports there too, and so drops every open connection to
+// them. Docker before 28 and Podman do not know the priority and ignore it.
 func (c *Client) ConnectNetwork(ctx context.Context, network, container string) error {
-	body := map[string]any{"Container": container}
+	body := map[string]any{"Container": container, "EndpointConfig": map[string]any{"GwPriority": -1}}
 	err := c.doJSON(ctx, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect", nil, body, nil)
 	if isAlreadyErr(err) {
 		return nil

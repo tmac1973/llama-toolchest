@@ -50,6 +50,7 @@
         <div class="rec-card-main">
             <span>{{.Tested.Curated.Title}} <small>{{fmtBytes .Pack.SizeBytes}}</small></span>
             <small class="rec-muted"><a href="https://huggingface.co/{{.Pack.Repo}}" target="_blank" rel="noopener">{{.Pack.Repo}}</a> · tested with a context of {{.Tested.Context}}K{{with .Tested.Curated.Entry.KV}} and KV cache {{.}}{{end}}</small>
+            {{- with .Tested.Curated.Note}}<small class="rec-muted" style="display:block;">{{.}}</small>{{end}}
             {{- template "basalt_larger" .Pack}}
         </div>
         {{template "basalt_download" .Pack}}

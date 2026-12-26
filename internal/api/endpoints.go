@@ -131,13 +131,20 @@ func (u upstream) what() string {
 	return "External endpoint " + u.ID
 }
 
+// chatPath reports whether a request to path is a chat: OpenAI's API, or
+// Anthropic's, which agents such as Claude Code use.
+func chatPath(path string) bool {
+	return strings.HasSuffix(path, "/chat/completions") || strings.HasSuffix(path, "/v1/messages")
+}
+
 // endpointTimings records an endpoint's chat speeds in Live Performance
 // when its responses carry llama.cpp's timings object (Radiance's and
-// Basalt's do). The row is the model name the client sent, on engine (the
-// upstream's target, such as "radiance:<id>").
+// Basalt's do, Basalt's also on /v1/messages). The row is the model name
+// the client sent, on engine (the upstream's target, such as
+// "radiance:<id>").
 func (s *Server) endpointTimings(resp *http.Response, engine, model string) error {
 	if model == "" || resp.StatusCode != http.StatusOK || resp.Request == nil ||
-		!strings.HasSuffix(resp.Request.URL.Path, "/chat/completions") {
+		!chatPath(resp.Request.URL.Path) {
 		return nil
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {

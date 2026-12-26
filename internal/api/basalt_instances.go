@@ -630,7 +630,9 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 	switch action := chi.URLParam(r, "action"); action {
 	case "start", "restart":
 		code = http.StatusAccepted
-		err = s.startBasaltAgain(r.Context(), id, action == "restart")
+		// The first start joins toolchest's container to a network, and
+		// Docker before 28 then drops this very connection.
+		err = s.startBasaltAgain(context.WithoutCancel(r.Context()), id, action == "restart")
 	case "stop":
 		// A request does not wake an instance stopped here.
 		s.wholeUse.setUserStopped(basaltKey(id), true)

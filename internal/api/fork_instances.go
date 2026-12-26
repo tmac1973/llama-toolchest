@@ -573,9 +573,15 @@ func (s *Server) genOccupants(gpu int) []string {
 		if inst.GPU != gpu {
 			continue
 		}
-		holds := inst.Enabled && (!evict || inst.KeepRunning)
-		if holds || s.genMgr.IsActive(inst.ID) {
+		// "Stop it" does not help with one that is stopped, so its name
+		// says what does.
+		switch {
+		case s.genMgr.IsActive(inst.ID):
 			out = append(out, inst.Name+" (generation)")
+		case inst.Enabled && !evict:
+			out = append(out, inst.Name+" (generation, stopped, but its memory stays reserved: disable it, or turn on eviction in Settings)")
+		case inst.Enabled && inst.KeepRunning:
+			out = append(out, inst.Name+" (generation, stopped, but its memory stays reserved: unlock it)")
 		}
 	}
 	return out

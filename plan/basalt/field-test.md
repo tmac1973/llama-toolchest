@@ -1,0 +1,104 @@
+# Basalt field test: container install on baphomet (#1010, Phase 11)
+
+Run on 2026-12-26 on baphomet: Ubuntu 24.04.5, kernel 6.8.0-163, one NVIDIA RTX 5080 (16,303 MiB, Blackwell), 64 GB of RAM (62.7 GiB usable), an NVMe disk with the models at `/data/models`.
+
+- toolchest: `main` at ff2fa3b8 (after Phase 10), built and installed with `./setup.sh install --container --from-source --radiance-socket --no-gen-ports --no-secure --yes` in 165 s, without sudo. From finding 1 on, builds of this phase's branch were copied into that container.
+- Basalt: `ghcr.io/tmac1973/basalt:0.11.0`, the only published version.
+- NVIDIA driver 595.112.07, NVIDIA Container Toolkit 1.20.3, Docker 29.10.2, Compose 5.8.1.
+- llama.cpp b13719 and stable-diffusion.cpp master-1307-0a45f1e, both built for CUDA by toolchest, for the GPU conflicts.
+
+## Results
+
+| Step | What | Result |
+| --- | --- | --- |
+| 1 | Install, container access, the Basalt switch | Pass. With the switch off, the API answers 409. |
+| 2 | The pack that was already on the disk | Pass. The dialog lists it without a download, and knows it as the tested pack. |
+| 3 | Hand-run Basalt as an external endpoint | Pass. Finding 4. |
+| 4 | Chat on all four APIs | Pass. `/v1/chat/completions`, `/v1/messages`, `/v1/completions` and `/v1/responses` answer. Finding 3 for the speeds. |
+| 4 | `/v1/models` for a managed instance | Pass. Context 131,072, image input and the levels none, low, high, xhigh, the same as Basalt's own list. |
+| 4 | Two models in one instance | Pass. See below. |
+| 4 | llama.cpp and a generation backend on the same GPU | Pass. Finding 2 (wording). |
+| 4 | Idle stop and wake | Pass. See below. |
+| 4 | Restart of toolchest with a loaded model | Pass. See below. |
+| 4 | A wrong key in a JSON box | Pass. HTTP 400 with "engine: --bogus-flag is not an engine flag" and "server.bogus: not a server option", and nothing is saved. |
+| 4 | Update and roll back | Pass, between two names of the same image. See "Not tested". |
+| 5, 6 | Six packs | All pass. See the tables. |
+| 7 | Flash-Next, larger than memory | Pass. See below. |
+| | First start of an instance | Failed at first (finding 1), passes with the fix |
+
+### The container
+
+`docker inspect` on the instance's container: read-only root, all capabilities dropped, at most 2,048 processes, user 1000:1000, no published port, only on the network `llama-toolchest-radiance`. `/models` is read-only. `/data` is the instance's own folder: the rest of toolchest's data is not visible in it.
+
+### Two models
+
+`qwen4` (128K) and `gemma` (64K) in one instance. Four requests that alternate took 12.6, 9.0, 12.8 and 11.2 s, each with a swap. Two requests at the same moment, one for each model: both answered, the second after its swap (19.2 s). After a swap, `/v1/models` can show the old state for up to 10 s, because toolchest keeps an instance's list that long, as it does for endpoints.
+
+### GPU conflicts
+
+- Basalt runs, a GGUF model gets a request: HTTP 507 `insufficient_vram`, and it names `main (Basalt, whole GPU)`. After the stop, the same request works.
+- An idle GGUF model is loaded, Basalt starts: the model is unloaded and Basalt starts, as with Radiance.
+- Basalt runs, the generation backend starts: refused, "only 0.0 GiB is left after … main (Basalt, whole GPU)". After the stop it starts.
+- The backend runs, Basalt starts: 409 "GPU 0 holds esr (generation)". After the backend's stop it starts.
+
+### Idle stop and restart
+
+- Idle stop at 1 minute: the container stopped 66 s after the last answer, the GPU went from 15,188 to 18 MiB, and `/v1/models` still listed the model as unloaded. A streamed request then woke it: the first token came after 14.2 s (20.1 s while a compile used the CPU).
+- The stop can come up to a minute later than the setting. Toolchest looks every 30 s, and counts a new run from the first look that sees it running. In a second try, right after a start, the instance still ran 100 s after its answer. One more request came then, and the stop followed 66 s later.
+- `docker restart` of toolchest with the model loaded and five downloads running: toolchest stopped the instance's container, no container was left, and the instance with auto-start ran 18.2 s after the restart began. The downloads went on by themselves.
+
+### Update and roll back
+
+The instance ran on the tag `0.10.9`, a second local name for the 0.11.0 image. The row offered *Update to 0.11.0*. The update took 7.2 s until the instance ran again, and two roll backs 3.7 and 4.1 s.
+
+## The packs
+
+Each pack ran in an instance of its own with the settings that are now on the curated list. Tried contexts: 256K, 128K, 64K, 32K, the first that worked. Every pack answered a question, solved a small puzzle with thinking, made a correct tool call and used its result, named the shapes, colours and sides in a test picture, found one line in a long log, and left 18 MiB on the GPU after the stop, the same as before.
+
+| Pack | Settings | GPU | Experts in RAM | On the disk | First answer with the load |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Qwen4-35B-A3B NVFP4 | 256K, int8 | 15,192 MiB | 17,607 MiB | 0 | 13.0 s |
+| Qwen4-35B-A3B STQ 3.0 bpw | 256K, int8 | 15,176 MiB | 11,941 MiB | 0 | 13.2 s |
+| Inkling 2 Mini NVFP4-MX8 | 256K, fp8 | 15,602 MiB | 10,575 MiB | 0 | 12.7 s |
+| Gemma 4 26B A4B NVFP4-F8 | 256K, fp8 | 13,462 MiB | 4,594 MiB | 0 | 8.8 s |
+| Muse Glimmer 1.5 30B STQ 3.0 bpw | 64K, int8 | 14,116 MiB | dense | 0 | 5.1 s |
+| Qwen3.8 Flash-Next NVFP4-DQ8 | 256K, int8 | 15,008 MiB | 46,517 MiB | 10.2 GiB | 35.6 s |
+
+Speeds in tokens per second, up to 600 tokens, temperature 0.7, thinking off, one request at a time. The first run of each pack was next to a compile; these are from a second run without it, while the last download still ran. Flash-Next ran once, with nothing else on the machine.
+
+| Pack | Chat | Code | Story | Long prompt |
+| --- | ---: | ---: | ---: | --- |
+| Qwen4-35B-A3B NVFP4 | 293 | 472 | 283 | 25,255 tokens in 1.25 s |
+| Qwen4-35B-A3B STQ 3.0 bpw | 318 | 578 | 306 | 25,255 tokens in 2.21 s |
+| Inkling 2 Mini NVFP4-MX8 | 146 | 178 | 151 | 20,004 tokens in 2.42 s |
+| Gemma 4 26B A4B NVFP4-F8 | 253 | 330 | 240 | 25,245 tokens in 3.07 s |
+| Muse Glimmer 1.5 30B STQ 3.0 bpw | 122 | 238 | 124 | 18,414 tokens in 6.42 s |
+| Qwen3.8 Flash-Next NVFP4-DQ8 | 56 | 49 | 64 | 25,244 tokens in 12.60 s |
+
+- **Muse Glimmer** is a dense model, so all of it has to be on the GPU. 128K needs 3,061 MiB for the context and 2,730 are free, and 256K needs more. The client gets Basalt's message with these numbers. Basalt keeps 1 GiB of the GPU free for this model; a smaller `vram-reserve-mib` in the JSON box could make 128K fit, which was not tried.
+- **Gemma 4** has only the KV cache formats `fp16` and `fp8`. The dialog did not suggest `fp8`; now it does.
+
+### Flash-Next, larger than memory
+
+132.4 GB on the disk, against 15.9 GiB of VRAM and 62.7 GiB of RAM.
+
+- The Download Models page shows the note about the size, and the entry's own note.
+- Added through the dialog from the Models page: the name, the context, the KV format and the image input were filled in.
+- The first request waited for the whole load without an error: 35.6 s to the full answer. A second load, streamed, gave the first token after 27.3 s.
+- `engine.spill` is set: 3,970 of 24,576 experts, 10,976,319,520 bytes. The row shows "14.6 GiB VRAM · 45.4 GiB in RAM · 10.2 GiB on disk".
+- Basalt's author measured 13 GiB on the disk and 47 to 52 tokens per second on the same GPU and the same amount of RAM.
+
+## Findings
+
+1. **The first start cut every open connection to toolchest** (fixed). The start joins toolchest's own container to the network of the instances. Docker gives a container's default route, and with it the published ports, to the network whose name sorts first, and `llama-toolchest-radiance` sorts before `llama-toolchest_default`. The browser got "connection closed" for the start, live pages lost their stream, and the start itself stopped, because its request was gone. Radiance and ACE Music use the same step. Now toolchest joins with a lower gateway priority, so the route stays: an open stream went on through a first start. Docker before 28 and Podman do not know this setting. Podman 6.2.1 was checked: it accepts the request, also for a container that is on the network already. For older Docker, a Basalt start also goes on now when its client is gone.
+2. **The message about a stopped generation instance did not help** (fixed). With eviction off, a stopped generation instance keeps its reservation, so it blocks a Basalt, Radiance or fork start. The message said to stop it. Now it says that the memory stays reserved, and what frees it.
+3. **Live Performance left out `/v1/messages`** (fixed). Basalt sends its speeds there too, whole and streamed. Toolchest now records them for Basalt, Radiance and external endpoints. `/v1/responses` has no speeds.
+4. **`video` is missing from the input types.** Basalt's own list names `video` for the models that read it, and toolchest's `/v1/models` gives text and image only. Left as it is: toolchest has no video input for any engine.
+
+## Not tested
+
+- An update between two real releases, because only 0.11.0 is published. Phase 10 tested a refused configuration with Basalt's real message.
+- Docker before 28, and rootless Podman with an NVIDIA GPU.
+- A pack in several files: the smallest one found is 237 GB.
+- Two Blackwell GPUs in one machine.
+- Benchmarks (Phase 12) and the host install (Phase 13).

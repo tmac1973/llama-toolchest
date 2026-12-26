@@ -235,8 +235,8 @@ func TestBasaltFormFillsTestedPack(t *testing.T) {
 		t.Skip("no sparse files here:", err)
 	}
 	r.page(t, "GET", "/form", nil, http.StatusOK, fmt.Sprintf(
-		`<option value="%s" data-curated="%s" data-name="%s" data-context="128" data-kv="%s" data-vision="%s">`,
-		c.File, c.ID, c.Entry.Name, c.Entry.KV, c.Entry.Vision))
+		`<option value="%s" data-curated="%s" data-name="%s" data-context="%d" data-kv="%s" data-vision="%s">`,
+		c.File, c.ID, c.Entry.Name, c.Entry.MaxContext/1024, c.Entry.KV, c.Entry.Vision))
 }
 
 func TestBasaltFormGPUs(t *testing.T) {
