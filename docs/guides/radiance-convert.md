@@ -13,7 +13,9 @@ Press **New conversion** on the Convert page to open the 4-step wizard:
 1. **Source & Image** — Pick the Radiance container image (`rad-convert` capabilities and stock recipes are probed automatically from the image) and choose either a Hugging Face repo ID (or click **Browse compatible models** to pick from curated models supported by the chosen image or search Hugging Face safetensors repos filtered by Radiance architecture support) or a local checkpoint folder already downloaded under `<models>/rad/`. You can optionally point to an existing `.rad` file to reuse unchanged tensors (`--reuse`).
 2. **Target Hardware & Feasibility** — Enter your target `tp`, VRAM per GPU, host RAM budget, context length, KV cache dtype (`i8` or `bf16`), whether MoE expert offloading (`host-pool-mib`) is allowed, and your priority (`balanced`, `quality`, or `speed`). Toolchest pre-fills your detected AMD GPUs and host RAM, fetches only `config.json` and `README.md` (not the weights), and ranks every recipe by fit.
 3. **Recipe, Draft Model, Calibration & Verification** — Pick a recommended recipe (or toggle **Advanced** to edit raw `.recipe` lines directly), optionally pair a DFlash / DFlash2 speculative draft model (`--draft-model`, auto-filled from `-df` / `-df2` recipes and downloaded automatically from Hugging Face or selected from `<models>/rad/`), choose whether to run Hessian calibration or reuse a saved calibration, toggle GPU-accelerated quantization (`rad-convert --gpus`), optionally enable KLD quality verification, and confirm which AMD GPUs GPU stages may use (all detected local AMD GPUs are checked by default so unquantized BF16 calibration passes have maximum VRAM and speed).
-4. **Review & Start** — Confirm the planned stages, disk-space pre-check, output folder (`<models>/rad/local--<slug>/<name>.rad`), and (only when GPU stages conflict with a running unlocked Radiance server) the single-swap pause/restore confirmation.
+4. **Review & Start** — Confirm the planned stages, disk-space pre-check, output folder (`<models>/rad/local--<slug>/<name>.rad`), and (only when GPU stages conflict with a running unlocked Radiance server) the single-swap pause/restore confirmation. If something else uses the selected GPUs, such as an image model, the step lists it.
+
+When a list or a check fails, the wizard shows the server's message at the top of the dialog, and the affected list says that it did not load. If toolchest cannot probe the Radiance image, the wizard warns you that the supported models and recipes are unknown. It then plans with generic recipes only, so fix the image problem before you trust the plan.
 
 ## Target TP, VRAM and feasibility planner { #planner }
 
@@ -35,7 +37,7 @@ Quantizers such as `gptq` and `m2xfp4` use Hessian statistics (`calib=$CALIB`) r
 - **GPU-accelerated quantization (`rad-convert --gpus`):** Enabled automatically for trellis GPTQ recipes (and toggleable in Step 3). Runs heavy quantizers across your selected AMD GPUs inside the same single swap window as calibration and KLD — writing bit-identical `.rad` files dramatically faster than CPU quantization.
 - **Bundled and custom corpora:** Calibration runs against a JSONL prompt corpus (`calib-corpus`). Toolchest ships a built-in diverse starter corpus covering reasoning, code, prose, math, and structured output; you can also upload custom JSONL, format pasted text, or blend domain prompts with the starter corpus.
 - **Auto-chunked `calib-layers`:** Hessian buffers can exceed host RAM on large MoE or wide dense models. Toolchest estimates per-layer Hessian memory against half of free host RAM and automatically splits calibration into sequential `calib-layers` ranges (such as `0-15`, `16-31`, …) unless you supply an explicit override in Advanced mode.
-- **Reusable Hessians:** Completed calibration folders are saved under `<data>/radconvert/calibrations/` keyed by source checkpoint, corpus, and image digest. Converting the same model again with a different recipe lets you pick the saved calibration and skip the GPU pass altogether.
+- **Reusable Hessians:** Completed calibration folders are saved under `<data>/radiance/convert/calib/` keyed by source checkpoint, corpus, and image digest. Converting the same model again with a different recipe lets you pick the saved calibration and skip the GPU pass altogether.
 - **KLD verification:** Enabling **KLD quality verification** records FP16/BF16 reference logits (`kld-record` with `kld-top: 64`) in the same GPU pass as calibration, then loads the promoted `.rad` file right afterward with `kld-ref` to measure mean/max KL divergence, top-1 agreement, and top-k overlap.
 
 ## Single-swap GPU coordination { #gpu-swap }
@@ -82,9 +84,13 @@ Every assistant action in the converter is strictly on-demand and can target **a
 - **Explain trade-offs / Draft custom recipe** (Wizard Step 3): Explains the deterministic fit table in plain language or drafts a custom `.recipe` block, which toolchest immediately re-checks with the deterministic planner before applying. Includes a one-click **Apply recommended settings** button that populates the recommended recipe, calibration/KLD toggles, context length, KV cache dtype, and calibration GPU count.
 - **Read HF model card** (Wizard Step 2/3): Extracts Radiance serve hints (`kv-cache-dtype`, `max-model-len`, `extra_env`, sampling notes) from the source repo's `README.md`.
 - **Generate / Format calibration corpus** (Wizard Step 3): Generates domain-specific JSONL prompts (blended with the starter corpus) or formats pasted prose into valid JSONL.
-- **Diagnose failure** (Job card on failed jobs): Reads the failing stage's log tail and recipe, explains the root cause, and offers one-click **Apply fix & Resume** patches (`PATCH` + `Resume`) for common issues such as `calib-layers` OOM or invalid recipe lines.
+- **Diagnose failure** (Job card on failed jobs): Reads the failing stage's log tail and recipe, explains the root cause, and offers one-click **Apply fix & Resume** patches (`PATCH` + `Resume`) for common issues such as `calib-layers` OOM or invalid recipe lines. Each fix lists what it changes in the job, including the full recipe text and the full container image name. Read the image name before you apply a fix that changes it: the assistant wrote it from log text, and toolchest runs that image on your server.
 
 If you ask a Radiance model that was just paused for a conversion job to diagnose a failure or polish a README while its instance is still warming back up, the API returns HTTP `202` (`status: "restoring"`). The UI polls `/api/radiance/convert/assistant/readiness` and retries automatically as soon as the instance is ready.
+
+## Live job log { #log }
+
+A job's **Logs** button streams its log into the card below the job list. The log connects again by itself after a lost connection, and it closes when the job ends. A hidden browser tab holds no connection; the log loads again when you go back to the tab.
 
 ## Handoff, cleanup and Hugging Face publishing { #publish }
 
@@ -93,6 +99,8 @@ Once a job promotes `<models>/rad/local--<slug>/<name>.rad`:
 - **Add to Radiance:** Lets you either append the new `.rad` model to an existing Radiance instance (live-reloading a running instance without restarting it) or create a new Radiance instance, pre-filling the planned `tp`, `host-pool-mib`, `kv-cache-dtype`, context length, and extracted model-card hints before running `radiance --check`.
 - **Delete source checkpoint:** Removes the downloaded safetensors folder once you no longer need it (refused while any active conversion job references it).
 - **Publish to Hugging Face:** Opens the Publish dialog, checks your [Settings](settings.md) Hugging Face token via `WhoAmI` (verifying write permission), defaults to a **Private** repository, and generates a Radiance-compatible `README.md` with serve YAML that toolchest's own [card parser](radiance.md#card-settings) reads cleanly (with an optional **Polish with LLM** button). Uploads stream directly from disk using Hugging Face Git LFS multipart uploads (and automatically switch to Hugging Face Xet via `hf_xet` for single `.rad` files over Hugging Face's 50 GB Git LFS ceiling, supporting up to 500 GB) with live progress and cancel support, including the `.rad` file, `.recipe`, optional `.kld.json`, and `README.md`.
+    - A private upload into a repository that already exists and is public is refused, because the files would be public. Pick another name, or make the repository private on Hugging Face first. An existing repository keeps its own visibility.
+    - Each job uploads once at a time. While an upload runs, a second publish of the same job is refused; cancel the first one or wait for it.
 
 ## JSON API { #api }
 
@@ -128,14 +136,16 @@ All converter routes sit under `/api/radiance/convert` and answer `404` when Rad
 | `POST /api/radiance/convert/assistant/corpus` | Generates or formats JSONL calibration prompts (`202` if restoring). |
 | `GET /api/radiance/convert/publish/whoami` | Checks the configured Hugging Face token and write scope. |
 | `POST /api/radiance/convert/jobs/{id}/readme` | Generates a Radiance model card `README.md`, or polishes an edited draft with an LLM (`polish: true`). |
-| `POST /api/radiance/convert/jobs/{id}/publish` | Starts a background Hugging Face repo creation and LFS multipart upload (`Private` by default). |
+| `POST /api/radiance/convert/jobs/{id}/publish` | Starts a background Hugging Face repo creation and LFS multipart upload (`Private` by default; `409` while an upload of the same job runs). |
 | `GET /api/radiance/convert/jobs/{id}/publish/status` | Reports upload stage, active file, percent complete, and final repo URL. |
-| `POST /api/radiance/convert/jobs/{id}/publish/cancel` | Cancels an in-progress Hugging Face upload. |
+| `POST /api/radiance/convert/jobs/{id}/publish/cancel` | Cancels an in-progress Hugging Face upload (`409` when none runs). |
 
 ## Troubleshooting { #troubleshooting }
 
+- **"Could not check this Radiance image."** Toolchest could not pull or start the image to read its plugins and recipes. The text after it is the reason from the container engine. Check the image name and that the server can reach the registry, then press **Inspect model** again.
+- **"The server no longer knows this upload."** Toolchest restarted while it uploaded. Press **Publish to Hugging Face** again.
 - **"A locked Radiance instance holds one of the selected GPUs."** Unlock the instance in the Server page's Radiance tab, pick free GPUs, or run a CPU-only conversion without calibration or KLD.
 - **"Not enough free disk space on the models volume."** Conversion stages `.rad` files next to `<models>/rad/.staging/` for atomic same-filesystem promotion. Free space on the models volume or delete unused source checkpoints.
 - **Calibration runs out of host RAM.** Open **Diagnose with LLM** on the failed job or edit the job with a smaller `calib-layers` chunk (for example `chunk=8` or explicit ranges like `0-7,8-15`).
 - **"Hugging Face token does not have write permission."** Create a fine-grained or write-scoped token on Hugging Face and save it in **Settings → Hugging Face token**.
-- **"Converter store is read-only."** Check permissions on `<data>/radconvert/` and `<models>/rad/`. Toolchest keeps existing job records readable when the directory is not writable.
+- **"Converter store is read-only."** Toolchest cannot read its job list (`<data>/config/radiance_convert.json`), or a newer version of toolchest wrote it. The page shows the reason. Toolchest does not change the file until you fix it.

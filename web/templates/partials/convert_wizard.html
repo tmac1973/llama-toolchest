@@ -23,6 +23,7 @@
                     <select id="cw-image-select" style="flex:1;min-width:14rem;"></select>
                     <input type="text" id="cw-image-custom" placeholder="Or custom image (e.g. radiance:2.5.0)" style="flex:1;min-width:14rem;">
                 </div>
+                <small id="cw-image-warning" hidden style="color:#b86e00;" title="The list may be short or empty. You can type an image name in the box."></small>
             </label>
 
             <fieldset style="display:flex;gap:1.25rem;flex-wrap:wrap;margin-bottom:0.75rem;">
@@ -258,6 +259,11 @@
 
             <div id="cw-review-summary" style="padding:0.75rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.75rem;font-size:0.9rem;"></div>
             <div id="cw-disk-summary" style="margin-bottom:0.75rem;font-size:0.85rem;"></div>
+
+            <div id="cw-blocked-box" hidden style="padding:0.75rem;border-left:4px solid #b86e00;background:var(--pico-card-background-color);margin-bottom:0.75rem;">
+                <strong title="The job fails at its first GPU stage if they are still in use then." style="cursor:help;">Something else uses these GPUs</strong>
+                <ul id="cw-blocked-list" style="margin:0.3rem 0 0 1.25rem;"></ul>
+            </div>
 
             <div id="cw-swap-box" hidden style="padding:0.75rem;border-left:4px solid #b86e00;background:var(--pico-card-background-color);margin-bottom:0.75rem;">
                 <strong>Running Radiance instance(s) share these GPUs</strong>

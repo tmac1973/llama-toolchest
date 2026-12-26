@@ -195,6 +195,32 @@
         return { applied, needsReinspect };
     }
 
+    const FIX_LABELS = {
+        image: 'Container image',
+        recipe_text: 'Recipe',
+        calib_layers_override: 'Calibration layers (calib-layers)',
+        strip_calib: 'Strip calibration (fast RTN fallback)',
+    };
+
+    // fixChanges lists what a suggested fix changes in the job. The assistant
+    // writes the fix from log text, so the user must see all of it before
+    // they apply it: a field without a label here shows under its own name.
+    function fixChanges(patch) {
+        return Object.keys(patch || {}).filter(key => patch[key] !== null && patch[key] !== undefined).map(key => {
+            const v = patch[key];
+            let value = JSON.stringify(v);
+            if (typeof v === 'string') value = v;
+            if (typeof v === 'boolean') value = v ? 'on' : 'off';
+            return { key: key, label: FIX_LABELS[key] || key, value: value };
+        });
+    }
+
+    // The wait before a lost log stream connects again.
+    const LOG_RETRY_MS = 3000;
+
+    // The image to offer when the list of image tags is empty.
+    const DEFAULT_IMAGE = 'stilldeadcode/radiance:latest';
+
     // Browser UI controller.
     const state = {
         step: 1,
@@ -234,13 +260,15 @@
         diagnoseJobID: '',
         publishJobID: '',
         publishTimer: null,
-        logES: null,
+        logStream: null,
         logJobID: '',
     };
 
     function byId(id) { return typeof document !== 'undefined' ? document.getElementById(id) : null; }
 
-    function showError(msg) {
+    // showStepError says in the wizard why a step cannot go on. A request
+    // that fails shows in the shared notice (apiCall in errors.js).
+    function showStepError(msg) {
         const el = byId('cw-error');
         if (!el) return;
         if (!msg) { el.hidden = true; el.textContent = ''; return; }
@@ -262,114 +290,123 @@
         if (back) back.hidden = (state.step === 1);
         if (next) next.hidden = (state.step === 4);
         if (start) start.hidden = (state.step !== 4);
-        showError('');
+        showStepError('');
     }
 
-    async function loadWizardLookups() {
-        try {
-            const [imgRes, srcRes, calRes, corpRes, modRes] = await Promise.all([
-                fetch('/api/radiance/convert/images').then(r => r.json()),
-                fetch('/api/radiance/convert/sources').then(r => r.json()),
-                fetch('/api/radiance/convert/calibrations').then(r => r.json()),
-                fetch('/api/radiance/convert/corpora').then(r => r.json()),
-                fetch('/api/radiance/convert/assistant/models').then(r => r.json()),
-            ]);
+    // getJSON and sendJSON make a request through the shared apiCall
+    // (errors.js). When it fails, the server's message shows in the open
+    // dialog that from is in, and the promise rejects, so a caller only has
+    // to put its own controls back. A later success with the same from
+    // clears the message: give each request its own element.
+    function readJSON(what, from) {
+        return resp => resp.json().catch(err => {
+            global.showError(what + ': the answer of the server could not be read.', from);
+            throw err;
+        });
+    }
 
-            const imgSel = byId('cw-image-select');
-            if (imgSel) {
-                imgSel.innerHTML = '';
-                (imgRes.images || []).forEach(im => {
-                    const o = document.createElement('option');
-                    o.value = im.ref;
-                    o.textContent = im.tag + ' (' + im.ref + ')';
-                    imgSel.appendChild(o);
-                });
-                if (!imgSel.options.length) {
-                    const o = document.createElement('option');
-                    o.value = 'stilldeadcode/radiance:latest';
-                    o.textContent = 'stilldeadcode/radiance:latest';
-                    imgSel.appendChild(o);
-                }
-            }
+    function getJSON(url, what, from) {
+        return apiCall(url, undefined, what, from).then(readJSON(what, from));
+    }
 
-            const ckptSel = byId('cw-local-checkpoint');
-            const draftLocalSel = byId('cw-draft-local');
-            if (ckptSel) {
-                ckptSel.innerHTML = '';
-                (srcRes.checkpoints || []).forEach(c => {
-                    const o = document.createElement('option');
-                    o.value = c.Path || c.path;
-                    o.textContent = o.value;
-                    ckptSel.appendChild(o);
-                });
-                if (!ckptSel.options.length) {
-                    const o = document.createElement('option');
-                    o.value = '';
-                    o.textContent = '(No local checkpoint folders found)';
-                    ckptSel.appendChild(o);
-                }
-            }
-            if (draftLocalSel) {
-                draftLocalSel.innerHTML = '<option value="">None (no draft model)</option>';
-                (srcRes.checkpoints || []).forEach(c => {
-                    const o = document.createElement('option');
-                    o.value = c.Path || c.path;
-                    o.textContent = o.value;
-                    draftLocalSel.appendChild(o);
-                });
-            }
-
-            ['cw-reuse-rad', 'cw-reuse-rad-adv'].forEach(id => {
-                const sel = byId(id);
-                if (!sel) return;
-                sel.innerHTML = '<option value="">None (full conversion)</option>';
-                (srcRes.rad_files || []).forEach(f => {
-                    const o = document.createElement('option');
-                    o.value = f.Path || f.path;
-                    o.textContent = o.value;
-                    sel.appendChild(o);
-                });
-            });
-
-            const calSel = byId('cw-saved-calib');
-            if (calSel) {
-                calSel.innerHTML = '<option value="">Record new calibration</option>';
-                (calRes.calibrations || []).filter(c => c.complete).forEach(c => {
-                    const o = document.createElement('option');
-                    o.value = c.id;
-                    o.textContent = c.name + ' (' + c.source_key + ')';
-                    calSel.appendChild(o);
-                });
-            }
-
-            const corpSel = byId('cw-corpus-select');
-            if (corpSel) {
-                corpSel.innerHTML = '';
-                (corpRes.corpora || []).forEach(c => {
-                    const o = document.createElement('option');
-                    o.value = c.id;
-                    o.textContent = c.name + ' (' + c.lines + ' prompts)';
-                    corpSel.appendChild(o);
-                });
-            }
-
-            populateAssistantSelect('cw-assistant-model', modRes.models || []);
-            populateAssistantSelect('cd-assistant-model', modRes.models || []);
-        } catch (err) {
-            showError('Could not load converter metadata: ' + err.message);
+    function sendJSON(method, url, body, what, from) {
+        const options = { method: method };
+        if (body !== undefined) {
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify(body);
         }
+        return apiCall(url, options, what, from).then(readJSON(what, from));
     }
 
-    function populateAssistantSelect(id, list) {
+    function jobURL(jobID, rest) {
+        return '/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + (rest || '');
+    }
+
+    function setBusy(el, busy) {
+        if (!el) return;
+        el.disabled = Boolean(busy);
+        if (busy) el.setAttribute('aria-busy', 'true');
+        else el.removeAttribute('aria-busy');
+    }
+
+    // clearNotice hides a message left in dlg from the last time it was open.
+    function clearNotice(dlg) {
+        const notice = byId('error-notice');
+        if (dlg && notice && dlg.contains(notice)) global.hideError();
+    }
+
+    function jobsChanged() {
+        if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertJobsChanged');
+    }
+
+    // fillSelect puts list in a select, after first (its "none" choice), if
+    // it has one. A null list means that the lookup failed: the select says
+    // so, because it must not look like an empty list.
+    function fillSelect(id, list, toOption, first) {
         const sel = byId(id);
         if (!sel) return;
         sel.innerHTML = '';
-        list.forEach(m => {
+        const add = (opt, disabled) => {
             const o = document.createElement('option');
-            o.value = m.ref;
-            o.textContent = '[' + m.engine + '] ' + m.label + ' — ' + m.readiness;
+            o.value = opt.value;
+            o.textContent = opt.text;
+            o.disabled = Boolean(disabled);
             sel.appendChild(o);
-        });
+        };
+        if (first) add(first);
+        if (list) list.forEach(item => add(toOption(item)));
+        else add({ value: '', text: '(Could not load this list)' }, Boolean(first));
+    }
+
+    // loadWizardLookups fills the wizard's selects. Each list loads on its
+    // own, so one that fails leaves the others usable.
+    async function loadWizardLookups() {
+        const lookup = (path, what, selectID, fill) =>
+            getJSON('/api/radiance/convert/' + path, 'Could not load the ' + what, byId(selectID)).then(fill, () => fill(null));
+        const pathOption = f => ({ value: f.Path || f.path, text: f.Path || f.path });
+
+        await Promise.all([
+            lookup('images', 'Radiance images', 'cw-image-select', res => {
+                const images = (res && res.images) || [];
+                fillSelect('cw-image-select',
+                    images.length ? images : [{ ref: DEFAULT_IMAGE }],
+                    im => ({ value: im.ref, text: im.tag ? im.tag + ' (' + im.ref + ')' : im.ref }));
+                const note = byId('cw-image-warning');
+                if (note) {
+                    note.textContent = res && res.warning ? 'Could not read the image tags: ' + res.warning : '';
+                    note.hidden = !note.textContent;
+                }
+            }),
+            lookup('sources', 'local checkpoints', 'cw-local-checkpoint', res => {
+                const checkpoints = res && (res.checkpoints || []);
+                const radFiles = res && (res.rad_files || []);
+                fillSelect('cw-local-checkpoint', checkpoints, pathOption,
+                    checkpoints && !checkpoints.length ? { value: '', text: '(No local checkpoint folders found)' } : null);
+                fillSelect('cw-draft-local', checkpoints, pathOption, { value: '', text: 'None (no draft model)' });
+                ['cw-reuse-rad', 'cw-reuse-rad-adv'].forEach(id =>
+                    fillSelect(id, radFiles, pathOption, { value: '', text: 'None (full conversion)' }));
+            }),
+            lookup('calibrations', 'saved calibrations', 'cw-saved-calib', res => {
+                fillSelect('cw-saved-calib', res && (res.calibrations || []).filter(c => c.complete),
+                    c => ({ value: c.id, text: c.name + ' (' + c.source_key + ')' }),
+                    { value: '', text: 'Record new calibration' });
+            }),
+            lookup('corpora', 'corpora', 'cw-corpus-select', res => {
+                fillSelect('cw-corpus-select', res && (res.corpora || []),
+                    c => ({ value: c.id, text: c.name + ' (' + c.lines + ' prompts)' }),
+                    res ? null : { value: 'starter', text: 'Built-in multi-domain starter corpus' });
+            }),
+            loadAssistantModels('cw-assistant-model'),
+        ]);
+    }
+
+    async function loadAssistantModels(id) {
+        let models = null;
+        try {
+            const res = await getJSON('/api/radiance/convert/assistant/models', 'Could not load the assistant models', byId(id));
+            models = res.models || [];
+        } catch (_) { /* the notice says why, and the select says that it failed */ }
+        fillSelect(id, models, m => ({ value: m.ref, text: '[' + m.engine + '] ' + m.label + ' — ' + m.readiness }));
     }
 
     function readStep1And2Inputs() {
@@ -391,43 +428,51 @@
 
     async function inspectSource(customRecipeText) {
         readStep1And2Inputs();
-        showError('');
+        showStepError('');
         const statusEl = byId('cw-inspect-status');
         if (statusEl) statusEl.textContent = 'Inspecting model & probing image...';
+        const body = {
+            image: state.image,
+            source: state.sourceKind === 'local_checkpoint'
+                ? { kind: 'local_checkpoint', local_path: state.sourceLocalPath }
+                : { kind: 'hf_repo', repo: state.sourceRepo },
+            target: {
+                tp: state.target.tp,
+                vram_per_gpu_mib: state.target.vramGB * 1024,
+                host_ram_budget_mib: state.target.ramGB * 1024,
+                target_context_tokens: state.target.ctxK * 1024,
+                kv_cache_dtype: state.target.kvDType,
+                allow_moe_offload: state.target.allowOffload,
+                priority: state.target.priority,
+            },
+            custom_recipe_text: customRecipeText || '',
+            gpus: state.gpus,
+        };
+        let data;
         try {
-            const body = {
-                image: state.image,
-                source: state.sourceKind === 'local_checkpoint'
-                    ? { kind: 'local_checkpoint', local_path: state.sourceLocalPath }
-                    : { kind: 'hf_repo', repo: state.sourceRepo },
-                target: {
-                    tp: state.target.tp,
-                    vram_per_gpu_mib: state.target.vramGB * 1024,
-                    host_ram_budget_mib: state.target.ramGB * 1024,
-                    target_context_tokens: state.target.ctxK * 1024,
-                    kv_cache_dtype: state.target.kvDType,
-                    allow_moe_offload: state.target.allowOffload,
-                    priority: state.target.priority,
-                },
-                custom_recipe_text: customRecipeText || '',
-                gpus: state.gpus,
-            };
-            const resp = await fetch('/api/radiance/convert/inspect', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            });
-            const data = await resp.json();
-            if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-            state.inspectData = data;
-            if (statusEl) statusEl.textContent = 'Inspected.';
-            renderInspectResults(data);
-            return data;
-        } catch (err) {
+            data = await sendJSON('POST', '/api/radiance/convert/inspect', body, 'Could not inspect the model', byId('cw-inspect-btn'));
+        } catch (_) {
             if (statusEl) statusEl.textContent = '';
-            showError(err.message);
             return null;
         }
+        state.inspectData = data;
+        if (statusEl) statusEl.textContent = 'Inspected.';
+        renderInspectResults(data);
+        return data;
+    }
+
+    // archStatus says whether the image supports the model. An image that
+    // could not be probed has no list of architectures, and the planner
+    // then accepts every model: that is unknown, not supported.
+    function archStatus(data) {
+        const archs = (data.image_info && data.image_info.architectures) || [];
+        const planWarning = data.fit_plan && data.fit_plan.arch_warning;
+        if (data.probe_warning) {
+            return { ok: false, text: 'Could not check this Radiance image, so its supported models and recipes are unknown: ' + data.probe_warning };
+        }
+        if (planWarning) return { ok: false, text: planWarning };
+        if (!archs.length) return { ok: false, text: 'This Radiance image was not checked, so its supported models and recipes are unknown.' };
+        return { ok: true, text: 'Architecture supported by selected Radiance image.' };
     }
 
     function renderInspectResults(data) {
@@ -445,9 +490,8 @@
 
         const sum = byId('cw-model-summary');
         if (sum) {
-            const archWarn = data.fit_plan && data.fit_plan.arch_warning
-                ? '<p style="color:#b86e00;margin:0.4rem 0 0;">' + escapeHTML(data.fit_plan.arch_warning) + '</p>'
-                : '<p style="color:var(--pico-ins-color);margin:0.4rem 0 0;">Architecture supported by selected Radiance image.</p>';
+            const arch = archStatus(data);
+            const archWarn = '<p style="color:' + (arch.ok ? 'var(--pico-ins-color)' : '#b86e00') + ';margin:0.4rem 0 0;">' + escapeHTML(arch.text) + '</p>';
             const recipeWarn = data.fit_plan && data.fit_plan.recipe_warning
                 ? '<p style="color:#b86e00;margin:0.35rem 0 0;"><strong>No stock recipe yet:</strong> ' + escapeHTML(data.fit_plan.recipe_warning) + '</p>'
                 : '';
@@ -504,13 +548,13 @@
         const plan = data.fit_plan || {};
         const banner = byId('cw-feasibility-banner');
         if (banner) {
-            const extraWarn = plan.recipe_warning
-                ? '<div style="margin-top:0.4rem;color:#b86e00;font-size:0.84rem;"><strong>Warning:</strong> ' + escapeHTML(plan.recipe_warning) + '</div>'
-                : '';
+            const warnings = [plan.recipe_warning, data.probe_warning ? archStatus(data).text : ''].filter(Boolean);
+            const extraWarn = warnings.map(w =>
+                '<div style="margin-top:0.4rem;color:#b86e00;font-size:0.84rem;"><strong>Warning:</strong> ' + escapeHTML(w) + '</div>').join('');
             if (plan.feasible) {
                 const best = (plan.candidates || [])[0];
                 const isOffload = best && best.verdict === 'fits_offload';
-                banner.style.borderLeft = (isOffload || plan.recipe_warning) ? '4px solid #b86e00' : '4px solid var(--pico-ins-color)';
+                banner.style.borderLeft = (isOffload || warnings.length) ? '4px solid #b86e00' : '4px solid var(--pico-ins-color)';
                 banner.style.background = 'var(--pico-card-background-color)';
                 banner.innerHTML = '<strong>' + (isOffload ? 'Fits with MoE host-RAM offload' : 'Fits in VRAM') + '</strong><br>' + escapeHTML(plan.summary || '') + extraWarn;
             } else {
@@ -698,8 +742,14 @@
             if (state.inspectData.disk_error) {
                 diskBox.innerHTML = '<strong style="color:var(--pico-del-color);">Disk check failed: ' + escapeHTML(state.inspectData.disk_error) + '</strong>';
             } else if (state.inspectData.disk) {
-                const availGB = (state.inspectData.disk.models_avail_bytes / (1024 ** 3)).toFixed(1);
-                diskBox.innerHTML = '<span style="color:var(--pico-ins-color);">Disk space OK</span> (' + availGB + ' GiB free on models volume).';
+                const disk = state.inspectData.disk;
+                // A negative number is a volume whose free space cannot be read.
+                if (disk.models_avail_bytes < 0 || disk.data_avail_bytes < 0) {
+                    diskBox.innerHTML = '<span style="color:#b86e00;">Free disk space is unknown.</span> Check that there is room for the model before you start.';
+                } else {
+                    const availGB = (disk.models_avail_bytes / (1024 ** 3)).toFixed(1);
+                    diskBox.innerHTML = '<span style="color:var(--pico-ins-color);">Disk space OK</span> (' + availGB + ' GiB free on models volume).';
+                }
             }
         }
 
@@ -719,10 +769,17 @@
             }
         }
 
+        const blockedBox = byId('cw-blocked-box');
+        if (blockedBox) {
+            const blockers = (needsGPU && conflicts && conflicts.blocking_occupants) || [];
+            byId('cw-blocked-list').innerHTML = blockers.map(b => '<li>' + escapeHTML(b) + '</li>').join('');
+            blockedBox.hidden = blockers.length === 0;
+        }
+
         const check = canSubmitStep4(state, state.inspectData);
         const startBtn = byId('cw-start-btn');
         if (startBtn) startBtn.disabled = !check.ok;
-        if (!check.ok) showError(check.reason);
+        if (!check.ok) showStepError(check.reason);
     }
 
     function cleanPlainText(s) {
@@ -745,7 +802,9 @@
         const archEl = byId('cw-discover-archs');
         if (archEl) {
             const archs = d.supported_archs || [];
-            archEl.textContent = archs.length
+            archEl.textContent = d.probe_warning
+                ? 'Could not check this Radiance image, so its supported models are unknown: ' + d.probe_warning
+                : archs.length
                 ? 'Supported LLM plugins in this image (' + archs.length + '): ' + archs.slice(0, 14).join(', ') + (archs.length > 14 ? '…' : '')
                 : 'Probed image architectures will appear once an image is selected.';
         }
@@ -869,6 +928,57 @@
         };
     }
 
+    function fixChangeHTML(change) {
+        const value = escapeHTML(change.value);
+        if (change.key === 'recipe_text') {
+            return '<div>' + escapeHTML(change.label) + ':<pre style="max-height:10rem;overflow:auto;margin:0.2rem 0 0;font-size:0.78rem;">' + value + '</pre></div>';
+        }
+        const tip = change.key === 'image'
+            ? ' title="Toolchest runs this image on your server. The assistant suggested it, so check the name first." style="cursor:help;"'
+            : '';
+        return '<div' + tip + '>' + escapeHTML(change.label) + ': <code style="white-space:normal;overflow-wrap:anywhere;">' + value + '</code></div>';
+    }
+
+    // fixCard shows one suggested fix: why, what it changes, and the button
+    // that applies it.
+    function fixCard(fix, onApply) {
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:0.5rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.4rem;';
+        const changes = fixChanges(fix.patch);
+        card.innerHTML = '<strong>' + escapeHTML(fix.title) + '</strong><br><small>' + escapeHTML(fix.explanation) + '</small>' +
+            (changes.length ? '<div style="margin-top:0.35rem;font-size:0.85rem;"><strong>This fix changes:</strong>' + changes.map(fixChangeHTML).join('') + '</div>' : '');
+        if (changes.length) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'outline';
+            btn.style.cssText = 'width:auto;margin:0.35rem 0 0;padding:0.2rem 0.6rem;font-size:0.8rem;';
+            btn.textContent = 'Apply fix & Resume';
+            btn.addEventListener('click', () => onApply(btn));
+            card.appendChild(btn);
+        }
+        return card;
+    }
+
+    function endedStatus(status) {
+        return status === 'completed' || status === 'failed' || status === 'canceled';
+    }
+
+    // jobHasEnded asks the server. No answer counts as "no", so that a lost
+    // log stream keeps trying while the server restarts.
+    async function jobHasEnded(jobID) {
+        try {
+            const resp = await fetch(jobURL(jobID));
+            return resp.ok && endedStatus((await resp.json()).status);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function stopPublishPoll() {
+        if (state.publishTimer) clearInterval(state.publishTimer);
+        state.publishTimer = null;
+    }
+
     function setPublishButtonBusy(busy, label) {
         const btn = byId('cp-start-btn');
         if (!btn) return;
@@ -921,6 +1031,7 @@
         recipeBenefitsFromGPUConvert,
         applyAdviceToState,
         formatPublishProgress,
+        fixChanges,
 
         useMaxContext() {
             const maxPos = state.inspectData?.model_spec?.max_position_embeddings || 0;
@@ -945,18 +1056,16 @@
             if (box) box.innerHTML = '<small class="convert-muted">Checking models supported by selected Radiance image...</small>';
             readStep1And2Inputs();
             const q = (byId('cw-discover-q')?.value || '').trim();
+            const url = '/api/radiance/convert/discover?image=' + encodeURIComponent(state.image || '') +
+                (q ? '&q=' + encodeURIComponent(q) : '');
             try {
-                const url = '/api/radiance/convert/discover?image=' + encodeURIComponent(state.image || '') +
-                    (q ? '&q=' + encodeURIComponent(q) : '');
-                const resp = await fetch(url);
-                const data = await resp.json();
-                if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-                state.discoverData = data;
-                if (q) state.discoverFilter = 'all';
-                renderDiscoverList();
-            } catch (err) {
-                if (box) box.innerHTML = '<small style="color:var(--pico-del-color);">' + escapeHTML(err.message) + '</small>';
+                state.discoverData = await getJSON(url, 'Could not load the compatible models', box);
+            } catch (_) {
+                if (box) box.innerHTML = '<small class="convert-muted">The list did not load.</small>';
+                return;
             }
+            if (q) state.discoverFilter = 'all';
+            renderDiscoverList();
         },
 
         filterDiscover(mode) {
@@ -997,6 +1106,7 @@
             if (dDet) dDet.open = false;
             updateDraftHFLink();
             setStep(1);
+            clearNotice(dlg);
             dlg.showModal();
             await loadWizardLookups();
         },
@@ -1045,9 +1155,11 @@
             }
             if (state.step === 3) {
                 syncStep3Inputs();
-                await inspectSource(byId('cw-advanced-toggle')?.checked ? state.recipeText : '');
-                renderStep4Review();
+                const data = await inspectSource(byId('cw-advanced-toggle')?.checked ? state.recipeText : '');
+                if (!data) return;
+                // setStep clears the step's message, so the review comes after it.
                 setStep(4);
+                renderStep4Review();
             }
         },
 
@@ -1222,40 +1334,60 @@
             state.outputFilename = byId('cw-output-filename')?.value || '';
             state.pauseRadiance = Boolean(byId('cw-pause-radiance')?.checked);
             state.keepGPUsOnFailure = Boolean(byId('cw-keep-gpus-fail')?.checked);
-            const payload = buildJobPayload(state);
+            const btn = byId('cw-start-btn');
+            let job;
+            setBusy(btn, true);
             try {
-                const resp = await fetch('/api/radiance/convert/jobs', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-                const data = await resp.json();
-                if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-                api.closeWizard();
-                if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertJobsChanged');
-                api.watchLogs(data.id);
-            } catch (err) {
-                showError(err.message);
+                job = await sendJSON('POST', '/api/radiance/convert/jobs', buildJobPayload(state), 'Could not start the conversion', btn);
+            } catch (_) {
+                return; // the notice says why
+            } finally {
+                setBusy(btn, false);
             }
+            api.closeWizard();
+            jobsChanged();
+            api.watchLogs(job.id);
         },
 
-        watchLogs(jobID) {
+        // watchLogs streams a job's log into the log card. Each connection
+        // sends the log from the start again, so the card is emptied when one
+        // opens. The stream ends for good on the server's "done" event. A
+        // connection that ends without it was either lost, or belongs to a
+        // server that does not send "done": then the job's status decides
+        // whether to connect again, so that a finished job does not replay
+        // its log over and over. ended says that the job had already finished
+        // when the connection opened, so that connection got the whole log.
+        watchLogs(jobID, ended) {
             if (!jobID) return;
-            if (state.logES) { state.logES.close(); state.logES = null; }
+            if (state.logStream) state.logStream.close();
+            state.logStream = null;
             state.logJobID = jobID;
             const pre = byId('convert-log-output');
             const lbl = byId('convert-log-job-label');
             if (lbl) lbl.textContent = '(' + jobID + ')';
             if (pre) pre.textContent = '';
-            if (typeof EventSource === 'undefined') return;
-            const es = new EventSource('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/logs');
-            es.onmessage = ev => {
-                if (!pre) return;
-                pre.textContent += ev.data + '\n';
-                pre.scrollTop = pre.scrollHeight;
+            if (!pre || typeof LiveStream === 'undefined') return;
+
+            const stream = new LiveStream(jobURL(jobID, '/logs'));
+            let opened = false;
+            stream.onopen = () => { opened = true; pre.textContent = ''; };
+            stream.onmessage = ev => { pre.textContent += ev.data.endsWith('\n') ? ev.data : ev.data + '\n'; };
+            stream.onerror = async () => {
+                if (stream.readyState === LiveStream.CLOSED) {
+                    if (state.logStream === stream && !pre.textContent) pre.textContent = 'There is no log for this job.';
+                    return;
+                }
+                if (ended && opened) {
+                    stream.close();
+                    return;
+                }
+                opened = false;
+                stream.setActive(false);
+                ended = await jobHasEnded(jobID);
+                // On a closed stream, setActive does nothing.
+                setTimeout(() => stream.setActive(true), LOG_RETRY_MS);
             };
-            es.onerror = () => { es.close(); if (state.logES === es) state.logES = null; };
-            state.logES = es;
+            state.logStream = stream;
         },
 
         autoWatchActiveJob() {
@@ -1275,69 +1407,75 @@
             byId('cd-status').textContent = '';
             byId('cd-result').hidden = true;
             byId('cd-result').innerHTML = '';
-            const modRes = await fetch('/api/radiance/convert/assistant/models').then(r => r.json()).catch(() => ({ models: [] }));
-            populateAssistantSelect('cd-assistant-model', modRes.models || []);
-            byId('convert-diagnose-dialog')?.showModal();
+            const dlg = byId('convert-diagnose-dialog');
+            clearNotice(dlg);
+            dlg?.showModal();
+            await loadAssistantModels('cd-assistant-model');
         },
 
         async runDiagnose() {
+            const jobID = state.diagnoseJobID;
             const st = byId('cd-status');
             const res = byId('cd-result');
             st.textContent = 'Analyzing failure logs...';
             res.hidden = true;
+            // An answer that comes after the dialog opened for another job is
+            // not for this dialog: its fix would go to the wrong job.
+            const current = () => state.diagnoseJobID === jobID;
             try {
                 const diag = await callAssistantWithRestorePoll(fetch, '/api/radiance/convert/assistant/diagnose', {
                     model: byId('cd-assistant-model')?.value || 'default',
-                    job_id: state.diagnoseJobID,
-                }, (_inst, msg) => { st.textContent = msg; });
+                    job_id: jobID,
+                }, (_inst, msg) => { if (current()) st.textContent = msg; });
+                if (!current()) return;
                 st.textContent = '';
                 res.hidden = false;
-                let html = '<p><strong>' + escapeHTML(diag.summary) + '</strong></p><p>' + escapeHTML(diag.root_cause) + '</p>';
-                (diag.suggested_fixes || []).forEach((fix, idx) => {
-                    html += '<div style="padding:0.5rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.4rem;">' +
-                        '<strong>' + escapeHTML(fix.title) + '</strong><br><small>' + escapeHTML(fix.explanation) + '</small>';
-                    if (fix.patch) {
-                        html += '<div style="margin-top:0.35rem;"><button type="button" class="outline" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;" data-apply-fix="' + idx + '">Apply fix &amp; Resume</button></div>';
-                    }
-                    html += '</div>';
-                });
-                res.innerHTML = html;
-                (diag.suggested_fixes || []).forEach((fix, idx) => {
-                    const btn = res.querySelector('[data-apply-fix="' + idx + '"]');
-                    if (btn && fix.patch) {
-                        btn.onclick = () => api.applyFixAndResume(state.diagnoseJobID, fix.patch);
-                    }
+                res.innerHTML = '<p><strong>' + escapeHTML(diag.summary) + '</strong></p><p>' + escapeHTML(diag.root_cause) + '</p>';
+                (diag.suggested_fixes || []).forEach(fix => {
+                    res.appendChild(fixCard(fix, btn => api.applyFixAndResume(jobID, fix.patch, btn)));
                 });
             } catch (err) {
-                st.innerHTML = '<span style="color:var(--pico-del-color);">' + escapeHTML(err.message) + '</span>';
+                if (current()) st.innerHTML = '<span style="color:var(--pico-del-color);">' + escapeHTML(err.message) + '</span>';
             }
         },
 
-        async applyFixAndResume(jobID, patch) {
-            const pResp = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(jobID), {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(patch),
-            });
-            if (!pResp.ok) {
-                const d = await pResp.json();
-                byId('cd-status').textContent = 'Patch failed: ' + (d.error || pResp.status);
-                return;
+        async resumeJob(jobID, btn) {
+            setBusy(btn, true);
+            try {
+                // The jobs table is drawn again every few seconds, so its
+                // section stands for the button.
+                await sendJSON('POST', jobURL(jobID, '/resume'), undefined, 'Could not resume the job', byId('convert-jobs-section'));
+            } catch (_) {
+                return; // the notice says why
+            } finally {
+                setBusy(btn, false);
             }
-            const rResp = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/resume', { method: 'POST' });
-            if (!rResp.ok) {
-                const d = await rResp.json();
-                byId('cd-status').textContent = 'Resume failed: ' + (d.error || rResp.status);
-                return;
+            jobsChanged();
+            api.watchLogs(jobID);
+        },
+
+        async applyFixAndResume(jobID, patch, btn) {
+            const from = btn || byId('cd-status');
+            setBusy(btn, true);
+            try {
+                await sendJSON('PATCH', jobURL(jobID), patch, 'Could not apply the fix', from);
+                await sendJSON('POST', jobURL(jobID, '/resume'), undefined, 'The fix is saved, but the job did not resume', from);
+            } catch (_) {
+                return; // the notice says why
+            } finally {
+                setBusy(btn, false);
             }
             byId('convert-diagnose-dialog')?.close();
-            if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertJobsChanged');
+            jobsChanged();
             api.watchLogs(jobID);
         },
 
         async openPublish(jobID, slug) {
-            if (state.publishTimer) { clearInterval(state.publishTimer); state.publishTimer = null; }
+            stopPublishPoll();
             state.publishJobID = jobID;
+            // The dialog can be closed, or opened for another job, while a
+            // request here still runs: its answer is then not for this dialog.
+            const current = () => state.publishJobID === jobID;
             byId('cp-job-label').textContent = '(' + jobID + ')';
             const errEl = byId('cp-error');
             if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
@@ -1345,55 +1483,42 @@
             byId('cp-progress-box').hidden = true;
             byId('cp-cancel-upload-btn').hidden = true;
             setPublishButtonBusy(false);
-            byId('convert-publish-dialog')?.showModal();
+            const dlg = byId('convert-publish-dialog');
+            clearNotice(dlg);
+            dlg?.showModal();
 
             // Check if an upload for this job is already in flight so reopening
             // the dialog immediately re-attaches to its live progress banner.
-            let activeStatus = null;
+            let activeRepo = '';
             try {
-                const stResp = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/publish/status');
-                if (stResp.ok) {
-                    const st = await stResp.json();
-                    if (st && st.status === 'uploading') {
-                        activeStatus = st;
-                        setPublishButtonBusy(true, 'Uploading…');
-                        byId('cp-cancel-upload-btn').hidden = false;
-                        applyPublishProgressUI(st);
-                        api.pollPublishStatus(jobID);
-                    }
+                const st = await getJSON(jobURL(jobID, '/publish/status'), 'Could not read the upload status', byId('cp-progress-box'));
+                if (current() && st.status === 'uploading') {
+                    activeRepo = st.repo_id || '';
+                    setPublishButtonBusy(true, 'Uploading…');
+                    byId('cp-cancel-upload-btn').hidden = false;
+                    applyPublishProgressUI(st);
+                    api.pollPublishStatus(jobID);
                 }
-            } catch (_) {}
+            } catch (_) { /* the notice says why */ }
+            if (!current()) return;
 
-            const modRes = await fetch('/api/radiance/convert/assistant/models').then(r => r.json()).catch(() => ({ models: [] }));
-            populateAssistantSelect('cp-assistant-model', modRes.models || []);
+            await loadAssistantModels('cp-assistant-model');
+            if (!current()) return;
 
-            let defaultRepo = (activeStatus && activeStatus.repo_id) || ((slug || 'model') + '-rad');
-            if (!activeStatus || !activeStatus.repo_id) {
+            let defaultRepo = activeRepo || ((slug || 'model') + '-rad');
+            if (!activeRepo) {
                 try {
-                    const whoResp = await fetch('/api/radiance/convert/publish/whoami');
-                    const who = await whoResp.json();
-                    if (!whoResp.ok) {
-                        errEl.textContent = who.error || 'Hugging Face token cannot publish.';
-                        errEl.hidden = false;
-                    } else if (who.username) {
-                        defaultRepo = who.username + '/' + defaultRepo;
-                    }
-                } catch (e) {
-                    errEl.textContent = e.message;
-                    errEl.hidden = false;
-                }
+                    const who = await getJSON('/api/radiance/convert/publish/whoami', 'Could not check the Hugging Face token', byId('cp-repo-id'));
+                    if (who.username) defaultRepo = who.username + '/' + defaultRepo;
+                } catch (_) { /* the notice says why */ }
+                if (!current()) return;
             }
             byId('cp-repo-id').value = defaultRepo;
 
             try {
-                const rmResp = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/readme', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ repo_id: defaultRepo }),
-                });
-                const rm = await rmResp.json();
-                if (rmResp.ok) byId('cp-readme').value = rm.markdown || '';
-            } catch (_) {}
+                const rm = await sendJSON('POST', jobURL(jobID, '/readme'), { repo_id: defaultRepo }, 'Could not write the model card draft', byId('cp-readme'));
+                if (current()) byId('cp-readme').value = rm.markdown || '';
+            } catch (_) { /* the notice says why */ }
         },
 
         async polishReadme() {
@@ -1416,8 +1541,8 @@
         },
 
         async startPublish() {
-            const errEl = byId('cp-error');
-            errEl.hidden = true;
+            const jobID = state.publishJobID;
+            byId('cp-error').hidden = true;
             const payload = {
                 repo_id: (byId('cp-repo-id')?.value || '').trim(),
                 private: Boolean(byId('cp-private')?.checked),
@@ -1434,69 +1559,98 @@
             const scrollBody = document.querySelector('#convert-publish-dialog .cw-scroll-body');
             if (scrollBody) scrollBody.scrollTop = 0;
             try {
-                const resp = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(state.publishJobID) + '/publish', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-                const data = await resp.json();
-                if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-                setPublishButtonBusy(true, 'Uploading…');
-                byId('cp-cancel-upload-btn').hidden = false;
-                if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertJobsChanged');
-                api.pollPublishStatus(state.publishJobID);
-            } catch (err) {
+                await sendJSON('POST', jobURL(jobID, '/publish'), payload, 'Could not start the upload', byId('cp-start-btn'));
+            } catch (_) {
+                if (state.publishJobID !== jobID) return;
                 setPublishButtonBusy(false);
                 byId('cp-progress-box').hidden = true;
-                errEl.textContent = err.message;
-                errEl.hidden = false;
+                return; // the notice says why
             }
+            jobsChanged();
+            if (state.publishJobID !== jobID) return; // the dialog was closed
+            setPublishButtonBusy(true, 'Uploading…');
+            byId('cp-cancel-upload-btn').hidden = false;
+            api.pollPublishStatus(jobID);
         },
 
+        // pollPublishStatus follows an upload until it ends or the dialog
+        // closes. One poll that fails says nothing, because the next one
+        // mostly works. From the third failure in a row the request goes
+        // through apiCall, which shows the reason, and clears it when a poll
+        // works again.
         pollPublishStatus(jobID) {
-            if (state.publishTimer) clearInterval(state.publishTimer);
-            const tick = async () => {
-                try {
-                    const st = await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/publish/status').then(r => r.json());
-                    applyPublishProgressUI(st);
-                    if (st.status === 'uploading') {
-                        return;
-                    }
-                    clearInterval(state.publishTimer);
-                    state.publishTimer = null;
-                    byId('cp-cancel-upload-btn').hidden = true;
-                    setPublishButtonBusy(false);
-                    if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertJobsChanged');
-                    if (st.status !== 'done' && st.error) {
-                        const errEl = byId('cp-error');
-                        errEl.textContent = st.error;
-                        errEl.hidden = false;
-                    }
-                } catch (_) {}
+            stopPublishPoll();
+            const url = jobURL(jobID, '/publish/status');
+            let failures = 0;
+            let waiting = false;
+            const readStatus = async () => {
+                if (failures >= 2) return getJSON(url, 'Could not read the upload progress', byId('cp-progress-bar'));
+                const resp = await fetch(url);
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
             };
-            tick();
-            state.publishTimer = setInterval(tick, 1500);
+            const tick = async () => {
+                if (waiting) return;
+                waiting = true;
+                let st = null;
+                try {
+                    st = await readStatus();
+                    failures = 0;
+                } catch (_) {
+                    failures++;
+                } finally {
+                    waiting = false;
+                }
+                // Another poll started, or the dialog closed, while this one ran.
+                if (!st || state.publishTimer !== timer) return;
+                if (st.status === 'uploading') {
+                    applyPublishProgressUI(st);
+                    return;
+                }
+                stopPublishPoll();
+                byId('cp-cancel-upload-btn').hidden = true;
+                setPublishButtonBusy(false);
+                jobsChanged();
+                // An upload that worked can have an error too: its record was not saved.
+                let problem = st.error;
+                if (st.status === 'idle') {
+                    byId('cp-progress-box').hidden = true;
+                    problem = 'The server no longer knows this upload. It may have restarted. Publish again to continue.';
+                } else {
+                    applyPublishProgressUI(st);
+                }
+                if (problem) {
+                    byId('cp-error').textContent = problem;
+                    byId('cp-error').hidden = false;
+                }
+            };
+            const timer = state.publishTimer = setInterval(tick, 1500);
+            return tick();
         },
 
         async cancelPublish() {
             const btn = byId('cp-cancel-upload-btn');
-            if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
-            await fetch('/api/radiance/convert/jobs/' + encodeURIComponent(state.publishJobID) + '/publish/cancel', { method: 'POST' });
-            if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+            setBusy(btn, true);
+            try {
+                await sendJSON('POST', jobURL(state.publishJobID, '/publish/cancel'), undefined, 'Could not cancel the upload', btn);
+            } catch (_) {
+                /* the notice says why */
+            } finally {
+                setBusy(btn, false);
+            }
         },
 
         async openHandoff(jobID, filename, tp) {
             const newURL = '/server?add_radiance_convert=' + encodeURIComponent(jobID) + '#radiance';
-            let instances = [];
-            try {
-                const resp = await fetch('/api/radiance/instances');
-                if (resp.ok) {
-                    const data = await resp.json();
-                    instances = Array.isArray(data) ? data : (data.instances || []);
-                }
-            } catch (_) {}
-
             const dlg = byId('convert-handoff-dialog');
+            let instances;
+            try {
+                const data = await getJSON('/api/radiance/instances', 'Could not load the Radiance instances', dlg);
+                instances = Array.isArray(data) ? data : (data.instances || []);
+            } catch (_) {
+                return; // the notice says why
+            }
+
             if (!dlg || instances.length === 0) {
                 window.location.href = newURL;
                 return;
@@ -1559,7 +1713,12 @@
         });
         document.addEventListener('click', ev => {
             const logBtn = ev.target.closest('[data-convert-logs]');
-            if (logBtn) api.watchLogs(logBtn.getAttribute('data-convert-logs'));
+            if (logBtn) {
+                const row = logBtn.closest('tr');
+                api.watchLogs(logBtn.getAttribute('data-convert-logs'), endedStatus(row && row.getAttribute('data-job-status')));
+            }
+            const resumeBtn = ev.target.closest('[data-convert-resume]');
+            if (resumeBtn) api.resumeJob(resumeBtn.getAttribute('data-convert-resume'), resumeBtn);
             const diagBtn = ev.target.closest('[data-convert-diagnose]');
             if (diagBtn) api.openDiagnose(diagBtn.getAttribute('data-convert-diagnose'));
             const pubBtn = ev.target.closest('[data-convert-publish]');
@@ -1570,10 +1729,8 @@
         const pubDlg = byId('convert-publish-dialog');
         if (pubDlg) {
             pubDlg.addEventListener('close', () => {
-                if (state.publishTimer) {
-                    clearInterval(state.publishTimer);
-                    state.publishTimer = null;
-                }
+                stopPublishPoll();
+                state.publishJobID = '';
             });
         }
     }

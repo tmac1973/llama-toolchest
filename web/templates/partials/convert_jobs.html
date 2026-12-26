@@ -58,10 +58,7 @@
                             hx-on::after-request="htmx.trigger(document.body,'convertJobsChanged');">Cancel</button>
                     {{end}}
                     {{if or (eq .Status "failed") (eq .Status "canceled")}}
-                    <button type="button" class="outline"
-                            hx-post="/api/radiance/convert/jobs/{{.ID}}/resume"
-                            hx-swap="none"
-                            hx-on::after-request="radConvert.watchLogs('{{.ID}}'); htmx.trigger(document.body,'convertJobsChanged');">Resume</button>
+                    <button type="button" class="outline" data-convert-resume="{{.ID}}">Resume</button>
                     {{end}}
                     {{if eq .Status "failed"}}
                     <button type="button" class="outline" data-convert-diagnose="{{.ID}}">Diagnose with LLM</button>

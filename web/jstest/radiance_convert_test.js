@@ -1,7 +1,125 @@
 'use strict';
 
+// Drives web/static/radiance-convert.js: first its pure helpers, then the
+// wizard, the publish and diagnose dialogs and the job log with the DOM
+// stub, a fake server and the real errors.js and live-stream.js. Run by
+// internal/api/js_radiance_test.go.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { El, makeDocument } = require('./dom.js');
+
+const doc = makeDocument();
+global.window = global;
+doc.hidden = false;
+doc.removeEventListener = (type, f) => { doc.listeners[type] = (doc.listeners[type] || []).filter(g => g !== f); };
+
+// The parts of the page that the tests use. A dialog's elements are inside
+// its article, as in the templates, so that a notice can land there.
+const main = doc.body.appendChild(new El('main'));
+function add(parent, id, tag) {
+    const el = parent.appendChild(new El(tag || 'div'));
+    el.id = id;
+    return el;
+}
+function addDialog(id, fields) {
+    const dlg = add(main, id, 'dialog');
+    dlg.showModal = () => dlg.setAttribute('open', '');
+    dlg.close = () => { dlg.removeAttribute('open'); dlg.dispatch('close'); };
+    const article = dlg.appendChild(new El('article'));
+    article.appendChild(new El('header'));
+    fields.forEach(f => add(article, ...f.split(':')));
+    return dlg;
+}
+const $ = id => doc.getElementById(id);
+add(main, 'convert-jobs-section', 'section');
+add(main, 'convert-log-job-label', 'span');
+add(main, 'convert-log-output', 'pre');
+const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-error', 'cw-image-select:select', 'cw-image-warning:small',
+    'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
+    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-assistant-model:select', 'cw-inspect-btn:button',
+    'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
+    'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
+    'cw-blocked-box', 'cw-blocked-list:ul', 'cw-start-btn:button']);
+const diagnose = addDialog('convert-diagnose-dialog', ['cd-job-id:span', 'cd-assistant-model:select', 'cd-status', 'cd-result']);
+const publish = addDialog('convert-publish-dialog', ['cp-job-label:span', 'cp-error', 'cp-progress-box', 'cp-progress-title:strong',
+    'cp-progress-elapsed:small', 'cp-progress-bar:progress', 'cp-progress-text', 'cp-repo-id:input', 'cp-private:input',
+    'cp-inc-recipe:input', 'cp-inc-kld:input', 'cp-assistant-model:select', 'cp-readme:textarea',
+    'cp-cancel-upload-btn:button', 'cp-start-btn:button']);
+addDialog('convert-handoff-dialog', ['ch-subtitle:p', 'ch-existing-list', 'ch-new-link:a']);
+
+// Log connections that the page opens.
+const sources = [];
+class FakeSource {
+    constructor(url) { this.url = url; this.readyState = 0; this.closed = false; this.listeners = {}; sources.push(this); }
+    addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+    close() { this.closed = true; this.readyState = 2; }
+    // The server's side. drop() is a connection that ends without "done".
+    open(...lines) { this.readyState = 1; this.onopen({ type: 'open' }); lines.forEach(data => this.onmessage({ data })); }
+    done() { (this.listeners.done || []).forEach(f => f({ type: 'done' })); }
+    drop() { this.readyState = 0; this.onerror({ type: 'error' }); }
+    refuse() { this.readyState = 2; this.onerror({ type: 'error' }); }
+}
+global.EventSource = FakeSource;
+const liveSources = () => sources.filter(s => !s.closed);
+
+// Events that the page sends to the htmx lists.
+const triggered = [];
+global.htmx = { trigger: (_el, name) => triggered.push(name) };
+
+// Timers run only when a test says so.
+let timers = [];
+global.setTimeout = f => { const t = { f }; timers.push(t); return t; };
+global.setInterval = f => { const t = { f, repeat: true }; timers.push(t); return t; };
+global.clearTimeout = global.clearInterval = t => { timers = timers.filter(x => x !== t); };
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+async function runTimers() {
+    const due = timers;
+    timers = timers.filter(t => t.repeat);
+    due.forEach(t => t.f());
+    await settle();
+}
+
+// The fake server: "METHOD path" to an answer, or to a function that
+// makes one from the request body. A path without an answer cannot be
+// reached.
+let routes = {};
+let requests = [];
+const reply = (status, body) => ({
+    ok: status >= 200 && status < 300, status,
+    headers: { get: () => 'application/json' },
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+});
+global.fetch = async (url, options) => {
+    const key = ((options && options.method) || 'GET') + ' ' + url.split('?')[0];
+    const body = options && options.body ? JSON.parse(options.body) : undefined;
+    requests.push({ key, body });
+    const answer = routes[key];
+    if (!answer) throw new TypeError('Failed to fetch');
+    return typeof answer === 'function' ? answer(body) : answer;
+};
+const sent = key => requests.filter(r => r.key === key);
+const JOBS = '/api/radiance/convert/jobs';
+
+eval(fs.readFileSync(path.join(__dirname, 'errors.js'), 'utf8'));
+eval(fs.readFileSync(path.join(__dirname, 'live-stream.js'), 'utf8'));
 const rc = require('./radiance-convert.js');
+
+const notice = () => $('error-notice');
+const noticeText = () => (notice() && !notice().hidden ? notice().querySelector('.error-notice-text').textContent : '');
+const optionTexts = id => $(id).children.map(o => o.textContent);
+function reset() {
+    hideError();
+    routes = {};
+    requests = [];
+    timers = [];
+    triggered.length = 0;
+    sources.splice(0).forEach(s => s.close());
+}
+
+// click sends a click on el to the page's own listener on the document.
+const click = el => doc.fire('click', { type: 'click', target: el });
 
 // 1. Slug sanitization.
 assert.equal(rc.sanitizeSlug('google/gemma-4-31b-it'), 'google-gemma-4-31b-it');
@@ -210,8 +328,442 @@ assert.equal(cpuOK.ok, true, 'CPU-only job does not need GPUs even if Radiance i
     assert.equal(pubMid.percent, 50);
     assert.equal(pubMid.elapsed, '5m 10s');
     assert.match(pubMid.detail, /48\.2 MB\/s/);
+
+    await testWizard();
+    await testStartJob();
+    await testWatchLogs();
+    await testDiagnose();
+    await testPublish();
+    await testHandoff();
     console.log('ALL PASS');
 })().catch(err => {
     console.error(err);
     process.exit(1);
 });
+
+async function testWizard() {
+    // Lookups that work fill the lists. The tag warning shows, and the
+    // default image is on offer when there are no tags.
+    reset();
+    const api = '/api/radiance/convert/';
+    routes = {
+        ['GET ' + api + 'images']: reply(200, { images: null, warning: 'Docker Hub: timeout' }),
+        ['GET ' + api + 'sources']: reply(200, { checkpoints: null, rad_files: [{ Path: 'local--a/a.rad' }] }),
+        ['GET ' + api + 'calibrations']: reply(200, { calibrations: [{ id: 'c1', name: 'Cal', source_key: 'k', complete: true }, { id: 'c2', name: 'Part' }] }),
+        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48 }] }),
+        ['GET ' + api + 'assistant/models']: reply(200, { models: [{ ref: 'default', engine: 'Helper', label: 'Default', readiness: 'loads on use' }] }),
+    };
+    await rc.openWizard();
+    assert.ok(wizard.getAttribute('open') !== null);
+    assert.deepEqual($('cw-image-select').children.map(o => o.value), ['stilldeadcode/radiance:latest']);
+    assert.match($('cw-image-warning').textContent, /Docker Hub: timeout/);
+    assert.equal($('cw-image-warning').hidden, false);
+    assert.deepEqual(optionTexts('cw-local-checkpoint'), ['(No local checkpoint folders found)']);
+    assert.deepEqual(optionTexts('cw-reuse-rad'), ['None (full conversion)', 'local--a/a.rad']);
+    assert.deepEqual(optionTexts('cw-saved-calib'), ['Record new calibration', 'Cal (k)']);
+    assert.equal(noticeText(), '');
+
+    // A failed lookup shows the server's message in the dialog. Its list
+    // says that it failed, and the other lists still load.
+    routes['GET ' + api + 'sources'] = reply(500, { error: 'cannot read the rad folder' });
+    await rc.openWizard();
+    assert.equal(noticeText(), 'Could not load the local checkpoints: cannot read the rad folder');
+    assert.ok(wizard.contains(notice()), 'the notice is behind the dialog');
+    assert.deepEqual(optionTexts('cw-local-checkpoint'), ['(Could not load this list)']);
+    assert.deepEqual(optionTexts('cw-reuse-rad'), ['None (full conversion)', '(Could not load this list)']);
+    assert.deepEqual($('cw-reuse-rad').children.map(o => o.disabled), [false, true]);
+    assert.equal($('cw-saved-calib').children.length, 2);
+
+    // Without a server, the corpus list keeps the built-in corpus, and the
+    // next time the wizard opens the old message is gone.
+    const working = routes;
+    routes = {};
+    await rc.openWizard();
+    assert.match(noticeText(), /the server could not be reached/);
+    assert.equal($('cw-corpus-select').children[0].value, 'starter');
+    assert.deepEqual(optionTexts('cw-assistant-model'), ['(Could not load this list)']);
+    routes = Object.assign(working, { ['GET ' + api + 'sources']: reply(200, {}) });
+    await rc.openWizard();
+    assert.equal(noticeText(), '');
+
+    // An image that could not be probed is not "supported".
+    const inspected = { model_spec: { model_type: 'qwen4' }, fit_plan: { feasible: true, summary: 'Fits', candidates: [] }, image_info: {} };
+    routes['POST ' + api + 'inspect'] = reply(200, Object.assign({ probe_warning: 'pull <failed>' }, inspected));
+    await rc.inspectSource();
+    for (const id of ['cw-model-summary', 'cw-feasibility-banner']) {
+        assert.match($(id).innerHTML, /unknown: pull &lt;failed&gt;/, id);
+    }
+    assert.doesNotMatch($('cw-model-summary').innerHTML, /Architecture supported/);
+    routes['POST ' + api + 'inspect'] = reply(200, inspected);
+    await rc.inspectSource();
+    assert.match($('cw-model-summary').innerHTML, /was not checked/);
+    routes['POST ' + api + 'inspect'] = reply(200, Object.assign({}, inspected, { image_info: { architectures: ['qwen4'] } }));
+    await rc.inspectSource();
+    assert.match($('cw-model-summary').innerHTML, /Architecture supported/);
+
+    routes['POST ' + api + 'inspect'] = reply(502, { error: 'no such repo' });
+    assert.equal(await rc.inspectSource(), null);
+    assert.equal(noticeText(), 'Could not inspect the model: no such repo');
+    assert.equal($('cw-inspect-status').textContent, '');
+
+    // Step 3 to 4: a check that fails stays on step 3 and shows why.
+    routes['POST ' + api + 'inspect'] = reply(200, inspected);
+    await rc.nextStep();
+    await rc.nextStep();
+    assert.equal($('cw-step-label').textContent, 'Step 3 of 4');
+    routes['POST ' + api + 'inspect'] = reply(400, { error: 'custom recipe: line 2' });
+    await rc.nextStep();
+    assert.equal($('cw-step-label').textContent, 'Step 3 of 4');
+    assert.equal(noticeText(), 'Could not inspect the model: custom recipe: line 2');
+
+    // Step 4 says why the job cannot start, what else uses the GPUs, and
+    // that the free disk space is unknown.
+    $('cw-recipe-text').value = 'a rtn';
+    $('cw-run-kld').checked = true;
+    const review = (disk, extra) => reply(200, Object.assign({}, inspected, {
+        presets: [{ label: '1x', gpu_indices: [0], target: { tp: 1, vram_per_gpu_mib: 32768, host_ram_budget_mib: 65536 } }],
+        disk, gpu_conflicts: { blocking_occupants: ['GPU 0: <ming> image model'] } }, extra));
+    routes['POST ' + api + 'inspect'] = review({ models_avail_bytes: -1, data_avail_bytes: 5 }, { disk_error: '' });
+    await rc.nextStep();
+    assert.equal($('cw-step-label').textContent, 'Step 4 of 4');
+    assert.match($('cw-disk-summary').innerHTML, /unknown/);
+    assert.equal($('cw-blocked-box').hidden, false);
+    assert.match($('cw-blocked-list').innerHTML, /GPU 0: &lt;ming&gt; image model/);
+    assert.equal($('cw-error').hidden, true);
+    rc.prevStep();
+    $('cw-run-kld').checked = false;
+    routes['POST ' + api + 'inspect'] = review({ models_avail_bytes: 2 ** 30 }, { disk_error: 'not enough space' });
+    await rc.nextStep();
+    assert.equal($('cw-blocked-box').hidden, true, 'a job without GPU stages shows what uses the GPUs');
+    assert.equal($('cw-error').textContent, 'not enough space');
+    assert.equal($('cw-error').hidden, false);
+    assert.equal($('cw-start-btn').disabled, true);
+
+    // The model browser shows the probe warning too.
+    routes['GET ' + api + 'discover'] = reply(200, { curated: [], hf_results: null, probe_warning: 'pull failed' });
+    await rc.searchDiscover();
+    assert.match($('cw-discover-archs').textContent, /unknown: pull failed/);
+    routes['GET ' + api + 'discover'] = reply(500, { error: 'down' });
+    await rc.searchDiscover();
+    assert.equal(noticeText(), 'Could not load the compatible models: down');
+    assert.match($('cw-discover-list').innerHTML, /did not load/);
+
+    // A message from the last time does not show when the wizard opens again.
+    wizard.close();
+    await rc.openWizard();
+    assert.equal(noticeText(), '');
+    wizard.close();
+}
+
+async function testStartJob() {
+    // A refused job keeps the wizard open, says why, and gives the button back.
+    reset();
+    wizard.showModal();
+    routes['POST ' + JOBS] = reply(409, { error: 'GPU 0 is held by a locked instance' });
+    await rc.startJob();
+    assert.equal(noticeText(), 'Could not start the conversion: GPU 0 is held by a locked instance');
+    assert.ok(wizard.getAttribute('open') !== null);
+    assert.equal($('cw-start-btn').disabled, false);
+    assert.equal(sources.length, 0);
+
+    // A job that starts closes the wizard and shows its log.
+    $('cw-output-slug').value = 'My Model';
+    routes['POST ' + JOBS] = reply(201, { id: 'conv-1' });
+    await rc.startJob();
+    assert.equal(sent('POST ' + JOBS)[1].body.output_slug, 'my-model');
+    assert.equal(wizard.getAttribute('open'), null);
+    assert.deepEqual(triggered, ['convertJobsChanged']);
+    assert.deepEqual(liveSources().map(s => s.url), [JOBS + '/conv-1/logs']);
+    assert.equal($('convert-log-job-label').textContent, '(conv-1)');
+}
+
+async function testWatchLogs() {
+    const log = () => $('convert-log-output').textContent;
+
+    // A server that sends "done": the log ends there. Lines come with a
+    // line end from the shared stream helper, and without one before it.
+    reset();
+    rc.watchLogs('conv-1');
+    liveSources()[0].open('one\n', 'two');
+    assert.equal(log(), 'one\ntwo\n');
+    liveSources()[0].done();
+    await settle();
+    assert.equal(liveSources().length, 0);
+    assert.equal(timers.length, 0, 'a finished log connects again');
+
+    // A lost connection of a running job connects again, after a wait, and
+    // the log that comes again replaces the old one.
+    reset();
+    routes['GET ' + JOBS + '/conv-2'] = reply(200, { status: 'running' });
+    rc.watchLogs('conv-2');
+    liveSources()[0].open('one');
+    liveSources()[0].drop();
+    await settle();
+    assert.equal(liveSources().length, 0, 'it connected again without a wait');
+    assert.equal(log(), 'one\n', 'the log went away while the page waits');
+    await runTimers();
+    liveSources()[0].open('one', 'two');
+    assert.equal(log(), 'one\ntwo\n');
+
+    // The job then ends on a server that sends no "done": one more
+    // connection gets the whole log, and it is the last one.
+    routes['GET ' + JOBS + '/conv-2'] = reply(200, { status: 'completed' });
+    liveSources()[0].drop();
+    await settle();
+    await runTimers();
+    liveSources()[0].open('one', 'two', 'three');
+    liveSources()[0].drop();
+    await settle();
+    assert.equal(sources.length, 3);
+    assert.equal(liveSources().length, 0);
+    assert.equal(timers.length, 0, 'a finished job replays its log');
+    assert.equal(log(), 'one\ntwo\nthree\n');
+
+    // The Logs button of a finished job: one connection is enough.
+    reset();
+    const row = $('convert-jobs-section').appendChild(new El('tr'));
+    row.setAttribute('data-job-status', 'failed');
+    const logs = row.appendChild(new El('button'));
+    logs.setAttribute('data-convert-logs', 'conv-3');
+    click(logs);
+    liveSources()[0].open('failed');
+    liveSources()[0].drop();
+    await settle();
+    assert.equal(sources.length, 1);
+    assert.equal(timers.length, 0);
+    assert.equal(requests.length, 0);
+
+    // While the server is away the page keeps trying.
+    reset();
+    rc.watchLogs('conv-4');
+    liveSources()[0].drop();
+    await settle();
+    await runTimers();
+    assert.equal(liveSources().length, 1);
+
+    // A hidden tab holds no connection. Another job's log closes this one.
+    doc.hidden = true;
+    doc.fire('visibilitychange');
+    assert.equal(liveSources().length, 0);
+    doc.hidden = false;
+    doc.fire('visibilitychange');
+    assert.equal(liveSources().length, 1);
+    rc.watchLogs('conv-5');
+    assert.deepEqual(liveSources().map(s => s.url), [JOBS + '/conv-5/logs']);
+
+    liveSources()[0].refuse();
+    await settle();
+    assert.equal(log(), 'There is no log for this job.');
+    assert.equal(timers.length, 0);
+}
+
+async function testDiagnose() {
+    // Every field of a fix is listed, also one without a label.
+    assert.deepEqual(rc.fixChanges({ image: 'evil.example/x:1', strip_calib: true, gpus: [0, 1], target: null }).map(c => c.label + '=' + c.value),
+        ['Container image=evil.example/x:1', 'Strip calibration (fast RTN fallback)=on', 'gpus=[0,1]']);
+    assert.deepEqual(rc.fixChanges(undefined), []);
+
+    reset();
+    const image = 'registry.example.com/some/very/long/path/radiance-fork:2.13.0-rocm<b>';
+    routes['GET /api/radiance/convert/assistant/models'] = reply(503, { error: 'starting' });
+    await rc.openDiagnose('conv-1');
+    assert.equal(noticeText(), 'Could not load the assistant models: starting');
+    assert.ok(diagnose.contains(notice()));
+    routes['POST /api/radiance/convert/assistant/diagnose'] = reply(200, {
+        summary: 'Old image', root_cause: 'No plugin',
+        suggested_fixes: [
+            { title: 'Use a new image', explanation: 'It has the plugin.', patch: { image, recipe_text: 'a rtn\n' } },
+            { title: 'Buy RAM', explanation: 'No patch.' },
+        ],
+    });
+    await rc.runDiagnose();
+    const cards = $('cd-result').children;
+    assert.equal(cards.length, 2);
+    assert.ok(cards[0].innerHTML.includes('radiance-fork:2.13.0-rocm&lt;b&gt;'), 'the image name is not shown in full');
+    assert.ok(cards[0].innerHTML.includes('a rtn'), 'the recipe is not shown');
+    assert.equal(cards[1].querySelector('button'), null, 'a fix without a patch has a button');
+
+    // Apply: a refused patch, then a refused resume, keep the dialog open
+    // and say why. The button works again each time.
+    const apply = cards[0].querySelector('button');
+    routes['PATCH ' + JOBS + '/conv-1'] = reply(400, { error: 'recipe: line 1' });
+    apply.click();
+    assert.equal(apply.disabled, true);
+    await settle();
+    assert.equal(noticeText(), 'Could not apply the fix: recipe: line 1');
+    assert.equal(apply.disabled, false);
+    assert.equal(sent('POST ' + JOBS + '/conv-1/resume').length, 0);
+    routes['PATCH ' + JOBS + '/conv-1'] = reply(200, {});
+    apply.click();
+    await settle();
+    assert.equal(noticeText(), 'The fix is saved, but the job did not resume: the server could not be reached.');
+    assert.equal(apply.disabled, false);
+    assert.ok(diagnose.getAttribute('open') !== null);
+    assert.equal(sources.length, 0);
+    routes['POST ' + JOBS + '/conv-1/resume'] = reply(200, {});
+    apply.click();
+    await settle();
+    assert.deepEqual(sent('PATCH ' + JOBS + '/conv-1')[2].body, { image, recipe_text: 'a rtn\n' });
+    assert.equal(noticeText(), '');
+    assert.equal(diagnose.getAttribute('open'), null);
+    assert.equal(liveSources()[0].url, JOBS + '/conv-1/logs');
+
+    // An answer for one job does not show after the dialog opened for another.
+    reset();
+    let answer;
+    routes['GET /api/radiance/convert/assistant/models'] = reply(200, { models: [] });
+    routes['POST /api/radiance/convert/assistant/diagnose'] = () => new Promise(r => { answer = r; });
+    await rc.openDiagnose('conv-1');
+    const running = rc.runDiagnose();
+    await settle();
+    await rc.openDiagnose('conv-2');
+    answer(reply(200, { summary: 'For conv-1', root_cause: '', suggested_fixes: [{ title: 'x', explanation: '', patch: { image } }] }));
+    await running;
+    assert.equal($('cd-result').children.length, 0);
+    assert.equal($('cd-result').hidden, true);
+    diagnose.close();
+
+    // The Resume button in the jobs table: the log opens only if it worked.
+    reset();
+    const btn = $('convert-jobs-section').appendChild(new El('button'));
+    btn.setAttribute('data-convert-resume', 'conv-9');
+    routes['POST ' + JOBS + '/conv-9/resume'] = reply(409, { error: 'job conv-9 is running and cannot be resumed' });
+    click(btn);
+    await settle();
+    assert.equal(noticeText(), 'Could not resume the job: job conv-9 is running and cannot be resumed');
+    assert.equal(sources.length, 0);
+    routes['POST ' + JOBS + '/conv-9/resume'] = reply(200, {});
+    click(btn);
+    await settle();
+    assert.equal(noticeText(), '');
+    assert.equal(liveSources()[0].url, JOBS + '/conv-9/logs');
+}
+
+async function testPublish() {
+    const job = JOBS + '/conv-1';
+    const status = 'GET ' + job + '/publish/status';
+    const start = $('cp-start-btn');
+    const cancel = $('cp-cancel-upload-btn');
+
+    // A token that cannot publish shows its reason. The draft still loads.
+    reset();
+    routes = {
+        [status]: reply(200, { status: 'idle' }),
+        'GET /api/radiance/convert/assistant/models': reply(200, { models: [] }),
+        'GET /api/radiance/convert/publish/whoami': reply(400, { error: 'the token is read-only' }),
+        ['POST ' + job + '/readme']: reply(200, { markdown: '# Card' }),
+    };
+    await rc.openPublish('conv-1', 'demo');
+    assert.equal(noticeText(), 'Could not check the Hugging Face token: the token is read-only');
+    assert.ok(publish.contains(notice()));
+    assert.equal($('cp-repo-id').value, 'demo-rad');
+    assert.equal($('cp-readme').value, '# Card');
+    routes['GET /api/radiance/convert/publish/whoami'] = reply(200, { username: 'alice' });
+    routes['POST ' + job + '/readme'] = reply(500, { error: 'no recipe' });
+    await rc.openPublish('conv-1', 'demo');
+    assert.equal($('cp-repo-id').value, 'alice/demo-rad');
+    assert.equal(noticeText(), 'Could not write the model card draft: no recipe');
+
+    // The private flag goes out as the box says, on by default. A refused
+    // upload says why and gives the button back.
+    assert.equal($('cp-private').checked, true);
+    routes['POST ' + job + '/publish'] = reply(409, { error: 'alice/demo-rad is public' });
+    await rc.startPublish();
+    assert.equal(sent('POST ' + job + '/publish')[0].body.private, true);
+    assert.equal(sent('POST ' + job + '/publish')[0].body.repo_id, 'alice/demo-rad');
+    assert.equal(noticeText(), 'Could not start the upload: alice/demo-rad is public');
+    assert.equal(start.disabled, false);
+    assert.equal($('cp-progress-box').hidden, true);
+    assert.equal(timers.length, 0, 'a refused upload is polled');
+
+    $('cp-private').checked = false;
+    routes['POST ' + job + '/publish'] = reply(202, { status: 'uploading' });
+    routes[status] = reply(200, { status: 'uploading', progress: { stage: 'uploading', percent: 40, bytes_sent: 4, bytes_total: 10 } });
+    await rc.startPublish();
+    await settle();
+    assert.equal(sent('POST ' + job + '/publish')[1].body.private, false);
+    assert.equal(noticeText(), '');
+    assert.equal(start.disabled, true);
+    assert.equal(cancel.hidden, false);
+    assert.equal($('cp-progress-bar').value, 40);
+
+    // One or two polls that fail are quiet. The third shows the reason, and
+    // a poll that works clears it.
+    const uploading = routes[status];
+    routes[status] = reply(502, { error: 'bad gateway' });
+    await runTimers();
+    await runTimers();
+    assert.equal(noticeText(), '');
+    await runTimers();
+    assert.equal(noticeText(), 'Could not read the upload progress: bad gateway');
+    assert.equal(start.disabled, true, 'a failed poll ended the upload view');
+    routes[status] = uploading;
+    await runTimers();
+    assert.equal(noticeText(), '');
+
+    // Cancel: a network error shows, and the button works again.
+    await rc.cancelPublish();
+    assert.equal(noticeText(), 'Could not cancel the upload: the server could not be reached.');
+    assert.equal(cancel.disabled, false);
+    assert.equal(cancel.getAttribute('aria-busy'), null);
+    routes['POST ' + job + '/publish/cancel'] = reply(200, { status: 'canceled' });
+    await rc.cancelPublish();
+    assert.equal(noticeText(), '');
+    assert.equal(sent('POST ' + job + '/publish/cancel').length, 2);
+
+    // The end of the upload stops the polls and shows its error.
+    triggered.length = 0;
+    routes[status] = reply(200, { status: 'failed', error: 'commit refused', progress: {} });
+    await runTimers();
+    assert.equal(timers.length, 0);
+    assert.equal(start.disabled, false);
+    assert.equal(cancel.hidden, true);
+    assert.equal($('cp-error').textContent, 'commit refused');
+    assert.equal($('cp-error').hidden, false);
+    assert.deepEqual(triggered, ['convertJobsChanged']);
+
+    // A server that restarted no longer knows the upload.
+    routes[status] = reply(200, { status: 'idle' });
+    await rc.pollPublishStatus('conv-1');
+    assert.match($('cp-error').textContent, /no longer knows this upload/);
+    assert.equal($('cp-progress-box').hidden, true);
+
+    routes[status] = reply(200, { status: 'done', result: { repo_id: 'alice/demo-rad', repo_url: 'https://huggingface.co/alice/demo-rad' } });
+    $('cp-error').hidden = true;
+    await rc.pollPublishStatus('conv-1');
+    assert.match($('cp-progress-text').innerHTML, /alice\/demo-rad<\/a>/);
+    assert.equal($('cp-error').hidden, true);
+
+    routes[status] = reply(200, { status: 'done', error: 'the publish record was not saved', result: { repo_id: 'a/b', repo_url: 'https://huggingface.co/a/b' } });
+    await rc.pollPublishStatus('conv-1');
+    assert.equal($('cp-error').textContent, 'the publish record was not saved');
+    $('cp-error').hidden = true;
+
+    // A poll that is still out when the dialog closes changes nothing.
+    let answer;
+    routes[status] = () => new Promise(r => { answer = r; });
+    $('cp-progress-title').textContent = 'before';
+    const poll = rc.pollPublishStatus('conv-1');
+    await settle();
+    publish.close();
+    assert.equal(timers.length, 0);
+    answer(reply(200, { status: 'failed', error: 'late' }));
+    await poll;
+    assert.equal($('cp-progress-title').textContent, 'before');
+    assert.equal($('cp-error').hidden, true);
+}
+
+async function testHandoff() {
+    // A failed instance list says so. It does not look like "no instances",
+    // which goes on to a new instance.
+    reset();
+    global.location = { href: '' };
+    routes['GET /api/radiance/instances'] = reply(500, { error: 'store is unreadable' });
+    await rc.openHandoff('conv-1', 'a.rad', '2');
+    assert.equal(noticeText(), 'Could not load the Radiance instances: store is unreadable');
+    assert.equal(location.href, '');
+    routes['GET /api/radiance/instances'] = reply(200, []);
+    await rc.openHandoff('conv-1', 'a.rad', '2');
+    assert.equal(noticeText(), '');
+    assert.equal(location.href, '/server?add_radiance_convert=conv-1#radiance');
+}
