@@ -10,14 +10,10 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-const (
-	// Radiance defaults matching internal/radiance/config.go & radiance_ui.go.
-	radianceGPUHeadroomMiB = 160
-	radianceFreeHostMiB    = 8 * 1024
-	activationOverheadFrac = 0.06
-)
+const activationOverheadFrac = 0.06
 
 // FitVerdict classifies whether a recipe fits the user's target hardware.
 const (
@@ -112,7 +108,7 @@ func TargetPresets(m monitor.Metrics) []TargetPreset {
 	if len(gpus) == 0 {
 		gpus = all
 	}
-	hostBudget := int64(m.Memory.TotalMiB) - radianceFreeHostMiB
+	hostBudget := int64(m.Memory.TotalMiB) - radiance.FreeHostMiB
 	if hostBudget < 0 {
 		hostBudget = 0
 	}
@@ -230,7 +226,7 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		}
 	}
 
-	var matched, customFits []RecipeFit
+	var matched []RecipeFit
 	customNames := map[string]bool{}
 	for _, cr := range customRecipes {
 		customNames[cr.Name] = true
@@ -243,10 +239,9 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		isMatch := recipeMatchesSpec(r, spec)
 		fit := evaluateRecipe(spec, r, target, isMatch)
 		fit.ExactRepoMatch = recipeMatchesExactRepo(r, spec)
-		if customNames[r.Name] {
-			customFits = append(customFits, fit)
-		}
-		if isMatch || fit.ExactRepoMatch {
+		// A custom recipe is always in the plan: the user wrote it for this
+		// model, also when its text does not name the architecture.
+		if isMatch || fit.ExactRepoMatch || customNames[r.Name] {
 			matched = append(matched, fit)
 			if !customNames[r.Name] && len(img.Recipes) > 0 {
 				hasStockMatch = true
@@ -258,12 +253,9 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 	if len(candidates) == 0 {
 		// No stock recipe in this Radiance image matches this model family.
 		// Never dump unrelated other-architecture stock recipes; instead offer
-		// any user/assistant custom recipes plus generic reference tiers.
-		candidates = append(candidates, customFits...)
-		if len(customFits) == 0 {
-			for _, g := range fallbackReferenceRecipes() {
-				candidates = append(candidates, evaluateRecipe(spec, g, target, false))
-			}
+		// generic reference tiers.
+		for _, g := range fallbackReferenceRecipes() {
+			candidates = append(candidates, evaluateRecipe(spec, g, target, false))
 		}
 	}
 
@@ -350,7 +342,7 @@ func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatche
 	}
 
 	tp := int64(target.TP)
-	perGPUUsable := target.VRAMPerGPUMiB - radianceGPUHeadroomMiB
+	perGPUUsable := target.VRAMPerGPUMiB - radiance.GPUHeadroomMiB
 	if perGPUUsable < 0 {
 		perGPUUsable = 0
 	}

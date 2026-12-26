@@ -143,15 +143,16 @@
         if (!advice) return { applied, needsReinspect };
 
         if (advice.custom_recipe_text && !advice.custom_recipe_error) {
-            st.recipeText = advice.custom_recipe_text;
-            st.selectedRecipeName = 'assistant-custom.recipe';
+            st.recipeText = st.customRecipe = advice.custom_recipe_text;
+            st.selectedRecipeName = ASSISTANT_RECIPE;
             if (advice.verified_fit) st.selectedCandidate = advice.verified_fit;
             applied.push('custom recipe');
         } else if (advice.recommended_recipe && Array.isArray(candidates)) {
             const match = candidates.find(c => c.recipe && c.recipe.name === advice.recommended_recipe);
             if (match) {
                 st.selectedCandidate = match;
-                st.selectedRecipeName = match.recipe.name;
+                st.selectedRecipeName = st.pickedRecipe = match.recipe.name;
+                st.customRecipe = '';
                 st.recipeText = match.recipe.content || '';
                 applied.push('recipe ' + match.recipe.name);
             }
@@ -194,6 +195,11 @@
         }
         return { applied, needsReinspect };
     }
+
+    // The names of recipe text that is not from the image: text from the
+    // Advanced box, and a proposal of the assistant.
+    const CUSTOM_RECIPE = 'custom.recipe';
+    const ASSISTANT_RECIPE = 'assistant-custom.recipe';
 
     const FIX_LABELS = {
         image: 'Container image',
@@ -241,6 +247,14 @@
         discoverFilter: 'all',
         selectedRecipeName: '',
         selectedCandidate: null,
+        // What the user or the assistant chose, so that the next check of
+        // the model keeps it: the name of a recipe in the list, or their own
+        // recipe text. Both are '' for the best match. checkedRecipe is the
+        // last text of their own that the server accepted.
+        pickedRecipe: '',
+        customRecipe: '',
+        checkedRecipe: '',
+        inspectedSource: '',
         recipeText: '',
         stripCalib: false,
         runCalibration: false,
@@ -426,8 +440,11 @@
         state.target.allowOffload = Boolean(byId('cw-allow-offload')?.checked);
     }
 
-    async function inspectSource(customRecipeText) {
+    async function inspectSource() {
         readStep1And2Inputs();
+        const source = state.sourceKind + ' ' + (state.sourceKind === 'local_checkpoint' ? state.sourceLocalPath : state.sourceRepo);
+        // A choice for one model says nothing about another.
+        if (source !== state.inspectedSource) forgetRecipe();
         showStepError('');
         const statusEl = byId('cw-inspect-status');
         if (statusEl) statusEl.textContent = 'Inspecting model & probing image...';
@@ -445,17 +462,21 @@
                 allow_moe_offload: state.target.allowOffload,
                 priority: state.target.priority,
             },
-            custom_recipe_text: customRecipeText || '',
+            custom_recipe_text: state.customRecipe,
             gpus: state.gpus,
         };
         let data;
         try {
             data = await sendJSON('POST', '/api/radiance/convert/inspect', body, 'Could not inspect the model', byId('cw-inspect-btn'));
         } catch (_) {
+            // Steps 1 and 2 must not send a text that only step 3 can correct.
+            state.customRecipe = state.checkedRecipe;
             if (statusEl) statusEl.textContent = '';
             return null;
         }
+        state.checkedRecipe = state.customRecipe;
         state.inspectData = data;
+        state.inspectedSource = source;
         if (statusEl) statusEl.textContent = 'Inspected.';
         renderInspectResults(data);
         return data;
@@ -546,9 +567,11 @@
 
         // Render Step 3 feasibility banner and candidate cards.
         const plan = data.fit_plan || {};
+        const lostRecipe = updateRecipe(plan.candidates || []);
+        renderRecipeCards(plan.candidates || []);
         const banner = byId('cw-feasibility-banner');
         if (banner) {
-            const warnings = [plan.recipe_warning, data.probe_warning ? archStatus(data).text : ''].filter(Boolean);
+            const warnings = [plan.recipe_warning, data.probe_warning ? archStatus(data).text : '', lostRecipe].filter(Boolean);
             const extraWarn = warnings.map(w =>
                 '<div style="margin-top:0.4rem;color:#b86e00;font-size:0.84rem;"><strong>Warning:</strong> ' + escapeHTML(w) + '</div>').join('');
             if (plan.feasible) {
@@ -576,29 +599,106 @@
             const chunks = plan.calib_layer_chunks || [];
             chunksEl.textContent = chunks.length > 1 ? chunks.map(c => c.start + ':' + c.end).join(', ') : 'single pass';
         }
+    }
 
-        const cards = byId('cw-recipe-cards');
-        if (cards) {
-            cards.innerHTML = '';
-            (plan.candidates || []).slice(0, 6).forEach((cand, idx) => {
-                const card = document.createElement('label');
-                card.style.cssText = 'display:block;padding:0.6rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);cursor:pointer;margin:0;';
-                const checked = idx === 0 ? 'checked' : '';
-                const radGiB = ((cand.estimated_rad_bytes || 0) / (1024 ** 3)).toFixed(1);
-                card.innerHTML =
-                    '<input type="radio" name="cw-recipe-pick" value="' + idx + '" ' + checked + '> ' +
-                    '<strong>' + escapeHTML(cand.recipe.name) + '</strong> ' +
-                    '<mark>' + escapeHTML(cand.recipe.quant_family) + '</mark> ' +
-                    (!cand.arch_matched ? '<small style="color:#b86e00;">[generic fallback]</small> ' : '') +
-                    '<small class="convert-muted">~' + radGiB + ' GiB · ' + escapeHTML(cand.verdict) +
-                    (cand.recipe.needs_calib ? ' · calibrated' : ' · data-free') +
-                    (cand.recipe.needs_draft_model ? (' · <span style="color:var(--pico-ins-color);">+ DFlash draft' + (cand.recipe.suggested_draft_repo ? ': ' + escapeHTML(cand.recipe.suggested_draft_repo) : '') + '</span>') : '') + '</small><br>' +
-                    '<small>' + escapeHTML(cand.reason || '') + '</small>';
-                card.querySelector('input').onchange = () => selectCandidate(cand);
-                cards.appendChild(card);
-                if (idx === 0) selectCandidate(cand);
-            });
+    const isCustomRecipe = cand => cand.recipe.name === CUSTOM_RECIPE || cand.recipe.name === ASSISTANT_RECIPE;
+
+    function forgetRecipe() {
+        state.selectedCandidate = null;
+        state.selectedRecipeName = '';
+        state.recipeText = '';
+        state.pickedRecipe = '';
+        state.customRecipe = '';
+        state.checkedRecipe = '';
+        state.extraSetFlags = [];
+    }
+
+    // updateRecipe takes the recipe in use from the candidates of a new
+    // check: the user's choice, or else the best match. While the recipe is
+    // the same, the other choices of step 3 stay as they are, because they
+    // are set to the recipe's defaults only when it changes. It returns a
+    // warning when the user's choice is not in the list any more.
+    function updateRecipe(cands) {
+        if (state.customRecipe) {
+            const custom = cands.find(isCustomRecipe);
+            if (!custom && state.selectedCandidate && sameRecipe(state.selectedCandidate.recipe.content, state.customRecipe)) return '';
+            state.selectedCandidate = custom || null;
+            state.extraSetFlags = (custom?.recipe.extra_set_flags || []).slice();
+            return custom ? '' : 'Your own recipe is not for a model in this format, so its size and fit are unknown.';
         }
+        const listed = cands.filter(c => !isCustomRecipe(c));
+        const picked = listed.find(c => c.recipe.name === state.pickedRecipe);
+        const cand = picked || listed[0];
+        let warning = '';
+        if (state.pickedRecipe && !picked) {
+            warning = state.pickedRecipe + ' is not available for this model and image any more.' + (cand ? ' The best match is selected instead.' : '');
+            state.pickedRecipe = '';
+        }
+        if (!cand) return warning;
+        const old = state.selectedCandidate;
+        if (old && old.recipe.name === cand.recipe.name && old.recipe.content === cand.recipe.content) {
+            state.selectedCandidate = cand;
+            state.selectedRecipeName = cand.recipe.name;
+            state.recipeText = cand.recipe.content || '';
+        } else {
+            selectCandidate(cand);
+        }
+        return warning;
+    }
+
+    // renderRecipeCards lists the best recipes, and the one in use also when
+    // it is further down.
+    function renderRecipeCards(cands) {
+        const cards = byId('cw-recipe-cards');
+        if (!cards) return;
+        const shown = cands.slice(0, 6);
+        if (state.selectedCandidate && !shown.includes(state.selectedCandidate)) shown.push(state.selectedCandidate);
+        cards.innerHTML = '';
+        shown.forEach(cand => {
+            const card = document.createElement('label');
+            card.style.cssText = 'display:block;padding:0.6rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);cursor:pointer;margin:0;';
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'cw-recipe-pick';
+            radio.checked = cand === state.selectedCandidate;
+            radio.onchange = () => pickRecipe(cand);
+            card.appendChild(radio);
+            const radGiB = ((cand.estimated_rad_bytes || 0) / (1024 ** 3)).toFixed(1);
+            const text = document.createElement('span');
+            text.innerHTML =
+                ' <strong>' + escapeHTML(cand.recipe.name) + '</strong> ' +
+                '<mark>' + escapeHTML(cand.recipe.quant_family) + '</mark> ' +
+                (!cand.arch_matched ? '<small style="color:#b86e00;">[generic fallback]</small> ' : '') +
+                '<small class="convert-muted">~' + radGiB + ' GiB · ' + escapeHTML(cand.verdict) +
+                (cand.recipe.needs_calib ? ' · calibrated' : ' · data-free') +
+                (cand.recipe.needs_draft_model ? (' · <span style="color:var(--pico-ins-color);">+ DFlash draft' + (cand.recipe.suggested_draft_repo ? ': ' + escapeHTML(cand.recipe.suggested_draft_repo) : '') + '</span>') : '') + '</small><br>' +
+                '<small>' + escapeHTML(cand.reason || '') + '</small>';
+            card.appendChild(text);
+            cards.appendChild(card);
+        });
+    }
+
+    // pickRecipe is the user's choice of a card.
+    function pickRecipe(cand) {
+        const custom = isCustomRecipe(cand);
+        state.customRecipe = custom ? cand.recipe.content : '';
+        if (!custom) state.pickedRecipe = cand.recipe.name;
+        selectCandidate(cand);
+    }
+
+    function sameRecipe(a, b) {
+        const plain = s => String(s || '').replace(/\r\n?/g, '\n').trim();
+        return plain(a) === plain(b);
+    }
+
+    // readRecipeText takes the text of the Advanced box as the user's own
+    // recipe, once it differs from the one in use.
+    function readRecipeText() {
+        const text = byId('cw-recipe-text')?.value || '';
+        if (!byId('cw-advanced-toggle')?.checked || !text.trim()) return;
+        if (sameRecipe(text, state.customRecipe || state.selectedCandidate?.recipe.content)) return;
+        state.recipeText = state.customRecipe = text;
+        state.selectedRecipeName = CUSTOM_RECIPE;
     }
 
     function updateDraftHFLink() {
@@ -682,8 +782,7 @@
     }
 
     function syncStep3Inputs() {
-        const ta = byId('cw-recipe-text');
-        if (ta && ta.value.trim()) state.recipeText = ta.value;
+        readRecipeText();
         state.stripCalib = Boolean(byId('cw-strip-calib')?.checked);
         state.runCalibration = Boolean(byId('cw-run-calib')?.checked);
         state.runKLD = Boolean(byId('cw-run-kld')?.checked);
@@ -1099,7 +1198,8 @@
             state.draftRepo = '';
             state.draftLocalPath = '';
             state.draftAutoFilled = false;
-            state.extraSetFlags = [];
+            state.inspectedSource = '';
+            forgetRecipe();
             const dInp = byId('cw-draft-hf-repo');
             if (dInp) dInp.value = '';
             const dDet = byId('cw-draft-details');
@@ -1119,6 +1219,15 @@
             const on = Boolean(byId('cw-advanced-toggle')?.checked);
             const panel = byId('cw-advanced-panel');
             if (panel) panel.hidden = !on;
+            // Without Advanced, a recipe of the list is in use.
+            if (!on && state.customRecipe && state.inspectData) {
+                const text = state.customRecipe;
+                state.customRecipe = state.checkedRecipe = '';
+                renderInspectResults(state.inspectData);
+                // The text is there again when the user switches back.
+                const ta = byId('cw-recipe-text');
+                if (ta) ta.value = text;
+            }
             const advSel = byId('cw-reuse-rad-adv');
             if (advSel) advSel.value = byId('cw-reuse-rad')?.value || '';
         },
@@ -1126,8 +1235,11 @@
         inspectSource,
 
         async recheckCustomRecipe() {
-            const txt = byId('cw-recipe-text')?.value || '';
-            await inspectSource(txt);
+            syncStep3Inputs();
+            if (!await inspectSource()) return;
+            // The user is still on step 3 and sees that its options follow
+            // the new text.
+            if (state.customRecipe && state.selectedCandidate) selectCandidate(state.selectedCandidate);
         },
 
         async applyMinViableTarget() {
@@ -1155,7 +1267,7 @@
             }
             if (state.step === 3) {
                 syncStep3Inputs();
-                const data = await inspectSource(byId('cw-advanced-toggle')?.checked ? state.recipeText : '');
+                const data = await inspectSource();
                 if (!data) return;
                 // setStep clears the step's message, so the review comes after it.
                 setStep(4);
@@ -1227,23 +1339,17 @@
                 const el = byId('cw-kv-dtype');
                 if (el) el.value = state.target.kvDType;
             }
-            if (res.needsReinspect) {
-                const custom = adv.custom_recipe_text && !adv.custom_recipe_error ? adv.custom_recipe_text : '';
-                await inspectSource(custom);
-                applyAdviceToState(state, adv, state.inspectData?.fit_plan?.candidates || [], state.allGPUs);
-            }
+            if (res.needsReinspect) await inspectSource();
             renderGPUCheckboxes(state.inspectData?.presets);
 
             // Sync DOM controls in Step 3 to match state.
-            const freshCands = (state.inspectData?.fit_plan?.candidates || []).slice(0, 6);
-            const matchIdx = freshCands.findIndex(c => c.recipe && c.recipe.name === state.selectedRecipeName);
-            if (matchIdx >= 0) {
-                const radio = document.querySelector('input[name="cw-recipe-pick"][value="' + matchIdx + '"]');
-                if (radio) radio.checked = true;
-                selectCandidate(freshCands[matchIdx]);
-                // Restore assistant's explicit calibration/KLD/strip choices after selectCandidate's defaults.
-                applyAdviceToState(state, adv, freshCands, state.allGPUs);
-            }
+            const freshCands = state.inspectData?.fit_plan?.candidates || [];
+            const match = !state.customRecipe && freshCands.find(c => c.recipe.name === state.selectedRecipeName);
+            if (match) selectCandidate(match);
+            // The assistant's own choices come after selectCandidate's defaults.
+            applyAdviceToState(state, adv, freshCands, state.allGPUs);
+            updateRecipe(freshCands);
+            renderRecipeCards(freshCands);
             const ta = byId('cw-recipe-text');
             if (ta && state.recipeText) ta.value = state.recipeText;
             if (adv.custom_recipe_text && !adv.custom_recipe_error) {

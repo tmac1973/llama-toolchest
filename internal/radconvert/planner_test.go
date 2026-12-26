@@ -1,10 +1,12 @@
 package radconvert
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
 func TestTargetPresets4xR9700(t *testing.T) {
@@ -25,7 +27,7 @@ func TestTargetPresets4xR9700(t *testing.T) {
 	if presets[0].Target.TP != 1 || presets[1].Target.TP != 2 || presets[2].Target.TP != 4 {
 		t.Errorf("TPs = %d,%d,%d; want 1,2,4", presets[0].Target.TP, presets[1].Target.TP, presets[2].Target.TP)
 	}
-	if presets[0].Target.HostRAMBudgetMiB != 131072-radianceFreeHostMiB {
+	if presets[0].Target.HostRAMBudgetMiB != 131072-radiance.FreeHostMiB {
 		t.Errorf("HostRAMBudgetMiB = %d", presets[0].Target.HostRAMBudgetMiB)
 	}
 }
@@ -200,5 +202,32 @@ func TestPlanRanksExactRepoFirstAndSkipsAutoRoundForBF16(t *testing.T) {
 	}
 	if plan.Candidates[0].Recipe.Name != "qwen4-35b-a3b-swift-iqr-v4.recipe" || !plan.Candidates[0].ExactRepoMatch {
 		t.Errorf("expected exact-repo Swift recipe #1, got %+v", plan.Candidates[0].Recipe.Name)
+	}
+}
+
+// A custom recipe is in the plan next to matching stock recipes, also when
+// its text names no architecture. It does not count as a stock match.
+func TestPlanKeepsCustomRecipe(t *testing.T) {
+	spec := ModelSpec{ModelType: "gemma4", HiddenSize: 1024, NumLayers: 8, EstimatedTotalParams: 1e9}
+	img := ImageInfo{Architectures: []string{"gemma4"}, Recipes: []StockRecipe{
+		{Name: "gemma4-iq4r.recipe", ArchHints: []string{"gemma4"}, QuantFamily: "IQ4R", EstBPW: 4.2},
+	}}
+	target := TargetSpec{TP: 1, VRAMPerGPUMiB: 32768, HostRAMBudgetMiB: 64 * 1024}
+	custom := ParseStockRecipe("custom.recipe", "", "blk.*.w rtn codes=i8\n")
+	names := func(p FitPlan) (out []string) {
+		for _, c := range p.Candidates {
+			out = append(out, c.Recipe.Name)
+		}
+		return out
+	}
+
+	plan := Plan(spec, img, target, []StockRecipe{custom})
+	if got := names(plan); !slices.Equal(got, []string{"gemma4-iq4r.recipe", "custom.recipe"}) {
+		t.Errorf("candidates %v", got)
+	}
+	img.Recipes = []StockRecipe{{Name: "qwen4-iq4r.recipe", ArchHints: []string{"qwen4"}, QuantFamily: "IQ4R", EstBPW: 4.2}}
+	plan = Plan(spec, img, target, []StockRecipe{custom})
+	if got := names(plan); !slices.Equal(got, []string{"custom.recipe"}) || plan.HasStockRecipe {
+		t.Errorf("candidates %v, stock recipe %v; want only the custom one", got, plan.HasStockRecipe)
 	}
 }

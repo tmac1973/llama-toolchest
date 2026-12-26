@@ -2,11 +2,16 @@ package containerrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 )
+
+// ErrNotRemoved is RunToEnd's error when only the removal failed. The exit
+// code and the output are complete then.
+var ErrNotRemoved = errors.New("remove the container")
 
 // RunToEnd runs a throwaway container until its program ends, and removes
 // it in every case, also when ctx ends. A container of the same name that
@@ -25,7 +30,7 @@ func RunToEnd(ctx context.Context, eng Engine, spec containerapi.CreateSpec) (co
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeTimeout)
 		defer cancel()
 		if rmErr := eng.Remove(ctx, spec.Name, true); rmErr != nil && err == nil {
-			err = fmt.Errorf("remove the container: %w", rmErr)
+			err = fmt.Errorf("%w: %w", ErrNotRemoved, rmErr)
 		}
 	}()
 	id, err := eng.Create(ctx, spec)

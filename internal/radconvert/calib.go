@@ -287,7 +287,7 @@ func WriteCalibConfig(modelPath string, tp int, corpusPath, calibDir, calibLayer
 	}
 	cfg := map[string]any{
 		"cards":  cards,
-		"memory": map[string]any{"gpu-headroom-mib": radianceGPUHeadroomMiB},
+		"memory": map[string]any{"gpu-headroom-mib": radiance.GPUHeadroomMiB},
 		"models": map[string]any{"calib-target": entry},
 	}
 	var buf bytes.Buffer

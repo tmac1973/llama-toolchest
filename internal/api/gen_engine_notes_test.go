@@ -21,6 +21,14 @@ import (
 // notes hooks a real launch gets, and a health check that passes at once.
 func startFakeGen(t *testing.T, s *Server, inst generation.Instance, kind generation.BackendKind, script string) {
 	t.Helper()
+	startFakeGenHealth(t, s, inst, kind, script, http.StatusOK)
+}
+
+// startFakeGenHealth is startFakeGen with the answer of the health check. A
+// backend that must fail before it is ready needs one that is not 200:
+// otherwise the check can pass before the script ends.
+func startFakeGenHealth(t *testing.T, s *Server, inst generation.Instance, kind generation.BackendKind, script string, status int) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script fakes need a unix shell")
 	}
@@ -28,7 +36,9 @@ func startFakeGen(t *testing.T, s *Server, inst generation.Instance, kind genera
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+	}))
 	t.Cleanup(health.Close)
 	cfg := process.SupervisorConfig{
 		Name: "fake", BinaryPath: bin, Env: os.Environ(),
@@ -101,8 +111,8 @@ func TestGenInstanceStopAndFailedStart(t *testing.T) {
 	testutil.Eventually(t, func() bool { return allNotes(s).Totals.Unloads == 1 }, "no unload recorded")
 
 	img := generation.Instance{ID: "img", Name: "Image", GPU: 1}
-	startFakeGen(t, s, img, generation.KindSD, `echo "[W] model manager cannot make enough memory available on CUDA0: need 9000 MB device / 8000 MB budget"
-exit 1`)
+	startFakeGenHealth(t, s, img, generation.KindSD, `echo "[W] model manager cannot make enough memory available on CUDA0: need 9000 MB device / 8000 MB budget"
+exit 1`, http.StatusServiceUnavailable)
 	testutil.Eventually(t, func() bool { return allNotes(s).Totals.FailedLoads == 1 }, "no failed start recorded")
 	sum := allNotes(s)
 	if sum.Totals.Crashes != 0 || len(sum.Failures) != 1 {
@@ -121,12 +131,12 @@ func TestGenInstanceFailedStartAfterUsage(t *testing.T) {
 	s := newTestServer(t)
 	openTestNotes(t, s)
 	inst := generation.Instance{ID: "img", Name: "Image", GPU: 0}
-	startFakeGen(t, s, inst, generation.KindSD, `echo "[E] error: unknown argument: --no-such-flag --- common.cpp:354"
+	startFakeGenHealth(t, s, inst, generation.KindSD, `echo "[E] error: unknown argument: --no-such-flag --- common.cpp:354"
 echo "stable-diffusion.cpp version master-1028-37bc88b, commit 37bc88b"
 echo "Usage: /data/builds/sd/sd-server [options]"
 i=0; while [ $i -lt 120 ]; do echo "  --option-$i                 some help"; i=$((i+1)); done
 echo "  --log-level                   minimum log level, one of [debug, verbose, info, warn, error] (default: info)"
-exit 1`)
+exit 1`, http.StatusServiceUnavailable)
 
 	testutil.Eventually(t, func() bool { return allNotes(s).Totals.FailedLoads == 1 }, "no failed start recorded")
 	f := allNotes(s).Failures[0]

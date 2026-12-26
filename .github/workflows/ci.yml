@@ -95,6 +95,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Formatting
+        run: make fmt-check
+
       # With the race detector: several tests check concurrent code and only
       # prove something under -race. It needs cgo, which the runner's gcc
       # provides. internal/api runs in the next step.

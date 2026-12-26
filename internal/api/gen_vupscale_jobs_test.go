@@ -326,11 +326,7 @@ func TestVUpscaleJobCancelKeepsInstance(t *testing.T) {
 	f.polls, f.cancelable = 1<<30, true
 	s := vupscaleServer(t, f)
 	id := createVUpscaleJobID(t, s, multipartReq(t, map[string]string{"model": "vup"}, fixture(t, "vp8-key-64x48-9f.webm")))
-	testutil.Eventually(t, func() bool {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		return len(f.sources) == 1
-	}, "the job did not reach sd-server")
+	f.waitPolled(t)
 	if rec := serve(s, httptest.NewRequest("DELETE", "/v1/videos/upscale/jobs/"+id, nil)); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete: HTTP %d %s", rec.Code, rec.Body)
 	}

@@ -745,10 +745,14 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	// a compatible side-by-side g++ and hand it to cmake as the host
 	// compiler — without this, build fails on "unsupported GNU version".
 	buildEnv := os.Environ()
+	// pnpm builds the sd-server web UI. Without this, pnpm 10 downloads and
+	// runs the older version that the web UI's package.json names, which has
+	// known security problems. The container images set it too.
+	buildEnv = setEnvDefault(buildEnv, "npm_config_manage_package_manager_versions", "false")
 	// The packaged system unit runs as root with ProtectHome=read-only, so
 	// tools that keep state under $HOME fail mid-build: pnpm (the sd-server
-	// web UI) cannot set up its pinned version, and ccache cannot write
-	// its cache. When HOME cannot be written, keep that state in the data
+	// web UI) cannot write its store, and ccache cannot write its
+	// cache. When HOME cannot be written, keep that state in the data
 	// dir instead. Issue #457.
 	if home := envValue(buildEnv, "HOME"); !dirWritable(home) {
 		stateDir := filepath.Join(b.dataDir, "build-state")

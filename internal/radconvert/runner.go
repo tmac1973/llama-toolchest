@@ -449,6 +449,31 @@ func (r *Runner) Cancel(id string) error {
 	return r.CancelWithReason(id, "Canceled by user")
 }
 
+// CancelAll cancels every queued job and then the active one, so that the
+// worker finds nothing to go on with. The jobs show reason as their error.
+func (r *Runner) CancelAll(reason string) error {
+	if r.store == nil {
+		return nil
+	}
+	var errs []error
+	for _, status := range []string{JobStatusQueued, JobStatusRunning} {
+		for _, job := range r.store.Jobs() {
+			if job.Status != status {
+				continue
+			}
+			err := r.CancelWithReason(job.ID, reason)
+			if err == nil {
+				continue
+			}
+			// No error for a job that ended by itself, or that was deleted.
+			if now, getErr := r.store.Job(job.ID); getErr == nil && (now.Status == JobStatusQueued || now.Status == JobStatusRunning) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // CancelWithReason is Cancel with the text that the job then shows as the
 // reason.
 func (r *Runner) CancelWithReason(id, reason string) error {

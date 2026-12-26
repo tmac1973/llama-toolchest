@@ -200,6 +200,22 @@ func TestCanceledProbeLeavesNoContainer(t *testing.T) {
 	}
 }
 
+// The output of a probe counts also when its container cannot be removed.
+func TestProbeWhoseContainerStays(t *testing.T) {
+	eng, probe := probeRig(t)
+	created := false
+	eng.OnCall = func(_ context.Context, call string) error {
+		created = created || strings.HasPrefix(call, "create ")
+		if created && strings.HasPrefix(call, "remove ") {
+			return errors.New("engine is busy")
+		}
+		return nil
+	}
+	if info, err := probe(context.Background(), eng); err != nil || !info.SupportsReuse {
+		t.Errorf("info %+v, err %v", info, err)
+	}
+}
+
 func TestProbeWithoutItsOutputIsNotCached(t *testing.T) {
 	eng, probe := probeRig(t)
 	cut, cancel := context.WithCancel(context.Background())

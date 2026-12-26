@@ -292,15 +292,16 @@ func (s *Server) startRadiance(afterRouter bool) {
 	}
 	ctx := context.Background()
 	if !s.radianceEnabled() {
-		if s.radConvertRunner != nil {
-			s.recoverRadConvert()
-		}
+		s.recoverRadConvert()
 		if err := s.radianceMgr.StopAll(ctx); err != nil {
 			slog.Warn("remove Radiance containers", "error", err)
 		}
 		return
 	}
 	s.recoverRadConvert()
+	// Last, so that a queued job does not take the GPUs of the instances that
+	// are still running or start on their own.
+	defer s.startRadConvertWorker()
 	p, err := s.radiancePlacement(ctx)
 	if err != nil {
 		slog.Warn("could not start the Radiance instances", "error", err)
@@ -320,6 +321,9 @@ func (s *Server) startRadiance(afterRouter bool) {
 		if inst.AutoStart && !s.radianceActive(inst.ID) {
 			ids = append(ids, inst.ID)
 		}
+	}
+	if len(ids) == 0 {
+		return // no wait for the router
 	}
 	s.autoStartInstances("Radiance", afterRouter, ids, func(id string) error {
 		return s.startRadianceInstance(ctx, id)
@@ -342,8 +346,8 @@ func (s *Server) radianceSwitched(was, now bool) {
 		}
 		if !now {
 			if s.radConvertRunner != nil {
-				if activeID, _ := s.radConvertRunner.Status(); activeID != "" {
-					_ = s.radConvertRunner.Cancel(activeID)
+				if err := s.radConvertRunner.CancelAll("Canceled, because Radiance was switched off. Switch it on again to resume the job."); err != nil {
+					slog.Warn("cancel the Radiance conversion jobs", "error", err)
 				}
 			}
 			if s.radianceMgr != nil && s.engine != nil {
