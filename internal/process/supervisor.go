@@ -362,7 +362,10 @@ func (s *Supervisor) monitorProcess(cmd *exec.Cmd, out *lineWriter, done chan st
 
 	s.mu.Lock()
 	stopped := s.stopping == cmd
-	if s.cmd == cmd {
+	// After a requested stop, Stop sets the state and logs the "stopped"
+	// line. An "exited" line here would read as an exit nobody asked for,
+	// and the engine notes would count it as one.
+	if s.cmd == cmd && !stopped {
 		if err != nil {
 			s.status.State = StateFailed
 			s.status.Error = err.Error()
