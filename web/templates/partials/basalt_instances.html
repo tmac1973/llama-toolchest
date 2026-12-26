@@ -24,9 +24,9 @@
     </thead>
     <tbody>
     {{- range .Rows}}
-        {{- $id := .ID}}{{$active := .Active}}
-        <tr data-engine="basalt" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}">
-            <td><strong>{{.ID}}</strong>{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .Locked}} <small title="Locked: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped.">locked</small>{{else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use its GPU. An LLM load or a generation job can stop it after 2 idle minutes. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}</td>
+        {{- $row := .Shared}}{{$id := .ID}}{{$active := .Active}}
+        <tr {{template "instance_row_attrs" $row}}>
+            <td><strong>{{.ID}}</strong>{{template "instance_auto_start" $row}}{{template "instance_idle" $row}}</td>
             <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
             <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}{{template "copy_button" $m.CopyButton}}<code>{{$m.Name}}</code> <small title="The longest prompt and reply together.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
                 {{- if eq $m.State "loading"}} <small aria-busy="true">loading…</small>
@@ -47,28 +47,17 @@
                         title="Gets the image of Basalt {{.}} and checks the settings with it. If Basalt refuses them, nothing changes. Roll back, in the menu, goes back to the image of now."
                         data-error-label="Not updated">Update to {{.}}</button>{{end}}</td>
             <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
-                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="Getting the image and starting Basalt. The first pull of an image can take several minutes.">starting…</span>
-                {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
+                {{- template "instance_state" $row}}
                 {{- if .NoAnswer}}<small style="display:block;color:var(--pico-del-color);" title="The container runs, but Basalt does not answer. The log can say why.">no answer</small>{{end}}
-                {{- if .Wakes}}<small style="display:block;color:var(--pico-muted-color);" title="A request for one of its models starts it again. The request waits up to 2 minutes; after that the client gets a 503 with Retry-After.">wakes on request</small>{{end}}
+                {{- template "instance_wakes" $row}}
             </td>
             <td>
                 <span class="instance-actions">
-                {{- if .Active}}
-                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/basalt/instances/{{$id}}/stop" hx-target="#basalt-instances" data-error-label="Not stopped">Stop</button>
-                {{- else}}
-                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/basalt/instances/{{$id}}/start" hx-target="#basalt-instances" title="Start Basalt. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload." data-error-label="Not started">Start</button>
-                {{- end}}
+                {{- template "instance_start_stop" $row}}
                 {{- template "instance_menu_open" .ID}}
-                {{- if .Active}}
-                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/restart" hx-target="#basalt-instances" hx-confirm="Restart {{$id}}? Its model unloads." data-error-label="Not restarted">Restart</button></li>
-                {{- end}}
+                {{- template "instance_restart_item" $row}}
                         <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="instanceLogs.show('basalt', this.dataset.id)">Logs</button></li>
-                {{- if .Locked}}
-                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/unlock" hx-target="#basalt-instances" title="Unlock: idle stop, LLM loads and generation jobs can stop this instance. Its GPU is free while it is stopped." data-error-label="Not unlocked">Unlock</button></li>
-                {{- else}}
-                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/lock" hx-target="#basalt-instances" title="Lock: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped. Refused if something else uses its GPU now." data-error-label="Not locked">Lock</button></li>
-                {{- end}}
+                {{- template "instance_lock_item" $row}}
                         <li><button type="button" class="menu-item" hx-get="/api/basalt/instances/form?id={{$id}}" hx-target="#basalt-form" hx-swap="innerHTML" hx-on::after-request="basaltForm.open(event, 'Edit Basalt instance')" data-error-label="Form not loaded">Edit</button></li>
                 {{- with .PrevLabel}}
                         <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/rollback" hx-target="#basalt-form" hx-swap="innerHTML"
@@ -76,9 +65,7 @@
                                 hx-on::after-request="basaltForm.open(event, 'Roll back Basalt instance')"
                                 title="Go back to the image before the last change: {{.}}. Basalt checks the settings with it first." data-error-label="Not rolled back">Roll back</button></li>
                 {{- end}}
-                {{- if not .Active}}
-                        <li><button type="button" class="menu-item danger" hx-delete="/api/basalt/instances/{{$id}}" hx-confirm="Delete Basalt instance {{$id}}? Its model files are kept." hx-target="#basalt-instances" data-error-label="Not deleted">Delete</button></li>
-                {{- end}}
+                {{- template "instance_delete_item" $row}}
                 {{- template "instance_menu_close"}}
                 </span>
             </td>
@@ -197,15 +184,8 @@
 
 {{define "basalt_save"}}
 {{- /* A save in progress, polled until it is done. */}}
-<div {{if ne .Phase "done"}}hx-get="/api/basalt/instances/save/{{.Token}}" hx-trigger="every 1s" hx-target="#basalt-form" hx-swap="innerHTML"{{end}}>
-    {{- if eq .Phase "image"}}
-    <p aria-busy="true">Getting image {{.Image}}…</p>
-    {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
-    <p><small>The first pull of an image can take several minutes.</small></p>
-    {{- else if eq .Phase "check"}}
-    <p aria-busy="true">Basalt checks the settings…</p>
-    {{- else if eq .Phase "apply"}}
-    <p aria-busy="true">Saving…</p>
+<div {{template "instance_save_poll" .}}>
+    {{- if .Busy}}{{template "instance_save_busy" .}}
     {{- else}}
     <p style="overflow-wrap:anywhere;">{{.Message}}</p>
     {{- end}}

@@ -1,0 +1,68 @@
+{{/* The parts that a row of the Radiance, Basalt and fork instance tables
+     share on the Server page. Data: instanceRow
+     (internal/api/instance_row.go), which each row gives as .Shared. */}}
+
+{{define "instance_row_attrs"}}data-engine="{{.Engine}}" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}"{{end}}
+
+{{define "instance_auto_start"}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{end}}
+
+{{/* Locked, or its idle stop. */}}
+{{define "instance_idle"}}
+{{- if .Locked}} <small title="Locked: never stopped for idleness or to make room, and {{if .OneGPU}}its GPU stays{{else}}its GPUs stay{{end}} reserved also while it is stopped.">locked</small>
+{{- else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use {{.ItsGPUs}}. An LLM load or a generation job can stop it after 2 idle minutes. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}
+{{- end}}
+
+{{define "instance_state"}}
+                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="{{.StartingTip}}">starting…</span>
+                {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
+{{- end}}
+
+{{define "instance_wakes"}}{{if .Wakes}}<small style="display:block;color:var(--pico-muted-color);" title="A request for one of its models starts it again. The request waits up to 2 minutes; after that the client gets a 503 with Retry-After.">wakes on request</small>{{end}}{{end}}
+
+{{/* The button beside the ⋯ menu. */}}
+{{define "instance_start_stop"}}
+                {{- if .Active}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="{{.URL}}/stop{{.Query}}" hx-target="{{.Target}}" data-error-label="Not stopped">Stop</button>
+                {{- else}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="{{.URL}}/start{{.Query}}" hx-target="{{.Target}}" title="{{.StartTip}}" data-error-label="Not started">Start</button>
+                {{- end}}
+{{- end}}
+
+{{/* The items of the ⋯ menu (instance_menu_open) that the tables share. */}}
+{{define "instance_restart_item"}}
+                {{- if .Active}}
+                        <li><button type="button" class="menu-item" hx-post="{{.URL}}/restart{{.Query}}" hx-target="{{.Target}}" hx-confirm="Restart {{.ID}}? {{if .OneModel}}Its model unloads{{else}}Its models unload{{end}}." data-error-label="Not restarted">Restart</button></li>
+                {{- end}}
+{{- end}}
+
+{{define "instance_lock_item"}}
+                {{- if .Locked}}
+                        <li><button type="button" class="menu-item" hx-post="{{.URL}}/unlock{{.Query}}" hx-target="{{.Target}}" title="Unlock: idle stop, LLM loads and generation jobs can stop this instance. {{if .OneGPU}}Its GPU is{{else}}Its GPUs are{{end}} free while it is stopped." data-error-label="Not unlocked">Unlock</button></li>
+                {{- else}}
+                        <li><button type="button" class="menu-item" hx-post="{{.URL}}/lock{{.Query}}" hx-target="{{.Target}}" title="Lock: never stopped for idleness or to make room, and {{if .OneGPU}}its GPU stays{{else}}its GPUs stay{{end}} reserved also while it is stopped. Refused if something else uses {{.ItsGPUs}} now." data-error-label="Not locked">Lock</button></li>
+                {{- end}}
+{{- end}}
+
+{{define "instance_delete_item"}}
+                {{- if not .Active}}
+                        <li><button type="button" class="menu-item danger" hx-delete="{{.URL}}{{.Query}}" hx-confirm="Delete {{.Kind}} instance {{.ID}}? Its model files are kept." hx-target="{{.Target}}" data-error-label="Not deleted">Delete</button></li>
+                {{- end}}
+{{- end}}
+
+{{/* The progress of a save from the Radiance or the Basalt dialog, which it
+     replaces until the save is done: instance_save_poll asks for it again,
+     and instance_save_busy is its text while .Busy. Data: instanceSaveView
+     (internal/api/instance_row.go). */}}
+{{define "instance_save_poll"}}{{if ne .Phase "done"}}hx-get="/api/{{.Engine}}/instances/save/{{.Token}}" hx-trigger="every 1s" hx-target="#{{.Engine}}-form" hx-swap="innerHTML"{{end}}{{end}}
+
+{{define "instance_save_busy"}}
+    {{- if eq .Phase "image"}}
+    <p aria-busy="true">Getting image {{.Image}}…</p>
+    {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
+    <p><small>The first pull of an image {{with .ImageSize}}is {{.}} and {{end}}can take several minutes.</small></p>
+    {{- else if eq .Phase "check"}}
+    <p aria-busy="true">{{.CheckText}}</p>
+    {{- else}}
+    <p aria-busy="true">Saving…</p>
+    {{- end}}
+{{- end}}

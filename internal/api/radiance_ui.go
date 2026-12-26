@@ -90,7 +90,18 @@ func (m radianceModelView) CopyButton() copyButtonData {
 
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
-	return r.Status.State == process.StateStarting || r.Status.State == process.StateRunning
+	return activeState(r.Status.Status)
+}
+
+// Shared is what the row has in common with the other engines' rows.
+func (r radianceRow) Shared() instanceRow {
+	return instanceRow{Engine: "radiance", Kind: "Radiance", ID: r.ID,
+		URL: "/api/radiance/instances/" + r.ID, Target: "#radiance-instances",
+		AutoStart: r.AutoStart, Locked: r.Locked, IdleStopMin: r.IdleStopMin,
+		Status: r.Status.Status, Wakes: r.Wakes,
+		StartTip:    "Start Radiance. It uses each of its GPUs whole, so they must be empty.",
+		StartingTip: "Getting the image and starting Radiance. The first pull of an image can take several minutes.",
+	}
 }
 
 // radianceFleetModel is one model in a running instance's /admin/fleet.
@@ -610,15 +621,12 @@ func (j *saveJobs[J]) add(job J) string {
 
 func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 
-// radianceSaveView feeds the radiance_save partial.
-type radianceSaveView struct {
-	Token      string
-	Phase      string
-	Line       string
-	Image      string
-	ID         string
-	Message    string
-	AskRestart bool
+// view is the save's progress for the dialog. The caller holds mu, or is
+// the only one that has the job.
+func (j *radianceSaveJob) view(token string) instanceSaveView {
+	return instanceSaveView{Engine: "radiance", Token: token, Phase: j.Phase, Line: j.Line,
+		Image: j.Image, ImageSize: "about 1 GB", CheckText: "Checking the config…",
+		ID: j.ID, Message: j.Message, AskRestart: j.AskRestart}
 }
 
 // handleRadianceSaveForm checks the dialog, then starts the save job and
@@ -690,8 +698,7 @@ func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, inst,
 	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
 		job.Phase = "image"
 	}
-	view := radianceSaveView{Phase: job.Phase, Image: inst.Image, ID: inst.ID}
-	view.Token = s.radianceSaves.add(job)
+	view := job.view(s.radianceSaves.add(job))
 	go s.runRadianceSave(job, inst, old, editing, p)
 	respondHTML(w)
 	s.renderPartial(w, "radiance_save", view)
@@ -932,8 +939,7 @@ func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request
 		return
 	}
 	job.mu.Lock()
-	v := radianceSaveView{Token: token, Phase: job.Phase, Line: job.Line, Image: job.Image, ID: job.ID,
-		Message: job.Message, AskRestart: job.AskRestart}
+	v := job.view(token)
 	form, failed := job.Form, job.Err != nil
 	job.mu.Unlock()
 	respondHTML(w)
