@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
@@ -327,21 +329,39 @@ func (c *Client) UploadFiles(ctx context.Context, repoID, branch, commitMsg stri
 	return res, nil
 }
 
+// The Python packages that upload files over the Git LFS limit. They run with
+// the user's write token, so the versions are exact.
+//
+// To update: take the current stable versions from
+// https://pypi.org/project/huggingface_hub/ and https://pypi.org/project/hf-xet/
+// (the first names the range of the second that it accepts). Then check in
+// the source of the new release that the names xetUploadScript uses are still
+// there. Its progress hook, _upload_pipeline._LiveDisplay.new_xet_callback, is
+// private: when it moves, uploads still work but show no progress.
+const (
+	xetHubPackage = "huggingface_hub[hf_xet]==2.8.0"
+	xetPackage    = "hf_xet==1.8.2"
+)
+
+// xetStopDelay is how long a cancelled Xet upload has to stop before it is
+// killed.
+const xetStopDelay = 5 * time.Second
+
 const xetUploadScript = `
 import json, sys, time
 from huggingface_hub import HfApi
 
 try:
-    from huggingface_hub.utils import _xet_progress_reporting as _xpr
-    class _JSONXetReporter:
-        def __init__(self, *args, **kwargs):
-            self._last = 0.0
-        def update_progress(self, group_report, item_reports=None, *args, **kwargs):
+    from huggingface_hub._upload_pipeline import _LiveDisplay
+
+    def _json_xet_callback(_display):
+        last = 0.0
+        def callback(g, *args, **kwargs):
+            nonlocal last
             now = time.monotonic()
-            if now - self._last < 0.5:
+            if now - last < 0.5:
                 return
-            self._last = now
-            g = group_report
+            last = now
             shard = getattr(g, "shard", None)
             payload = {
                 "bytes_done": int(getattr(g, "total_bytes_completed", 0) or 0),
@@ -354,9 +374,9 @@ try:
                 "shards_total": int(getattr(shard, "total_shards", 0) or 0) if shard else 0,
             }
             print("XET_PROGRESS " + json.dumps(payload), flush=True)
-        def close(self):
-            pass
-    _xpr.XetUploadProgressReporter = _JSONXetReporter
+        return callback
+
+    _LiveDisplay.new_xet_callback = _json_xet_callback
 except Exception:
     pass
 
@@ -494,9 +514,39 @@ func progressFromXetEvent(ev xetProgressEvent, largestName string, fallbackTotal
 	}
 }
 
-// uploadViaXet uploads files (including >50 GB .rad files) via Hugging Face's
-// Xet-enabled client (`uv run --with huggingface_hub[hf_xet] python -c ...`,
-// falling back to `uvx --from huggingface_hub[hf_xet] hf upload` or `hf upload`).
+// xetCommand is the command that uploads stageDir with Hugging Face's own
+// client: xetUploadScript through uv, or else the client's hf command,
+// through uvx or as it is installed on the machine. The versions are pinned,
+// except for an installed hf.
+func xetCommand(repoID, stageDir, branch, commitMsg string) (bin string, args []string, err error) {
+	hfArgs := []string{"upload", repoID, stageDir, ".", "--repo-type", "model", "--revision", branch, "--commit-message", commitMsg}
+	if p, err := exec.LookPath("uv"); err == nil {
+		return p, []string{"run", "--no-project", "--with", xetHubPackage, "--with", xetPackage,
+			"python", "-c", xetUploadScript, repoID, stageDir, branch, commitMsg}, nil
+	}
+	if p, err := exec.LookPath("uvx"); err == nil {
+		return p, append([]string{"--from", xetHubPackage, "--with", xetPackage, "hf"}, hfArgs...), nil
+	}
+	if p, err := exec.LookPath("hf"); err == nil {
+		return p, hfArgs, nil
+	}
+	return "", nil, errors.New("file exceeds Hugging Face's 50.0 GB Git LFS limit and requires Hugging Face Xet (hf_xet), but neither 'uv', 'uvx', nor 'hf' is installed")
+}
+
+var outputURLRe = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+
+// hideSecrets prepares output of the Xet process for an error message. The
+// process has the token and talks to signed addresses, and an HTTP error or
+// a debug trace can print both.
+func hideSecrets(out, token string) string {
+	if token != "" {
+		out = strings.ReplaceAll(out, token, "HIDDEN")
+	}
+	return outputURLRe.ReplaceAllStringFunc(out, redact.URL)
+}
+
+// uploadViaXet uploads files (including >50 GB .rad files) with the command
+// of xetCommand.
 func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg string, files []UploadFile, totalBytes int64, emit func(UploadProgress)) (CommitResult, error) {
 	stageDir, err := os.MkdirTemp("", "llama-toolchest-hf-xet-*")
 	if err != nil {
@@ -534,30 +584,24 @@ func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg str
 	var args []string
 	if c.xetCmdFn != nil {
 		bin, args, err = c.xetCmdFn(ctx, repoID, stageDir, branch, commitMsg)
-		if err != nil {
-			return CommitResult{}, err
-		}
 	} else {
-		baseArgs := []string{"upload", repoID, stageDir, ".", "--repo-type", "model", "--revision", branch, "--commit-message", commitMsg}
-		if p, lerr := exec.LookPath("uv"); lerr == nil {
-			bin = p
-			args = []string{"run", "--no-project", "--with", "huggingface_hub[hf_xet]", "python", "-c", xetUploadScript, repoID, stageDir, branch, commitMsg}
-		} else if p, lerr := exec.LookPath("uvx"); lerr == nil {
-			bin = p
-			args = append([]string{"--from", "huggingface_hub[hf_xet]", "hf"}, baseArgs...)
-		} else if p, lerr := exec.LookPath("hf"); lerr == nil {
-			bin = p
-			args = baseArgs
-		} else {
-			return CommitResult{}, errors.New("file exceeds Hugging Face's 50.0 GB Git LFS limit and requires Hugging Face Xet (hf_xet), but neither 'uv', 'uvx', nor 'hf' is installed")
-		}
+		bin, args, err = xetCommand(repoID, stageDir, branch, commitMsg)
+	}
+	if err != nil {
+		return CommitResult{}, err
 	}
 
 	emit(UploadProgress{Stage: "uploading (xet)", File: largestName, BytesTotal: totalBytes, Percent: 1, Detail: "Initializing Hugging Face Xet upload…"})
+	token := c.Token()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	// uv runs Python as a child process. A kill, the default on a cancel,
+	// stops only uv: the upload goes on, and Wait blocks on its output. uv
+	// passes SIGTERM on to the child.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = xetStopDelay
 	cmd.Env = append(os.Environ(),
-		"HF_TOKEN="+c.Token(),
-		"HUGGING_FACE_HUB_TOKEN="+c.Token(),
+		"HF_TOKEN="+token,
+		"HUGGING_FACE_HUB_TOKEN="+token,
 		"HF_HUB_ENABLE_HF_TRANSFER=0",
 		"HF_HUB_DISABLE_PROGRESS_BARS=0",
 		"PYTHONUNBUFFERED=1",
@@ -640,7 +684,7 @@ func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg str
 		if ctx.Err() != nil {
 			return CommitResult{}, ctx.Err()
 		}
-		return CommitResult{}, fmt.Errorf("Hugging Face Xet upload failed: %w\n%s", waitErr, strings.Join(tail, "\n"))
+		return CommitResult{}, fmt.Errorf("Hugging Face Xet upload failed: %w\n%s", waitErr, hideSecrets(strings.Join(tail, "\n"), token))
 	}
 
 	emit(UploadProgress{Stage: "done", BytesSent: totalBytes, BytesTotal: totalBytes, Percent: 100})
