@@ -132,6 +132,13 @@ RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
 # newer, and Ubuntu 24.04 only has 18, so Node comes from nodejs.org, checked
 # against the release's published SHA-256 list. Both versions are pinned so
 # every image builds the web UI the same way.
+#
+# pnpm 10, not a later major: 11 and 12 stop with an error when a dependency
+# has a build script that nobody approved, and the web UI has one (esbuild,
+# which works without it). The ENV keeps the pnpm installed here. Without it,
+# pnpm 10 downloads and runs the older version that the web UI's package.json
+# names, which has known security problems.
+ENV npm_config_manage_package_manager_versions=false
 ARG NODE_VERSION=22.24.0
 RUN set -eux; \
     case "${TARGETARCH}" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *) echo "no Node.js build for ${TARGETARCH}"; exit 1 ;; esac; \
@@ -141,7 +148,7 @@ RUN set -eux; \
     curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" | grep " ${tarball}\$" | sha256sum -c -; \
     tar -xzf "${tarball}" -C /usr/local --strip-components=1 --no-same-owner; \
     rm -f "${tarball}"; \
-    npm install -g pnpm@9.15.4; \
+    npm install -g pnpm@10.34.10; \
     node --version; pnpm --version
 
 # apt-get update runs again here, not only in the earlier step: this step mounts

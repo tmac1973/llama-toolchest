@@ -85,10 +85,17 @@ RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
 # sd-server (a build option on the Builds page). The web UI needs Node 20 or
 # newer; Fedora 43's nodejs is 22. pnpm is pinned so every image builds the
 # web UI with the same version.
+#
+# pnpm 10, not a later major: 11 and 12 stop with an error when a dependency
+# has a build script that nobody approved, and the web UI has one (esbuild,
+# which works without it). The ENV keeps the pnpm installed here. Without it,
+# pnpm 10 downloads and runs the older version that the web UI's package.json
+# names, which has known security problems.
+ENV npm_config_manage_package_manager_versions=false
 RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --nodocs --setopt=install_weak_deps=False --setopt=keepcache=True \
       install nodejs npm && \
-    npm install -g pnpm@9.15.4 && \
+    npm install -g pnpm@10.34.10 && \
     node --version && pnpm --version
 
 RUN --mount=type=bind,target=/build_context \
