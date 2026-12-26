@@ -83,6 +83,13 @@ update-sd-recipes:
 	@test -n "$(SD)" || { echo "usage: make update-sd-recipes SD=<stable-diffusion.cpp checkout>"; exit 2; }
 	go run ./scripts/update-sd-recipes $(SD)
 
+# Fails and names the files when Go code is not formatted. To format them:
+# gofmt -w <files>
+.PHONY: fmt-check
+fmt-check:
+	@files="$$(git ls-files -z '*.go' | xargs -0 gofmt -l)"; \
+	if [ -n "$$files" ]; then printf 'not formatted with gofmt:\n%s\n' "$$files"; exit 1; fi
+
 # Runs the tests of internal/api in parts at the same time. That takes one
 # or two minutes; `go test ./internal/api` takes 6 to 10. RACE=1 turns the
 # race detector on. The other packages are fast with plain `go test`.
