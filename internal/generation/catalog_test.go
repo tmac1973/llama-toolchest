@@ -162,8 +162,15 @@ func TestValidateExtraArgs(t *testing.T) {
 	}
 }
 
+// An instance's ID is the Slug of its name and names its folder, which a
+// start and a delete remove folders in (InstanceDir), so a Slug never has
+// a dot or a slash.
 func TestSlug(t *testing.T) {
 	for in, want := range map[string]string{
+		".":                  "",
+		"..":                 "",
+		"../../models":       "models",
+		"a/../b":             "a-b",
 		"Qwen Turbo (local)": "qwen-turbo-local",
 		"  ming--image  ":    "ming-image",
 		"ACE_Step 1.5":       "ace-step-1-5",

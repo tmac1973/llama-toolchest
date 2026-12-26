@@ -65,7 +65,7 @@ If toolchest cannot reach the container engine, the section says why and how to 
 
 **Add instance** opens the dialog:
 
-- **Name**, used for the instance and its container (`llama-toolchest-radiance-<name>`). You can rename an instance later in **Edit**; changing the name of a running instance restarts its container under the new name without affecting API clients, which address model names rather than the instance name.
+- **Name**, used for the instance and its container (`llama-toolchest-radiance-<name>`). You can rename an instance later in **Edit**; changing the name of a running instance restarts its container under the new name without affecting API clients, which address model names rather than the instance name. A name may have lowercase letters, digits, `.`, `_` and `-`. The names `.` and `..` are refused, because the name is also the name of the instance's folder under `<data>/radiance/`, and so are `convert` and `seccomp-radiance.json`, which toolchest uses there itself.
 - **Port** (host installs only): the port of `127.0.0.1` the instance listens on, in the generation port range. Empty gives the lowest free one.
 - **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`.
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.

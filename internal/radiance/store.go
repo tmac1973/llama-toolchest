@@ -92,6 +92,9 @@ func (s *Store) Add(inst Instance) (Instance, error) {
 	if err := validateInstance(inst); err != nil {
 		return Instance{}, err
 	}
+	if err := CheckNewID(inst.ID); err != nil {
+		return Instance{}, err
+	}
 	err := s.f.Update(func(d *storeFile) error {
 		if instanceList.Index(d.Instances, inst.ID) >= 0 {
 			return instanceList.TakenErr(inst.ID)
@@ -121,8 +124,13 @@ func (s *Store) Rename(oldID string, inst Instance) (Instance, error) {
 		if i < 0 {
 			return instanceList.NotFoundErr(oldID)
 		}
-		if inst.ID != oldID && instanceList.Index(d.Instances, inst.ID) >= 0 {
-			return instanceList.TakenErr(inst.ID)
+		if inst.ID != oldID {
+			if err := CheckNewID(inst.ID); err != nil {
+				return err
+			}
+			if instanceList.Index(d.Instances, inst.ID) >= 0 {
+				return instanceList.TakenErr(inst.ID)
+			}
 		}
 		if inst.APIKey == "" {
 			inst.APIKey = d.Instances[i].APIKey
@@ -143,7 +151,7 @@ func (s *Store) Rename(oldID string, inst Instance) (Instance, error) {
 }
 
 // Delete removes an instance. Its config folder is the caller's to
-// delete.
+// delete (RemoveConfigDir).
 func (s *Store) Delete(id string) error {
 	return s.f.Update(func(d *storeFile) error { return instanceList.Delete(&d.Instances, id) })
 }
@@ -171,6 +179,22 @@ func nameClashExcluding(instances []Instance, skipID string, inst Instance) erro
 
 var idPattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
 
+// reservedIDs are the names in <data>/radiance that toolchest uses for
+// other things: the converter's folder (radconvert.ConvertDataDir) and
+// the seccomp profile (SeccompPath). An instance's config folder has the
+// instance's name, so the two would share it.
+var reservedIDs = []string{"convert", "seccomp-radiance.json"}
+
+// CheckNewID refuses a name that toolchest uses itself, for a new or a
+// renamed instance. It is not part of Validate, so an instance that has
+// such a name already can still be changed.
+func CheckNewID(id string) error {
+	if slices.Contains(reservedIDs, id) {
+		return fmt.Errorf("instance name %q is used by llama-toolchest itself; choose another name", id)
+	}
+	return nil
+}
+
 // toolchestKeys are the top-level config keys toolchest writes itself.
 var toolchestKeys = []string{"server", "cards"}
 
@@ -180,6 +204,10 @@ var toolchestKeys = []string{"server", "cards"}
 func validateInstance(inst Instance) error {
 	if !idPattern.MatchString(inst.ID) {
 		return fmt.Errorf("instance name %q may only have lowercase letters, digits, '.', '_' and '-'", inst.ID)
+	}
+	// The ID names a folder, which a delete or a rename removes.
+	if inst.ID == "." || inst.ID == ".." {
+		return fmt.Errorf("instance name %q needs a letter or a digit", inst.ID)
 	}
 	if len(inst.GPUs) == 0 {
 		return errors.New("choose at least one GPU")

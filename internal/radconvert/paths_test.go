@@ -9,6 +9,18 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
+// The converter's folder sits among the Radiance instances' folders, so
+// no instance may have its name.
+func TestConvertDataDirIsNoInstanceName(t *testing.T) {
+	dir := ConvertDataDir("data")
+	if got, want := filepath.Dir(dir), filepath.Dir(radiance.ConfigDir("data", "x")); got != want {
+		t.Fatalf("the converter's folder is in %s, the instances' folders in %s", got, want)
+	}
+	if err := radiance.CheckNewID(filepath.Base(dir)); err == nil {
+		t.Errorf("a Radiance instance may be named %q", filepath.Base(dir))
+	}
+}
+
 func TestPromoteStagedOutputAndValidation(t *testing.T) {
 	modelsDir := t.TempDir()
 	stageDir := StagingDir(modelsDir, "j1")
