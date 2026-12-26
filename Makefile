@@ -87,7 +87,7 @@ update-sd-recipes:
 # gofmt -w <files>
 .PHONY: fmt-check
 fmt-check:
-	@files="$$(git ls-files -z '*.go' | xargs -0 gofmt -l)"; \
+	@files="$$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || exit 1; \
 	if [ -n "$$files" ]; then printf 'not formatted with gofmt:\n%s\n' "$$files"; exit 1; fi
 
 # Runs the tests of internal/api in parts at the same time. That takes one
