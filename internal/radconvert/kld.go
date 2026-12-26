@@ -42,17 +42,15 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	}
 	kldOutDir := KLDDir(r.dataDir, job.ID)
 	kldOutPath := filepath.Join(kldOutDir, "kld.json")
-	config, err := WriteKLDRefConfig(promotedPath, len(job.GPUs), cal.KLDRefDir, kldOutPath)
-	if err != nil {
-		return err
-	}
 	logf(fmt.Sprintf("[llama-toolchest] Scoring %s against KLD reference", job.OutputRelPath))
 	err = r.runGPUPass(ctx, *job, p, gpus, gpuPass{
-		name:   "kldref",
-		config: config,
-		model:  promotedPath,
-		ref:    cal.KLDRefDir,
-		out:    []string{kldOutDir},
+		name: "kldref",
+		config: func(tp int) ([]byte, error) {
+			return WriteKLDRefConfig(promotedPath, tp, cal.KLDRefDir, kldOutPath)
+		},
+		model: promotedPath,
+		ref:   cal.KLDRefDir,
+		out:   []string{kldOutDir},
 	}, logf)
 	if err != nil {
 		return err

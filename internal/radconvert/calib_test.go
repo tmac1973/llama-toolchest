@@ -16,7 +16,7 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 	job.UseGPUConvert = false
 	job.RunCalibration = true
 	job.RunKLD = true
-	job.RecipeText = "blk.*.attn_q.weight gptq codes=i4 calib=$CALIB\n"
+	job.RecipeText = calibRecipe
 	done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
 	specs, names := g.specs()
 	if !slices.Equal(names, []string{"cal0", "", "kldref"}) {
@@ -42,7 +42,7 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 
 	// Job 2: reuse saved calibration -> skips calibration pass entirely!
 	reuse := g.job()
-	reuse.CalibrationID = done.CalibrationID
+	reuse.CalibrationID, reuse.RecipeText = done.CalibrationID, calibRecipe
 	g.waitFor(g.enqueue(reuse).ID, JobStatusCompleted)
 	if _, names := g.specs(); !slices.Equal(names, []string{""}) {
 		t.Errorf("reuse job containers = %q, want only the convert one", names)

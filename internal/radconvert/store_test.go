@@ -51,6 +51,8 @@ func TestStoreRoundTripAndReadOnly(t *testing.T) {
 		t.Fatalf("UpsertCalibration: %v", err)
 	}
 
+	writeFile(t, gramPath(cal.DirPath, "blk.0.attn_q"), "data")
+
 	// Reload from disk and verify round-trip.
 	s2 := LoadStore(dir)
 	got, err := s2.Job("job-1")

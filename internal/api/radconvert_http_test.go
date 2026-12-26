@@ -301,6 +301,61 @@ func TestConvertDeletesAndLists(t *testing.T) {
 	convertAnswer(t, radianceAPI(s, "GET", convertAPI+"/jobs", ""), 200, `"queued"`)
 }
 
+func TestConvertListsSayWhatIsCalibrated(t *testing.T) {
+	s := setupConvertTestServer(t)
+	const calib = "blk.*.attn_q.weight gptq codes=i4 calib=$CALIB\n"
+	for id, change := range map[string]func(*radconvert.Job){
+		"calibrated": func(j *radconvert.Job) { j.RecipeText = calib },
+		"stripped":   func(j *radconvert.Job) { j.RecipeText, j.StripCalib, j.RunCalibration = calib, true, true },
+		"data-free":  func(j *radconvert.Job) { j.RecipeText, j.RunCalibration = "blk.*.attn_q.weight rtn codes=i8\n", true },
+	} {
+		addConvertJob(t, s, id, radconvert.JobStatusCompleted, change)
+		row := radianceHTMX(s, "GET", convertAPI+"/jobs", nil).Body.String()
+		if got := strings.Contains(row, "Calibrated"); got != (id == "calibrated") {
+			t.Errorf("%s: the job is shown as calibrated = %v", id, got)
+		}
+		if err := s.radConvert.DeleteJob(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []radconvert.CalibrationRecord{
+		{ID: "a", Complete: true, HasKLDRef: true},
+		{ID: "b", LayersCompleted: []radconvert.LayerRange{{Start: 0, End: 4}}},
+		{ID: "c", HasKLDRef: true},
+		{ID: "d"},
+	} {
+		if err := s.radConvert.UpsertCalibration(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	html := radianceHTMX(s, "GET", convertAPI+"/calibrations", nil)
+	for _, want := range []string{
+		"<td>Complete · KLD reference</td>", "<td>Partial (layer ranges done: 1)</td>",
+		"<td>No calibration · KLD reference</td>", "<td>No data</td>",
+	} {
+		convertAnswer(t, html, 200, want)
+	}
+}
+
+func TestConvertPageStartsWithThisHost(t *testing.T) {
+	preset := func(vram, ram int64) []radconvert.TargetPreset {
+		return []radconvert.TargetPreset{{Target: radconvert.TargetSpec{VRAMPerGPUMiB: vram, HostRAMBudgetMiB: ram}}}
+	}
+	for _, tt := range []struct {
+		presets   []radconvert.TargetPreset
+		vram, ram int64
+	}{
+		{preset(16304, 57000), 16, 56},
+		{preset(32624, 0), 32, 64},
+		{nil, 32, 64},
+	} {
+		d := convertPageData{Presets: tt.presets}
+		if v, r := d.DefaultVRAMGiB(), d.DefaultHostRAMGiB(); v != tt.vram || r != tt.ram {
+			t.Errorf("%+v: %d GiB VRAM and %d GiB RAM, want %d and %d", tt.presets, v, r, tt.vram, tt.ram)
+		}
+	}
+}
+
 func TestConvertDeleteSourceCheckpoint(t *testing.T) {
 	const route = convertAPI + "/jobs/j/source-checkpoint"
 	onDisk := func(rel string) func(*radconvert.Job) {

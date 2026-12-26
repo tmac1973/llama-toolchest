@@ -28,6 +28,22 @@ type convertPageData struct {
 	HasHFToken  bool
 }
 
+// DefaultVRAMGiB and DefaultHostRAMGiB are what the wizard starts with: what
+// this host has, or common sizes when that is not known.
+func (d convertPageData) DefaultVRAMGiB() int64 {
+	if len(d.Presets) == 0 {
+		return 32
+	}
+	return (d.Presets[0].Target.VRAMPerGPUMiB + 512) / 1024
+}
+
+func (d convertPageData) DefaultHostRAMGiB() int64 {
+	if len(d.Presets) == 0 || d.Presets[0].Target.HostRAMBudgetMiB == 0 {
+		return 64
+	}
+	return (d.Presets[0].Target.HostRAMBudgetMiB + 512) / 1024
+}
+
 func (s *Server) handleConvertPage(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceOn() {
 		http.NotFound(w, r)

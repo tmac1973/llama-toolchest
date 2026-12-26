@@ -5,7 +5,7 @@
 </article>
 {{else}}
 <div style="overflow-x:auto;">
-<table>
+<table class="convert-jobs">
     <thead>
         <tr>
             <th>Job / Output</th>
@@ -25,7 +25,7 @@
                 {{if .OutputSizeBytes}}<br><small class="convert-muted">{{sizeText .OutputSizeBytes}}{{if .OutputRelPath}} · <code>{{.OutputRelPath}}</code>{{end}}</small>{{end}}
             </td>
             <td>
-                <small>tp={{.Target.TP}} · {{if .RunCalibration}}Calibrated{{else}}RTN{{end}}{{if .DraftSource}} · +Draft{{end}}{{if .RunKLD}} · KLD{{end}}</small>
+                <small>tp={{.Target.TP}} · {{if .UsesCalibration}}Calibrated{{else}}No calibration{{end}}{{if .DraftSource}} · +Draft{{end}}{{if .RunKLD}} · KLD{{end}}</small>
                 <div class="convert-stage-list">
                 {{range .Stages}}
                     <span class="convert-stage-pill" data-status="{{.Status}}" title="{{.Message}}">{{.Name}}: {{.Status}}</span>

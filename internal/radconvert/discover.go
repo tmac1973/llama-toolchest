@@ -25,6 +25,17 @@ type DiscoverModel struct {
 	Gated           bool   `json:"gated,omitempty"`
 }
 
+// curatedRecipe returns the recipe that toolchest names for a repository, ""
+// for one it does not know.
+func curatedRecipe(repo string) string {
+	for _, s := range curatedSeeds {
+		if strings.EqualFold(s.Repo, repoKey(repo)) {
+			return s.RecipeHint
+		}
+	}
+	return ""
+}
+
 type curatedSeed struct {
 	Repo        string
 	Name        string
@@ -34,7 +45,9 @@ type curatedSeed struct {
 	ParamsLabel string
 	MinTP       int
 	NeedsCalib  bool
-	RecipeHint  string
+	// RecipeHint is a recipe that rad-convert accepts for the published
+	// checkpoint: check it with rad-convert --plan-only.
+	RecipeHint string
 }
 
 var curatedSeeds = []curatedSeed{
@@ -91,18 +104,18 @@ var curatedSeeds = []curatedSeed{
 		ParamsLabel: "8.9B Dense",
 		MinTP:       1,
 		NeedsCalib:  false,
-		RecipeHint:  "qwen35-readout-iq8r.recipe",
+		RecipeHint:  "matilda-quokka-1-40b-iq8r.recipe",
 	},
 	{
 		Repo:        "google/gemma-4-26B-A4B-it",
 		Name:        "Gemma 4 26B-A4B",
-		Summary:     "25.4B MoE (4B active, 256K ctx). Fits on 1 GPU quantized or 2 GPUs with headroom.",
+		Summary:     "25.4B MoE (4B active, 256K ctx). Int8 experts, for 2 GPUs of 32 GB.",
 		ArchTokens:  []string{"gemma4"},
 		ArchFamily:  "gemma4",
 		ParamsLabel: "25.4B MoE",
-		MinTP:       1,
-		NeedsCalib:  true,
-		RecipeHint:  "gemma4-26b-a4b-iq8r-v4-i8e.recipe",
+		MinTP:       2,
+		NeedsCalib:  false,
+		RecipeHint:  "gemma4-26b-a4b-df-i8.recipe",
 	},
 	{
 		Repo:        "google/gemma-4-31B-it",
@@ -112,7 +125,7 @@ var curatedSeeds = []curatedSeed{
 		ArchFamily:  "gemma4",
 		ParamsLabel: "31B Dense",
 		MinTP:       1,
-		NeedsCalib:  true,
+		NeedsCalib:  false,
 		RecipeHint:  "gemma4-31b-dense-bf16-w4a8.recipe",
 	},
 	{
@@ -138,17 +151,6 @@ var curatedSeeds = []curatedSeed{
 		RecipeHint:  "qwen4-35b-a3b-swift-iqr-v4.recipe",
 	},
 	{
-		Repo:        "openai/gpt-oss-20b",
-		Name:        "GPT-OSS 20B",
-		Summary:     "20B MoE open-weights model. Calibrated IQ4R-V4 fits cleanly on 1 GPU.",
-		ArchTokens:  []string{"gptoss"},
-		ArchFamily:  "gptoss",
-		ParamsLabel: "20B MoE",
-		MinTP:       1,
-		NeedsCalib:  true,
-		RecipeHint:  "gpt-oss-20b-iq4r-v4.recipe",
-	},
-	{
 		Repo:        "zai-org/GLM-5.3-Flash",
 		Name:        "GLM 5.3 Flash",
 		Summary:     "Large MoE flagship for 4× 32 GB GPUs (tp=4) with host expert pool.",
@@ -157,7 +159,7 @@ var curatedSeeds = []curatedSeed{
 		ParamsLabel: "Large MoE",
 		MinTP:       4,
 		NeedsCalib:  false,
-		RecipeHint:  "glm53-mxfp4.recipe",
+		RecipeHint:  "glm53-iqr-v4.recipe",
 	},
 }
 
@@ -250,7 +252,7 @@ func CuratedCompatibleModels(img ImageInfo, query string) []DiscoverModel {
 	// Also surface any extra Hugging Face repos named directly in the image's
 	// stock LLM recipes (automatically picking up new models in newer images).
 	for _, r := range img.Recipes {
-		if isNonLLMRecipe(r.Name) {
+		if isNonLLMRecipe(r.Name) || r.PrepTool != "" {
 			continue
 		}
 		for _, repo := range r.MentionedRepos {

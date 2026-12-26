@@ -13,6 +13,27 @@
             .slice(0, 80) || 'model';
     }
 
+    // willCalibrate says whether a job records a calibration: a recipe
+    // without calib= has no use for one.
+    function willCalibrate(state) {
+        const reads = String(state.recipeText || '').split('\n').some(l => /\bcalib=/.test(l.split('#')[0]));
+        return Boolean(state.runCalibration) && reads && !state.stripCalib && !state.savedCalibID;
+    }
+
+    function hasDraftModel(state) {
+        const draft = state.draftKind === 'local_checkpoint' ? state.draftLocalPath : state.draftRepo;
+        return Boolean((draft || '').trim());
+    }
+
+    // verdictText is the planner's verdict in words.
+    function verdictText(verdict) {
+        return {
+            fits_vram: 'fits in VRAM',
+            fits_offload: 'fits with experts in host RAM',
+            not_possible: 'does not fit',
+        }[verdict] || String(verdict || 'fit unknown');
+    }
+
     function buildJobPayload(state) {
         const tp = Math.max(1, parseInt(state.target.tp, 10) || 1);
         const vramMiB = Math.max(4, parseInt(state.target.vramGB, 10) || 32) * 1024;
@@ -47,7 +68,7 @@
             calibration_id: state.savedCalibID || '',
             corpus_id: state.corpusID || 'starter',
             calib_layers_override: state.calibLayersOverride || '',
-            run_calibration: Boolean(state.runCalibration) && !state.stripCalib && !state.savedCalibID,
+            run_calibration: willCalibrate(state),
             run_kld: Boolean(state.runKLD),
             use_gpu_convert: Boolean(state.useGPUConvert),
             gpus: state.gpus || [],
@@ -67,7 +88,7 @@
     }
 
     function canSubmitStep4(state, inspectData) {
-        const needsGPU = Boolean(state.runCalibration && !state.stripCalib && !state.savedCalibID) || Boolean(state.runKLD) || Boolean(state.useGPUConvert);
+        const needsGPU = willCalibrate(state) || Boolean(state.runKLD) || Boolean(state.useGPUConvert);
         if (inspectData && inspectData.disk_error) {
             return { ok: false, reason: inspectData.disk_error };
         }
@@ -79,13 +100,6 @@
         }
         if (!state.recipeText || !state.recipeText.trim()) {
             return { ok: false, reason: 'Select or enter a conversion recipe first.' };
-        }
-        const needsDraft = Boolean(state.selectedCandidate && state.selectedCandidate.recipe && state.selectedCandidate.recipe.needs_draft_model);
-        const hasDraft = state.draftKind === 'local_checkpoint'
-            ? Boolean((state.draftLocalPath || '').trim())
-            : Boolean((state.draftRepo || '').trim());
-        if (needsDraft && !hasDraft) {
-            return { ok: false, reason: 'This recipe merges a DFlash/DFlash2 draft model (--draft-model). Go back to Step 3 and enter a draft Hugging Face repo (or pick a non-draft recipe).' };
         }
         return { ok: true, reason: '' };
     }
@@ -434,7 +448,8 @@
         state.reuseRADPath = (byId('cw-reuse-rad')?.value || '').trim();
         state.target.tp = parseInt(byId('cw-target-tp')?.value || '1', 10) || 1;
         state.target.vramGB = parseInt(byId('cw-target-vram-gb')?.value || '32', 10) || 32;
-        state.target.ramGB = parseInt(byId('cw-target-ram-gb')?.value || '64', 10) || 64;
+        const ramGB = parseInt(byId('cw-target-ram-gb')?.value, 10);
+        state.target.ramGB = Number.isNaN(ramGB) ? 64 : ramGB;
         state.target.ctxK = parseInt(byId('cw-target-ctx-k')?.value || '32', 10) || 32;
         state.target.kvDType = byId('cw-kv-dtype')?.value || 'i8';
         state.target.priority = byId('cw-priority')?.value || 'balanced';
@@ -514,7 +529,7 @@
             const arch = archStatus(data);
             const archWarn = '<p style="color:' + (arch.ok ? 'var(--pico-ins-color)' : '#b86e00') + ';margin:0.4rem 0 0;">' + escapeHTML(arch.text) + '</p>';
             const recipeWarn = data.fit_plan && data.fit_plan.recipe_warning
-                ? '<p style="color:#b86e00;margin:0.35rem 0 0;"><strong>No stock recipe yet:</strong> ' + escapeHTML(data.fit_plan.recipe_warning) + '</p>'
+                ? '<p style="color:#b86e00;margin:0.35rem 0 0;"><strong>Warning:</strong> ' + escapeHTML(data.fit_plan.recipe_warning) + '</p>'
                 : '';
             sum.innerHTML = '<strong>' + badges.map(escapeHTML).join(' · ') + '</strong>' + archWarn + recipeWarn;
             sum.hidden = false;
@@ -672,10 +687,11 @@
                 ' <strong>' + escapeHTML(cand.recipe.name) + '</strong> ' +
                 '<mark>' + escapeHTML(cand.recipe.quant_family) + '</mark> ' +
                 (!cand.arch_matched ? '<small style="color:#b86e00;">[generic fallback]</small> ' : '') +
-                '<small class="convert-muted">~' + radGiB + ' GiB · ' + escapeHTML(cand.verdict) +
-                (cand.recipe.needs_calib ? ' · calibrated' : ' · data-free') +
+                '<small class="convert-muted">~' + radGiB + ' GiB · ' + escapeHTML(verdictText(cand.verdict)) +
+                (cand.recipe.needs_calib ? ' · with calibration' : ' · no calibration') +
                 (cand.recipe.needs_draft_model ? (' · <span style="color:var(--pico-ins-color);">+ DFlash draft' + (cand.recipe.suggested_draft_repo ? ': ' + escapeHTML(cand.recipe.suggested_draft_repo) : '') + '</span>') : '') + '</small><br>' +
-                '<small>' + escapeHTML(cand.reason || '') + '</small>';
+                '<small>' + escapeHTML(cand.reason || '') + '</small>' +
+                (cand.recipe.prep_tool ? '<br><small style="color:#b86e00;">Reads a checkpoint that <code>' + escapeHTML(cand.recipe.prep_tool) + '</code> of the Radiance sources changed first, not the published one.</small>' : '');
             card.appendChild(text);
             cards.appendChild(card);
         });
@@ -749,8 +765,8 @@
             }
             if (draftHint) {
                 draftHint.innerHTML = cand.recipe.suggested_draft_repo
-                    ? '<span style="color:var(--pico-ins-color);">This recipe merges a DFlash/DFlash2 draft model.</span> Auto-filled <code>' + escapeHTML(cand.recipe.suggested_draft_repo) + '</code> (downloads automatically before conversion).'
-                    : '<span style="color:#b86e00;">This recipe merges a DFlash/DFlash2 draft model (<code>--draft-model</code>).</span> Enter its Hugging Face repo ID or pick a local folder below.';
+                    ? '<span style="color:var(--pico-ins-color);">This recipe has rules for a DFlash/DFlash2 draft model.</span> Auto-filled <code>' + escapeHTML(cand.recipe.suggested_draft_repo) + '</code> (downloads automatically before conversion). Clear the field to convert without one.'
+                    : '<span style="color:var(--pico-ins-color);">This recipe has rules for a DFlash/DFlash2 draft model.</span> Enter its Hugging Face repo ID or pick a local folder below. Without one, the <code>.rad</code> file has no drafter.';
             }
         } else {
             if (state.draftAutoFilled && draftInp) {
@@ -826,28 +842,33 @@
         const fam = (state.selectedCandidate?.recipe?.quant_family || 'rad').toLowerCase();
         state.outputFilename = suggestName('cw-output-filename', sanitizeSlug(state.outputSlug) + '-' + fam + '.rad');
 
-        const needsGPU = (state.runCalibration && !state.stripCalib && !state.savedCalibID) || state.runKLD || state.useGPUConvert;
+        const calibrates = willCalibrate(state);
+        const needsGPU = calibrates || state.runKLD || state.useGPUConvert;
+        // These two load the original model, on as few cards as hold it.
+        const fewest = ' on GPU(s) ' + state.gpus.join(', ') + (state.gpus.length > 1 ? ' (only as many as the model needs)' : '');
         const stages = [];
         if (state.sourceKind === 'hf_repo') stages.push('Download HF checkpoint (no GPU swap)');
         const draftLabel = state.draftKind === 'local_checkpoint' ? state.draftLocalPath : state.draftRepo;
         if (state.draftKind !== 'local_checkpoint' && state.draftRepo) {
             stages.push('Download draft model ' + state.draftRepo + ' (no GPU swap)');
         }
-        if (state.runCalibration && !state.stripCalib && !state.savedCalibID && state.runKLD) {
-            stages.push('Single-pass Hessian calibration + KLD reference on GPU(s) ' + state.gpus.join(', '));
-        } else if (state.runCalibration && !state.stripCalib && !state.savedCalibID) {
-            stages.push('Hessian calibration on GPU(s) ' + state.gpus.join(', '));
+        if (calibrates && state.runKLD) {
+            stages.push('Hessian calibration + KLD reference in one pass' + fewest);
+        } else if (calibrates) {
+            stages.push('Hessian calibration' + fewest);
         } else if (state.runKLD) {
-            stages.push('KLD reference recording on GPU(s) ' + state.gpus.join(', '));
+            stages.push('KLD reference recording' + fewest);
         }
-        stages.push('Convert with rad-convert (' + (state.useGPUConvert ? ('GPU(s) ' + state.gpus.join(', ') + ', ') : 'CPU, ') + (state.stripCalib ? 'RTN fallback' : (state.selectedRecipeName || 'custom recipe')) + (draftLabel ? (', + draft ' + draftLabel) : '') + ')');
+        stages.push('Convert with rad-convert (' + (state.useGPUConvert ? ('GPU(s) ' + state.gpus.join(', ') + ', ') : 'CPU, ') + (state.selectedRecipeName || 'custom recipe') + (state.stripCalib ? ' without calibration' : '') + (draftLabel ? (', + draft ' + draftLabel) : '') + ')');
         stages.push('Promote atomically to <models>/rad/local--' + state.outputSlug + '/' + state.outputFilename);
         if (state.runKLD) stages.push('Score promoted .rad with KLD verification');
 
         const rev = byId('cw-review-summary');
         if (rev) {
             rev.innerHTML = '<strong>Planned stages (' + (needsGPU ? '1 batched GPU swap window' : '0 GPU swaps — main Radiance stays hot') + '):</strong><ol style="margin:0.4rem 0 0 1.25rem;">' +
-                stages.map(s => '<li>' + escapeHTML(s) + '</li>').join('') + '</ol>';
+                stages.map(s => '<li>' + escapeHTML(s) + '</li>').join('') + '</ol>' +
+                (state.selectedCandidate?.recipe?.needs_draft_model && !hasDraftModel(state)
+                    ? '<div style="margin-top:0.4rem;color:#b86e00;">This recipe has rules for a draft model, and none is selected. The <code>.rad</code> file will have no drafter.</div>' : '');
         }
 
         const diskBox = byId('cw-disk-summary');

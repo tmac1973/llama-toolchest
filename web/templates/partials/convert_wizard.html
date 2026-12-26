@@ -92,11 +92,11 @@
                 </label>
                 <label>
                     VRAM per GPU (GiB)
-                    <input type="number" id="cw-target-vram-gb" min="4" max="512" value="32">
+                    <input type="number" id="cw-target-vram-gb" min="4" max="512" value="{{.DefaultVRAMGiB}}">
                 </label>
                 <label>
                     Host RAM budget (GiB)
-                    <input type="number" id="cw-target-ram-gb" min="0" max="2048" value="64">
+                    <input type="number" id="cw-target-ram-gb" min="0" max="2048" value="{{.DefaultHostRAMGiB}}">
                 </label>
             </div>
 

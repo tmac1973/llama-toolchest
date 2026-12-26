@@ -264,16 +264,28 @@ func sameDevice(a, b string) bool {
 	return syscall.Stat(a, &sa) == nil && syscall.Stat(b, &sb) == nil && sa.Dev == sb.Dev
 }
 
-// DirSize returns total bytes of all regular files under dir (0 on error).
+// DirSize returns total bytes of all regular files under dir (0 on error). A
+// file with more than one name counts once.
 func DirSize(dir string) int64 {
+	type fileID struct{ dev, ino uint64 }
+	seen := map[fileID]bool{}
 	var total int64
 	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		if info, err := d.Info(); err == nil {
-			total += info.Size()
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil
 		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
+			id := fileID{uint64(st.Dev), uint64(st.Ino)}
+			if seen[id] {
+				return nil
+			}
+			seen[id] = true
+		}
+		total += info.Size()
 		return nil
 	})
 	return total

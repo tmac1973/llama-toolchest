@@ -3,6 +3,7 @@ package radconvert
 import (
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -22,9 +23,13 @@ type StockRecipe struct {
 	NeedsDraftModel    bool     `json:"needs_draft_model,omitempty"`
 	SuggestedDraftRepo string   `json:"suggested_draft_repo,omitempty"`
 	ExtraSetFlags      []string `json:"extra_set_flags,omitempty"`
-	InputFormat        string   `json:"input_format,omitempty"` // "" (bf16/default) | "autoround" | "gguf"
-	MentionedRepos     []string `json:"mentioned_repos,omitempty"`
-	Description        string   `json:"description,omitempty"`
+	// PrepTool is the tool of the Radiance sources that has to change the
+	// checkpoint before this recipe fits it, "" when none is needed. The
+	// converter image does not have these tools.
+	PrepTool       string   `json:"prep_tool,omitempty"`
+	InputFormat    string   `json:"input_format,omitempty"` // "" (bf16/default) | "autoround" | "gguf" | "int4"
+	MentionedRepos []string `json:"mentioned_repos,omitempty"`
+	Description    string   `json:"description,omitempty"`
 }
 
 // RecipeRule is one parsed non-comment line of a Radiance .recipe file:
@@ -60,27 +65,8 @@ var (
 // into a StockRecipe with extracted metadata.
 func ParseStockRecipe(name, containerPath, content string) StockRecipe {
 	rules, _ := ParseRecipeRules(content)
-	needsCalib := false
-	for _, r := range rules {
-		if _, ok := r.Options["calib"]; ok {
-			needsCalib = true
-			break
-		}
-	}
-	if !needsCalib && strings.Contains(content, "calib=") {
-		for _, line := range strings.Split(content, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-				continue
-			}
-			if strings.Contains(trimmed, "calib=") {
-				needsCalib = true
-				break
-			}
-		}
-	}
 	lowerName := strings.ToLower(name)
-	needsDraft := strings.Contains(content, "--draft-model") ||
+	needsDraft := draftRequiredRe.MatchString(content) ||
 		strings.Contains(lowerName, "-df.") || strings.Contains(lowerName, "-df2.") ||
 		strings.Contains(lowerName, "-df-") || strings.Contains(lowerName, "-df2-")
 	if !needsDraft {
@@ -96,6 +82,8 @@ func ParseStockRecipe(name, containerPath, content string) StockRecipe {
 		inputFormat = "autoround"
 	} else if strings.Contains(lowerName, "-gguf") || strings.Contains(lowerName, "gguf-") {
 		inputFormat = "gguf"
+	} else if int4InputRe.MatchString(content) {
+		inputFormat = "int4"
 	}
 	return StockRecipe{
 		Name:               name,
@@ -104,14 +92,26 @@ func ParseStockRecipe(name, containerPath, content string) StockRecipe {
 		ArchHints:          extractArchHints(name, content),
 		QuantFamily:        detectQuantFamily(name, rules),
 		EstBPW:             estimateRecipeBPW(name, rules),
-		NeedsCalib:         needsCalib,
+		NeedsCalib:         recipeReadsCalibration(content),
 		NeedsDraftModel:    needsDraft,
 		SuggestedDraftRepo: extractSuggestedDraftRepo(content),
 		ExtraSetFlags:      extractExtraSetFlags(content),
+		PrepTool:           recipePrepTool(content),
 		InputFormat:        inputFormat,
 		MentionedRepos:     extractMentionedRepos(content),
 		Description:        extractDescription(content),
 	}
+}
+
+// recipeReadsCalibration reports whether a rule of a recipe has a calib=
+// option.
+func recipeReadsCalibration(content string) bool {
+	for line := range strings.Lines(content) {
+		if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") && calibTokenRe.MatchString(line) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseRecipeRules parses every active rule line of a .recipe file.
@@ -258,6 +258,14 @@ func extractArchHints(name, content string) []string {
 	}
 	base := strings.TrimSuffix(filepath.Base(name), ".recipe")
 	base = strings.ToLower(base)
+	family, _, _ := strings.Cut(base, "-")
+	for _, n := range recipeModelNames {
+		if strings.HasPrefix(base, n.prefix) {
+			family = n.arch
+			add(n.arch)
+			break
+		}
+	}
 	if parts := strings.Split(base, "-"); len(parts) > 0 {
 		if len(parts[0]) >= 3 || len(parts) == 1 {
 			add(parts[0])
@@ -268,10 +276,177 @@ func extractArchHints(name, content string) []string {
 	}
 	// Check upstream comment convention: "arch/<id>"
 	archRe := regexp.MustCompile(`arch/([a-z0-9_]+)`)
+	var mentioned, own []string
 	for _, m := range archRe.FindAllStringSubmatch(strings.ToLower(content), 4) {
-		add(m[1])
+		// arch/common is code that all architectures share.
+		if m[1] == "common" {
+			continue
+		}
+		mentioned = append(mentioned, m[1])
+		if strings.HasPrefix(archKey(m[1]), archKey(family)) {
+			own = append(own, m[1])
+		}
+	}
+	// A comment can compare the recipe with those of other architectures.
+	if len(own) > 0 {
+		mentioned = own
+	}
+	for _, m := range mentioned {
+		add(m)
 	}
 	return hints
+}
+
+// recipeModelNames are the names in Radiance's recipe files that do not say
+// which architecture they are for. model is the name that the model's
+// repository uses, when that is another one.
+var recipeModelNames = []struct{ prefix, model, arch string }{
+	{"q38-", "qwen3.8-", "qwen35"},
+	{"q36-", "qwen3.6-", "qwen35moe"},
+	{"ornith-", "", "qwen35"},
+	{"matilda-", "", "qwen35"},
+	{"sage-", "", "qwen35moe"},
+	{"spark-", "", "spark25"},
+	{"ling", "", "bailing"},
+	{"glm53", "", "glm5next"},
+	{"hy-memory-", "", "hyv3"},
+	{"nanbeige", "", "nanbeige"},
+	{"nemochonk-", "", "mistrallarge5"},
+	{"nemotron74", "", "nemotronh"},
+	{"translategemma-", "", "gemma3"},
+}
+
+var (
+	sizeNameRe   = regexp.MustCompile(`^e?\d+(?:\.\d+)?b$`)
+	activeNameRe = regexp.MustCompile(`^a\d+(?:\.\d+)?b$`)
+	layerRuleRe  = regexp.MustCompile(`^blk\.(\d+)\.`)
+	// draftRequiredRe matches a command with a drafter that is not optional:
+	// upstream puts the optional one in brackets.
+	draftRequiredRe = regexp.MustCompile(`(?m)^#.*[^\[\s]\s+--draft-model\s+<`)
+	prepCommandRe   = regexp.MustCompile(`(?m)^#.*\bpython3?\s+(tools/[a-z0-9_]+\.py)`)
+	int4InputRe     = regexp.MustCompile(`(?mi)^#.*\brad-convert\s+<[^>]*(?:int4|w4a16)[^>]*>`)
+	tableBitsRe     = regexp.MustCompile(`^[a-z]+(\d)`)
+	paddedInputRe   = regexp.MustCompile(`(?m)^#.*\brad-convert\s+<[^>]*pad[^>]*>`)
+)
+
+// recipePrepTool returns the tool that makes the checkpoint which a recipe
+// reads, "" for a recipe that reads the published one.
+func recipePrepTool(content string) string {
+	if m := prepCommandRe.FindStringSubmatch(content); m != nil {
+		return m[1]
+	}
+	if paddedInputRe.MatchString(content) {
+		return "tools/pad_tp.py"
+	}
+	return ""
+}
+
+// recipeModel is what the name of a recipe file says about its model.
+type recipeModel struct {
+	// words are the parts of the model's name, without its size.
+	words []string
+	// size is the number of parameters, such as "26b" or "e4b".
+	size string
+	// moe and dense are set when the name says it.
+	moe, dense bool
+}
+
+func recipeModelOf(name string) (m recipeModel) {
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(name), ".recipe"))
+	for _, n := range recipeModelNames {
+		if rest, ok := strings.CutPrefix(base, n.prefix); ok && n.model != "" {
+			base = n.model + rest
+		}
+	}
+	for part := range strings.SplitSeq(base, "-") {
+		switch {
+		case isQuantToken(part) || part == "df" || part == "df2":
+			return m
+		case part == "dense":
+			m.dense = true
+		case activeNameRe.MatchString(part):
+			m.moe = true
+		case sizeNameRe.MatchString(part):
+			m.size = part
+		default:
+			m.words = append(m.words, archKey(part))
+		}
+	}
+	return m
+}
+
+// repoKey is the form in which the names of repositories are compared. The
+// folder of a downloaded checkpoint has "--" for the "/".
+func repoKey(repo string) string {
+	return strings.ToLower(strings.Replace(strings.TrimSpace(repo), "--", "/", 1))
+}
+
+// How near a recipe is to a model, the best first.
+const (
+	nearSameModel  = iota // the recipe is for this model
+	nearSameSize          // for one of the same size
+	nearUnknown           // the names do not say
+	nearOtherModel        // for one of another size
+)
+
+// recipeNearness compares the model that a recipe names with the repository
+// of a checkpoint.
+func recipeNearness(m recipeModel, repo string) int {
+	_, name, ok := strings.Cut(repoKey(repo), "/")
+	if !ok {
+		name = repoKey(repo)
+	}
+	size := ""
+	for part := range strings.FieldsFuncSeq(name, func(r rune) bool { return r == '-' || r == '_' }) {
+		if sizeNameRe.MatchString(part) {
+			size = part
+			break
+		}
+	}
+	key := archKey(name)
+	sameName := len(m.words) > 0
+	for _, w := range m.words {
+		sameName = sameName && strings.Contains(key, w)
+	}
+	switch {
+	case sameName && m.size == size:
+		return nearSameModel
+	case m.size == "" || size == "":
+		return nearUnknown
+	case m.size == size:
+		return nearSameSize
+	}
+	return nearOtherModel
+}
+
+// namesLayers reports whether the recipe has rules for single layers of its
+// model, and none for all layers.
+func namesLayers(rules []RecipeRule) bool {
+	named := false
+	for _, r := range rules {
+		if isHeavyTensorPattern(r.Pattern) && !strings.HasPrefix(r.Pattern, "dflash.") {
+			if !layerRuleRe.MatchString(r.Pattern) {
+				return false
+			}
+			named = true
+		}
+	}
+	return named
+}
+
+// weightBPW returns the bits per value that a recipe gives a weight: the first
+// rule that matches one of the names decides. The names are those that
+// different architectures have for the same thing. Without a rule, the weight
+// stays as the checkpoint has it.
+func weightBPW(rules []RecipeRule, stored float64, names ...string) float64 {
+	for _, name := range names {
+		for _, r := range rules {
+			if ok, err := path.Match(r.Pattern, name); err == nil && ok {
+				return ruleBPW(r)
+			}
+		}
+	}
+	return stored
 }
 
 var (
@@ -348,10 +523,15 @@ func extractMentionedRepos(content string) []string {
 			}
 			continue
 		}
-		for _, m := range mentionedRepoRe.FindAllStringSubmatch(line, -1) {
-			repo := m[1]
+		line = strings.ReplaceAll(line, "https://huggingface.co/", "")
+		for _, at := range mentionedRepoRe.FindAllStringIndex(line, -1) {
+			repo := line[at[0]:at[1]]
 			owner, name, ok := strings.Cut(repo, "/")
-			if !ok {
+			if !ok || !looksLikeModelName(name) {
+				continue
+			}
+			// Part of a longer path is no repository.
+			if at[0] > 0 && line[at[0]-1] == '/' || at[1] < len(line) && line[at[1]] == '/' {
 				continue
 			}
 			ol := strings.ToLower(owner)
@@ -373,6 +553,14 @@ func extractMentionedRepos(content string) []string {
 		}
 	}
 	return out
+}
+
+// looksLikeModelName tells "Qwen4-35B-A3B" from the second half of the many
+// other things with a slash in a recipe's comments, such as "154/164",
+// "FP8/BF16" and "shared/dense".
+func looksLikeModelName(name string) bool {
+	return strings.Contains(name, "-") && strings.ContainsAny(name, "0123456789") &&
+		strings.ContainsFunc(name, func(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' })
 }
 
 func isQuantToken(s string) bool {
@@ -454,6 +642,10 @@ func ruleBPW(r RecipeRule) float64 {
 		return 4.1
 	}
 	bits := codeBits(r.Options["codes"])
+	if m := tableBitsRe.FindStringSubmatch(strings.ToLower(r.Options["table"])); bits <= 0 && m != nil {
+		// A table such as "w4nl" holds the values that codes of 4 bits mean.
+		bits, _ = strconv.ParseFloat(m[1], 64)
+	}
 	if bits <= 0 {
 		return 16.0
 	}

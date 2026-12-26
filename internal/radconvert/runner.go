@@ -785,6 +785,7 @@ func (r *Runner) executeJob(id string) {
 		j.OutputRelPath = job.OutputRelPath
 		j.OutputSizeBytes = job.OutputSizeBytes
 		j.CalibrationID = job.CalibrationID
+		j.StripCalib = job.StripCalib
 		j.KLD = job.KLD
 		j.Stages = job.Stages
 		endJob(j, runErr, context.Cause(ctx))
@@ -847,6 +848,10 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 	p, gpus, err := r.placement(ctx)
 	if err != nil {
 		return err
+	}
+
+	if !job.RunCalibration || !job.UsesCalibration() {
+		r.skipStage(job, StageCalibrate, "Not needed")
 	}
 
 	// Determine which GPU phases actually still need to run (accounting for
@@ -930,6 +935,19 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		}
 	}
 
+	if !stageDone(job, StageConvert) && job.UsesCalibration() {
+		calibDir, err := r.calibrationDir(*job)
+		if err != nil {
+			return err
+		}
+		if calibDir == "" {
+			// From here on, this is a job with Strip calibration on: the saved
+			// recipe and the model card must say what rad-convert did.
+			logf("[llama-toolchest] This job has no calibration data. The calibration options of the recipe are left out, so each value is rounded to the nearest one")
+			job.StripCalib = true
+		}
+	}
+
 	// Convert stage (GPU-accelerated rad-convert --gpus when UseGPUConvert is enabled,
 	// otherwise CPU-only rad-convert --cpu).
 	if !stageDone(job, StageConvert) {
@@ -939,11 +957,17 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 			}
 		}
 		r.markStage(job, StageConvert, StageRunning, "")
-		if err = r.runConvertStage(ctx, *job, p, gpus, checkpointDir, draftDir, logf); err != nil {
+		var uncalibrated int
+		if uncalibrated, err = r.runConvertStage(ctx, *job, p, gpus, checkpointDir, draftDir, logf); err != nil {
 			r.removeStaging(job.ID)
 			return err
 		}
-		r.markStage(job, StageConvert, StageCompleted, "")
+		msg := ""
+		if uncalibrated > 0 {
+			msg = fmt.Sprintf("%d weight(s) had no calibration data and were rounded to the nearest value", uncalibrated)
+			logf("[llama-toolchest] " + msg)
+		}
+		r.markStage(job, StageConvert, StageCompleted, msg)
 	}
 
 	// Promote stage (atomic rename into <models>/rad/local--<slug>/).
@@ -1093,7 +1117,7 @@ func (r *Runner) fetchCheckpoint(ctx context.Context, src *SourceSpec, logf func
 }
 
 func (r *Runner) needsPreConvertGPU(job *Job) bool {
-	needCal := job.RunCalibration && !stageDone(job, StageCalibrate)
+	needCal := job.RunCalibration && job.UsesCalibration() && !stageDone(job, StageCalibrate)
 	needKLD := job.RunKLD && !stageDone(job, StageKLDRecord)
 	if !needCal && !needKLD {
 		return false
@@ -1149,36 +1173,52 @@ func (r *Runner) ensureBF16RefContainer(ctx context.Context, job Job, p radiance
 	return outPath, nil
 }
 
-func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placement, hostGPUs []monitor.GPUInfo, checkpointDir, draftDir string, logf func(string)) error {
+// noCalibrationLine is in the warning that rad-convert prints for a weight
+// whose rule asks for calibration data that is not there.
+const noCalibrationLine = "no calibration for '"
+
+// runConvertStage runs rad-convert. It returns how many weights had no
+// calibration data although the recipe asks for it.
+func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placement, hostGPUs []monitor.GPUInfo, checkpointDir, draftDir string, logf func(string)) (uncalibrated int, err error) {
 	if err := radiance.EnsureImage(ctx, r.eng, job.Image, logf); err != nil {
-		return err
+		return 0, err
 	}
 	effRecipe := job.RecipeText
 	if job.StripCalib {
 		effRecipe = StripCalibration(effRecipe)
 	}
 	if err := os.MkdirAll(RecipesDir(r.dataDir), 0o755); err != nil {
-		return err
+		return 0, err
 	}
 	recipePath := filepath.Join(RecipesDir(r.dataDir), job.ID+".recipe")
 	if err := atomicfile.WriteMode(recipePath, []byte(effRecipe), 0o644); err != nil {
-		return err
+		return 0, err
 	}
 
 	calibDir, err := r.calibrationDir(job)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if calibDir != "" {
+		// A calibration of an older version of toolchest is not finished yet.
+		weights, err := finishCalibrationDir(ctx, calibDir)
+		if err != nil {
+			return 0, err
+		}
+		if weights == 0 {
+			return 0, fmt.Errorf("the saved calibration %s has no data that rad-convert can read", job.CalibrationID)
+		}
 	}
 	reuseFile := ""
 	if job.ReuseRADPath != "" {
 		if reuseFile, err = radPath(r.modelsDir, job.ReuseRADPath); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	stagingDir := StagingDir(r.modelsDir, job.ID)
 	mounts, err := ConvertMounts(p, checkpointDir, draftDir, RecipesDir(r.dataDir), calibDir, reuseFile, stagingDir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	outPath := filepath.Join(stagingDir, job.OutputFilename)
@@ -1198,7 +1238,11 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 		// Recipes expand $CALIB; do NOT set RADIANCE_CALIB_DIR here, as Radiance's
 		// architecture declare checks treat RADIANCE_CALIB_DIR as active calibration
 		// recording mode and reject quantized/rotated expert formats.
-		spec.Env = append(spec.Env, "CALIB="+calibDir)
+		// Some recipes have names of their own for the data of the experts and
+		// of the MTP layers. One calibration here holds all of it.
+		for _, name := range []string{"CALIB", "EXPCALIB", "MTP_CALIB"} {
+			spec.Env = append(spec.Env, name+"="+calibDir)
+		}
 	}
 	if useGPU {
 		// rad-convert numbers the GPUs that the container sees from 0.
@@ -1208,7 +1252,7 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 		}
 		cmd = append(cmd, "--gpus", joinInts(seen))
 		if err := useGPUs(&spec, p, job.GPUs, hostGPUs); err != nil {
-			return err
+			return 0, err
 		}
 	} else {
 		cmd = append(cmd, "--cpu")
@@ -1232,13 +1276,19 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 	} else {
 		logf(fmt.Sprintf("[llama-toolchest] Running rad-convert (%s) -> %s", job.Image, job.OutputFilename))
 	}
-	return r.runContainer(ctx, spec, logf)
+	err = r.runContainer(ctx, spec, func(line string) {
+		logf(line)
+		if strings.Contains(line, noCalibrationLine) {
+			uncalibrated++
+		}
+	})
+	return uncalibrated, err
 }
 
 // calibrationDir returns the folder that $CALIB stands for in the job's
-// recipe; "" when the job has no calibration.
+// recipe; "" when the job has no calibration, or its recipe reads none.
 func (r *Runner) calibrationDir(job Job) (string, error) {
-	if job.StripCalib || job.CalibrationID == "" {
+	if !job.UsesCalibration() || job.CalibrationID == "" {
 		return "", nil
 	}
 	rec, err := r.store.Calibration(job.CalibrationID)
@@ -1261,6 +1311,15 @@ func stageDone(job *Job, name string) bool {
 		}
 	}
 	return false
+}
+
+// skipStage marks a stage that a job has but does not need. A stage that ran
+// keeps its result.
+func (r *Runner) skipStage(job *Job, name, msg string) {
+	i := slices.IndexFunc(job.Stages, func(s JobStage) bool { return s.Name == name })
+	if i >= 0 && job.Stages[i].Status != StageCompleted && job.Stages[i].Status != StageSkipped {
+		r.markStage(job, name, StageSkipped, msg)
+	}
 }
 
 func (r *Runner) markStage(job *Job, name, status, msg string) {

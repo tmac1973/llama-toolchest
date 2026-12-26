@@ -36,6 +36,7 @@ type FakeEngine struct {
 	ImageIDs map[string]string
 	// OnStart, when set, runs inside Start for custom throwaway containers
 	// (such as radconvert probes or jobs) and may return exit code + logs.
+	// One that is not handled prints the logs and goes on running.
 	OnStart func(spec containerapi.CreateSpec) (handled bool, exitCode int, logs []string)
 	// OnCall, when set, runs at the start of each call that Calls records,
 	// with the call's context and its text there ("pull radiance:2"). It
@@ -197,14 +198,15 @@ func (f *FakeEngine) Start(ctx context.Context, id string) error {
 		c.running = false
 		c.exit <- f.CheckExit
 	} else if f.OnStart != nil {
-		if handled, code, logs := f.OnStart(c.spec); handled {
-			c.history = logs
-			for _, l := range logs {
-				select {
-				case c.logs <- l:
-				default:
-				}
+		handled, code, logs := f.OnStart(c.spec)
+		c.history = logs
+		for _, l := range logs {
+			select {
+			case c.logs <- l:
+			default:
 			}
+		}
+		if handled {
 			close(c.logs)
 			c.running = false
 			c.exit <- code

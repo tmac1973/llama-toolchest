@@ -42,7 +42,10 @@ func TestAdviseRecipeDeterministicRecheck(t *testing.T) {
 		"custom_recipe_rationale": "Custom test",
 	})
 	llm := newTestLLM(t, string(badAns))
-	spec := ModelSpec{ModelType: "gemma4", NumLayers: 48, HiddenSize: 4096, EstimatedDenseBytesBF16: 54 << 30}
+	spec := ModelSpec{
+		ModelType: "gemma4", NumLayers: 48, HiddenSize: 4096, IntermediateSize: 36864,
+		NumAttentionHeads: 32, NumKVHeads: 8, HeadDim: 128, EstimatedDenseBytesBF16: 54 << 30,
+	}
 	img := ImageInfo{Architectures: []string{"gemma4"}}
 	plan := Plan(spec, img, TargetSpec{TP: 1, VRAMPerGPUMiB: 32768}, nil)
 
@@ -65,7 +68,7 @@ func TestAdviseRecipeDeterministicRecheck(t *testing.T) {
 		"recommend_kld":           true,
 		"recommended_calib_gpus":  2,
 		"tradeoffs":               []string{"Fast RTN"},
-		"custom_recipe_text":      "blk.*.attn_q.weight rtn codes=i4 group=128 scale=f16\nblk.*.ffn_down.weight rtn codes=i4 group=128 scale=f16\n",
+		"custom_recipe_text":      "blk.*.attn_q.weight rtn codes=i4 group=128 scale=f16\nblk.*.ffn_*.weight rtn codes=i4 group=128 scale=f16\n",
 		"custom_recipe_rationale": "Fits 32GB",
 	})
 	llmGood := newTestLLM(t, string(goodAns))

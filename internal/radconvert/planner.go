@@ -73,6 +73,12 @@ type RecipeFit struct {
 	EstimatedMaxContextTokens int64       `json:"estimated_max_context_tokens"`
 	Reason                    string      `json:"reason"`
 	Recommended               bool        `json:"recommended,omitempty"`
+
+	// nearness is one of the near constants. known is set for the recipe that
+	// this version of toolchest names for the model, and layered for one that
+	// names each layer of its own model.
+	nearness       int
+	known, layered bool
 }
 
 // FitPlan is the complete deterministic feasibility report for a model + target.
@@ -202,27 +208,21 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		allRecipes = fallbackReferenceRecipes()
 	}
 
-	// Propagate SuggestedDraftRepo across sibling recipes of the same model
-	// family (e.g. qwen4-35b-a3b-iq5r-df2.recipe inherits RadixArk/Qwen4-35B-A3B-Dflash2
-	// from qwen4-35b-a3b-df2.recipe when its own comment omits the full org/repo).
-	familyDraft := map[string]string{}
+	// Some recipes do not name the repository of the drafter, but another recipe
+	// for the same model does.
+	modelName := func(name string) string {
+		m := recipeModelOf(name)
+		return strings.Join(m.words, " ") + " " + m.size
+	}
+	drafters := map[string]string{}
 	for _, r := range allRecipes {
-		if r.SuggestedDraftRepo != "" && len(r.ArchHints) > 0 {
-			for _, h := range r.ArchHints {
-				if familyDraft[h] == "" {
-					familyDraft[h] = r.SuggestedDraftRepo
-				}
-			}
+		if key := modelName(r.Name); r.SuggestedDraftRepo != "" && drafters[key] == "" {
+			drafters[key] = r.SuggestedDraftRepo
 		}
 	}
 	for i := range allRecipes {
-		if allRecipes[i].NeedsDraftModel && allRecipes[i].SuggestedDraftRepo == "" {
-			for _, h := range allRecipes[i].ArchHints {
-				if dr := familyDraft[h]; dr != "" {
-					allRecipes[i].SuggestedDraftRepo = dr
-					break
-				}
-			}
+		if r := &allRecipes[i]; r.NeedsDraftModel && r.SuggestedDraftRepo == "" {
+			r.SuggestedDraftRepo = drafters[modelName(r.Name)]
 		}
 	}
 
@@ -232,21 +232,36 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		customNames[cr.Name] = true
 	}
 	hasStockMatch := false
+	known := curatedRecipe(spec.SourceRepo)
 	for _, r := range allRecipes {
 		if !recipeInputFormatCompatible(r, spec) {
 			continue
 		}
 		isMatch := recipeMatchesSpec(r, spec)
-		fit := evaluateRecipe(spec, r, target, isMatch)
-		fit.ExactRepoMatch = recipeMatchesExactRepo(r, spec)
+		exact := recipeMatchesExactRepo(r, spec)
+		custom := customNames[r.Name]
 		// A custom recipe is always in the plan: the user wrote it for this
 		// model, also when its text does not name the architecture.
-		if isMatch || fit.ExactRepoMatch || customNames[r.Name] {
-			matched = append(matched, fit)
-			if !customNames[r.Name] && len(img.Recipes) > 0 {
-				hasStockMatch = true
-			}
+		if !isMatch && !exact && !custom {
+			continue
 		}
+		if !custom && len(img.Recipes) > 0 {
+			hasStockMatch = true
+		}
+		nearness := recipeNearness(recipeModelOf(r.Name), spec.SourceRepo)
+		isKnown := known != "" && strings.EqualFold(r.Name, known)
+		if nearness == nearOtherModel && !exact && !custom || isKnown && r.SuggestedDraftRepo == "" {
+			// A drafter for another model is of no use, and toolchest checks
+			// the recipes that it names without one. The rules for a drafter
+			// match nothing when there is none.
+			r.NeedsDraftModel, r.SuggestedDraftRepo = false, ""
+		}
+		fit := evaluateRecipe(spec, r, target, isMatch)
+		fit.ExactRepoMatch, fit.nearness, fit.known = exact, nearness, isKnown
+		if rules, err := ParseRecipeRules(r.Content); err == nil {
+			fit.layered = namesLayers(rules)
+		}
+		matched = append(matched, fit)
 	}
 
 	candidates := matched
@@ -268,15 +283,27 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		recipeWarn = fmt.Sprintf("%s has an architecture plugin matching %q, but ships no verified stock conversion recipe for it yet. Converting requires a custom recipe (or waiting for a newer Radiance image) and may fail rad-convert declare checks on new model revisions.", imgLabel, spec.ModelType)
 	}
 
+	if w := storedFormatWarning(spec, img.ArchPlugins, candidates); w != "" {
+		recipeWarn = w
+	}
+
 	sortCandidates(candidates, target.Priority)
 
 	feasible := false
+	prepOnly := true
 	for i := range candidates {
-		if candidates[i].Verdict != VerdictNotPossible {
-			feasible = true
+		if candidates[i].Verdict == VerdictNotPossible {
+			continue
+		}
+		feasible = true
+		if candidates[i].Recipe.PrepTool == "" {
 			candidates[i].Recommended = true
+			prepOnly = false
 			break
 		}
+	}
+	if feasible && prepOnly && recipeWarn == "" {
+		recipeWarn = fmt.Sprintf("Each recipe that fits reads a changed checkpoint, not the published one. %s of the Radiance sources makes it. This wizard cannot do that step.", candidates[0].Recipe.PrepTool)
 	}
 
 	chunks, calibRAM := PlanCalibLayerChunks(spec, target.HostRAMBudgetMiB)
@@ -316,29 +343,54 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 	return plan
 }
 
-func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatched bool) RecipeFit {
-	bpw := r.EstBPW
-	if bpw <= 0 {
-		bpw = 4.5
-	}
-	// Scale BF16 weight estimates to target bpw; keep embeddings/norms/overhead slightly higher.
-	ratio := bpw / 16.0
-	denseBytes := int64(float64(spec.EstimatedDenseBytesBF16) * math.Max(ratio, 0.25))
-	expertBytes := int64(float64(spec.EstimatedExpertBytesBF16) * ratio)
-	totalRADBytes := denseBytes + expertBytes
-	if spec.IndexTotalBytes > 0 {
-		// Use index total as a reality floor if config math underestimated significantly,
-		// but ignore clearly bogus upstream metadata (e.g. >3x config.json's BF16 size).
-		bf16Est := spec.EstimatedDenseBytesBF16 + spec.EstimatedExpertBytesBF16
-		if bf16Est <= 0 || spec.IndexTotalBytes <= bf16Est*3 {
-			indexScaled := int64(float64(spec.IndexTotalBytes) * ratio)
-			if indexScaled > totalRADBytes {
-				scale := float64(indexScaled) / float64(max(1, totalRADBytes))
-				denseBytes = int64(float64(denseBytes) * scale)
-				expertBytes = int64(float64(expertBytes) * scale)
-				totalRADBytes = denseBytes + expertBytes
-			}
+// radSize is the estimated size in bytes of the parts of a .rad file.
+type radSize struct {
+	dense, experts int64
+	// ngram is a table that Radiance reads from host RAM or from the file when
+	// the GPUs have no room for it.
+	ngram int64
+}
+
+// estimateRADBytes estimates the size of the .rad file that a recipe makes
+// from a model.
+func estimateRADBytes(spec ModelSpec, r StockRecipe) radSize {
+	size := func(dense, experts, unknown float64) radSize {
+		if spec.HasNGramTable {
+			return radSize{dense: int64(dense), experts: int64(experts), ngram: int64(unknown)}
 		}
+		return radSize{dense: int64(dense + unknown), experts: int64(experts)}
+	}
+	unknown := float64(spec.unknownBytesBF16())
+	rules, err := ParseRecipeRules(r.Content)
+	if r.Content == "" || err != nil {
+		// Only the average is known. The embeddings, the norms and so on stay
+		// larger.
+		ratio := r.EstBPW / 16
+		return size(float64(spec.EstimatedDenseBytesBF16)*max(ratio, 0.25),
+			float64(spec.EstimatedExpertBytesBF16)*ratio, unknown*max(ratio, 0.25))
+	}
+	var dense, experts float64
+	for _, c := range spec.weightClasses() {
+		bytes := float64(c.bytesBF16) / 16 * weightBPW(rules, 16, c.names...)
+		if c.expert {
+			experts += bytes
+		} else {
+			dense += bytes
+		}
+	}
+	return size(dense, experts, unknown/16*weightBPW(rules, 16, "blk.0.ple_ngram.weight"))
+}
+
+func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatched bool) RecipeFit {
+	if r.EstBPW <= 0 {
+		r.EstBPW = 4.5
+	}
+	est := estimateRADBytes(spec, r)
+	denseBytes, expertBytes := est.dense, est.experts
+	totalRADBytes := denseBytes + expertBytes + est.ngram
+	if bf16 := spec.EstimatedDenseBytesBF16 + spec.EstimatedExpertBytesBF16 + spec.unknownBytesBF16(); r.Content != "" && bf16 > 0 {
+		// What this recipe gives this model.
+		r.EstBPW = 16 * float64(totalRADBytes) / float64(bf16)
 	}
 
 	tp := int64(target.TP)
@@ -351,7 +403,7 @@ func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatche
 	kvTotalMiB := int64(math.Ceil(float64(kvBytesPerTok*target.TargetContextTokens) / (1 << 20)))
 	perGPUKVMiB := int64(math.Ceil(float64(kvTotalMiB) / float64(tp)))
 
-	totalWeightsMiB := int64(math.Ceil(float64(totalRADBytes) / (1 << 20)))
+	totalWeightsMiB := int64(math.Ceil(float64(denseBytes+expertBytes) / (1 << 20)))
 	perGPUWeightsMiB := int64(math.Ceil(float64(totalWeightsMiB) / float64(tp)))
 	perGPUOverhead := int64(math.Ceil(float64(perGPUWeightsMiB)*activationOverheadFrac)) + 256
 
@@ -374,6 +426,9 @@ func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatche
 		fit.EstimatedMaxContextTokens = maxContextTokens(availForKV, tp, kvBytesPerTok, int64(spec.MaxPositionEmbeddings))
 		fit.Reason = fmt.Sprintf("Fits in VRAM with %.1f GiB/card headroom at %dK context.",
 			float64(headroom)/1024.0, target.TargetContextTokens/1024)
+		if est.ngram > 0 {
+			fit.Reason += fmt.Sprintf(" The n-gram table (%.1f GiB) goes to host RAM or stays on disk when the GPUs have no room for it.", float64(est.ngram)/(1<<30))
+		}
 		return fit
 	}
 
@@ -508,11 +563,16 @@ func sortCandidates(c []RecipeFit, priority string) {
 		}
 		return 1
 	}
+	otherLayers := func(f RecipeFit) bool { return f.layered && f.nearness == nearOtherModel }
 	slices.SortStableFunc(c, func(a, b RecipeFit) int {
 		if d := cmp.Or(
 			cmp.Compare(verdictRank(a.Verdict), verdictRank(b.Verdict)),
+			trueFirst(a.Recipe.PrepTool == "", b.Recipe.PrepTool == ""),
+			trueFirst(a.known, b.known),
 			trueFirst(a.ExactRepoMatch, b.ExactRepoMatch),
 			trueFirst(a.ArchMatched, b.ArchMatched),
+			cmp.Compare(a.nearness, b.nearness),
+			trueFirst(!otherLayers(a), !otherLayers(b)),
 			// Prefer standalone recipes over recipes that require an extra --draft-model checkpoint.
 			trueFirst(!a.Recipe.NeedsDraftModel, !b.Recipe.NeedsDraftModel),
 		); d != 0 {
@@ -544,13 +604,9 @@ func checkArchSupport(spec ModelSpec, imageArchs []string) (bool, string) {
 	if len(imageArchs) == 0 {
 		return true, ""
 	}
-	tokens := specArchTokens(spec)
 	for _, a := range imageArchs {
-		al := strings.ToLower(a)
-		for _, tok := range tokens {
-			if tok != "" && (strings.Contains(al, tok) || strings.Contains(tok, al)) {
-				return true, ""
-			}
+		if archMatchesSpec(a, spec) {
+			return true, ""
 		}
 	}
 	return false, fmt.Sprintf("Model architecture %q (%v) did not match any plugin in this Radiance image (%d plugins found). Conversion may fail unless a newer Radiance image supports it.",
@@ -569,6 +625,8 @@ func recipeInputFormatCompatible(r StockRecipe, spec ModelSpec) bool {
 			strings.Contains(qm, "autoround") || strings.Contains(repoLower, "autoround")
 	case "gguf":
 		return strings.Contains(repoLower, "gguf")
+	case "int4":
+		return qm != "" && !strings.HasPrefix(qm, "fp8")
 	default:
 		return true
 	}
@@ -578,9 +636,9 @@ func recipeMatchesExactRepo(r StockRecipe, spec ModelSpec) bool {
 	if strings.TrimSpace(spec.SourceRepo) == "" {
 		return false
 	}
-	src := strings.ToLower(strings.TrimSpace(spec.SourceRepo))
+	src := repoKey(spec.SourceRepo)
 	for _, m := range r.MentionedRepos {
-		if strings.ToLower(strings.TrimSpace(m)) == src {
+		if repoKey(m) == src {
 			return true
 		}
 	}
@@ -593,6 +651,7 @@ func isNonLLMRecipe(name string) bool {
 		"-image", "image-", "imagesr", "flux", "sdxl", "wan-", "ltx-", "esrgan",
 		"u2net", "voxcpm", "-tts", "transcribe", "-asr", "embed", "retrieval",
 		"ocr", "music", "vsr", "krea", "ideogram", "hunyuan3d", "anima", "realplksr", "seedvr",
+		"readout",
 	} {
 		if strings.Contains(lower, kw) {
 			return true
@@ -601,49 +660,78 @@ func isNonLLMRecipe(name string) bool {
 	return false
 }
 
+// recipeMatchesSpec reports whether a recipe is for the architecture of a
+// model.
 func recipeMatchesSpec(r StockRecipe, spec ModelSpec) bool {
 	if isNonLLMRecipe(r.Name) {
 		return false
 	}
-	tokens := specArchTokens(spec)
-	for _, hint := range r.ArchHints {
-		hl := strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(hint))
-		if len(hl) < 3 {
+	// The rules of a model with experts name other weights than those of one
+	// without.
+	m := recipeModelOf(r.Name)
+	if m.moe && !spec.IsMoE || m.dense && spec.IsMoE {
+		return false
+	}
+	if spec.IsMoE && !m.moe && m.size != "" && recipeNearness(m, spec.SourceRepo) == nearOtherModel {
+		return false
+	}
+	return slices.ContainsFunc(r.ArchHints, func(h string) bool { return archMatchesSpec(h, spec) })
+}
+
+// otherModelKinds follow the name of a family in the names of architectures
+// that share nothing with it but the name.
+var otherModelKinds = []string{"vl", "embed", "asr", "tts", "omni", "image", "audio", "readout", "retrieval", "large"}
+
+func isOtherModelKind(rest string) bool {
+	return slices.ContainsFunc(otherModelKinds, func(k string) bool { return strings.HasPrefix(rest, k) })
+}
+
+// archMatchesSpec reports whether the name of an architecture, a plugin or a
+// recipe's model is the one of a model. One of the two names may go on, as in
+// "gemma4" and "gemma4_bf16", but not with another version: "qwen3" is not
+// "qwen35".
+func archMatchesSpec(name string, spec ModelSpec) bool {
+	name = archKey(name)
+	for _, tok := range specArchTokens(spec) {
+		short, long := name, tok
+		if len(short) > len(long) {
+			short, long = long, short
+		}
+		rest, ok := strings.CutPrefix(long, short)
+		if !ok || len(short) < 3 {
 			continue
 		}
-		for _, tok := range tokens {
-			if tok != "" && (strings.Contains(hl, tok) || strings.Contains(tok, hl)) {
-				return true
-			}
+		if long == name && strings.HasPrefix(rest, "moe") && !spec.IsMoE {
+			continue
+		}
+		if rest == "" || (rest[0] < '0' || rest[0] > '9') && !isOtherModelKind(rest) {
+			return true
 		}
 	}
 	return false
 }
 
+// specArchTokens returns the names that a model's architecture can have in
+// Radiance, in the form of archKey.
 func specArchTokens(spec ModelSpec) []string {
-	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
-		s = strings.ToLower(strings.TrimSpace(s))
-		s = strings.NewReplacer("_", "", "-", "").Replace(s)
-		if len(s) >= 3 && !seen[s] {
-			seen[s] = true
+		if s = archKey(s); len(s) >= 3 && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	}
-	add(spec.ModelType)
-	// Also emit base family prefixes before "_moe", "_hybrid", etc. so e.g.
-	// "qwen4_moe" matches Radiance's "qwen4exp_fp8" plugin and "bailing_hybrid"
-	// matches "bailing".
-	if mt := strings.ToLower(strings.TrimSpace(spec.ModelType)); mt != "" {
-		if base, _, ok := strings.Cut(mt, "_"); ok && len(base) >= 4 {
-			add(base)
-		}
-		if strings.HasPrefix(mt, "qwen4") {
-			add("qwen4")
-		}
-		if strings.HasPrefix(mt, "qwen3_5") || strings.HasPrefix(mt, "qwen35") {
-			add("qwen35")
+	mt := strings.ToLower(strings.TrimSpace(spec.ModelType))
+	add(mt)
+	// Also the family before "_moe", "_hybrid" and so on: Radiance's plugin
+	// for "qwen4_moe" is "qwen4exp_fp8". What follows can also be the rest of
+	// the version, as in "qwen3_5".
+	if base, rest, ok := strings.Cut(mt, "_"); ok && len(base) >= 4 && rest != "" &&
+		(rest[0] < '0' || rest[0] > '9') && !isOtherModelKind(rest) {
+		add(base)
+	}
+	for _, family := range []string{"qwen4", "qwen35"} {
+		if strings.HasPrefix(archKey(mt), family) {
+			add(family)
 		}
 	}
 	for _, a := range spec.Architectures {
@@ -653,6 +741,41 @@ func specArchTokens(spec ModelSpec) []string {
 		add(base)
 	}
 	return out
+}
+
+// storedFormatWarning returns a text for a checkpoint whose weights are
+// quantized in a way that no plugin for its architecture reads, "" for any
+// other.
+func storedFormatWarning(spec ModelSpec, plugins []ArchPluginInfo, candidates []RecipeFit) string {
+	method := archKey(spec.QuantMethod)
+	// Radiance reads the FP8 of the large releases without a word about it in
+	// its list of formats.
+	if method == "" || strings.HasPrefix(method, "fp8") {
+		return ""
+	}
+	// A recipe for this format is the better source.
+	if slices.ContainsFunc(candidates, func(f RecipeFit) bool { return f.Recipe.InputFormat != "" }) {
+		return ""
+	}
+	var formats []string
+	for _, p := range plugins {
+		if !slices.ContainsFunc(p.ModelTypes, func(t string) bool { return archMatchesSpec(t, spec) }) {
+			continue
+		}
+		for _, f := range p.InputFormats {
+			if strings.HasPrefix(archKey(f), method) {
+				return ""
+			}
+			if !slices.Contains(formats, f) {
+				formats = append(formats, f)
+			}
+		}
+	}
+	if len(formats) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The weights of this checkpoint are stored as %s. This Radiance image reads %s models only as %s, so rad-convert will probably refuse it. Look for the same model in BF16.",
+		spec.QuantMethod, spec.ModelType, strings.Join(formats, ", "))
 }
 
 func fallbackReferenceRecipes() []StockRecipe {
@@ -691,35 +814,56 @@ func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64) ([]LayerRange, 
 	if spec.NumLayers <= 0 {
 		return nil, 0
 	}
+	// Radiance adds up in float64.
+	perLayerMiB := calibLayerMiB(spec, 8)
+	totalRAMMiB := int64(math.Ceil(perLayerMiB * float64(spec.NumLayers)))
+
+	budgetMiB := float64(availHostRAMMiB) * 0.50
+	return splitLayers(spec.NumLayers, perLayerMiB, budgetMiB), totalRAMMiB
+}
+
+// calibLayerMiB estimates the calibration matrices of one layer, for a number
+// of bytes per value.
+func calibLayerMiB(spec ModelSpec, valueBytes float64) float64 {
 	h := float64(spec.HiddenSize)
 	inter := float64(spec.IntermediateSize)
 	if spec.IsMoE && spec.MoEIntermediateSize > 0 {
 		inter = float64(spec.MoEIntermediateSize)
 	}
-	// Per layer: Gram matrices for QKV/O (h^2 * 2) + gate_up/down (h^2 + inter^2),
-	// stored in float64 (8 bytes), plus expert down Gram overhead for MoE.
-	perLayerBytes := (3*h*h + inter*inter) * 8.0
+	// The matrices for QKV and O (h^2 * 2), and gate_up and down (h^2 + inter^2).
+	perLayerBytes := (3*h*h + inter*inter) * valueBytes
 	if spec.IsMoE {
-		// Pooled + per-expert down Grams capped reasonably.
+		// Pooled + per-expert down matrices, capped reasonably.
 		perLayerBytes += float64(min(spec.NumExperts, 32)) * inter * inter * 4.0
 	}
-	perLayerMiB := math.Max(16, perLayerBytes/(1<<20))
-	totalRAMMiB := int64(math.Ceil(perLayerMiB * float64(spec.NumLayers)))
+	return math.Max(16, perLayerBytes/(1<<20))
+}
 
-	budgetMiB := float64(availHostRAMMiB) * 0.50
-	if budgetMiB <= 0 || float64(totalRAMMiB) <= budgetMiB {
-		return []LayerRange{{Start: 0, End: spec.NumLayers}}, totalRAMMiB
+// calibratesOnGPU reports whether Radiance keeps the calibration matrices of a
+// model in GPU memory. For all others it keeps them in the host's RAM.
+func calibratesOnGPU(spec ModelSpec) bool {
+	mt := archKey(spec.ModelType)
+	return strings.HasPrefix(mt, "spark25") || strings.HasPrefix(mt, "gemma3") || strings.HasPrefix(mt, "gemma4")
+}
+
+// splitLayers returns as few ranges of layers as a memory budget allows. No
+// budget (0 or less) means no limit.
+func splitLayers(layers int, perLayerMiB, budgetMiB float64) []LayerRange {
+	perRange := layers
+	if budgetMiB > 0 {
+		perRange = min(layers, max(1, int(budgetMiB/perLayerMiB)))
 	}
-	layersPerChunk := int(math.Floor(budgetMiB / perLayerMiB))
-	if layersPerChunk < 1 {
-		layersPerChunk = 1
+	var out []LayerRange
+	for s := 0; s < layers; s += perRange {
+		out = append(out, LayerRange{Start: s, End: min(s+perRange, layers)})
 	}
-	var chunks []LayerRange
-	for s := 0; s < spec.NumLayers; s += layersPerChunk {
-		e := min(s+layersPerChunk, spec.NumLayers)
-		chunks = append(chunks, LayerRange{Start: s, End: e})
-	}
-	return chunks, totalRAMMiB
+	return out
+}
+
+// archKey is the form in which the names of architectures are compared: the
+// name in lower case, without the signs that some names have and others not.
+func archKey(name string) string {
+	return strings.NewReplacer("_", "", "-", "", ".", "").Replace(strings.ToLower(strings.TrimSpace(name)))
 }
 
 // ParseCalibLayersOverride parses an explicit Advanced-mode override of the
