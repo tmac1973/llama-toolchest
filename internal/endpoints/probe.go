@@ -18,12 +18,94 @@ import (
 // it empty.
 type RemoteModel struct {
 	ID string `json:"id"`
+	// OwnedBy names the server's software or the model's maker. Basalt
+	// sends "basalt" in every row.
+	OwnedBy string `json:"owned_by,omitempty"`
 	// State is the server's own word for the model's residency, when it
-	// has one. Radiance: "resident", "parked", "cold", "loading".
+	// has one. Radiance: "resident", "parked", "cold", "loading". Basalt:
+	// "loaded", "loading", "unloaded", "starting", "failed", "asleep".
 	State string `json:"state,omitempty"`
-	// MaxModelLen is the model's context in tokens (Radiance, vLLM).
+	// MaxModelLen is the model's context in tokens (Radiance, vLLM, and
+	// Basalt's context_length).
 	MaxModelLen  int                `json:"max_model_len,omitempty"`
 	Capabilities RemoteCapabilities `json:"capabilities"`
+}
+
+// UnmarshalJSON reads Radiance's and vLLM's fields, then fills what they
+// left empty from the names Basalt uses (llama-server shares some). A
+// capabilities object is complete, so vision and reasoning are then not
+// read from anywhere else.
+func (m *RemoteModel) UnmarshalJSON(data []byte) error {
+	type plain RemoteModel
+	var v plain
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*m = RemoteModel(v)
+
+	var alt struct {
+		Status        json.RawMessage `json:"status"`
+		Asleep        json.RawMessage `json:"asleep"`
+		ContextLength json.RawMessage `json:"context_length"`
+		Meta          json.RawMessage `json:"meta"`
+		Architecture  json.RawMessage `json:"architecture"`
+		Reasoning     json.RawMessage `json:"reasoning"`
+	}
+	if err := json.Unmarshal(data, &alt); err != nil {
+		return err
+	}
+	if m.State == "" {
+		if status, ok := field[struct{ Value string }](alt.Status); ok {
+			m.State = status.Value
+		}
+		// A sleeping model is listed as loaded, but its VRAM is free.
+		if asleep, _ := field[bool](alt.Asleep); asleep && m.State == "loaded" {
+			m.State = "asleep"
+		}
+	}
+	if m.MaxModelLen <= 0 {
+		m.MaxModelLen, _ = field[int](alt.ContextLength)
+	}
+	if m.MaxModelLen <= 0 {
+		meta, _ := field[struct {
+			NCtx int `json:"n_ctx"`
+		}](alt.Meta)
+		m.MaxModelLen = meta.NCtx
+	}
+	c := &m.Capabilities
+	if c.ImageKnown {
+		return nil
+	}
+	arch, _ := field[struct {
+		In []string `json:"input_modalities"`
+	}](alt.Architecture)
+	if len(arch.In) > 0 {
+		c.Image, c.ImageKnown = slices.Contains(arch.In, "image"), true
+	}
+	reasoning, _ := field[struct {
+		Efforts []string `json:"supported_efforts"`
+		Default string   `json:"default_effort"`
+	}](alt.Reasoning)
+	// Basalt lists ["none"] for a model without effort levels, whether it
+	// thinks or not, so that says nothing.
+	if slices.ContainsFunc(reasoning.Efforts, func(e string) bool { return e != "none" }) {
+		c.Reasoning, c.ReasoningKnown = true, true
+		c.ReasoningEfforts = reasoning.Efforts // the highest first
+		slices.Reverse(c.ReasoningEfforts)
+		c.DefaultEffort = reasoning.Default
+	}
+	return nil
+}
+
+// field decodes one optional field. A server may use the same name for
+// something of another type: that gives the zero value and false, so one
+// odd row does not make the whole list unreadable.
+func field[T any](raw json.RawMessage) (T, bool) {
+	var v, zero T
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &v) != nil {
+		return zero, false
+	}
+	return v, true
 }
 
 // RemoteCapabilities is what a model's entry says it can do.
@@ -36,16 +118,20 @@ type RemoteCapabilities struct {
 	// and "minimal" (thinking off) first. Empty when the server does not
 	// say, or when the template takes any word.
 	ReasoningEfforts []string `json:"reasoning_efforts"`
-	// Listed is true when the entry had a capabilities object. Radiance
-	// leaves it out for a cold model but still gives its context, so an
-	// entry without it says nothing about vision.
-	Listed bool `json:"-"`
-	// ReasoningKnown is true when Reasoning and ReasoningEfforts come from
-	// this listing or from the last one that had capabilities.
+	// DefaultEffort is the level a request without one gets (Basalt).
+	// "none" means that the model thinks only when asked to. Empty when
+	// the server does not say.
+	DefaultEffort string `json:"-"`
+	// ImageKnown and ReasoningKnown are true when the entry said whether
+	// the model takes images and whether it thinks, or when the prober
+	// filled that in from the last entry that did. Radiance leaves the
+	// capabilities out for a cold model, and Basalt for a model it has
+	// not checked yet.
+	ImageKnown     bool `json:"-"`
 	ReasoningKnown bool `json:"-"`
 }
 
-// UnmarshalJSON marks the capabilities as listed.
+// UnmarshalJSON marks the capabilities as known.
 func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
 	type plain RemoteCapabilities
 	var v plain
@@ -53,24 +139,27 @@ func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*c = RemoteCapabilities(v)
-	c.Listed = string(data) != "null"
+	c.ImageKnown = string(data) != "null"
+	c.ReasoningKnown = c.ImageKnown
 	return nil
 }
 
 // remembered is what the prober keeps of a model between listings: each
-// field as last listed. Image and Reasoning are nil until an entry listed
-// capabilities.
+// field as last listed. Image and Reasoning are nil until an entry said
+// them.
 type remembered struct {
 	MaxModelLen      int      `json:"max_model_len,omitempty"`
 	Image            *bool    `json:"image,omitempty"`
 	Reasoning        *bool    `json:"reasoning,omitempty"`
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	DefaultEffort    string   `json:"default_effort,omitempty"`
 }
 
 // equal reports whether r and o hold the same details.
 func (r remembered) equal(o remembered) bool {
 	return r.MaxModelLen == o.MaxModelLen && sameBool(r.Image, o.Image) &&
-		sameBool(r.Reasoning, o.Reasoning) && slices.Equal(r.ReasoningEfforts, o.ReasoningEfforts)
+		sameBool(r.Reasoning, o.Reasoning) && slices.Equal(r.ReasoningEfforts, o.ReasoningEfforts) &&
+		r.DefaultEffort == o.DefaultEffort
 }
 
 // Status is what a probe of an endpoint found.
@@ -219,8 +308,8 @@ func (p *Prober) Last(id string) (st Status, ok bool) {
 }
 
 // fillDetailsLocked gives each model of st that is listed without a
-// context size or without capabilities the ones it was last listed with,
-// and keeps those it is listed with. It saves them when they changed.
+// context size, vision or reasoning the ones it was last listed with, and
+// keeps those it is listed with. It saves them when they changed.
 func (p *Prober) fillDetailsLocked(id string, st Status) {
 	known := p.full[id]
 	if known == nil {
@@ -236,20 +325,19 @@ func (p *Prober) fillDetailsLocked(id string, st Status) {
 		} else {
 			m.MaxModelLen = r.MaxModelLen
 		}
-		if m.Capabilities.Listed {
-			img, reasons := m.Capabilities.Image, m.Capabilities.Reasoning
-			r.Image, r.Reasoning = &img, &reasons
-			r.ReasoningEfforts = slices.Clone(m.Capabilities.ReasoningEfforts)
-			m.Capabilities.ReasoningKnown = true
-		} else {
-			if r.Image != nil {
-				m.Capabilities.Image = *r.Image
-			}
-			if r.Reasoning != nil {
-				m.Capabilities.Reasoning = *r.Reasoning
-				m.Capabilities.ReasoningEfforts = slices.Clone(r.ReasoningEfforts)
-				m.Capabilities.ReasoningKnown = true
-			}
+		c := &m.Capabilities
+		if c.ImageKnown {
+			img := c.Image
+			r.Image = &img
+		} else if r.Image != nil {
+			c.Image, c.ImageKnown = *r.Image, true
+		}
+		if c.ReasoningKnown {
+			reasons := c.Reasoning
+			r.Reasoning, r.ReasoningEfforts, r.DefaultEffort = &reasons, slices.Clone(c.ReasoningEfforts), c.DefaultEffort
+		} else if r.Reasoning != nil {
+			c.Reasoning, c.ReasoningEfforts, c.DefaultEffort = *r.Reasoning, slices.Clone(r.ReasoningEfforts), r.DefaultEffort
+			c.ReasoningKnown = true
 		}
 		st.Models[name] = m
 		if r.equal(remembered{}) {

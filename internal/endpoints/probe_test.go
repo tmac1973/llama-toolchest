@@ -1,0 +1,151 @@
+package endpoints
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// basaltAnswer is a /v1/models answer recorded from Basalt 0.11.0 with
+// Qwen4-35B-A3B loaded.
+func basaltAnswer(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "basalt-models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func decodeRow(t *testing.T, row string) RemoteModel {
+	t.Helper()
+	var m RemoteModel
+	if err := json.Unmarshal([]byte(row), &m); err != nil {
+		t.Fatalf("%s: %v", row, err)
+	}
+	return m
+}
+
+func TestProbeBasalt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(basaltAnswer(t)))
+	}))
+	defer srv.Close()
+	st := Probe(context.Background(), srv.Client(), Endpoint{ID: "b", BaseURL: srv.URL})
+	if !st.Reachable() || len(st.Models) != 1 {
+		t.Fatalf("probe: %+v", st)
+	}
+	m := st.Models["qwen4-35b-a3b"]
+	c := m.Capabilities
+	if m.OwnedBy != "basalt" || m.State != "loaded" || m.MaxModelLen != 131072 {
+		t.Errorf("model = %+v", m)
+	}
+	if !c.ImageKnown || !c.Image {
+		t.Errorf("vision = %+v", c)
+	}
+	// Basalt lists the highest level first; toolchest wants "none" first.
+	if want := []string{"none", "low", "high", "xhigh"}; !c.ReasoningKnown || !c.Reasoning ||
+		!slices.Equal(c.ReasoningEfforts, want) || c.DefaultEffort != "high" {
+		t.Errorf("reasoning = %+v; want %v, high by default", c, want)
+	}
+}
+
+func TestRemoteModelState(t *testing.T) {
+	for row, want := range map[string]string{
+		`{"id":"m","status":{"value":"unloaded"}}`:                      "unloaded",
+		`{"id":"m","status":{"value":"loading"},"asleep":false}`:        "loading",
+		`{"id":"m","status":{"value":"starting"}}`:                      "starting",
+		`{"id":"m","status":{"value":"failed","error":"no such file"}}`: "failed",
+		`{"id":"m","status":{"value":"loaded"},"asleep":true}`:          "asleep",
+		`{"id":"m","status":{"value":"unloaded"},"asleep":true}`:        "unloaded",
+		`{"id":"m","state":"parked","status":{"value":"loaded"}}`:       "parked",
+		`{"id":"m","state":"resident","asleep":true}`:                   "resident",
+		`{"id":"m","status":"ok"}`:                                      "",
+		`{"id":"m","status":200}`:                                       "",
+		`{"id":"m","status":null}`:                                      "",
+		`{"id":"m","status":{"value":7}}`:                               "",
+		`{"id":"m","object":"model","created":1,"owned_by":"some-org"}`: "",
+	} {
+		if got := decodeRow(t, row).State; got != want {
+			t.Errorf("%s: state %q, want %q", row, got, want)
+		}
+	}
+}
+
+func TestRemoteModelContext(t *testing.T) {
+	for row, want := range map[string]int{
+		`{"id":"m","context_length":8192}`:                         8192,
+		`{"id":"m","context_length":8192,"meta":{"n_ctx":4096}}`:   8192,
+		`{"id":"m","meta":{"n_ctx":4096}}`:                         4096,
+		`{"id":"m","max_model_len":65536,"context_length":262144}`: 65536,
+		`{"id":"m","context_length":"8192"}`:                       0,
+		`{"id":"m","meta":["x"]}`:                                  0,
+		`{"id":"m","meta":{"n_ctx_train":32768}}`:                  0,
+	} {
+		if got := decodeRow(t, row).MaxModelLen; got != want {
+			t.Errorf("%s: context %d, want %d", row, got, want)
+		}
+	}
+}
+
+func TestRemoteModelCapabilities(t *testing.T) {
+	const efforts = `"reasoning":{"supported_efforts":["high","none"],"default_effort":"none"}`
+	for _, c := range []struct {
+		name, row string
+		want      RemoteCapabilities
+	}{
+		{"text only", `{"id":"m","architecture":{"input_modalities":["text"]},` + efforts + `}`,
+			RemoteCapabilities{ImageKnown: true, Reasoning: true, ReasoningKnown: true, ReasoningEfforts: []string{"none", "high"}, DefaultEffort: "none"}},
+		// Basalt lists this for a model without levels, thinking or not.
+		{"no levels", `{"id":"m","architecture":{"input_modalities":["text","image"]},"reasoning":{"supported_efforts":["none"],"default_effort":null}}`,
+			RemoteCapabilities{Image: true, ImageKnown: true}},
+		{"modalities only", `{"id":"m","architecture":{"input_modalities":["text","image"]}}`,
+			RemoteCapabilities{Image: true, ImageKnown: true}},
+		// A capabilities object is complete: the other names add nothing.
+		{"capabilities win", `{"id":"m","capabilities":{"image":false},"architecture":{"input_modalities":["image"]},` + efforts + `}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true}},
+		{"null capabilities", `{"id":"m","capabilities":null,"architecture":{"input_modalities":["image"]}}`,
+			RemoteCapabilities{Image: true, ImageKnown: true}},
+		{"other types", `{"id":"m","architecture":"qwen4","reasoning":true}`, RemoteCapabilities{}},
+		{"plain OpenAI row", `{"id":"m","object":"model","created":1,"owned_by":"some-org"}`, RemoteCapabilities{}},
+	} {
+		got := decodeRow(t, c.row).Capabilities
+		if got.Image != c.want.Image || got.ImageKnown != c.want.ImageKnown || got.Reasoning != c.want.Reasoning ||
+			got.ReasoningKnown != c.want.ReasoningKnown || got.DefaultEffort != c.want.DefaultEffort ||
+			!slices.Equal(got.ReasoningEfforts, c.want.ReasoningEfforts) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// Right after its start, Basalt lists a model from its config alone: the
+// state and the context. The rest then comes from the last full listing,
+// also after a restart of toolchest.
+func TestProberKeepsDetailsOfUncheckedBasaltModels(t *testing.T) {
+	answer := strings.ReplaceAll(basaltAnswer(t), `"default_effort": "high"`, `"default_effort": "none"`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	p := &Prober{Client: srv.Client(), Path: path}
+	ep := Endpoint{ID: "b", BaseURL: srv.URL}
+	p.Status(context.Background(), ep)
+
+	answer = `{"data":[{"id":"qwen4-35b-a3b","owned_by":"basalt","status":{"value":"starting"},"meta":{"n_ctx":65536},"context_length":65536}]}`
+	p.Forget("b")
+	for name, prober := range map[string]*Prober{"same prober": p, "after a restart": {Client: srv.Client(), Path: path}} {
+		m := prober.Status(context.Background(), ep).Models["qwen4-35b-a3b"]
+		c := m.Capabilities
+		if m.State != "starting" || m.MaxModelLen != 65536 || !c.Image || !c.Reasoning || !c.ReasoningKnown ||
+			c.DefaultEffort != "none" || !slices.Equal(c.ReasoningEfforts, []string{"none", "low", "high", "xhigh"}) {
+			t.Errorf("%s: %+v", name, m)
+		}
+	}
+}

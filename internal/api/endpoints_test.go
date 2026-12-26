@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -218,6 +220,78 @@ func TestLoadedModelsListsEndpointModels(t *testing.T) {
 	}
 }
 
+// A Basalt server added as an endpoint shows its context, vision,
+// reasoning levels and state in both model lists.
+func TestEndpointBasaltModels(t *testing.T) {
+	recorded, err := os.ReadFile(filepath.Join("..", "endpoints", "testdata", "basalt-models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for remote, want := range map[string]string{
+		"loaded": "loaded", "loading": "loading", "starting": "loading", "unloaded": "unloaded", "failed": "unloaded", "asleep": "unloaded",
+	} {
+		answer := strings.ReplaceAll(string(recorded), `"value": "loaded"`, `"value": "`+remote+`"`)
+		if remote == "asleep" { // listed as loaded, with a mark
+			answer = strings.ReplaceAll(string(recorded), `"asleep": false`, `"asleep": true`)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, answer) }))
+		s := newTestServer(t)
+		s.endpoints = endpoints.Load(s.cfg.DataDir)
+		if _, err := s.endpoints.Put(endpoints.Endpoint{ID: "bas", BaseURL: srv.URL, Models: []string{"qwen4-35b-a3b"}}, false); err != nil {
+			t.Fatal(err)
+		}
+
+		rec := httptest.NewRecorder()
+		s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind=text", nil))
+		type row struct {
+			ID   string `json:"id"`
+			Meta struct {
+				State        string   `json:"state"`
+				ContextSize  int      `json:"context_size"`
+				Capabilities []string `json:"capabilities"`
+				Levels       []string `json:"reasoning_effort_levels"`
+			} `json:"meta"`
+		}
+		var list struct {
+			Data []row `json:"data"`
+		}
+		json.Unmarshal(rec.Body.Bytes(), &list)
+		i := slices.IndexFunc(list.Data, func(m row) bool { return m.ID == "qwen4-35b-a3b" })
+		if i < 0 {
+			t.Fatalf("%s: /v1/models = %s", remote, rec.Body)
+		}
+		meta := list.Data[i].Meta
+		if meta.State != want || meta.ContextSize != 131072 || !slices.Contains(meta.Capabilities, "vision") ||
+			!slices.Equal(meta.Levels, []string{"none", "low", "high", "xhigh"}) {
+			t.Errorf("%s: /v1/models meta = %+v, want state %s", remote, meta, want)
+		}
+
+		rec = httptest.NewRecorder()
+		s.renderLoadedModelsJSON(rec)
+		var loaded struct {
+			Models []struct {
+				Status       string `json:"status"`
+				Capabilities struct {
+					ContextSize int                         `json:"context_size"`
+					Vision      bool                        `json:"vision"`
+					Reasoning   *models.ReasoningCapability `json:"reasoning"`
+				} `json:"capabilities"`
+			} `json:"models"`
+		}
+		json.Unmarshal(rec.Body.Bytes(), &loaded)
+		if len(loaded.Models) != 1 {
+			t.Fatalf("%s: loaded models = %s", remote, rec.Body)
+		}
+		m := loaded.Models[0]
+		r := m.Capabilities.Reasoning
+		if m.Status != want || m.Capabilities.ContextSize != 131072 || !m.Capabilities.Vision || r == nil || !r.Supported ||
+			!r.DefaultEnabled || r.Toggle != models.ReasoningToggleChatTemplateKwargs || r.Kwarg != "enable_thinking" {
+			t.Errorf("%s: loaded models = %s", remote, rec.Body)
+		}
+		srv.Close()
+	}
+}
+
 func postEndpointForm(s *Server, path string, form url.Values) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -359,7 +433,7 @@ func TestEndpointReasoningRadiance(t *testing.T) {
 	levels := []string{"none", "minimal", "low", "high", "max"}
 	m := endpointModel{Name: "nemo", Kind: upstreamRadiance, Radiance: radiance.Instance{ID: "nemochonk"},
 		Remote: endpoints.RemoteModel{ID: "nemo", State: "resident", MaxModelLen: 262144,
-			Capabilities: endpoints.RemoteCapabilities{Listed: true, ReasoningKnown: true, Image: true, Reasoning: true, ReasoningEfforts: levels}}}
+			Capabilities: endpoints.RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, Image: true, Reasoning: true, ReasoningEfforts: levels}}}
 
 	data, _ := json.Marshal(endpointCapabilities(m))
 	var caps struct {
@@ -394,5 +468,11 @@ func TestEndpointReasoningRadiance(t *testing.T) {
 	m.Remote.Capabilities.ReasoningKnown, m.Kind = true, "endpoint"
 	if r := endpointReasoning(m); r != nil {
 		t.Errorf("plain endpoint: %+v", r)
+	}
+	// Basalt as an endpoint, with a model that thinks only when asked to.
+	m.Remote.OwnedBy = "basalt"
+	m.Remote.Capabilities.Reasoning, m.Remote.Capabilities.DefaultEffort = true, "none"
+	if r := endpointReasoning(m); r == nil || !r.Supported || r.DefaultEnabled {
+		t.Errorf("Basalt, off by default: %+v", r)
 	}
 }

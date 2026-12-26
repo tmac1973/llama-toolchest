@@ -2,7 +2,7 @@
 
 An external endpoint is an OpenAI-compatible server that llama-toolchest does not run. You give it a base URL, an optional API key, and the model names that go to it. A request to llama-toolchest that names one of those models goes to that server unchanged. Clients keep one address and one API key, and the endpoint's models show in `/v1/models` next to your other models.
 
-The first use is [Radiance](https://codeberg.org/StillDeadcode/radiance), an inference server for AMD GPUs. Radiance reads its own `.rad` model files, not GGUF. On an R9700 it runs Inkling 2 Mini about 3 to 8 times faster than llama.cpp. You start the Radiance container yourself, for example with one of the compose files upstream ships, and add it here as an endpoint. Any other server that speaks the OpenAI API works the same way, on this machine or on another one. To let toolchest start and stop Radiance for you instead, on whole GPUs it reserves, use [Radiance instances](radiance.md).
+The first use is [Radiance](https://codeberg.org/StillDeadcode/radiance), an inference server for AMD GPUs. Radiance reads its own `.rad` model files, not GGUF. On an R9700 it runs Inkling 2 Mini about 3 to 8 times faster than llama.cpp. You start the Radiance container yourself, for example with one of the compose files upstream ships, and add it here as an endpoint. [Basalt](#basalt), a server for NVIDIA RTX 50-series cards, works as an endpoint too, and so does any other server that speaks the OpenAI API, on this machine or on another one. To let toolchest start and stop Radiance for you instead, on whole GPUs it reserves, use [Radiance instances](radiance.md).
 
 ## Add an endpoint { #add }
 
@@ -37,12 +37,14 @@ While the endpoint answers, each of its model names is in `/v1/models` with `met
 | `meta.state` | Meaning |
 |---|---|
 | `loaded` | The model is ready. A server that has no state of its own always shows this. |
-| `loading` | The endpoint is loading the model. |
-| `unloaded` | Radiance parked the model in host RAM or unloaded it. The next request for it loads it again. That takes a few seconds, and the request waits. |
+| `loading` | The endpoint is loading the model, or the server is still starting. |
+| `unloaded` | The model is not in VRAM: the server unloaded it or parked it in host RAM, or its last load failed. The next request for it loads it again. That takes a few seconds, and the request waits. |
 
-When the endpoint gives a context size (Radiance and vLLM send `max_model_len`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models. Radiance gives it only while the model is loaded. While the model is parked or cold, toolchest shows the size it saw last. The same goes for vision. Toolchest keeps what it saw in `<data>/cache/endpoint-models.json`, so a restart of toolchest does not lose it. A model that has never been loaded shows no context size and no vision until its first load.
+When the endpoint gives a context size (Radiance and vLLM send `max_model_len`, Basalt `context_length`), it is shown as `meta.context_size`, and as the capabilities' `context_size` in loaded-models. Radiance gives it only while the model is loaded. While the model is parked or cold, toolchest shows the size it saw last. The same goes for vision. Toolchest keeps what it saw in `<data>/cache/endpoint-models.json`, so a restart of toolchest does not lose it. A model that has never been loaded shows no context size and no vision until its first load.
 
 An endpoint does not say how many requests it can serve at once, so its models show `parallel: 1` and `context_shared: false`, in `meta` and in the capabilities. A client such as Haruspex then sends one request at a time, which is safe on any server. If you know the server takes more (vLLM, llama-server with `-np`), turn on parallel requests in the client. When the endpoint marks a model as taking images, `meta.capabilities` lists `vision` and the capabilities show `vision: true`.
+
+A Basalt endpoint also says how a model thinks. `meta.reasoning_effort_levels` then lists the `reasoning_effort` values it takes, with `none` (thinking off) first, and the capabilities carry the same `reasoning` block as for a [Radiance instance](radiance.md#api).
 
 ## Live Performance { #live-performance }
 
@@ -95,3 +97,53 @@ Then add the endpoint with base URL `http://127.0.0.1:18000` and the key from th
 - With rootless Podman, use `--group-add keep-groups`. The host's numeric `render` and `video` group IDs do not work there.
 - On Fedora and other SELinux hosts, SELinux blocks io_uring in the container, even with seccomp off. Radiance then reads some model data more slowly. `--security-opt label=disable` allows io_uring, but turns SELinux off for that container.
 - Radiance's `/health` returns 503 while a model it must load is not loaded, and with several models `/ping` is refused because it names no model. To check that the server is up, ask for `/v1/models`.
+
+## Basalt example { #basalt }
+
+[Basalt](https://github.com/jesdga95/basalt) runs `.basalt` model files on NVIDIA Blackwell cards (RTX 50-series and newer workstation cards) with driver 580 or newer. Upstream publishes no container image, so you build one from a release tag. The build takes several minutes:
+
+```bash
+git clone --depth 1 --branch v0.11.0 https://github.com/jesdga95/basalt
+```
+
+```bash
+docker build -t basalt:0.11.0 basalt
+```
+
+Make a folder `basalt-data` that user ID 1000 can write to, and put `basalt_config.json` in it:
+
+```json
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "/models/Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "qwen4-35b-a3b",
+      "gpu": 0,
+      "kv": "int8",
+      "max-context": 131072,
+      "vision": "dynamic"
+    }
+  ],
+  "server": { "port": 8080 }
+}
+```
+
+Put an API key in the file `basalt-secrets/api_key`, which user ID 1000 must be able to read. Then start the server on GPU 0:
+
+```bash
+docker run -d --name basalt --device nvidia.com/gpu=0 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --ulimit memlock=-1:-1 -p 127.0.0.1:8080:8080 \
+  -e LD_LIBRARY_PATH=/lib/x86_64-linux-gnu \
+  -v "$PWD/basalt-data:/data" -v "$PWD/basalt-secrets:/run/secrets:ro" \
+  -v "$HOME/models/basalt:/models:ro" \
+  basalt:0.11.0 --api-key-file /run/secrets/api_key
+```
+
+Then add the endpoint with base URL `http://127.0.0.1:8080` and the key from the file. **Read models** fills in `qwen4-35b-a3b`, the `alias` from the config.
+
+- Toolchest shows the model's context size, its state, whether it takes images, and its reasoning levels.
+- If toolchest runs in a container, `127.0.0.1` is the container itself. Publish the port on the host's LAN address instead (`-p <address>:8080:8080`), and use that address in the base URL.
+- `--device nvidia.com/gpu=0` needs a CDI file from the NVIDIA Container Toolkit. `nvidia-ctk cdi list` shows the names it knows.
+- Experts that do not fit in VRAM stay in host RAM: about 16 GB for this model on a 16 GB card. What does not fit there either is read from the disk, which is slower.
