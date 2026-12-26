@@ -1,0 +1,117 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "qwen4-35b-a3b",
+      "object": "model",
+      "created": 1798252279,
+      "owned_by": "basalt",
+      "source": "preset",
+      "status": {
+        "value": "loaded"
+      },
+      "asleep": false,
+      "meta": {
+        "n_ctx": 131072
+      },
+      "architecture": {
+        "input_modalities": [
+          "text",
+          "image",
+          "video"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "reasoning": {
+        "supported_efforts": [
+          "xhigh",
+          "high",
+          "low",
+          "none"
+        ],
+        "default_effort": "high"
+      },
+      "kv": {
+        "supported": [
+          "fp16",
+          "int8",
+          "nvfp4",
+          "k8v4",
+          "k8v5"
+        ],
+        "default": "fp16",
+        "experimental": [
+          "k8v5"
+        ]
+      },
+      "basalt": {
+        "gpus": 1,
+        "gpu_ids": [
+          0
+        ],
+        "kv": "int8",
+        "video": true
+      },
+      "context_length": 131072
+    }
+  ],
+  "models": [
+    {
+      "id": "qwen4-35b-a3b",
+      "object": "model",
+      "created": 1798252279,
+      "owned_by": "basalt",
+      "source": "preset",
+      "status": {
+        "value": "loaded"
+      },
+      "asleep": false,
+      "meta": {
+        "n_ctx": 131072
+      },
+      "architecture": {
+        "input_modalities": [
+          "text",
+          "image",
+          "video"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      },
+      "reasoning": {
+        "supported_efforts": [
+          "xhigh",
+          "high",
+          "low",
+          "none"
+        ],
+        "default_effort": "high"
+      },
+      "kv": {
+        "supported": [
+          "fp16",
+          "int8",
+          "nvfp4",
+          "k8v4",
+          "k8v5"
+        ],
+        "default": "fp16",
+        "experimental": [
+          "k8v5"
+        ]
+      },
+      "basalt": {
+        "gpus": 1,
+        "gpu_ids": [
+          0
+        ],
+        "kv": "int8",
+        "video": true
+      },
+      "context_length": 131072
+    }
+  ]
+}

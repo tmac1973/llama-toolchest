@@ -160,9 +160,9 @@ func (s *Server) endpointTimings(resp *http.Response, engine, model string) erro
 // (most OpenAI-compatible servers) has its models loaded.
 func endpointModelState(remote string) string {
 	switch remote {
-	case "loading", "restoring":
+	case "loading", "restoring", "starting":
 		return "loading"
-	case "parked", "cold", "unloaded":
+	case "parked", "cold", "unloaded", "asleep", "failed":
 		return "unloaded"
 	}
 	return "loaded"
@@ -270,7 +270,7 @@ func endpointV1Model(m endpointModel) map[string]any {
 	meta["capabilities"] = caps
 	meta["architecture"] = map[string]any{"input_modalities": in, "output_modalities": []string{"text"}}
 	// The reasoning_effort values the model takes, as for a local model;
-	// only Radiance lists them.
+	// only Radiance and Basalt list them.
 	if r := endpointReasoning(m); r != nil {
 		meta["reasoning_effort_levels"] = r.EffortLevels
 	}
@@ -304,14 +304,16 @@ func endpointCapabilities(m endpointModel) map[string]any {
 }
 
 // endpointReasoning is a routed model's reasoning block, in the shape of
-// models.ReasoningCapability, from what the endpoint lists. Only Radiance
-// says: it reads chat_template_kwargs.enable_thinking (false turns thinking
-// off for any template) and takes reasoning_effort, at the top level or
-// in chat_template_kwargs, from the levels it probed. nil when the
-// endpoint does not say, or a cold model was never listed in full.
+// models.ReasoningCapability, from what the endpoint lists. Only a managed
+// Radiance instance and a Basalt server say: both read
+// chat_template_kwargs.enable_thinking (false turns thinking off for any
+// template) and take reasoning_effort, at the top level or in
+// chat_template_kwargs, from the levels they list. nil when the endpoint
+// does not say, when it is another server, whose switch is not known, or
+// when a model was never listed in full.
 func endpointReasoning(m endpointModel) *models.ReasoningCapability {
 	c := m.Remote.Capabilities
-	if m.Kind != upstreamRadiance || !c.ReasoningKnown {
+	if (m.Kind != upstreamRadiance && m.Remote.OwnedBy != "basalt") || !c.ReasoningKnown {
 		return nil
 	}
 	if !c.Reasoning {
@@ -319,7 +321,7 @@ func endpointReasoning(m endpointModel) *models.ReasoningCapability {
 	}
 	r := &models.ReasoningCapability{
 		Supported:      true,
-		DefaultEnabled: true,
+		DefaultEnabled: c.DefaultEffort != "none",
 		Toggle:         models.ReasoningToggleChatTemplateKwargs,
 		Kwarg:          "enable_thinking",
 	}
