@@ -10,14 +10,10 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-const (
-	// Radiance defaults matching internal/radiance/config.go & radiance_ui.go.
-	radianceGPUHeadroomMiB = 160
-	radianceFreeHostMiB    = 8 * 1024
-	activationOverheadFrac = 0.06
-)
+const activationOverheadFrac = 0.06
 
 // FitVerdict classifies whether a recipe fits the user's target hardware.
 const (
@@ -112,7 +108,7 @@ func TargetPresets(m monitor.Metrics) []TargetPreset {
 	if len(gpus) == 0 {
 		gpus = all
 	}
-	hostBudget := int64(m.Memory.TotalMiB) - radianceFreeHostMiB
+	hostBudget := int64(m.Memory.TotalMiB) - radiance.FreeHostMiB
 	if hostBudget < 0 {
 		hostBudget = 0
 	}
@@ -346,7 +342,7 @@ func evaluateRecipe(spec ModelSpec, r StockRecipe, target TargetSpec, archMatche
 	}
 
 	tp := int64(target.TP)
-	perGPUUsable := target.VRAMPerGPUMiB - radianceGPUHeadroomMiB
+	perGPUUsable := target.VRAMPerGPUMiB - radiance.GPUHeadroomMiB
 	if perGPUUsable < 0 {
 		perGPUUsable = 0
 	}

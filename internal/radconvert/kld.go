@@ -95,7 +95,7 @@ func WriteKLDRefConfig(radPath string, tp int, kldRefDir, kldOutPath string) ([]
 	}
 	cfg := map[string]any{
 		"cards":  cards,
-		"memory": map[string]any{"gpu-headroom-mib": radianceGPUHeadroomMiB},
+		"memory": map[string]any{"gpu-headroom-mib": radiance.GPUHeadroomMiB},
 		"models": map[string]any{
 			"kld-target": map[string]any{
 				"model":          radPath,

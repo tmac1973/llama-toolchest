@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
 func TestTargetPresets4xR9700(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTargetPresets4xR9700(t *testing.T) {
 	if presets[0].Target.TP != 1 || presets[1].Target.TP != 2 || presets[2].Target.TP != 4 {
 		t.Errorf("TPs = %d,%d,%d; want 1,2,4", presets[0].Target.TP, presets[1].Target.TP, presets[2].Target.TP)
 	}
-	if presets[0].Target.HostRAMBudgetMiB != 131072-radianceFreeHostMiB {
+	if presets[0].Target.HostRAMBudgetMiB != 131072-radiance.FreeHostMiB {
 		t.Errorf("HostRAMBudgetMiB = %d", presets[0].Target.HostRAMBudgetMiB)
 	}
 }
