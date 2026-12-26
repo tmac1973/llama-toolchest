@@ -161,8 +161,8 @@ func (s *Server) newProxyHandler() http.Handler {
 				s.serveFork(w, r, inst, body, x)
 				return
 			}
-			// A name routed to an external endpoint or a Radiance
-			// instance goes there, past the router, as a fork
+			// A name routed to an external endpoint, a Radiance or a
+			// Basalt instance goes there, past the router, as a fork
 			// instance's does.
 			if u, ok := s.routeTarget(bodyModel(body)); err == nil && ok {
 				s.serveUpstream(w, r, u, body, x)
@@ -188,9 +188,9 @@ func (s *Server) newProxyHandler() http.Handler {
 			}
 		case isMultipartForm(r):
 			model := multipartModel(r, multipartModelLimit)
-			// A name routed to an external endpoint or a Radiance
-			// instance: the form goes there as it came, the part read for
-			// the model included.
+			// A name routed to an external endpoint, a Radiance or a
+			// Basalt instance: the form goes there as it came, the part
+			// read for the model included.
 			if u, ok := s.routeTarget(model); ok {
 				s.serveUpstreamStream(w, r, u, model, "multipart form: not shown", x, nil)
 				return

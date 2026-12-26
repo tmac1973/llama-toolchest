@@ -321,7 +321,7 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	v.Inst.Env = maskEnvLines(inst.Env)
 	for _, g := range radianceGPUChoices(s.gpuReadings()) {
 		c := radianceGPUChoice{Index: g.Index, Name: g.Name, Checked: slices.Contains(inst.GPUs, g.Index)}
-		if busy := s.gpuOccupants(g.Index, "", inst.ID, true); len(busy) > 0 {
+		if busy := s.gpuOccupants(g.Index, "", inst.ID, "", true); len(busy) > 0 {
 			c.Busy = "In use by " + strings.Join(busy, ", ") + "."
 		} else if idle := s.radianceIdleLLMs([]int{g.Index}); len(idle) > 0 {
 			var names []string

@@ -41,9 +41,9 @@ type genVRAM struct {
 	Evictable int
 }
 
-// genVRAMByGPU sums the memory of the generation backends and the fork
-// instances per GPU index, leaving out exclude (an instance being checked
-// against the others). Empty while both are off.
+// genVRAMByGPU sums the memory of the generation backends and the fork,
+// Radiance and Basalt instances per GPU index, leaving out exclude (an
+// instance being checked against the others). Empty while both are off.
 func (s *Server) genVRAMByGPU(exclude string) map[int]*genVRAM {
 	return s.genVRAM(exclude, false)
 }
@@ -53,12 +53,14 @@ func (s *Server) genVRAMByGPU(exclude string) map[int]*genVRAM {
 // whose job has the GPU (genJobHasGPU): a job may be starting its backend,
 // which is not running yet, and an LLM load must not take the room first.
 //
-// A fork or Radiance instance that is starting or running reserves its
-// whole GPU (forkVRAM, radianceVRAM), and is never stopped to make room.
+// A fork, Radiance or Basalt instance that is starting or running reserves
+// its whole GPU (forkVRAM, radianceVRAM, basaltVRAM), and is never stopped
+// to make room.
 func (s *Server) genVRAM(exclude string, activeOnly bool) map[int]*genVRAM {
 	out := map[int]*genVRAM{}
 	s.forkVRAM(out, exclude)
 	s.radianceVRAM(out, exclude)
+	s.basaltVRAM(out)
 	if !s.genEnabled() || s.genMgr == nil {
 		return out
 	}
@@ -1235,7 +1237,7 @@ func (s *Server) gpuUsedAfter(gpu int, t time.Time, timeout time.Duration) (int,
 }
 
 func (s *Server) gpuUsedMiB(gpu int) int {
-	for _, g := range s.monitor.Current().GPU {
+	for _, g := range s.gpuReadings() {
 		if g.Index == gpu {
 			return g.VRAMUsedMiB
 		}

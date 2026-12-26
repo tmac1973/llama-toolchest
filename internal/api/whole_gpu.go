@@ -2,8 +2,8 @@ package api
 
 import "github.com/tmac1973/llama-toolchest/internal/models"
 
-// Fork and Radiance instances hold each of their GPUs whole. These
-// helpers give both the same reservation and the same GPU map entry.
+// Fork, Radiance and Basalt instances hold each of their GPUs whole.
+// These helpers give them the same reservation and GPU map entry.
 
 // wholeGPUName is how a whole-GPU instance is named in reservations and
 // on the GPU map: "main (Radiance, whole GPU)".

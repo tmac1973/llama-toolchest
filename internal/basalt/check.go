@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
 )
@@ -53,7 +54,7 @@ func Check(ctx context.Context, eng containerrun.Engine, inst Instance, p Place,
 	if err != nil {
 		return err
 	}
-	if err := checkModelFiles(inst, p.ModelsDir); err != nil {
+	if err := CheckModelFiles(inst, p.ModelsDir); err != nil {
 		return err
 	}
 	if err := containerapi.EnsureImage(ctx, eng, inst.Image, progress); err != nil {
@@ -96,19 +97,24 @@ func Check(ctx context.Context, eng containerrun.Engine, inst Instance, p Place,
 	return checkResult(code, lines, inst.Models)
 }
 
-// checkModelFiles checks that each model's file is there, and that the
-// container will see it: only the basalt folder is mounted, so a link to
-// a file outside it leads nowhere.
-func checkModelFiles(inst Instance, modelsDir string) error {
+// CheckModelFiles checks that each model's file is there in full, and
+// that the container will see it: only the basalt folder is mounted, so a
+// link to a file outside it leads nowhere.
+func CheckModelFiles(inst Instance, modelsDir string) error {
 	root, err := filepath.EvalSymlinks(ModelsDir(modelsDir))
 	if err != nil {
 		return fmt.Errorf("the folder of the Basalt models cannot be read: %w", err)
 	}
 	var problems []string
 	for _, m := range inst.Models {
-		file, err := filepath.EvalSymlinks(filepath.Join(root, m.File))
+		path := filepath.Join(root, m.File)
+		file, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("model %s: the file %s is missing", m.Name, m.File))
+			why := "is missing"
+			if _, err := os.Stat(path + atomicfile.PartSuffix); err == nil {
+				why = "is not downloaded in full"
+			}
+			problems = append(problems, fmt.Sprintf("model %s: the file %s %s", m.Name, m.File, why))
 			continue
 		}
 		if rel, err := filepath.Rel(root, file); err != nil || !filepath.IsLocal(rel) {

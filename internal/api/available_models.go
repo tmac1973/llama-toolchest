@@ -33,7 +33,10 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	ep := availableModelGroup{TabID: tabEndpoints, Label: engineTabLabels[tabEndpoints]}
 	for _, m := range upstream {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
-		if m.Kind == upstreamRadiance {
+		switch m.Kind {
+		case upstreamBasalt:
+			// Its group comes with the Basalt tab (#1010, phase 08).
+		case upstreamRadiance:
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
 			// A parked or cold model of a running instance can be
 			// loaded now, instead of on its first request.
@@ -43,7 +46,7 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 				row.LoadTitle = "Load now. Radiance parks another model of this instance if it needs the room."
 			}
 			rad.Rows = append(rad.Rows, row)
-		} else {
+		default:
 			row.Tooltip = "External endpoint " + m.Endpoint.ID + "."
 			ep.Rows = append(ep.Rows, row)
 		}

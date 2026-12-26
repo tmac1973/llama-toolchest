@@ -90,9 +90,10 @@ func (c *radConvertGPUCoord) CheckConflicts(gpus []int) (radconvert.GPUConflictR
 		}
 	}
 
-	// Non-Radiance blocking occupants (busy router models, generation, forks).
+	// Non-Radiance blocking occupants (busy router models, generation, forks,
+	// Basalt).
 	for _, gpu := range gpus {
-		for _, occ := range s.gpuOccupants(gpu, "", "", true) {
+		for _, occ := range s.gpuOccupants(gpu, "", "", "", true) {
 			// Skip Radiance entries (already captured in RadianceInstances) and self.
 			if isRadianceOccupantLabel(occ) {
 				continue

@@ -155,6 +155,21 @@ type remembered struct {
 	DefaultEffort    string   `json:"default_effort,omitempty"`
 }
 
+// fill gives m what it does not say itself.
+func (r remembered) fill(m *RemoteModel) {
+	if m.MaxModelLen <= 0 {
+		m.MaxModelLen = r.MaxModelLen
+	}
+	c := &m.Capabilities
+	if !c.ImageKnown && r.Image != nil {
+		c.Image, c.ImageKnown = *r.Image, true
+	}
+	if !c.ReasoningKnown && r.Reasoning != nil {
+		c.Reasoning, c.ReasoningEfforts, c.DefaultEffort = *r.Reasoning, slices.Clone(r.ReasoningEfforts), r.DefaultEffort
+		c.ReasoningKnown = true
+	}
+}
+
 // equal reports whether r and o hold the same details.
 func (r remembered) equal(o remembered) bool {
 	return r.MaxModelLen == o.MaxModelLen && sameBool(r.Image, o.Image) &&
@@ -322,23 +337,16 @@ func (p *Prober) fillDetailsLocked(id string, st Status) {
 		old := r
 		if m.MaxModelLen > 0 {
 			r.MaxModelLen = m.MaxModelLen
-		} else {
-			m.MaxModelLen = r.MaxModelLen
 		}
-		c := &m.Capabilities
-		if c.ImageKnown {
+		if c := m.Capabilities; c.ImageKnown {
 			img := c.Image
 			r.Image = &img
-		} else if r.Image != nil {
-			c.Image, c.ImageKnown = *r.Image, true
 		}
-		if c.ReasoningKnown {
+		if c := m.Capabilities; c.ReasoningKnown {
 			reasons := c.Reasoning
 			r.Reasoning, r.ReasoningEfforts, r.DefaultEffort = &reasons, slices.Clone(c.ReasoningEfforts), c.DefaultEffort
-		} else if r.Reasoning != nil {
-			c.Reasoning, c.ReasoningEfforts, c.DefaultEffort = *r.Reasoning, slices.Clone(r.ReasoningEfforts), r.DefaultEffort
-			c.ReasoningKnown = true
 		}
+		r.fill(&m)
 		st.Models[name] = m
 		if r.equal(remembered{}) {
 			continue
@@ -350,6 +358,18 @@ func (p *Prober) fillDetailsLocked(id string, st Status) {
 	if changed {
 		p.saveLocked()
 	}
+}
+
+// Remembered is an endpoint's model as it was last listed, without a
+// state, for a server that is not asked now because it does not run. A
+// model that was never listed has only its name.
+func (p *Prober) Remembered(id, model string) RemoteModel {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.initLocked()
+	m := RemoteModel{ID: model}
+	p.full[id][model].fill(&m)
+	return m
 }
 
 func sameBool(a, b *bool) bool {

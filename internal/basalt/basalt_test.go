@@ -285,6 +285,96 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+func TestMoveAndRemoveDir(t *testing.T) {
+	data := t.TempDir()
+	file := func(id string) string { return filepath.Join(Dir(data, id), "f") }
+	for _, id := range []string{"a", "taken"} {
+		os.MkdirAll(Dir(data, id), 0o755)
+		os.WriteFile(file(id), []byte(id), 0o644)
+	}
+	if err := MoveDir(data, "a", "taken"); err == nil {
+		t.Error("moved over a folder that is there")
+	}
+	if got, _ := os.ReadFile(file("taken")); string(got) != "taken" {
+		t.Errorf("the folder that was there has %q", got)
+	}
+	if err := MoveDir(data, "a", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file("b")); string(got) != "a" {
+		t.Errorf("the moved folder has %q", got)
+	}
+	if err := MoveDir(data, "never-ran", "c"); err != nil {
+		t.Errorf("an instance without a folder: %v", err)
+	}
+	// Names that are not a folder of their own.
+	for _, id := range []string{"", ".", "..", "../x", "a/b"} {
+		if MoveDir(data, "b", id) == nil || MoveDir(data, id, "d") == nil || RemoveDir(data, id) == nil {
+			t.Errorf("the ID %q was accepted", id)
+		}
+	}
+	if err := RemoveDir(data, "b"); err != nil {
+		t.Error(err)
+	}
+	if err := RemoveDir(data, "b"); err != nil {
+		t.Errorf("a folder that is gone: %v", err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(data, "basalt")); len(left) != 1 || left[0].Name() != "taken" {
+		t.Errorf("folders left: %v", left)
+	}
+}
+
+func TestParallel(t *testing.T) {
+	entry := func(extra string) Instance { return Instance{Models: []ModelEntry{{Name: "m", ExtraJSON: extra}}} }
+	both := entry(`{"max-running": 8}`)
+	both.ExtraJSON = `{"engine": {"max-running": 3}}`
+	all := entry("")
+	all.ExtraJSON = `{"engine": {"max_running": 3}}`
+	for _, tc := range []struct {
+		name string
+		inst Instance
+		want int
+	}{
+		{"Basalt's default", entry(""), 1},
+		{"the model's", entry(`{"max-running": 4}`), 4},
+		{"with an underscore", entry(`{"max_running": 4}`), 4},
+		{"as text", entry(`{"max-running": "4"}`), 4},
+		{"not a count", entry(`{"max-running": 0}`), 1},
+		{"for all models", all, 3},
+		{"the model's before the one for all", both, 8},
+		{"no such model", Instance{}, 1},
+	} {
+		if got := tc.inst.Parallel("m"); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestNeedsRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*Instance)
+		want   bool
+	}{
+		{"nothing", func(*Instance) {}, false},
+		{"toolchest's own settings", func(i *Instance) { i.AutoStart, i.Locked, i.IdleStopMin, i.PrevImage = true, true, 5, "x" }, false},
+		{"spaces in the extra settings", func(i *Instance) { i.ExtraJSON = strings.ReplaceAll(i.ExtraJSON, " ", "") }, false},
+		{"name", func(i *Instance) { i.ID = "other" }, true},
+		{"GPU", func(i *Instance) { i.GPU = 1 }, true},
+		{"port", func(i *Instance) { i.Port = 8099 }, true},
+		{"image", func(i *Instance) { i.Image = "basalt:2" }, true},
+		{"key", func(i *Instance) { i.APIKey = "other" }, true},
+		{"a model's context", func(i *Instance) { i.Models[0].MaxContext = 8192 }, true},
+		{"the extra settings", func(i *Instance) { i.ExtraJSON = "" }, true},
+	} {
+		now := goldenInstance()
+		tc.change(&now)
+		if got := NeedsRestart(goldenInstance(), now); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestListModelFiles(t *testing.T) {
 	models := t.TempDir()
 	write := func(rel string, size int) {

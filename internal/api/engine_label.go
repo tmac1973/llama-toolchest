@@ -12,8 +12,8 @@ const routerTarget = "router"
 
 // engineLabel names an engine target for people: "llama.cpp" for the
 // router, "<fork name> · <instance>" for a fork instance,
-// "Radiance · <instance>", "Endpoint · <id>" and "Generation · <instance>".
-// A target it does not know comes back as it is.
+// "Radiance · <instance>", "Basalt · <instance>", "Endpoint · <id>" and
+// "Generation · <instance>". A target it does not know comes back as it is.
 func (s *Server) engineLabel(target string) string {
 	if target == routerTarget || target == "" {
 		return "llama.cpp"
@@ -26,7 +26,8 @@ func (s *Server) engineLabel(target string) string {
 		return name + " · " + id
 	}
 	for _, k := range []struct{ prefix, label string }{
-		{enginekey.Radiance, "Radiance"}, {enginekey.Endpoint, "Endpoint"}, {enginekey.Gen, "Generation"},
+		{enginekey.Radiance, "Radiance"}, {enginekey.Basalt, "Basalt"},
+		{enginekey.Endpoint, "Endpoint"}, {enginekey.Gen, "Generation"},
 	} {
 		if id, ok := strings.CutPrefix(target, k.prefix); ok {
 			return k.label + " · " + id

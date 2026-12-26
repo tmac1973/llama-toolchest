@@ -202,11 +202,11 @@ func (s *Server) handleGenImages(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveImagesUpstream sends an image request whose model is routed to an
-// external endpoint or a Radiance instance there, with the body
+// external endpoint, a Radiance or a Basalt instance there, with the body
 // unchanged, and reports whether it did. Otherwise the body is put back
 // for the generation backends.
 func (s *Server) serveImagesUpstream(w http.ResponseWriter, r *http.Request) bool {
-	if !s.hasEndpoints() && !s.radianceEnabled() {
+	if !s.hasEndpoints() && !s.radianceEnabled() && !s.basaltEnabled() {
 		return false
 	}
 	body, rerr := readImageBody(r)

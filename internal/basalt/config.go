@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
@@ -202,6 +203,79 @@ func parseObject(text string) (map[string]any, error) {
 // it writable as /data: Basalt keeps its logs and totals there.
 func Dir(dataDir, id string) string {
 	return filepath.Join(dataDir, "basalt", id)
+}
+
+// RemoveDir deletes an instance's folder. A store file that was edited by
+// hand can have an instance "..", whose folder would be the data folder,
+// so it refuses a name that Validate refuses.
+func RemoveDir(dataDir, id string) error {
+	if err := validateID(id); err != nil {
+		return err
+	}
+	return os.RemoveAll(Dir(dataDir, id))
+}
+
+// MoveDir gives an instance's folder to its new name; an instance that
+// never ran has none. It does not replace a folder that is there already.
+// The container must not run.
+func MoveDir(dataDir, oldID, newID string) error {
+	if err := errors.Join(validateID(oldID), validateID(newID)); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(Dir(dataDir, newID)); err == nil {
+		return fmt.Errorf("the folder %s exists already", Dir(dataDir, newID))
+	}
+	err := os.Rename(Dir(dataDir, oldID), Dir(dataDir, newID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// maxRunning is Basalt's setting for how many requests a model answers at
+// once. It is a model's setting or an engine setting for all models.
+const maxRunning = "max-running"
+
+// Parallel is how many requests the instance's model named name answers
+// at once: its own setting, then the instance's, then Basalt's default.
+func (inst Instance) Parallel(name string) int {
+	if i := slices.IndexFunc(inst.Models, func(m ModelEntry) bool { return m.Name == name }); i >= 0 {
+		if entry, err := entrySettings(inst.Models[i]); err == nil {
+			if n, ok := intSetting(entry, maxRunning); ok {
+				return n
+			}
+		}
+	}
+	if _, engine, err := instanceSettings(inst); err == nil {
+		if n, ok := intSetting(engine, maxRunning); ok {
+			return n
+		}
+	}
+	return 1
+}
+
+// intSetting reads a setting that is a number of 1 or more, by the name
+// Basalt gives it. Basalt also takes a number written as text.
+func intSetting(settings map[string]any, name string) (int, bool) {
+	for key, v := range settings {
+		if settingName(key) == name {
+			n, err := strconv.Atoi(fmt.Sprint(v))
+			return n, err == nil && n > 0
+		}
+	}
+	return 0, false
+}
+
+// NeedsRestart reports whether a running instance must start again to
+// apply a change from old to now: anything its container or its config is
+// made from. The rest (auto-start, idle stop, lock) is toolchest's own.
+func NeedsRestart(old, now Instance) bool {
+	if old.ID != now.ID || old.GPU != now.GPU || old.Port != now.Port || old.Image != now.Image || old.APIKey != now.APIKey {
+		return true
+	}
+	a, oldErr := WriteConfig(old)
+	b, nowErr := WriteConfig(now)
+	return oldErr != nil || nowErr != nil || !bytes.Equal(a, b)
 }
 
 // Prepare writes an instance's config and API key into its folder dir,

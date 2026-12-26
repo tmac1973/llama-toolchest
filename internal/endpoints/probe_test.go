@@ -148,4 +148,14 @@ func TestProberKeepsDetailsOfUncheckedBasaltModels(t *testing.T) {
 			t.Errorf("%s: %+v", name, m)
 		}
 	}
+
+	// The same without a request, for a server that does not run.
+	srv.Close()
+	m := p.Remembered("b", "qwen4-35b-a3b")
+	if m.ID != "qwen4-35b-a3b" || m.State != "" || m.MaxModelLen != 65536 || !m.Capabilities.Image || m.Capabilities.DefaultEffort != "none" {
+		t.Errorf("remembered %+v", m)
+	}
+	if m := p.Remembered("b", "other"); m.ID != "other" || m.MaxModelLen != 0 || m.Capabilities.ReasoningKnown {
+		t.Errorf("a model that was never listed: %+v", m)
+	}
 }

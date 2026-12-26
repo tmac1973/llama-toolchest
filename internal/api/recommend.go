@@ -201,6 +201,13 @@ func (s *Server) recommendEnginesNote() string {
 			}
 		}
 	}
+	if s.basaltEnabled() {
+		for _, inst := range s.basalt.Instances() {
+			if s.basaltActive(inst.ID) {
+				parts = append(parts, "Basalt "+inst.ID+" on "+gpuListText([]int{inst.GPU}))
+			}
+		}
+	}
 	if s.forksEnabled() {
 		for _, inst := range s.forks.Instances() {
 			if s.forkMgr.IsActive(inst.ID) {

@@ -69,7 +69,7 @@ func (s *Store) Instance(id string) (inst Instance, err error) {
 // ModelOwner returns the instance that serves the model name.
 func (s *Store) ModelOwner(name string) (owner Instance, ok bool) {
 	s.f.View(func(d *storeFile) {
-		i := slices.IndexFunc(d.Instances, func(inst Instance) bool { return inst.serves(name) })
+		i := slices.IndexFunc(d.Instances, func(inst Instance) bool { return inst.Serves(name) })
 		if i >= 0 {
 			owner, ok = d.Instances[i].clone(), true
 		}
@@ -137,8 +137,8 @@ func (s *Store) Delete(id string) error {
 	return s.f.Update(func(d *storeFile) error { return instanceList.Delete(&d.Instances, id) })
 }
 
-// serves reports whether one of the instance's models has the name.
-func (inst Instance) serves(name string) bool {
+// Serves reports whether one of the instance's models has the name.
+func (inst Instance) Serves(name string) bool {
 	return slices.ContainsFunc(inst.Models, func(m ModelEntry) bool { return m.Name == name })
 }
 
@@ -151,7 +151,7 @@ func nameClash(instances []Instance, skipID string, inst Instance) error {
 			continue
 		}
 		for _, m := range inst.Models {
-			if other.serves(m.Name) {
+			if other.Serves(m.Name) {
 				return fmt.Errorf("model name %q is already served by Basalt instance %q", m.Name, other.ID)
 			}
 		}
@@ -166,12 +166,8 @@ var idPattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
 // on the host and are the caller's. Settings that only Basalt knows are
 // checked by Basalt itself.
 func Validate(inst Instance) error {
-	if !idPattern.MatchString(inst.ID) {
-		return fmt.Errorf("instance name %q may only have lowercase letters, digits, '.', '_' and '-'", inst.ID)
-	}
-	// The ID names a folder, which a delete removes.
-	if inst.ID == "." || inst.ID == ".." {
-		return fmt.Errorf("instance name %q needs a letter or a digit", inst.ID)
+	if err := validateID(inst.ID); err != nil {
+		return err
 	}
 	if inst.GPU < 0 {
 		return fmt.Errorf("GPU %d does not exist", inst.GPU)
@@ -201,6 +197,18 @@ func Validate(inst Instance) error {
 		if err := validateEntry(m); err != nil {
 			return fmt.Errorf("model %s: %w", m.Name, err)
 		}
+	}
+	return nil
+}
+
+// validateID checks an instance name, which is also the name of the
+// instance's folder.
+func validateID(id string) error {
+	if !idPattern.MatchString(id) {
+		return fmt.Errorf("instance name %q may only have lowercase letters, digits, '.', '_' and '-'", id)
+	}
+	if id == "." || id == ".." {
+		return fmt.Errorf("instance name %q needs a letter or a digit", id)
 	}
 	return nil
 }

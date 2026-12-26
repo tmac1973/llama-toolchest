@@ -133,10 +133,10 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 
 	// GPU 0 is held whole: forks see it busy, an LLM or a generation
 	// instance planned there is refused, GPU 1 stays free.
-	if got := strings.Join(s.gpuOccupants(0, "", "", false), ", "); got != "main (Radiance)" {
+	if got := strings.Join(s.gpuOccupants(0, "", "", "", false), ", "); got != "main (Radiance)" {
 		t.Errorf("occupants of GPU 0: %q", got)
 	}
-	if got := s.gpuOccupants(1, "", "", false); len(got) != 0 {
+	if got := s.gpuOccupants(1, "", "", "", false); len(got) != 0 {
 		t.Errorf("occupants of GPU 1: %v", got)
 	}
 	if v := s.genVRAMByGPU("")[0]; v == nil || v.Reserved < 32624 || v.Using != 31000 {
@@ -173,7 +173,7 @@ func TestRadianceInstanceRoutesAndHoldsItsGPU(t *testing.T) {
 	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/stop", ""); rec.Code != http.StatusOK {
 		t.Fatalf("stop: %d %s", rec.Code, rec.Body)
 	}
-	if got := s.gpuOccupants(0, "", "", false); len(got) != 0 {
+	if got := s.gpuOccupants(0, "", "", "", false); len(got) != 0 {
 		t.Errorf("occupants after stop: %v", got)
 	}
 	if v := s.genVRAMByGPU("")[0]; v != nil && v.Reserved > 0 {

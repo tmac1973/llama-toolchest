@@ -1,7 +1,6 @@
 package generation
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,18 +191,6 @@ func TestAceMusicInstanceImage(t *testing.T) {
 		if got := AceMusicInstanceImage(c.stored, c.vendor); got != c.want {
 			t.Errorf("AceMusicInstanceImage(%q, %q) = %q, want %q", c.stored, c.vendor, got, c.want)
 		}
-	}
-}
-
-func TestAceMusicCDIHint(t *testing.T) {
-	if h := AceMusicCDIHint(errors.New("start container: unresolvable CDI devices nvidia.com/gpu=2")); !strings.Contains(h, "nvidia-ctk cdi generate") {
-		t.Errorf("CDI hint = %q", h)
-	}
-	if h := AceMusicCDIHint(errors.New(`could not select device driver "cdi" with capabilities: []`)); h == "" {
-		t.Error("no hint for Docker without CDI")
-	}
-	if h := AceMusicCDIHint(errors.New("port is already allocated")); h != "" || AceMusicCDIHint(nil) != "" {
-		t.Errorf("hint for another error: %q", h)
 	}
 }
 

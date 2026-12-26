@@ -172,6 +172,51 @@ curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_im
 
 *Open web UI →* on the Server page opens the own web page of each backend and each running fork instance (port 8081 and up). In a container, toolchest publishes those ports only if you chose that in `setup.sh`.
 
+## Basalt instances API { #basalt-api }
+
+With Basalt turned on in [Settings](guides/settings.md#basalt), you manage its instances under `/api/basalt/instances`. There are no pages for them yet. An instance is one Basalt server in its own container. It uses one whole GPU, which must be an NVIDIA Blackwell card, and serves one or more models. The model files are `.basalt` packs in the folder `basalt/` of the models folder.
+
+```bash
+curl http://localhost:3000/api/basalt/instances -H 'Content-Type: application/json' -d '{
+  "id": "main", "gpu": 0, "idle_stop_min": 30,
+  "models": [{"name": "qwen4", "file": "Qwen4-35B-A3B-NVFP4.basalt",
+              "max_context": 131072, "kv": "int8", "vision": "dynamic"}]}'
+
+curl -X POST http://localhost:3000/api/basalt/instances/main/start
+```
+
+After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completions`, `/v1/responses` and `/v1/messages`, and `/v1/models` lists it.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/basalt/instances` | Lists the instances with their `status`. A failed one also has `last_log`, the end of its log. |
+| `POST /api/basalt/instances` | Adds an instance. |
+| `PUT /api/basalt/instances/{id}` | Replaces an instance's settings. Another `id` in the body renames it. |
+| `DELETE /api/basalt/instances/{id}` | Deletes a stopped instance and its folder. The model files stay. |
+| `POST /api/basalt/instances/{id}/start` | Starts the instance. `stop` and `restart` work the same way. |
+| `POST /api/basalt/instances/{id}/lock` | Keeps the instance running, and its GPU reserved while it is stopped. `unlock` ends that. |
+| `POST /api/basalt/instances/{id}/load?model=qwen4` | Loads one model of a running instance now, before the first request for it. |
+| `GET /api/basalt/instances/{id}/logs` | The instance's log as server-sent events. |
+
+An instance has these fields. Only `id`, `gpu` and `models` are needed.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The instance's name. |
+| `gpu` | The number of its GPU. |
+| `image` | The container image. Left out, a new instance gets the one this version of toolchest was made for, and an edit keeps the old one. |
+| `port` | On a host install only: the port on 127.0.0.1. Left out, toolchest takes a free one of the generation port range. |
+| `api_key` | The key toolchest uses with the server. Left out, a new instance gets a random one and an edit keeps the old one. No answer contains it. |
+| `idle_stop_min` | Stops the instance after this many minutes without a request. The next request starts it again. 0 or left out: never. |
+| `auto_start` | Starts the instance with toolchest. |
+| `models[].name`, `models[].file` | The name for requests, and the pack's path inside the `basalt/` folder. |
+| `models[].max_context`, `models[].kv`, `models[].vision` | The context in tokens, the format of the KV cache, and where the vision part runs. Left out, Basalt decides. |
+| `models[].extra_json`, `extra_json` | More Basalt settings as JSON text, for one model or for the whole instance (with the sections `server` and `engine`). |
+
+A save first pulls the image when it is not there, which can take minutes. Then Basalt checks the settings, and a setting it refuses gives HTTP `400` with its own words and changes nothing. A running instance starts again when the change needs it, and `message` says so. That check does not find every mistake: a wrong `kv`, for example, shows only when the model loads.
+
+A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. A running instance loads each model at the first request for it, and that request waits for the load.
+
 ## Radiance Converter API { #radiance-convert-api }
 
 When Radiance is turned on in Settings, the model converter exposes its management routes under `/api/radiance/convert/*`: image probing (`/probe`), pre-download TP/VRAM fit planning (`/inspect`), conversion job lifecycle (`/jobs`, `/jobs/{id}/logs`, `/resume`, `/cancel`, `/restore-gpus`), reusable Hessian calibrations and JSONL corpora (`/calibrations`, `/corpora`), on-demand LLM assistant endpoints (`/assistant/*`), and Hugging Face LFS publishing (`/publish/whoami`, `/jobs/{id}/readme`, `/jobs/{id}/publish`).

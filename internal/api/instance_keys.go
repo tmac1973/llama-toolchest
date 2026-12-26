@@ -13,6 +13,9 @@ func forkKey(id string) string { return enginekey.Fork + id }
 // radianceKey is a Radiance instance's ID in those places: "radiance:<id>".
 func radianceKey(id string) string { return enginekey.Radiance + id }
 
+// basaltKey is a Basalt instance's ID in those places: "basalt:<id>".
+func basaltKey(id string) string { return enginekey.Basalt + id }
+
 // endpointKey is an external endpoint's ID in those places: "endpoint:<id>".
 func endpointKey(id string) string { return enginekey.Endpoint + id }
 
@@ -22,9 +25,14 @@ func genTarget(id string) string { return enginekey.Gen + id }
 // radianceOff is the answer to a Radiance request while Radiance is off.
 const radianceOff = "Radiance is switched off; switch it on in Settings"
 
-// Kinds of upstream (an endpoint or a Radiance instance) a model name
-// can go to past the router: upstream.Kind and endpointModel.Kind.
+// basaltOff is the answer to a Basalt request while Basalt is off.
+const basaltOff = "Basalt is switched off; switch it on in Settings"
+
+// Kinds of upstream (an endpoint, a Radiance or a Basalt instance) a
+// model name can go to past the router: upstream.Kind and
+// endpointModel.Kind.
 const (
 	upstreamEndpoint = "endpoint"
 	upstreamRadiance = "radiance"
+	upstreamBasalt   = "basalt"
 )

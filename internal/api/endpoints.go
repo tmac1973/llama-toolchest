@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
@@ -44,13 +45,12 @@ func (s *Server) hasEndpoints() bool {
 	return false
 }
 
-// serveUpstream sends a request to an external endpoint or a Radiance
-// instance. The client's key for toolchest is never passed on: the
-// upstream gets its own key, or none. Nothing is checked first, so a
-// model the upstream keeps unloaded is loaded by it while the request
-// waits. A Radiance instance that is not running answers 503, as a fork
-// instance does. x records the request for the live traffic viewer (nil
-// when none is open).
+// serveUpstream sends a request to an external endpoint, a Radiance
+// instance or a Basalt instance. The client's key for toolchest is never
+// passed on: the upstream gets its own key, or none. Nothing is checked first,
+// so a model the upstream keeps unloaded is loaded by it while the request
+// waits. An instance that is not running answers 503, as a fork instance does.
+// x records the request for the live traffic viewer (nil when none is open).
 func (s *Server) serveUpstream(w http.ResponseWriter, r *http.Request, u upstream, body []byte, x *trafficExchange) {
 	x.request(u.Target(), body)
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -70,13 +70,16 @@ func (s *Server) serveUpstreamStream(w http.ResponseWriter, r *http.Request, u u
 }
 
 // proxyUpstream forwards r to u with u's key in place of the client's,
-// after a Radiance instance is ready (readyRadiance, which may wake it),
-// and passes each answer through modify (when not nil). A WebSocket
-// upgrade passes through too: the reverse proxy joins the two
-// connections once the upstream answers 101.
+// after a Radiance or Basalt instance is ready (readyRadiance and
+// readyBasalt, which may wake it), and passes each answer through modify (when
+// not nil). A WebSocket upgrade passes through too: the reverse proxy joins
+// the two connections once the upstream answers 101.
 func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstream, modify func(*http.Response) error) {
-	if u.Kind == upstreamRadiance {
+	switch u.Kind {
+	case upstreamRadiance:
 		defer s.readyRadiance(r.Context(), &u)()
+	case upstreamBasalt:
+		defer s.readyBasalt(r.Context(), &u)()
 	}
 	if u.NotReady != "" {
 		if u.Loading {
@@ -119,16 +122,19 @@ func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 
 // what names the upstream in messages.
 func (u upstream) what() string {
-	if u.Kind == upstreamRadiance {
+	switch u.Kind {
+	case upstreamRadiance:
 		return "Radiance instance " + u.ID
+	case upstreamBasalt:
+		return "Basalt instance " + u.ID
 	}
 	return "External endpoint " + u.ID
 }
 
 // endpointTimings records an endpoint's chat speeds in Live Performance
-// when its responses carry llama.cpp's timings object (Radiance's do).
-// The row is the model name the client sent, on engine (the upstream's
-// target: "radiance:<id>" or "endpoint:<id>").
+// when its responses carry llama.cpp's timings object (Radiance's and
+// Basalt's do). The row is the model name the client sent, on engine (the
+// upstream's target, such as "radiance:<id>").
 func (s *Server) endpointTimings(resp *http.Response, engine, model string) error {
 	if model == "" || resp.StatusCode != http.StatusOK || resp.Request == nil ||
 		!strings.HasSuffix(resp.Request.URL.Path, "/chat/completions") {
@@ -169,22 +175,27 @@ func endpointModelState(remote string) string {
 }
 
 // endpointModel is one routed model name with what its upstream says
-// about it: an endpoint (Kind "endpoint", Endpoint set) or a Radiance
-// instance (Kind "radiance", Radiance set). Listed is false when the
-// upstream answered but does not list the name.
+// about it: an endpoint (Kind "endpoint", Endpoint set), a Radiance
+// instance (Kind "radiance", Radiance set) or a Basalt instance (Kind
+// "basalt", Basalt set). Listed is false when the upstream answered but
+// does not list the name.
 type endpointModel struct {
 	Name     string
 	Kind     string
 	Endpoint endpoints.Endpoint
 	Radiance radiance.Instance
+	Basalt   basalt.Instance
 	Remote   endpoints.RemoteModel
 	Listed   bool
 }
 
 // upstreamID is the endpoint's or instance's ID.
 func (m endpointModel) upstreamID() string {
-	if m.Kind == upstreamRadiance {
+	switch m.Kind {
+	case upstreamRadiance:
 		return m.Radiance.ID
+	case upstreamBasalt:
+		return m.Basalt.ID
 	}
 	return m.Endpoint.ID
 }
@@ -192,10 +203,15 @@ func (m endpointModel) upstreamID() string {
 // parallel is how many requests the model serves at once, and whether
 // they share one context pool. A Radiance model serves its entry's
 // max-num-seqs (Radiance's default when unset) from one shared KV cache
-// pool, each up to its whole context. An endpoint does not say, so it is
-// one: a client then queues its requests, which is safe on any server.
+// pool, each up to its whole context. A Basalt model serves its
+// max-running, which is one unless the user sets it, and Basalt gives each
+// request the whole context. An endpoint does not say, so it is one: a
+// client then queues its requests, which is safe on any server.
 func (m endpointModel) parallel() (int, bool) {
-	if m.Kind != upstreamRadiance {
+	switch m.Kind {
+	case upstreamBasalt:
+		return m.Basalt.Parallel(m.Name), false
+	case upstreamEndpoint:
 		return 1, false
 	}
 	for _, e := range m.Radiance.Models {
@@ -207,11 +223,11 @@ func (m endpointModel) parallel() (int, bool) {
 }
 
 // upstreamModels lists the routed model names of every enabled endpoint
-// that answers, then those of the Radiance instances (radianceModels).
-// An upstream that does not answer is left out, so clients do not offer
-// a model that cannot take requests.
+// that answers, then those of the Radiance instances (radianceModels) and
+// of the Basalt instances (basaltModels). An upstream that does not answer is
+// left out, so clients do not offer a model that cannot take requests.
 func (s *Server) upstreamModels(ctx context.Context) []endpointModel {
-	return append(s.endpointModels(ctx), s.radianceModels(ctx)...)
+	return slices.Concat(s.endpointModels(ctx), s.radianceModels(ctx), s.basaltModels(ctx))
 }
 
 // endpointModels lists the routed model names of every enabled endpoint
@@ -238,18 +254,22 @@ func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 }
 
 // endpointV1Model is a routed model as a /v1/models entry, with
-// meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance
-// the instance, with meta.gpus), and meta.state "loaded", "loading" or
-// "unloaded".
+// meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance or
+// meta.basalt the instance, with meta.gpus), and meta.state "loaded",
+// "loading" or "unloaded".
 func endpointV1Model(m endpointModel) map[string]any {
 	meta := map[string]any{
 		"kind":  "text",
 		"state": endpointModelState(m.Remote.State),
 	}
-	if m.Kind == upstreamRadiance {
+	switch m.Kind {
+	case upstreamRadiance:
 		meta["radiance"] = m.Radiance.ID
 		meta["gpus"] = m.Radiance.GPUs
-	} else {
+	case upstreamBasalt:
+		meta["basalt"] = m.Basalt.ID
+		meta["gpus"] = []int{m.Basalt.GPU}
+	default:
 		meta["endpoint"] = m.Endpoint.ID
 	}
 	if m.Remote.MaxModelLen > 0 {
@@ -305,7 +325,7 @@ func endpointCapabilities(m endpointModel) map[string]any {
 
 // endpointReasoning is a routed model's reasoning block, in the shape of
 // models.ReasoningCapability, from what the endpoint lists. Only a managed
-// Radiance instance and a Basalt server say: both read
+// Radiance instance and a Basalt server (managed, or an endpoint) say: both read
 // chat_template_kwargs.enable_thinking (false turns thinking off for any
 // template) and take reasoning_effort, at the top level or in
 // chat_template_kwargs, from the levels they list. nil when the endpoint
@@ -313,7 +333,8 @@ func endpointCapabilities(m endpointModel) map[string]any {
 // when a model was never listed in full.
 func endpointReasoning(m endpointModel) *models.ReasoningCapability {
 	c := m.Remote.Capabilities
-	if (m.Kind != upstreamRadiance && m.Remote.OwnedBy != "basalt") || !c.ReasoningKnown {
+	says := m.Kind == upstreamRadiance || m.Kind == upstreamBasalt || m.Remote.OwnedBy == "basalt"
+	if !says || !c.ReasoningKnown {
 		return nil
 	}
 	if !c.Reasoning {
@@ -342,10 +363,10 @@ func (s *Server) endpointNameClash(name string) string {
 
 // modelNameOwner says what a model name already belongs to: a router
 // model, the virtual default model, a fork instance, a generation
-// instance, an endpoint or a Radiance instance. "" when it is free.
-// self is what is being saved and is not counted: "endpoint" (all
-// endpoints), "radiance:<id>" (that instance) or "" (nothing, for a new
-// fork instance).
+// instance, an endpoint, a Radiance instance or a Basalt instance. "" when
+// it is free. self is what is being saved and is not counted: "endpoint"
+// (all endpoints), "radiance:<id>" or "basalt:<id>" (that instance) or ""
+// (nothing, for a new fork instance).
 func (s *Server) modelNameOwner(name, self string) string {
 	cfg := s.cfgCopy()
 	if name == cfg.DefaultModelName() {
@@ -374,6 +395,11 @@ func (s *Server) modelNameOwner(name, self string) string {
 	if s.radiance != nil {
 		if inst, ok := s.radiance.ModelOwner(name); ok && self != radianceKey(inst.ID) {
 			return "a model of the Radiance instance " + inst.ID
+		}
+	}
+	if s.basalt != nil {
+		if inst, ok := s.basalt.ModelOwner(name); ok && self != basaltKey(inst.ID) {
+			return "a model of the Basalt instance " + inst.ID
 		}
 	}
 	return ""
