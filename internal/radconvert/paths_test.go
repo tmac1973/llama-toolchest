@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
@@ -104,5 +105,54 @@ func TestCheckDiskSpaceAndMounts(t *testing.T) {
 	}
 	if ContainerUser(radiance.Placement{KeepGroups: false}) == "" {
 		t.Errorf("docker/rootful ContainerUser should be uid:gid")
+	}
+}
+
+func TestDiskReserveAndUnknownFreeSpace(t *testing.T) {
+	dir := t.TempDir()
+	if n := freeBytes(filepath.Join(dir, "missing")); n != -1 {
+		t.Errorf("free space of a missing folder = %d, want -1 for unknown", n)
+	}
+	res, err := CheckDiskSpace(dir, dir, DiskRequirement{})
+	if err != nil || res.ModelsAvailBytes <= 0 {
+		t.Skipf("this disk is full or cannot be read: %+v, %v", res, err)
+	}
+	// It fits, but it takes half of what must stay free.
+	need := res.ModelsAvailBytes - huggingface.DiskSafetyMarginBytes/2
+	if _, err := CheckDiskSpace(dir, dir, DiskRequirement{ModelsBytes: need}); err == nil || !strings.Contains(err.Error(), "must stay free") {
+		t.Errorf("err = %v, want the reserve of a download", err)
+	}
+}
+
+func TestLogsAndCorporaArePrivate(t *testing.T) {
+	g := newRunnerRig(t)
+	// An older version made these folders open to all.
+	for _, dir := range []string{LogsDir(g.dataDir), CorporaDir(g.dataDir)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corpus, err := SaveCustomCorpus(g.dataDir, g.store, "corpus-1", "c", CorpusCustom, []byte(`{"prompt":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	starter, err := EnsureStarterCorpusFile(g.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Start()
+	id := g.enqueue(g.job()).ID
+	g.waitFor(id, JobStatusCompleted)
+	for path, want := range map[string]os.FileMode{
+		LogsDir(g.dataDir): 0o700, JobLogPath(g.dataDir, id): 0o600,
+		CorporaDir(g.dataDir): 0o700, corpus.Path: 0o600, starter: 0o600,
+	} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s has mode %o, want %o", path, got, want)
+		}
 	}
 }

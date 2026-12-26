@@ -32,6 +32,8 @@ type fakeGPUCoord struct {
 	acquireErr  error
 	acquireLeft []string
 	releaseErr  error
+	// onAcquire, when set, runs at the end of a good AcquireGPUs.
+	onAcquire func()
 }
 
 // setReleaseErr changes releaseErr while the worker runs.
@@ -59,6 +61,9 @@ func (f *fakeGPUCoord) AcquireGPUs(_ context.Context, jobID string, gpus []int, 
 	f.activeJob = jobID
 	f.activeGPUs = slices.Clone(gpus)
 	f.paused = append(f.paused, pauseRadianceIDs...)
+	if f.onAcquire != nil {
+		f.onAcquire()
+	}
 	return slices.Clone(pauseRadianceIDs), nil
 }
 

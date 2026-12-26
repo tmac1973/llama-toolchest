@@ -72,3 +72,31 @@ func TestStoreRoundTripAndReadOnly(t *testing.T) {
 		t.Errorf("expected non-empty ReadOnlyReason for newer schema")
 	}
 }
+
+func TestStoreListsNewestFirst(t *testing.T) {
+	s := LoadStore(t.TempDir())
+	start := time.Now().UTC()
+	for i, id := range []string{"b", "c", "a"} {
+		at := start.Add(time.Duration(i) * time.Minute)
+		if err := errors.Join(
+			s.AddJob(Job{ID: id, CreatedAt: at}),
+			s.UpsertCalibration(CalibrationRecord{ID: id, CreatedAt: at}),
+			s.AddCorpus(CorpusEntry{ID: id, CreatedAt: at}),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var jobs, calibrations, corpora string
+	for _, j := range s.Jobs() {
+		jobs += j.ID
+	}
+	for _, c := range s.Calibrations() {
+		calibrations += c.ID
+	}
+	for _, c := range s.Corpora() {
+		corpora += c.ID
+	}
+	if jobs != "acb" || calibrations != "acb" || corpora != "acb" {
+		t.Errorf("jobs %s, calibrations %s, corpora %s; want acb", jobs, calibrations, corpora)
+	}
+}

@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,5 +133,94 @@ func TestProbeImageFailureCleansUp(t *testing.T) {
 	}
 	if eng.Containers() != 0 {
 		t.Errorf("failed probe container leaked: %d left", eng.Containers())
+	}
+}
+
+// probeRig is a fake engine with the image radiance:1, whose probe containers
+// print an image with --reuse, and a call of ProbeImage on it.
+func probeRig(t *testing.T) (*radiancetest.FakeEngine, func(ctx context.Context, eng radiance.Engine) (ImageInfo, error)) {
+	t.Helper()
+	resetProbeCache()
+	eng := radiancetest.NewFakeEngine(t.TempDir())
+	eng.OnStart = func(containerapi.CreateSpec) (bool, int, []string) {
+		return true, 0, []string{probeHelpStart, "--reuse", probeHelpEnd}
+	}
+	cacheDir := t.TempDir()
+	return eng, func(ctx context.Context, eng radiance.Engine) (ImageInfo, error) {
+		return ProbeImage(ctx, eng, radiance.Placement{}, cacheDir, "radiance:1", nil)
+	}
+}
+
+func TestProbesOfOneImageShareOneContainer(t *testing.T) {
+	eng, probe := probeRig(t)
+	errs := make(chan error, 4)
+	for range cap(errs) {
+		go func() {
+			info, err := probe(context.Background(), eng)
+			if err == nil && !info.SupportsReuse {
+				err = errors.New("the result is empty")
+			}
+			errs <- err
+		}()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if n := eng.Called("create "); n != 1 {
+		t.Errorf("%d containers, want 1", n)
+	}
+}
+
+func TestCanceledProbeLeavesNoContainer(t *testing.T) {
+	eng, probe := probeRig(t)
+	creating := blockCreate(eng)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := probe(ctx, eng)
+		done <- err
+	}()
+	<-creating
+
+	// Another one waits for it, but not longer than its own context.
+	waiting, stop := context.WithCancel(context.Background())
+	stop()
+	if _, err := probe(waiting, eng); !errors.Is(err, context.Canceled) {
+		t.Errorf("waiting probe: %v", err)
+	}
+
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+	if eng.Containers() != 0 {
+		t.Errorf("%d containers left", eng.Containers())
+	}
+}
+
+func TestProbeWithoutItsOutputIsNotCached(t *testing.T) {
+	eng, probe := probeRig(t)
+	cut, cancel := context.WithCancel(context.Background())
+	for name, logs := range map[string]func(context.Context) (<-chan string, error){
+		"no output": func(context.Context) (<-chan string, error) { return nil, errors.New("log driver none") },
+		"output that was cut off": func(context.Context) (<-chan string, error) {
+			cancel()
+			lines := make(chan string)
+			close(lines)
+			return lines, nil
+		},
+	} {
+		ctx := context.Background()
+		if name != "no output" {
+			ctx = cut
+		}
+		if info, err := probe(ctx, &faultyEngine{FakeEngine: eng, logs: logs}); err == nil {
+			t.Errorf("%s: info = %+v, want an error", name, info)
+		}
+	}
+	if info, err := probe(context.Background(), eng); err != nil || !info.SupportsReuse {
+		t.Errorf("the next probe got %+v, %v; want a new one", info, err)
 	}
 }
