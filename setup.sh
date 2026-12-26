@@ -204,6 +204,21 @@ detect_host_gpu_gids() {
     fi
 }
 
+# gfx_family echoes the RDNA generation of an AMD gfx target: rdna4, rdna3.5,
+# rdna3, rdna2, rdna1, or other. This is the one place that lists the
+# targets of each generation.
+gfx_family() {
+    case "${1:-}" in
+        gfx1200|gfx1201)                 echo "rdna4" ;;
+        gfx1150|gfx1151|gfx1152|gfx1153) echo "rdna3.5" ;;
+        gfx1100|gfx1101|gfx1102|gfx1103) echo "rdna3" ;;
+        gfx1030|gfx1031|gfx1032|gfx1033|gfx1034|gfx1035|gfx1036)
+                                         echo "rdna2" ;;
+        gfx1010|gfx1011|gfx1012|gfx1013) echo "rdna1" ;;
+        *)                               echo "other" ;;
+    esac
+}
+
 # Echo the gfx target of the first GPU node under a KFD topology directory
 # (see detect_amd_gfx_version), or return 1 when there is none.
 gfx_target_from_kfd() {
@@ -242,32 +257,16 @@ detect_amd_gfx_version() {
     AMD_GFX_TARGET="$gfx_target"
 
     # Map gfx target to HSA_OVERRIDE_GFX_VERSION
-    # Only set the override for GPUs not natively supported by ROCm 7.2
+    # Only set the override for GPUs not natively supported by ROCm 7.2.
+    # RDNA 2 and newer are. For an unknown target it stays empty too, to let
+    # ROCm try natively.
+    AMD_GFX_VERSION=""
+    if [[ "$(gfx_family "$gfx_target")" == rdna1 ]]; then
+        AMD_GFX_VERSION="10.1.0"
+    fi
     case "$gfx_target" in
-        # RDNA 4 — natively supported in ROCm 7.2
-        gfx1200|gfx1201)
-            AMD_GFX_VERSION=""
-            ;;
-        # RDNA 3 — natively supported
-        gfx1100|gfx1101|gfx1102|gfx1103)
-            AMD_GFX_VERSION=""
-            ;;
-        # RDNA 2 — natively supported
-        gfx1030|gfx1031|gfx1032|gfx1033|gfx1034|gfx1035|gfx1036)
-            AMD_GFX_VERSION=""
-            ;;
-        # RDNA 1 — needs override
-        gfx1010|gfx1011|gfx1012|gfx1013)
-            AMD_GFX_VERSION="10.1.0"
-            ;;
-        # Vega — needs override
-        gfx900|gfx902|gfx904|gfx906|gfx908|gfx909)
-            AMD_GFX_VERSION="9.0.0"
-            ;;
-        *)
-            # Unknown target — leave empty, let ROCm try natively
-            AMD_GFX_VERSION=""
-            ;;
+        # Vega and MI100
+        gfx900|gfx902|gfx904|gfx906|gfx908|gfx909) AMD_GFX_VERSION="9.0.0" ;;
     esac
 }
 
@@ -809,18 +808,28 @@ generate_cdi_spec() {
     fi
 }
 
-install_podman_compose() {
-    log "Installing podman-compose..."
+# install_packages installs packages with the detected package manager.
+# Returns 1 when that fails, and 2 when the package manager is not one of
+# these, so that the caller can say what to do.
+install_packages() {
     case "$PKG_MANAGER" in
         apt)
-            run_sudo apt-get update -qq
-            run_sudo apt-get install -y podman-compose
+            run_sudo apt-get update -qq || return 1
+            run_sudo apt-get install -y "$@" || return 1
             ;;
-        dnf)    run_sudo dnf install -y podman-compose ;;
-        pacman) run_sudo pacman -S --needed --noconfirm podman-compose ;;
-        zypper) run_sudo zypper install -y podman-compose ;;
-        *)      fatal "Cannot install podman-compose: unsupported package manager" ;;
+        dnf)    run_sudo dnf install -y "$@" || return 1 ;;
+        pacman) run_sudo pacman -S --needed --noconfirm "$@" || return 1 ;;
+        zypper) run_sudo zypper install -y "$@" || return 1 ;;
+        *)      return 2 ;;
     esac
+}
+
+install_podman_compose() {
+    local rc=0
+    log "Installing podman-compose..."
+    install_packages podman-compose || rc=$?
+    [[ $rc -ne 2 ]] || fatal "Cannot install podman-compose: unsupported package manager"
+    [[ $rc -eq 0 ]] || return "$rc"
     use_podman_compose
     ok "podman-compose installed"
 }
@@ -1098,6 +1107,17 @@ is_socket() {
     curl -s -m 3 --unix-socket "$1" -o /dev/null http://localhost/_ping
 }
 
+# start_podman_socket starts Podman's API socket and turns it on at login or
+# boot: the system unit for root, the user unit for everyone else. It never
+# fails; the caller looks for the socket itself.
+start_podman_socket() {
+    if [[ $EUID -eq 0 ]]; then
+        systemctl enable --now podman.socket >/dev/null 2>&1 || true
+    else
+        systemctl --user enable --now podman.socket >/dev/null 2>&1 || true
+    fi
+}
+
 # detect_engine_socket finds the API socket of the container engine
 # setup.sh uses (CONTAINER_CMD), and starts Podman's socket unit when it is
 # not running: the user unit for rootless Podman, the system unit (sudo)
@@ -1111,13 +1131,13 @@ detect_engine_socket() {
             ENGINE_SOCKET_HOST="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
             if ! is_socket "$ENGINE_SOCKET_HOST"; then
                 log "Starting Podman's API socket for your user (podman.socket)..."
-                systemctl --user enable --now podman.socket >/dev/null 2>&1 || true
+                start_podman_socket
             fi
         else
             ENGINE_SOCKET_HOST="/run/podman/podman.sock"
             if ! is_socket "$ENGINE_SOCKET_HOST"; then
                 log "Starting Podman's API socket (podman.socket)..."
-                run_sudo systemctl enable --now podman.socket >/dev/null 2>&1 || true
+                start_podman_socket
             fi
         fi
     else
@@ -1144,9 +1164,9 @@ podman_gives_nvidia_gpu() {
 #   rdna3 — gfx1100..gfx1103 (RX 7900/7800/7700/7600: experimental, improving upstream)
 #   other — older/integrated targets without tuned Radiance kernels
 radiance_gpu_tier() {
-    case "${1:-}" in
-        gfx1200|gfx1201) echo "rdna4" ;;
-        gfx1100|gfx1101|gfx1102|gfx1103) echo "rdna3" ;;
+    local family; family="$(gfx_family "${1:-}")"
+    case "$family" in
+        rdna4|rdna3) echo "$family" ;;
         *) echo "other" ;;
     esac
 }
@@ -1155,31 +1175,14 @@ radiance_gpu_tier() {
 # starts its socket unit so a --host install can run Radiance and rad-convert
 # containers. Only called after explicit user confirmation.
 install_host_podman() {
+    local rc=0
     [[ -n "$PKG_MANAGER" ]] || detect_distro
-    case "$PKG_MANAGER" in
-        apt)
-            run_sudo apt-get update -qq || return 1
-            run_sudo apt-get install -y podman || return 1
-            ;;
-        dnf)
-            run_sudo dnf install -y podman || return 1
-            ;;
-        pacman)
-            run_sudo pacman -S --needed --noconfirm podman || return 1
-            ;;
-        zypper)
-            run_sudo zypper install -y podman || return 1
-            ;;
-        *)
-            warn "Unsupported package manager (${PKG_MANAGER:-unknown}); install Podman manually to enable Radiance."
-            return 1
-            ;;
-    esac
-    if [[ $EUID -eq 0 ]]; then
-        systemctl enable --now podman.socket 2>/dev/null || true
-    else
-        systemctl --user enable --now podman.socket 2>/dev/null || true
+    install_packages podman || rc=$?
+    if [[ $rc -eq 2 ]]; then
+        warn "Unsupported package manager (${PKG_MANAGER:-unknown}); install Podman manually to enable Radiance."
     fi
+    [[ $rc -eq 0 ]] || return 1
+    start_podman_socket
     need_cmd podman
 }
 
@@ -2179,15 +2182,17 @@ validate_rocm_base_image() {
 # The CDNA parts (gfx908/90a/942/950) are deliberately absent: no figure is
 # quoted for them here, so none is asserted.
 rocm_gfx_kernel_floor() {
-    case "${1:-}" in
-        gfx1200|gfx1201)                     echo "6.12 RDNA 4" ;;
-        gfx1150|gfx1151|gfx1152|gfx1153)     echo "6.10 RDNA 3.5" ;;
-        gfx1100|gfx1101|gfx1102|gfx1103)     echo "6.0 RDNA 3" ;;
-        gfx1030|gfx1031|gfx1032|gfx1033|gfx1034|gfx1035|gfx1036)
-                                             echo "5.9 RDNA 2" ;;
-        gfx1010|gfx1011|gfx1012|gfx1013)     echo "5.3 RDNA 1" ;;
-        gfx900|gfx902|gfx904|gfx906|gfx909|gfx90c)
-                                             echo "4.15 Vega" ;;
+    case "$(gfx_family "${1:-}")" in
+        rdna4)   echo "6.12 RDNA 4" ;;
+        rdna3.5) echo "6.10 RDNA 3.5" ;;
+        rdna3)   echo "6.0 RDNA 3" ;;
+        rdna2)   echo "5.9 RDNA 2" ;;
+        rdna1)   echo "5.3 RDNA 1" ;;
+        *)
+            case "${1:-}" in
+                gfx900|gfx902|gfx904|gfx906|gfx909|gfx90c) echo "4.15 Vega" ;;
+            esac
+            ;;
     esac
 }
 
