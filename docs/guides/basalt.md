@@ -1,6 +1,6 @@
 # Basalt (experimental)
 
-[Basalt](https://github.com/jesdga95/basalt) is an inference server for NVIDIA Blackwell GPUs, such as the RTX 50 series. It reads its own model format, `.basalt`. It is made for large mixture-of-experts models on small cards: the experts a chat uses most stay on the GPU, and the others wait in RAM. On an RTX 5080 with 16 GB it ran Qwen4-35B-A3B at about 420 tokens per second in a chat, and read a prompt of 64K tokens at about 20,000 tokens per second.
+[Basalt](https://github.com/jesdga95/basalt) is an inference server for NVIDIA Blackwell GPUs, such as the RTX 50 series. It reads its own model format, `.basalt`. It is made for large mixture-of-experts models on small cards: the experts a chat uses most stay on the GPU, and the others wait in RAM. On an RTX 5080 with 16 GB it ran Qwen4-35B-A3B at about 290 tokens per second in a chat, and read a prompt of 25K tokens in 1.3 seconds.
 
 llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#files) from Hugging Face. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
 
@@ -11,7 +11,7 @@ Support for Basalt is still being built ([#1010](https://github.com/tmac1973/lla
 - **An NVIDIA Blackwell GPU.** An instance uses one GPU. Other GPUs in the same machine do not matter.
 - **NVIDIA driver 580 or newer**, and the NVIDIA Container Toolkit with its CDI file. `nvidia-ctk cdi list` shows the GPUs that containers can use.
 - **Access to a container engine**, Docker or Podman. It is the same access Radiance and ACE Music use. On a container install, allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. On a host install, toolchest finds the engine's socket by itself. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
-- **RAM for the experts.** What does not fit on the GPU goes to RAM: about 16 GB for Qwen4-35B-A3B on a 16 GB card. A model that is larger than both still runs, but slower; see [Models larger than memory](#larger-than-memory).
+- **RAM for the experts.** What does not fit on the GPU goes to RAM: about 17 GiB for Qwen4-35B-A3B on a 16 GB card. A model that is larger than both still runs, but slower; see [Models larger than memory](#larger-than-memory).
 - **About 6 GB of disk** for the image, and room for the model files.
 
 Then turn on **Basalt (experimental)** in [Settings](settings.md#basalt). The switch shows only on machines with a Blackwell GPU.
@@ -24,9 +24,29 @@ A Basalt model is a *pack*: one `.basalt` file that holds everything, or a few f
 
 With Basalt on, the [Download Models](download-models.md) page has a **Models** tab with a Basalt badge. It starts with the packs that are tested with toolchest. The instance dialog fills in the settings of a tested pack when you choose it:
 
-| Pack | Size | Tested settings |
-| --- | --- | --- |
-| `Qwen4-35B-A3B-NVFP4.basalt` from `jesdga/Qwen4-35B-A3B-Basalt` | 34.4 GB | Context 128K, KV cache `int8`, image input on the GPU |
+| Pack | Size | Context | KV cache |
+| --- | --- | --- | --- |
+| `Qwen4-35B-A3B-NVFP4.basalt` from `jesdga/Qwen4-35B-A3B-Basalt` | 34.4 GB | 256K | `int8` |
+| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` from `florian862-art/Qwen4-35B-A3B-STQ-Basalt` | 28.5 GB | 256K | `int8` |
+| `Inkling-2-Mini-NVFP4-MX8.basalt` from `jesdga/Inkling-2-Mini-Basalt` | 19.6 GB | 256K | `fp8` |
+| `Gemma-4-26B-A4B-it-NVFP4-F8.basalt` from `jesdga/Gemma-4-Basalt` | 18.4 GB | 256K | `fp8` |
+| `Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt` from `florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt` | 14.9 GB | 64K | `int8` |
+| `Qwen3.8-FN-NVFP4-DQ8.basalt` from `jesdga/Qwen3.8-Flash-Next-Basalt` | 132.4 GB | 256K | `int8` |
+
+All of them read images on the GPU, use tools and think. The context is the largest of 32K, 64K, 128K and 256K that worked on an RTX 5080 (16 GB) with 64 GB of RAM. A card with less memory may need a smaller one. Qwen3.8 Flash-Next has a license of its own, which asks some businesses for a separate license; read it on its page.
+
+On that machine, with Basalt 0.11.0, one request at a time and the settings above, they gave:
+
+| Model | GPU | RAM | Chat | Code | Story | Long prompt | Load and first answer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen4-35B-A3B NVFP4 | 14.8 GiB | 17.2 GiB | 293 | 472 | 283 | 25K in 1.3 s | 13 s |
+| Qwen4-35B-A3B STQ 3.0 bpw | 14.8 GiB | 11.7 GiB | 318 | 578 | 306 | 25K in 2.2 s | 13 s |
+| Inkling 2 Mini | 15.2 GiB | 10.3 GiB | 146 | 178 | 151 | 20K in 2.4 s | 13 s |
+| Gemma 4 26B A4B | 13.1 GiB | 4.5 GiB | 253 | 330 | 240 | 25K in 3.1 s | 9 s |
+| Muse Glimmer 1.5 30B | 13.8 GiB | none | 122 | 238 | 124 | 18K in 6.4 s | 5 s |
+| Qwen3.8 Flash-Next | 14.7 GiB | 45.4 GiB, and 10.2 GiB on the disk | 56 | 49 | 64 | 25K in 12.6 s | 27 to 36 s |
+
+*Chat*, *Code* and *Story* are tokens per second for three kinds of answers. Basalt drafts tokens ahead, and that helps most with predictable text such as code. The long prompt is the same text for each model, which counts it in its own tokens.
 
 Below them is a search of Hugging Face for repos tagged `basalt`. It starts with the most downloaded ones. One search reads 100 repos, and Hugging Face has more, so type a name to find the others. These packs come from many publishers and are not tested with toolchest. Each result shows the repo's license. *Own license* means that the repo has terms of its own, so read them there. **Models** lists the packs of a repo with their sizes.
 
@@ -80,7 +100,7 @@ You can edit an instance while it runs. The dialog then asks before it saves, be
 
 ### Several models in one instance { #several-models }
 
-An instance can have several models, but it has only one loaded at a time. A request that names another one makes Basalt swap: it unloads the first model and loads the second, while the request waits. On an RTX 5080, Qwen4-35B-A3B loaded in about 11 seconds. To load a model before the first request for it, press the load icon next to its name in [Available Models](server.md#available-models).
+An instance can have several models, but it has only one loaded at a time. A request that names another one makes Basalt swap: it unloads the first model and loads the second, while the request waits. On an RTX 5080, a swap to Qwen4-35B-A3B took about 13 seconds, and one to Gemma 4 26B about 10. The lists of models can show the state from before a swap for up to 10 seconds. To load a model before the first request for it, press the load icon next to its name in [Available Models](server.md#available-models).
 
 ### Updates and roll back { #updates }
 
@@ -98,9 +118,9 @@ Old images stay on the disk, at about 6 GB each. To free the space, remove one t
 
 ## Sharing the GPU { #sharing }
 
-A running instance holds its whole GPU, as a [Radiance instance](radiance.md#whole-gpus) does. Nothing else is placed there, and an instance does not start while something else holds the GPU. Idle models of llama-server are the exception: a start unloads them.
+A running instance holds its whole GPU, as a [Radiance instance](radiance.md#whole-gpus) does. Nothing else is placed there, and an instance does not start while something else holds the GPU. Idle models of llama-server are the exception: a start unloads them. A generation instance that is stopped can still hold the GPU: with eviction off, its reservation stays. Then disable that instance, or turn on [eviction](../gpu/taking-turns.md).
 
-With an **idle stop**, toolchest stops the instance after that many minutes without a request, which frees the GPU and the RAM. The next request for one of its models starts it again. An LLM load or a generation job that needs the GPU can stop it sooner, after two idle minutes. An instance that you stop with the Stop button stays stopped: a request does not start it. Toolchest forgets this when it restarts.
+With an **idle stop**, toolchest stops the instance after that many minutes without a request, or up to a minute later, which frees the GPU and the RAM. The next request for one of its models starts it again. On an RTX 5080, such a request for Qwen4-35B-A3B got its first token after about 14 seconds. An LLM load or a generation job that needs the GPU can stop it sooner, after two idle minutes. An instance that you stop with the Stop button stays stopped: a request does not start it. Toolchest forgets this when it restarts.
 
 **Lock** keeps an instance running, and keeps its GPU reserved while it is stopped. The rules are the same as for Radiance: see [Idle stop and lock](radiance.md#idle-stop) and [LLMs and backends on one GPU](../gpu/taking-turns.md).
 
@@ -118,6 +138,7 @@ The disk makes a large difference:
 | --- | --- | --- |
 | Qwen4-35B-A3B, RTX 5080, NVMe disk | nothing | 296 to 311 tokens per second |
 | Qwen4-35B-A3B, RTX 5080, NVMe disk | 4.6 GiB | 274 to 306 tokens per second |
+| Qwen3.8 Flash-Next (132 GB), RTX 5080, 64 GB of RAM, NVMe disk | 10.2 GiB | 49 to 64 tokens per second |
 | DeepSeek V4.1 Flash, measured by Basalt's author | 173 GiB | 2.8 tokens per second |
 
 Keep the models folder on an NVMe disk for such a model. To limit the RAM that Basalt takes, set `resident-budget-gib` in the extra settings. More of the model then stays on the disk.
@@ -129,6 +150,10 @@ Keep the models folder on an NVMe disk for such a model. To limit the RAM that B
 **The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest.
 
 **There is no Update button.** Toolchest offers an update only for its own image, and only when a newer version is published. It reads the list from GitHub's registry, `ghcr.io`, every 10 minutes. When it cannot, the **Image** field of the dialog says why.
+
+**A request answers that `--max-context` needs more memory than is available.** The context does not fit on the GPU next to the model. The answer says how much is missing. Make the context smaller, or choose a smaller KV cache format. A dense model such as Muse Glimmer has to fit on the GPU whole, so it leaves less room than a mixture-of-experts model.
+
+**The page lost its connection when an instance started.** On a container install, the first start connects toolchest's container to the network of its instances. Docker older than version 28 then drops the connections that are open, so a running download or answer can break. The start itself goes on: load the page again. Docker 28 and newer keep the connections.
 
 **A request answers HTTP 503 and names KV cache formats.** The model does not have the format in its **KV cache format** field. The answer lists the formats it has. Choose one of them, or empty the field.
 

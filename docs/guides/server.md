@@ -50,7 +50,7 @@ The base URL for clients, for every engine: the model name in a request picks th
 
 ## Live Performance { #live-performance }
 
-Average generation and prompt speed per model, taken from real chat requests to llama-server, to [fork instances](forks.md), to [Radiance](radiance.md) and [Basalt](basalt.md) instances and to [external endpoints](endpoints.md). The figures are kept in memory, so a restart starts them again.
+Average generation and prompt speed per model, taken from real chat requests to llama-server, to [fork instances](forks.md), to [Radiance](radiance.md) and [Basalt](basalt.md) instances and to [external endpoints](endpoints.md). For Radiance, Basalt and endpoints, requests to `/v1/messages` count too, when the answer has the speeds. The figures are kept in memory, so a restart starts them again.
 
 - **Engine** names what served the requests: `llama.cpp` for the router, the fork's name and the instance (for example `Avalon · qwen-next`), `Radiance · <instance>`, `Basalt · <instance>`, or `Endpoint · <id>`. A row is one model on one engine, so the same model name served by two engines has two rows. A fork instance's row is under its instance name, the name clients send as the model. A llama.cpp row shows the model's public name, as Available Models does.
 

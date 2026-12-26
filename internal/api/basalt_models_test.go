@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -243,16 +244,17 @@ func TestBasaltFormForTestedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := submitted(t, r.page(t, "GET", "/form?file="+url.QueryEscape(c.Entry.File), nil, http.StatusOK).Body.String())
-	if got := form.Get("model_name") + " " + form.Get("model_context_k") + " " + form.Get("model_kv") + " " + form.Get("model_curated"); got != "qwen4-35b-a3b 128 int8 "+c.ID {
-		t.Errorf("settings = %s", got)
+	got := form.Get("model_name") + " " + form.Get("model_context_k") + " " + form.Get("model_kv") + " " + form.Get("model_curated")
+	if want := fmt.Sprintf("%s %d %s %s", c.Entry.Name, c.Entry.MaxContext/1024, c.Entry.KV, c.ID); got != want {
+		t.Errorf("settings = %s, want %s", got, want)
 	}
 	// The catalog knows it as downloaded, also when it was copied by hand.
-	r.htmx(t, "GET", "/api/basalt/models/catalog", nil, http.StatusOK, c.Title, "32.0 GiB", "tested with a context of 128K and KV cache int8", "Downloaded")
+	r.htmx(t, "GET", "/api/basalt/models/catalog", nil, http.StatusOK, c.Title, "32.0 GiB", fmt.Sprintf("tested with a context of %dK and KV cache %s", c.Entry.MaxContext/1024, c.Entry.KV), "Downloaded")
 	if err := os.Rename(p, filepath.Join(r.basaltModelsDir(), filepath.Base(p))); err != nil {
 		t.Fatal(err)
 	}
-	if body := r.htmx(t, "GET", "/api/basalt/models/catalog", nil, http.StatusOK, "Downloaded").Body.String(); strings.Contains(body, "/api/basalt/models/download") {
-		t.Error("the catalog offers a pack that is on the disk")
+	if body := r.htmx(t, "GET", "/api/basalt/models/catalog", nil, http.StatusOK, "Downloaded").Body.String(); strings.Count(body, "/api/basalt/models/download") != len(basalt.CuratedModels())-1 {
+		t.Error("the catalog does not offer just the packs that are not on the disk")
 	}
 }
 

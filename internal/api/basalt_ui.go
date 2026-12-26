@@ -375,7 +375,7 @@ func (v basaltFormView) BlankRow() basaltEntryRow { return v.Row(v.blankEntry())
 // KVFormats are the KV cache formats that the field suggests. A model may
 // not have all of them.
 func (v basaltFormView) KVFormats() []string {
-	return []string{"fp16", "int8", "nvfp4", "k8v4", "k8v5"}
+	return []string{"fp16", "fp8", "int8", "nvfp4", "k8v4", "k8v5"}
 }
 
 // basaltSettingsURL is the page on Basalt's settings in its repository, at

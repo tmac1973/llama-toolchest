@@ -220,7 +220,7 @@ func TestForkInstanceStartChecks(t *testing.T) {
 	gen.AddInstance(generation.Instance{ID: "flux", Name: "flux", ModelSetID: "set", GPU: 1, Port: 8081, Enabled: true})
 	_, err := s.startForkInstance(inst.ID)
 	var busy *forkGPUBusyError
-	if !errors.As(err, &busy) || !strings.Contains(err.Error(), "GPU 1 holds flux (generation)") {
+	if !errors.As(err, &busy) || !strings.Contains(err.Error(), "GPU 1 holds flux (generation, stopped,") {
 		t.Errorf("busy GPU: %v", err)
 	}
 	rec := httptest.NewRecorder()
@@ -358,11 +358,13 @@ func TestForkBusyCheckFollowsAutoEvict(t *testing.T) {
 	gen.AddInstance(generation.Instance{ID: "off", Name: "off", ModelSetID: "set", GPU: 1, Port: 8083})
 
 	s.cfg.GenEvict = false
-	if got := strings.Join(s.gpuOccupants(1, "", "", "", false), ", "); got != "free (generation), locked (generation)" {
+	const reserved = " (generation, stopped, but its memory stays reserved: "
+	const disable = reserved + "disable it, or turn on eviction in Settings)"
+	if got := strings.Join(s.gpuOccupants(1, "", "", "", false), ", "); got != "free"+disable+", locked"+disable {
 		t.Errorf("auto-evict off: %q", got)
 	}
 	s.cfg.GenEvict, s.cfg.Eviction = true, config.EvictionToolchest
-	if got := strings.Join(s.gpuOccupants(1, "", "", "", false), ", "); got != "locked (generation)" {
+	if got := strings.Join(s.gpuOccupants(1, "", "", "", false), ", "); got != "locked"+reserved+"unlock it)" {
 		t.Errorf("auto-evict on: %q", got)
 	}
 	gen.EditInstance("locked", func(inst *generation.Instance) { inst.KeepRunning = false })

@@ -566,7 +566,8 @@ func TestNetworks(t *testing.T) {
 			t.Errorf("connect: %v", err)
 		}
 	}
-	if body := f.last("/v1.44/networks/llama-toolchest-radiance/connect").Body; body["Container"] != "llama-toolchest" {
+	body := f.last("/v1.44/networks/llama-toolchest-radiance/connect").Body
+	if cfg, _ := body["EndpointConfig"].(map[string]any); body["Container"] != "llama-toolchest" || cfg["GwPriority"] != -1.0 {
 		t.Errorf("connect body = %v", body)
 	}
 }
