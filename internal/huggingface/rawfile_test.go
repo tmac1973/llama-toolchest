@@ -53,3 +53,50 @@ func TestFetchRawFile(t *testing.T) {
 		t.Errorf("len = %d, want 16", len(truncated))
 	}
 }
+
+// Each part of the file name is escaped, and a path that leaves the
+// repository is refused before a request.
+func TestFetchRawFilePath(t *testing.T) {
+	var gotURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI = r.RequestURI
+	}))
+	defer srv.Close()
+	c := NewClient("")
+	c.siteBase = srv.URL
+
+	if _, err := c.FetchRawFile(context.Background(), "org/model", "refs/pr/1", "/sub dir/a?b#c.json", 0); err != nil {
+		t.Fatal(err)
+	}
+	if want := "/org/model/resolve/refs%2Fpr%2F1/sub%20dir/a%3Fb%23c.json"; gotURI != want {
+		t.Errorf("request URI = %q, want %q", gotURI, want)
+	}
+
+	gotURI = ""
+	for _, name := range []string{"../../other/model/resolve/main/config.json", "a/../b", "a//b", ".", "/"} {
+		if _, err := c.FetchRawFile(context.Background(), "org/model", "", name, 0); err == nil {
+			t.Errorf("FetchRawFile(%q) gave no error", name)
+		}
+	}
+	if gotURI != "" {
+		t.Errorf("a refused path reached the server: %q", gotURI)
+	}
+}
+
+// A download can be redirected to a signed CDN URL, which must not be in
+// the error.
+func TestFetchRawFileHidesSignedURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cdn" {
+			panic(http.ErrAbortHandler)
+		}
+		http.Redirect(w, r, "/cdn?X-Amz-Signature=sekret", http.StatusFound)
+	}))
+	defer srv.Close()
+	c := NewClient("")
+	c.siteBase = srv.URL
+	_, err := c.FetchRawFile(context.Background(), "org/model", "", "config.json", 0)
+	if err == nil || !strings.Contains(err.Error(), "/cdn") || strings.Contains(err.Error(), "sekret") {
+		t.Errorf("err = %v, want the CDN address without its signature", err)
+	}
+}

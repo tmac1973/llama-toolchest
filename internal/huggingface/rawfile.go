@@ -2,11 +2,14 @@ package huggingface
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 // FetchRawFile downloads a single text or metadata file (such as config.json,
@@ -14,7 +17,14 @@ import (
 // without downloading model weights. maxBytes caps the read (default 4 MiB).
 func (c *Client) FetchRawFile(ctx context.Context, modelID, rev, filename string, maxBytes int64) ([]byte, error) {
 	if strings.TrimSpace(modelID) == "" || strings.TrimSpace(filename) == "" {
-		return nil, fmt.Errorf("repository and filename are required")
+		return nil, errors.New("repository and filename are required")
+	}
+	if err := checkRepoID(modelID); err != nil {
+		return nil, err
+	}
+	path, err := escapeRepoPath(strings.TrimPrefix(filename, "/"))
+	if err != nil {
+		return nil, err
 	}
 	if rev == "" {
 		rev = "main"
@@ -22,11 +32,7 @@ func (c *Client) FetchRawFile(ctx context.Context, modelID, rev, filename string
 	if maxBytes <= 0 {
 		maxBytes = 4 << 20
 	}
-	site := SiteURL
-	if c.siteBase != "" {
-		site = strings.TrimRight(c.siteBase, "/")
-	}
-	u := site + "/" + modelID + "/resolve/" + url.PathEscape(rev) + "/" + strings.TrimPrefix(filename, "/")
+	u := c.siteURL() + "/" + modelID + "/resolve/" + url.PathEscape(rev) + "/" + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -34,7 +40,8 @@ func (c *Client) FetchRawFile(ctx context.Context, modelID, rev, filename string
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		// After a redirect the URL can be a CDN's signed one.
+		return nil, redact.Error(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -48,4 +55,17 @@ func (c *Client) FetchRawFile(ctx context.Context, modelID, rev, filename string
 		data = data[:maxBytes]
 	}
 	return data, nil
+}
+
+// escapeRepoPath escapes each part of a file's path in a repository for a
+// URL. It refuses a path that has an empty, "." or ".." part.
+func escapeRepoPath(path string) (string, error) {
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return "", fmt.Errorf("file name %q is not a valid path in a repository", path)
+		}
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/"), nil
 }
