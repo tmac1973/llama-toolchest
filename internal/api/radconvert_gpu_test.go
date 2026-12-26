@@ -250,7 +250,7 @@ func TestRadConvertJobPausesAndRestoresRadiance(t *testing.T) {
 	addAndStartRadiance(t, s)
 	s.initRadConvert(s.cfg.DataDir)
 	t.Cleanup(s.radConvertRunner.Stop)
-	s.recoverRadConvert()
+	s.startRadConvertWorker()
 
 	job := convertJob()
 	job.UseGPUConvert, job.GPUs, job.PauseConflictingRadiance = true, []int{0}, true
@@ -274,6 +274,89 @@ func TestRadConvertJobPausesAndRestoresRadiance(t *testing.T) {
 	if id, _ := s.radConvertActiveGPUs(); id != "" {
 		t.Errorf("GPUs still held by %q", id)
 	}
+}
+
+// Switching Radiance off cancels the running job and the queued ones, with
+// the reason. The instance that the job paused stays stopped, as all others.
+func TestRadianceSwitchOffCancelsConversions(t *testing.T) {
+	s, eng, _ := radianceServer(t)
+	addAndStartRadiance(t, s)
+	convertCheckpoint(t, s, "org--m")
+	s.initRadConvert(s.cfg.DataDir)
+	t.Cleanup(s.radConvertRunner.Stop)
+	s.radConvertRunner.Start()
+	first := convertJob()
+	first.UseGPUConvert, first.GPUs, first.PauseConflictingRadiance = true, []int{0}, true
+	active, err := s.radConvertRunner.Enqueue(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := s.radConvertRunner.Enqueue(convertJob())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitConvertContainer(t, eng, active.ID)
+	creates := eng.Called("create ")
+
+	s.cfgMu.Lock()
+	s.cfg.RadianceEnabled = false
+	s.cfgMu.Unlock()
+	s.radianceSwitched(true, false)
+	for _, id := range []string{active.ID, queued.ID} {
+		if job := waitConvertJob(t, s, id, radconvert.JobStatusCanceled); !strings.Contains(job.Error, "Radiance was switched off") {
+			t.Errorf("job %s says %q", id, job.Error)
+		}
+	}
+	testutil.Eventually(t, func() bool {
+		id, _ := s.radConvertRunner.Status()
+		return id == "" && eng.Containers() == 0
+	}, "a container is left")
+	if job, _ := s.radConvert.Job(active.ID); len(job.SuspendedRadianceIDs) != 0 {
+		t.Errorf("still on record as paused: %v", job.SuspendedRadianceIDs)
+	}
+	if got := eng.Called("create "); got != creates {
+		t.Errorf("%d containers created after switching off", got-creates)
+	}
+}
+
+// At toolchest's start, a queued job waits until the auto-start instances
+// have their GPUs.
+func TestRadConvertStartsAfterAutoStart(t *testing.T) {
+	s, eng, _ := radianceServer(t)
+	convertCheckpoint(t, s, "org--m")
+	auto := strings.Replace(radianceMainJSON, `"gpus":[0]`, `"gpus":[0],"auto_start":true`, 1)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", auto); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+	s.initRadConvert(s.cfg.DataDir)
+	t.Cleanup(s.radConvertRunner.Stop)
+	job, err := s.radConvertRunner.Enqueue(convertJob())
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := make(chan string, 1)
+	eng.OnCall = func(_ context.Context, call string) error {
+		if call == "create "+radiance.ContainerName("main") {
+			// Time for a worker that starts too early to take the job.
+			time.Sleep(100 * time.Millisecond)
+			got, _ := s.radConvert.Job(job.ID)
+			status <- got.Status
+		}
+		return nil
+	}
+	s.startRadiance(false)
+	select {
+	case got := <-status:
+		if got != radconvert.JobStatusQueued {
+			t.Errorf("the job is %q while the auto-start instance starts", got)
+		}
+	default:
+		t.Error("the auto-start instance did not start")
+	}
+	name, spec := waitConvertContainer(t, eng, job.ID)
+	finishConvertContainer(t, eng, name, spec)
+	waitConvertJob(t, s, job.ID, radconvert.JobStatusCompleted)
+	waitRadianceState(t, s, "main", process.StateRunning)
 }
 
 // failCalls makes each engine call that starts with one of prefixes fail.

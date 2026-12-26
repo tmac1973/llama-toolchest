@@ -181,6 +181,11 @@ func (c *radConvertGPUCoord) ReleaseGPUs(ctx context.Context, jobID string, rest
 	}
 	c.mu.Unlock()
 
+	if !c.s.radianceEnabled() {
+		// Switching Radiance off stopped every instance, so the paused ones
+		// stay stopped as well.
+		return nil
+	}
 	var errs []error
 	for _, instID := range restoreIDs {
 		if c.s.radiance == nil || c.s.radianceMgr == nil {
@@ -311,7 +316,7 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 }
 
 // initRadConvert initializes the converter store, GPU coordinator, and
-// runner. The runner's worker starts later, in recoverRadConvert.
+// runner. The runner's worker starts later, in startRadiance.
 func (s *Server) initRadConvert(dataDir string) {
 	s.radConvert = radconvert.LoadStore(dataDir)
 	s.radConvertCoord = &radConvertGPUCoord{s: s}
@@ -339,15 +344,13 @@ func (s *Server) initRadConvert(dataDir string) {
 }
 
 // recoverRadConvert cleans up what a restart left: converter containers,
-// jobs marked running, and paused Radiance instances. Then it starts the
-// worker, so a job that was queued before the restart does not lose its
+// jobs marked running, and paused Radiance instances. The worker must start
+// after it, so a job that was queued before the restart does not lose its
 // container to the recovery.
 //
 // startRadiance calls it at toolchest's start, and again each time the user
 // switches Radiance on. The recovery runs only the first time: later, a
-// converter container can belong to a job of this process. The worker does
-// not start while Radiance is off or without a container engine: the jobs
-// then stay queued.
+// converter container can belong to a job of this process.
 func (s *Server) recoverRadConvert() {
 	if s.radConvertRunner == nil {
 		return
@@ -357,6 +360,14 @@ func (s *Server) recoverRadConvert() {
 			slog.Warn("Radiance converter startup recovery failed", "error", err)
 		}
 	})
+}
+
+// startRadConvertWorker lets the queued conversion jobs run. Without a
+// container engine, or while Radiance is off, they stay queued.
+func (s *Server) startRadConvertWorker() {
+	if s.radConvertRunner == nil {
+		return
+	}
 	if s.engine != nil && s.radianceOn() {
 		s.radConvertRunner.Start()
 	}

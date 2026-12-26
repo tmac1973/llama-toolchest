@@ -275,6 +275,34 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+// CancelAll leaves nothing that the worker could go on with.
+func TestCancelAll(t *testing.T) {
+	g := newRunnerRig(t)
+	g.setOnStart(keepRunning)
+	g.Start()
+	jobs := []Job{g.enqueue(g.job()), g.enqueue(g.job()), g.enqueue(g.job())}
+	g.waitContainer(jobs[0].ID)
+
+	if err := g.CancelAll("Radiance is off"); err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range jobs {
+		if got := g.waitFor(job.ID, JobStatusCanceled); got.Error != "Radiance is off" {
+			t.Errorf("job %s says %q", job.ID, got.Error)
+		}
+	}
+	g.waitIdle()
+	if specs, _ := g.specs(); len(specs) != 1 || g.eng.Containers() != 0 {
+		t.Errorf("%d containers started, %d left; want only that of the first job, and none left", len(specs), g.eng.Containers())
+	}
+	if err := g.CancelAll("again"); err != nil {
+		t.Errorf("without a job to cancel: %v", err)
+	}
+	if got := g.saved(jobs[0].ID); got.Error != "Radiance is off" {
+		t.Errorf("the ended job now says %q", got.Error)
+	}
+}
+
 func TestJobThatCannotBeSavedFailsVisibly(t *testing.T) {
 	g := newRunnerRig(t)
 	job := g.enqueue(g.job())
