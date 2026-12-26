@@ -318,11 +318,7 @@ func (s *Server) handleRadianceModelDownload(w http.ResponseWriter, r *http.Requ
 		if errors.As(err, new(noSpaceError)) {
 			code = http.StatusInsufficientStorage
 		}
-		if isHTMX(r) {
-			http.Error(w, capitalize(err.Error()), code)
-			return
-		}
-		respondJSONStatus(w, code, map[string]string{"error": err.Error()})
+		answerError(w, r, code, err)
 		return
 	}
 	// The downloads list shows the new files without waiting for its poll.

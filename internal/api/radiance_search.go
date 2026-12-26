@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"path"
 	"regexp"
@@ -187,12 +188,7 @@ func (s *Server) handleRadianceModelSearch(w http.ResponseWriter, r *http.Reques
 	tp, _ := strconv.Atoi(r.URL.Query().Get("tp"))
 	list, err := s.hubTagSearch(r.Context(), radianceHubTag, query, sort, radianceSearchLimit)
 	if err != nil {
-		msg := "Hugging Face could not be searched: " + err.Error()
-		if isHTMX(r) {
-			http.Error(w, msg, http.StatusBadGateway)
-			return
-		}
-		respondJSONStatus(w, http.StatusBadGateway, map[string]string{"error": msg})
+		answerError(w, r, http.StatusBadGateway, fmt.Errorf("Hugging Face could not be searched: %w", err))
 		return
 	}
 	rows := radianceSearchRows(list, kind, tp)

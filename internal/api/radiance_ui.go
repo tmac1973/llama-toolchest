@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -258,7 +259,7 @@ type radianceFormView struct {
 	Editing    bool
 	OriginalID string
 	Inst       radiance.Instance
-	GPUs    []radianceGPUChoice
+	GPUs       []radianceGPUChoice
 	// Tags are the Hub tags; ImageTag is the chosen one, or "other" with
 	// OtherImage.
 	Tags       []containerapi.Tag
@@ -456,7 +457,7 @@ func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("id"); id != "" {
 		var err error
 		if inst, err = s.radiance.Instance(id); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		editing = true
@@ -633,7 +634,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		}
 		var lookupErr error
 		if old, lookupErr = s.radiance.Instance(oldID); lookupErr != nil {
-			writeRadianceError(w, r, lookupErr)
+			writeInstanceError(w, r, lookupErr)
 			return
 		}
 		carryStoredFields(&inst, old)
@@ -648,7 +649,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		s.renderPartial(w, "radiance_form", v)
 	}
 	if err == nil {
-		err = s.radiancePort(&inst, r.FormValue("port"), oldID)
+		err = s.radiancePort(&inst, r.FormValue("port"), cmp.Or(oldID, inst.ID))
 	}
 	if err != nil {
 		fail(err)
@@ -707,7 +708,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	old, err := s.radiance.Instance(chi.URLParam(r, "id"))
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	tags, err := s.radianceTags(r.Context())
@@ -717,7 +718,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	_, tag := radianceImageInfo(old.Image, tags)
 	if tag == "" {
-		writeRadianceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
+		writeInstanceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
 		return
 	}
 	inst := old
@@ -728,7 +729,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 		err = s.checkRadianceInstance(inst, old.ID)
 	}
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if isHTMX(r) {
@@ -738,13 +739,13 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	job := &radianceSaveJob{}
 	s.runRadianceSave(job, inst, old, true, p)
 	if job.Err != nil {
-		writeRadianceError(w, r, job.Err)
+		writeInstanceError(w, r, job.Err)
 		return
 	}
 	// Answer with the instance as the save stored it.
 	saved, err := s.radiance.Instance(inst.ID)
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	respondJSON(w, s.radianceInstanceView(saved))
@@ -1027,7 +1028,7 @@ func (s *Server) handleRadianceInstanceLogs(w http.ResponseWriter, r *http.Reque
 	}
 	id := chi.URLParam(r, "id")
 	if _, err := s.radiance.Instance(id); err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	streamInstanceLogs(w, r, s.radianceMgr)

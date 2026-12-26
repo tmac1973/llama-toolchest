@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -21,7 +20,6 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
-	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
@@ -186,20 +184,10 @@ func (s *Server) basaltPlacement(ctx context.Context) (basalt.Place, error) {
 	return place, nil
 }
 
-// basaltPort gives inst its port on a host install, where each instance
-// answers on its own port of 127.0.0.1: raw when it names one, else the
-// port it has, else the lowest free port of the generation port range. A
-// container install's instances need none: their port is 0. skipID is the
-// stored instance that is being changed.
+// basaltPort gives inst its port on a host install (instancePort). skipID
+// is the stored instance that is being changed.
 func (s *Server) basaltPort(inst *basalt.Instance, raw, skipID string) error {
-	if s.inContainer() {
-		inst.Port = 0
-		return nil
-	}
-	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", "", skipID)); err != nil {
-		return conflictf("%s", capitalize(err.Error()))
-	}
-	return nil
+	return s.instancePort(&inst.Port, raw, func() map[int]string { return s.instancePorts("", "", "", skipID) })
 }
 
 // checkBasaltPort refuses a port that something else uses now. Without
@@ -487,25 +475,10 @@ func (s *Server) basaltInstanceView(inst basalt.Instance) basaltInstanceJSON {
 	return v
 }
 
-// writeBasaltError answers a refused Basalt request: 409 for a conflict,
-// a name in use or a read-only store, 404 for an unknown instance, 400
-// otherwise. The page gets the text alone.
-func writeBasaltError(w http.ResponseWriter, r *http.Request, err error) {
-	var conflict *radianceConflict
-	code := http.StatusBadRequest
-	switch {
-	case errors.As(err, &conflict), errors.Is(err, basalt.ErrIDTaken), errors.Is(err, jsonstore.ErrReadOnly):
-		code = http.StatusConflict
-	case errors.Is(err, basalt.ErrNotFound):
-		code = http.StatusNotFound
-	}
-	answerError(w, r, code, err)
-}
-
 // basaltAPIReady refuses the API while Basalt is off.
 func (s *Server) basaltAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	if !s.basaltEnabled() {
-		writeBasaltError(w, r, conflictf(basaltOff+"."))
+		writeInstanceError(w, r, conflictf(basaltOff+"."))
 		return false
 	}
 	return true
@@ -556,7 +529,7 @@ func (s *Server) saveBasaltRequest(w http.ResponseWriter, r *http.Request, editi
 	if editing {
 		var err error
 		if old, err = s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-			writeBasaltError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	}
@@ -566,7 +539,7 @@ func (s *Server) saveBasaltRequest(w http.ResponseWriter, r *http.Request, editi
 	}
 	var inst basalt.Instance
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&inst); err != nil {
-		writeBasaltError(w, r, fmt.Errorf("read the instance: %w", err))
+		writeInstanceError(w, r, fmt.Errorf("read the instance: %w", err))
 		return
 	}
 	s.answerBasaltSave(w, r, &basaltSaveJob{Asked: inst}, old)
@@ -581,11 +554,11 @@ func (s *Server) handleBasaltDeleteInstance(w http.ResponseWriter, r *http.Reque
 	s.basaltMu.Lock()
 	defer s.basaltMu.Unlock()
 	if s.basaltActive(id) {
-		writeBasaltError(w, r, conflictf("Basalt instance %s is running; stop it first.", id))
+		writeInstanceError(w, r, conflictf("Basalt instance %s is running; stop it first.", id))
 		return
 	}
 	if err := s.basalt.Delete(id); err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if err := basalt.RemoveDir(s.cfgCopy().DataDir, id); err != nil {
@@ -618,7 +591,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 	id := chi.URLParam(r, "id")
 	inst, err := s.basalt.Instance(id)
 	if err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	code := http.StatusOK
@@ -634,7 +607,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		err = s.basaltMgr.Stop(id)
 	case "load":
 		if err := s.loadBasaltModel(id, r.FormValue("model")); err != nil {
-			writeBasaltError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -649,7 +622,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if isHTMX(r) {
@@ -657,7 +630,7 @@ func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if inst, err = s.basalt.Instance(id); err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	respondJSONStatus(w, code, s.basaltInstanceView(inst))
@@ -705,7 +678,7 @@ func (s *Server) handleBasaltInstanceLogs(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, err := s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	streamInstanceLogs(w, r, s.basaltMgr)

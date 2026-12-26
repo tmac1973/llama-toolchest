@@ -500,7 +500,7 @@ func (s *Server) handleBasaltModelDelete(w http.ResponseWriter, r *http.Request)
 			answerError(w, r, http.StatusNotFound, err)
 			return
 		}
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if !isHTMX(r) {

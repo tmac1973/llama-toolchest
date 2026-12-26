@@ -1,14 +1,50 @@
 package api
 
-// What the Radiance and Basalt instances share: loading one model now.
+// What the Radiance and Basalt instances share: the answer to a refused
+// request, the port of a host install, and loading one model now.
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
+	"github.com/tmac1973/llama-toolchest/internal/instancestore"
+	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
+
+// writeInstanceError answers a refused request for an instance: 409 for a
+// conflict, a name in use or a read-only store, 404 for an unknown
+// instance, 400 otherwise. The page gets the text alone.
+func writeInstanceError(w http.ResponseWriter, r *http.Request, err error) {
+	var conflict *radianceConflict
+	code := http.StatusBadRequest
+	switch {
+	case errors.As(err, &conflict), errors.Is(err, instancestore.ErrIDTaken), errors.Is(err, jsonstore.ErrReadOnly):
+		code = http.StatusConflict
+	case errors.Is(err, instancestore.ErrNotFound):
+		code = http.StatusNotFound
+	}
+	answerError(w, r, code, err)
+}
+
+// instancePort sets the port of an instance on a host install, where each
+// instance answers on its own port of 127.0.0.1: raw when it names one,
+// else the port it has, else the lowest free port of the generation port
+// range. taken are the ports of everything else. A container install's
+// instances need none: their port is 0.
+func (s *Server) instancePort(port *int, raw string, taken func() map[int]string) error {
+	if s.inContainer() {
+		*port = 0
+		return nil
+	}
+	if _, err := s.pickPort(raw, port, taken()); err != nil {
+		return conflictf("%s", capitalize(err.Error()))
+	}
+	return nil
+}
 
 // wholeLoadTimeout bounds a load asked for with the load action.
 // GLM-5.3-Flash takes about four minutes on Radiance, and a Basalt pack of

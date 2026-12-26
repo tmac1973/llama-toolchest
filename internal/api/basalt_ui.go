@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -413,7 +414,7 @@ func (s *Server) handleBasaltForm(w http.ResponseWriter, r *http.Request) {
 	if id != "" {
 		var err error
 		if inst, err = s.basalt.Instance(id); err != nil {
-			writeBasaltError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	}
@@ -458,11 +459,11 @@ func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, e
 	}
 	if inst.Image == basaltOtherImage {
 		if inst.Image = text(r.FormValue("image_other")); inst.Image == "" {
-			keep(fmt.Errorf("type the name of the other image"))
+			keep(errors.New("type the name of the other image"))
 		}
 	}
 	if text(r.FormValue("gpu")) == "" {
-		keep(fmt.Errorf("choose a GPU"))
+		keep(errors.New("choose a GPU"))
 	}
 	inst.GPU = number("gpu", "GPU")
 	inst.Port = number("port", "port")

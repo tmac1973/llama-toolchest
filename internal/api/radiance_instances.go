@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
-	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
@@ -130,16 +128,16 @@ func (s *Server) radianceGPUOccupants(gpu int, skip string) []string {
 }
 
 // radianceVRAM adds the Radiance instances that hold their GPUs
-// (radianceHolds: active or locked) to the per-GPU reservations: each one reserves each of its GPUs whole, as a fork
-// instance does, so the router and generation instances leave them
-// alone. Radiance takes nearly all of a GPU's memory once it loads a
-// model; Using is what the GPU shows used while the instance is active,
-// since the container's own process is not visible from here.
+// (radianceHolds: active or locked) to the per-GPU reservations: each one
+// reserves each of its GPUs whole, as a fork instance does, so the router
+// and generation instances leave them alone. Radiance takes nearly all of
+// a GPU's memory once it loads a model; Using is what the GPU shows used
+// while the instance is active, since the container's own process is not
+// visible from here.
 func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 	if !s.radianceEnabled() {
 		return
 	}
-	readings := s.gpuReadings()
 	for _, inst := range s.radiance.Instances() {
 		if inst.ID == exclude || !s.radianceHolds(inst) {
 			continue
@@ -147,23 +145,15 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 		active := s.radianceActive(inst.ID)
 		for _, gpu := range inst.GPUs {
 			using := 0
-			for _, g := range readings {
-				if g.Index == gpu && active {
-					using = g.VRAMUsedMiB
-				}
+			if active {
+				using = s.gpuUsedMiB(gpu)
 			}
 			s.reserveWholeGPU(out, gpu, using, wholeGPUName(inst.ID, "Radiance"))
 		}
 	}
 	if jobID, gpus := s.radConvertActiveGPUs(); jobID != "" {
 		for _, gpu := range gpus {
-			using := 0
-			for _, g := range readings {
-				if g.Index == gpu {
-					using = g.VRAMUsedMiB
-				}
-			}
-			s.reserveWholeGPU(out, gpu, using, wholeGPUName("convert", "Radiance Convert"))
+			s.reserveWholeGPU(out, gpu, s.gpuUsedMiB(gpu), wholeGPUName("convert", "Radiance Convert"))
 		}
 	}
 }
@@ -456,22 +446,10 @@ func (s *Server) radianceGet(ctx context.Context, inst radiance.Instance, path s
 	return s.radianceMgr.Do(ctx, inst, s.radianceReach(), http.MethodGet, path)
 }
 
-// radiancePort gives inst its port on a host install, where each
-// instance listens on its own port of 127.0.0.1: raw when it names one,
-// else the port it has, else the lowest free port of the generation port
-// range. A container install's instances need none: their port is 0.
+// radiancePort gives inst its port on a host install (instancePort).
+// skipID is the stored instance that is being changed.
 func (s *Server) radiancePort(inst *radiance.Instance, raw, skipID string) error {
-	if s.inContainer() {
-		inst.Port = 0
-		return nil
-	}
-	if skipID == "" {
-		skipID = inst.ID
-	}
-	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", skipID, "")); err != nil {
-		return conflictf("%s", capitalize(err.Error()))
-	}
-	return nil
+	return s.instancePort(&inst.Port, raw, func() map[int]string { return s.instancePorts("", "", skipID, "") })
 }
 
 // radianceModels lists the model names of the starting and running
@@ -561,30 +539,11 @@ func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
 	}
 }
 
-// writeRadianceError answers a refused Radiance request: 409 for a
-// conflict or a read-only store, 404 for an unknown instance, 400
-// otherwise.
-func writeRadianceError(w http.ResponseWriter, r *http.Request, err error) {
-	var conflict *radianceConflict
-	code := http.StatusBadRequest
-	switch {
-	case errors.As(err, &conflict), errors.Is(err, radiance.ErrIDTaken), errors.Is(err, jsonstore.ErrReadOnly):
-		code = http.StatusConflict
-	case errors.Is(err, radiance.ErrNotFound):
-		code = http.StatusNotFound
-	}
-	if isHTMX(r) {
-		http.Error(w, capitalize(err.Error()), code)
-		return
-	}
-	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
-}
-
 // radianceAPIReady refuses the API while Radiance is off.
 func (s *Server) radianceAPIReady(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case !s.radianceEnabled():
-		writeRadianceError(w, r, conflictf(radianceOff+"."))
+		writeInstanceError(w, r, conflictf(radianceOff+"."))
 	default:
 		return true
 	}
@@ -703,7 +662,7 @@ func (s *Server) handleRadianceAddInstance(w http.ResponseWriter, r *http.Reques
 		inst, err = s.radiance.Add(inst)
 	}
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	respondJSONStatus(w, http.StatusCreated, s.radianceInstanceView(inst))
@@ -749,7 +708,7 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 		p, err = s.radiancePlacement(r.Context())
 	}
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	// The same check, save and apply as the dialog: a running instance
@@ -757,12 +716,12 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	job := &radianceSaveJob{}
 	s.runRadianceSave(job, inst, old, true, p)
 	if job.Err != nil {
-		writeRadianceError(w, r, job.Err)
+		writeInstanceError(w, r, job.Err)
 		return
 	}
 	saved, err := s.radiance.Instance(inst.ID)
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	view := s.radianceInstanceView(saved)
@@ -781,11 +740,11 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	}
 	id := chi.URLParam(r, "id")
 	if s.radianceActive(id) {
-		writeRadianceError(w, r, conflictf("Radiance instance %s is running; stop it first.", id))
+		writeInstanceError(w, r, conflictf("Radiance instance %s is running; stop it first.", id))
 		return
 	}
 	if err := s.radiance.Delete(id); err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if err := radiance.RemoveConfigDir(s.cfgCopy().DataDir, id); err != nil {
@@ -818,7 +777,7 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 	id := chi.URLParam(r, "id")
 	inst, err := s.radiance.Instance(id)
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	code := http.StatusOK
@@ -826,12 +785,12 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 	case "start", "restart":
 		if action == "restart" && s.radianceActive(id) {
 			if err := s.radianceMgr.Stop(id); err != nil {
-				writeRadianceError(w, r, err)
+				writeInstanceError(w, r, err)
 				return
 			}
 		}
 		if err := s.startRadianceAsync(r.Context(), id); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		s.wholeUse.setUserStopped(radianceKey(id), false)
@@ -840,12 +799,12 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 		// A request does not wake an instance stopped here.
 		s.wholeUse.setUserStopped(radianceKey(id), true)
 		if err := s.radianceMgr.Stop(id); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	case "load":
 		if err := s.loadRadianceModel(id, r.FormValue("model")); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -856,29 +815,29 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 		// already.
 		if !s.radianceActive(id) {
 			if err := s.checkRadianceGPUs(inst, false); err != nil {
-				writeRadianceError(w, r, err)
+				writeInstanceError(w, r, err)
 				return
 			}
 		}
 		inst.Locked = true
 		if _, err := s.radiance.Update(inst); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	case "unlock":
 		inst.Locked = false
 		if _, err := s.radiance.Update(inst); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	case "rollback":
 		if inst.PrevImage == "" {
-			writeRadianceError(w, r, errRadianceNoPrev)
+			writeInstanceError(w, r, errRadianceNoPrev)
 			return
 		}
 		inst.Image, inst.PrevImage = inst.PrevImage, inst.Image
 		if inst, err = s.radiance.Update(inst); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		if s.radianceActive(id) {
@@ -887,7 +846,7 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 				err = s.radianceMgr.RestartAsync(inst, p, s.gpuReadings())
 			}
 			if err != nil {
-				writeRadianceError(w, r, err)
+				writeInstanceError(w, r, err)
 				return
 			}
 		}

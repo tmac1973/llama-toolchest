@@ -98,12 +98,12 @@ func (s *Server) readBasaltVersions() {
 func (s *Server) changeBasaltImage(w http.ResponseWriter, r *http.Request, old basalt.Instance, rollback bool) {
 	image := old.PrevImage
 	if rollback && image == "" {
-		writeBasaltError(w, r, conflictf("Basalt instance %s has no image to go back to.", old.ID))
+		writeInstanceError(w, r, conflictf("Basalt instance %s has no image to go back to.", old.ID))
 		return
 	}
 	if !rollback {
 		if basalt.ImageVersion(old.Image) == "" {
-			writeBasaltError(w, r, conflictf("Basalt instance %s uses the image %s, which toolchest cannot update. Edit the instance to choose another image.", old.ID, old.Image))
+			writeInstanceError(w, r, conflictf("Basalt instance %s uses the image %s, which toolchest cannot update. Edit the instance to choose another image.", old.ID, old.Image))
 			return
 		}
 		versions, err := s.basaltVersions(basaltUpdateWait)
@@ -113,7 +113,7 @@ func (s *Server) changeBasaltImage(w http.ResponseWriter, r *http.Request, old b
 		}
 		version := basalt.NewerVersion(old.Image, versions)
 		if version == "" {
-			writeBasaltError(w, r, conflictf("Basalt instance %s has the newest image already.", old.ID))
+			writeInstanceError(w, r, conflictf("Basalt instance %s has the newest image already.", old.ID))
 			return
 		}
 		image = basalt.ImageRepo + ":" + version
@@ -121,7 +121,7 @@ func (s *Server) changeBasaltImage(w http.ResponseWriter, r *http.Request, old b
 	asked := old
 	asked.Image = image
 	if _, err := s.completeBasalt(asked, old); err != nil {
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	job := &basaltSaveJob{Phase: basaltSaveImage, Asked: asked, OriginalID: old.ID, ImageOnly: true}
