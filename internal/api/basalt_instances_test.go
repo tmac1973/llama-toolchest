@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -787,19 +788,39 @@ func TestBasaltLoadAction(t *testing.T) {
 	}
 }
 
+// freePorts returns the first of n ports in a row that nothing uses. They
+// are below the ports that a system gives to a program that asks for any
+// free one, such as the test servers of the tests that run at the same
+// time. So they stay free until the test takes them.
+func freePorts(t *testing.T, n int) int {
+	t.Helper()
+	free := func(port int) bool {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			l.Close()
+		}
+		return err == nil
+	}
+	for range 100 {
+		start, ok := 20000+rand.IntN(10000), true
+		for port := start; ok && port < start+n; port++ {
+			ok = free(port)
+		}
+		if ok {
+			return start
+		}
+	}
+	t.Fatalf("found no %d free ports in a row", n)
+	return 0
+}
+
 // On a host install each instance has a port of the generation range,
 // which its container publishes. A start refuses a port that is in use.
 func TestBasaltHostInstall(t *testing.T) {
 	r := newBasaltRig(t)
 	r.inContainerFn = func() bool { return false }
 	r.eng.SelfOK = false
-	// A range that nothing on the test machine uses.
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := free.Addr().(*net.TCPAddr).Port
-	free.Close()
+	start := freePorts(t, 3)
 	r.cfg.GenPortStart, r.cfg.GenPortCount = start, 3
 
 	port := func(n int) string { return fmt.Sprintf(`"port":%d`, n) }
@@ -823,7 +844,7 @@ func TestBasaltHostInstall(t *testing.T) {
 
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", start))
 	if err != nil {
-		t.Skip("another program took the test's port")
+		t.Fatal(err)
 	}
 	r.call(t, "POST", "/main/start", "", http.StatusConflict, fmt.Sprintf("Port %d is already used by another program", start))
 	l.Close()
