@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -245,7 +246,14 @@ func (s *Server) radianceInFlight(inst radiance.Instance) (n int, unknown string
 // through toolchest's existing resumable Radiance downloader.
 type radConvertFetcher struct {
 	s *Server
+	// poll is how often it looks at a running download, 0 for each second.
+	poll time.Duration
 }
+
+// checkpointSettle is how many looks in a row must find that nothing
+// downloads and the checkpoint is still not complete, before the download
+// counts as ended.
+const checkpointSettle = 3
 
 func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, logf func(string)) (string, error) {
 	s := f.s
@@ -264,9 +272,9 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 		return "", fmt.Errorf("start checkpoint download for %s: %w", repo, err)
 	}
 	key := target.Key()
-	t := time.NewTicker(1 * time.Second)
+	t := time.NewTicker(cmp.Or(f.poll, time.Second))
 	defer t.Stop()
-	lastPct := -1
+	lastPct, idle := -1, 0
 	for {
 		st := s.radianceDownloadView(target)
 		switch st.State {
@@ -278,6 +286,7 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 		case "failed":
 			return "", fmt.Errorf("checkpoint download %s failed: %s", repo, st.Error)
 		case "downloading":
+			idle = 0
 			if st.Percent >= lastPct+5 && logf != nil {
 				lastPct = st.Percent
 				logf(fmt.Sprintf("[llama-toolchest] Downloading %s: %d%%", repo, st.Percent))
@@ -288,6 +297,9 @@ func (f *radConvertFetcher) EnsureCheckpoint(ctx context.Context, repo string, l
 			}
 			if _, ok := s.radianceDLs.get(key); !ok {
 				return "", fmt.Errorf("checkpoint download %s did not complete", repo)
+			}
+			if idle++; idle >= checkpointSettle {
+				return "", fmt.Errorf("checkpoint download %s ended, but its folder has no config.json, or has an unfinished file", repo)
 			}
 		}
 		select {
