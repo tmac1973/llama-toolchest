@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 // defaultHFMaxLFSFileBytes is Hugging Face Hub's hard 50.0 GB per-file limit
@@ -30,10 +35,10 @@ var xetPercentRe = regexp.MustCompile(`(\d{1,3})%`)
 
 // AccountInfo holds the identity and write-access check returned by WhoAmI.
 type AccountInfo struct {
-	Username   string   `json:"username"`
-	Orgs       []string `json:"orgs,omitempty"`
-	CanWrite   bool     `json:"can_write"`
-	TokenRole  string   `json:"token_role,omitempty"`
+	Username  string   `json:"username"`
+	Orgs      []string `json:"orgs,omitempty"`
+	CanWrite  bool     `json:"can_write"`
+	TokenRole string   `json:"token_role,omitempty"`
 }
 
 // RepoInfo describes a created or existing Hugging Face model repository.
@@ -91,7 +96,7 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return AccountInfo{}, fmt.Errorf("contacting Hugging Face: %w", err)
+		return AccountInfo{}, fmt.Errorf("contacting Hugging Face: %w", redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
@@ -112,7 +117,6 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 					Scoped []struct {
 						Permissions []string `json:"permissions"`
 					} `json:"scoped"`
-					Global []string `json:"global"`
 				} `json:"fineGrained"`
 			} `json:"accessToken"`
 		} `json:"auth"`
@@ -134,19 +138,15 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	case role == "write":
 		info.CanWrite = true
 	case role == "finegrained" && raw.Auth.AccessToken.FineGrained != nil:
-		for _, g := range raw.Auth.AccessToken.FineGrained.Global {
-			if strings.Contains(strings.ToLower(g), "write") || strings.Contains(strings.ToLower(g), "create") {
-				info.CanWrite = true
-				break
-			}
-		}
-		if !info.CanWrite {
-			for _, sc := range raw.Auth.AccessToken.FineGrained.Scoped {
-				for _, p := range sc.Permissions {
-					if strings.Contains(strings.ToLower(p), "write") {
-						info.CanWrite = true
-						break
-					}
+		// The repository permissions are "repo.content.read",
+		// "repo.access.read" and "repo.write". The others that end in
+		// ".write" are for inference, discussions and the like, and the
+		// global ones are never about repositories.
+		for _, sc := range raw.Auth.AccessToken.FineGrained.Scoped {
+			for _, p := range sc.Permissions {
+				p = strings.ToLower(p)
+				if strings.HasPrefix(p, "repo.") && strings.HasSuffix(p, "write") {
+					info.CanWrite = true
 				}
 			}
 		}
@@ -160,14 +160,17 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	return info, nil
 }
 
-// EnsureRepo creates model repository repoID ("owner/name") on Hugging Face
-// (defaulting to private when private is true). If the repo already exists
-// (HTTP 409), it returns RepoInfo with Created=false and no error.
+// EnsureRepo creates model repository repoID ("owner/name") on Hugging Face,
+// private when private is true. If the repository already exists, it is used
+// as it is: Created is false and Private is its real visibility. An existing
+// repository that is public, or whose visibility cannot be read, is an error
+// when private was asked for, so that nothing private is uploaded to it.
 func (c *Client) EnsureRepo(ctx context.Context, repoID string, private bool) (RepoInfo, error) {
-	owner, name, ok := strings.Cut(strings.TrimSpace(repoID), "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return RepoInfo{}, fmt.Errorf("repository ID %q must be in 'owner/name' form", repoID)
+	repoID = strings.TrimSpace(repoID)
+	if err := checkRepoID(repoID); err != nil {
+		return RepoInfo{}, err
 	}
+	owner, name, _ := strings.Cut(repoID, "/")
 	payload := map[string]any{
 		"type":         "model",
 		"name":         name,
@@ -183,17 +186,46 @@ func (c *Client) EnsureRepo(ctx context.Context, repoID string, private bool) (R
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s: %w", repoID, err)
+		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	info := RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: true}
 	if resp.StatusCode == http.StatusConflict {
-		return RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: false}, nil
+		info.Created = false
+		isPrivate, err := c.repoIsPrivate(ctx, repoID)
+		switch {
+		case err != nil && private:
+			return RepoInfo{}, fmt.Errorf("%s already exists on Hugging Face, and the app could not check that it is private. Nothing was uploaded. %w", repoID, err)
+		case err != nil:
+			// Public was asked for, so the upload shows nothing that was
+			// meant to be private.
+			slog.Warn("could not read the visibility of a Hugging Face repository", "repo", repoID, "error", err)
+		case private && !isPrivate:
+			return RepoInfo{}, fmt.Errorf("%s already exists on Hugging Face and is public, but you asked for a private repository. Nothing was uploaded. Make it private on Hugging Face, or use a different name", repoID)
+		default:
+			info.Private = isPrivate
+		}
+		return info, nil
 	}
 	if resp.StatusCode >= 400 {
 		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s failed (HTTP %d): %s", repoID, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: true}, nil
+	return info, nil
+}
+
+// repoIsPrivate asks Hugging Face whether an existing repository is private.
+func (c *Client) repoIsPrivate(ctx context.Context, repoID string) (bool, error) {
+	var raw struct {
+		Private *bool `json:"private"`
+	}
+	if err := c.getModelJSON(ctx, c.apiURL()+"/models/"+repoID, repoID, &raw); err != nil {
+		return false, redact.Error(err)
+	}
+	if raw.Private == nil {
+		return false, errors.New("Hugging Face did not say whether the repository is private")
+	}
+	return *raw.Private, nil
 }
 
 type preparedUploadFile struct {
@@ -211,6 +243,10 @@ type preparedUploadFile struct {
 func (c *Client) UploadFiles(ctx context.Context, repoID, branch, commitMsg string, files []UploadFile, progress func(UploadProgress)) (CommitResult, error) {
 	if len(files) == 0 {
 		return CommitResult{}, errors.New("no files to upload")
+	}
+	repoID = strings.TrimSpace(repoID)
+	if err := checkRepoID(repoID); err != nil {
+		return CommitResult{}, err
 	}
 	if branch == "" {
 		branch = "main"
@@ -293,21 +329,39 @@ func (c *Client) UploadFiles(ctx context.Context, repoID, branch, commitMsg stri
 	return res, nil
 }
 
+// The Python packages that upload files over the Git LFS limit. They run with
+// the user's write token, so the versions are exact.
+//
+// To update: take the current stable versions from
+// https://pypi.org/project/huggingface_hub/ and https://pypi.org/project/hf-xet/
+// (the first names the range of the second that it accepts). Then check in
+// the source of the new release that the names xetUploadScript uses are still
+// there. Its progress hook, _upload_pipeline._LiveDisplay.new_xet_callback, is
+// private: when it moves, uploads still work but show no progress.
+const (
+	xetHubPackage = "huggingface_hub[hf_xet]==2.8.0"
+	xetPackage    = "hf_xet==1.8.2"
+)
+
+// xetStopDelay is how long a cancelled Xet upload has to stop before it is
+// killed.
+const xetStopDelay = 5 * time.Second
+
 const xetUploadScript = `
 import json, sys, time
 from huggingface_hub import HfApi
 
 try:
-    from huggingface_hub.utils import _xet_progress_reporting as _xpr
-    class _JSONXetReporter:
-        def __init__(self, *args, **kwargs):
-            self._last = 0.0
-        def update_progress(self, group_report, item_reports=None, *args, **kwargs):
+    from huggingface_hub._upload_pipeline import _LiveDisplay
+
+    def _json_xet_callback(_display):
+        last = 0.0
+        def callback(g, *args, **kwargs):
+            nonlocal last
             now = time.monotonic()
-            if now - self._last < 0.5:
+            if now - last < 0.5:
                 return
-            self._last = now
-            g = group_report
+            last = now
             shard = getattr(g, "shard", None)
             payload = {
                 "bytes_done": int(getattr(g, "total_bytes_completed", 0) or 0),
@@ -320,9 +374,9 @@ try:
                 "shards_total": int(getattr(shard, "total_shards", 0) or 0) if shard else 0,
             }
             print("XET_PROGRESS " + json.dumps(payload), flush=True)
-        def close(self):
-            pass
-    _xpr.XetUploadProgressReporter = _JSONXetReporter
+        return callback
+
+    _LiveDisplay.new_xet_callback = _json_xet_callback
 except Exception:
     pass
 
@@ -460,9 +514,39 @@ func progressFromXetEvent(ev xetProgressEvent, largestName string, fallbackTotal
 	}
 }
 
-// uploadViaXet uploads files (including >50 GB .rad files) via Hugging Face's
-// Xet-enabled client (`uv run --with huggingface_hub[hf_xet] python -c ...`,
-// falling back to `uvx --from huggingface_hub[hf_xet] hf upload` or `hf upload`).
+// xetCommand is the command that uploads stageDir with Hugging Face's own
+// client: xetUploadScript through uv, or else the client's hf command,
+// through uvx or as it is installed on the machine. The versions are pinned,
+// except for an installed hf.
+func xetCommand(repoID, stageDir, branch, commitMsg string) (bin string, args []string, err error) {
+	hfArgs := []string{"upload", repoID, stageDir, ".", "--repo-type", "model", "--revision", branch, "--commit-message", commitMsg}
+	if p, err := exec.LookPath("uv"); err == nil {
+		return p, []string{"run", "--no-project", "--with", xetHubPackage, "--with", xetPackage,
+			"python", "-c", xetUploadScript, repoID, stageDir, branch, commitMsg}, nil
+	}
+	if p, err := exec.LookPath("uvx"); err == nil {
+		return p, append([]string{"--from", xetHubPackage, "--with", xetPackage, "hf"}, hfArgs...), nil
+	}
+	if p, err := exec.LookPath("hf"); err == nil {
+		return p, hfArgs, nil
+	}
+	return "", nil, errors.New("file exceeds Hugging Face's 50.0 GB Git LFS limit and requires Hugging Face Xet (hf_xet), but neither 'uv', 'uvx', nor 'hf' is installed")
+}
+
+var outputURLRe = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+
+// hideSecrets prepares output of the Xet process for an error message. The
+// process has the token and talks to signed addresses, and an HTTP error or
+// a debug trace can print both.
+func hideSecrets(out, token string) string {
+	if token != "" {
+		out = strings.ReplaceAll(out, token, "HIDDEN")
+	}
+	return outputURLRe.ReplaceAllStringFunc(out, redact.URL)
+}
+
+// uploadViaXet uploads files (including >50 GB .rad files) with the command
+// of xetCommand.
 func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg string, files []UploadFile, totalBytes int64, emit func(UploadProgress)) (CommitResult, error) {
 	stageDir, err := os.MkdirTemp("", "llama-toolchest-hf-xet-*")
 	if err != nil {
@@ -500,30 +584,24 @@ func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg str
 	var args []string
 	if c.xetCmdFn != nil {
 		bin, args, err = c.xetCmdFn(ctx, repoID, stageDir, branch, commitMsg)
-		if err != nil {
-			return CommitResult{}, err
-		}
 	} else {
-		baseArgs := []string{"upload", repoID, stageDir, ".", "--repo-type", "model", "--revision", branch, "--commit-message", commitMsg}
-		if p, lerr := exec.LookPath("uv"); lerr == nil {
-			bin = p
-			args = []string{"run", "--no-project", "--with", "huggingface_hub[hf_xet]", "python", "-c", xetUploadScript, repoID, stageDir, branch, commitMsg}
-		} else if p, lerr := exec.LookPath("uvx"); lerr == nil {
-			bin = p
-			args = append([]string{"--from", "huggingface_hub[hf_xet]", "hf"}, baseArgs...)
-		} else if p, lerr := exec.LookPath("hf"); lerr == nil {
-			bin = p
-			args = baseArgs
-		} else {
-			return CommitResult{}, errors.New("file exceeds Hugging Face's 50.0 GB Git LFS limit and requires Hugging Face Xet (hf_xet), but neither 'uv', 'uvx', nor 'hf' is installed")
-		}
+		bin, args, err = xetCommand(repoID, stageDir, branch, commitMsg)
+	}
+	if err != nil {
+		return CommitResult{}, err
 	}
 
 	emit(UploadProgress{Stage: "uploading (xet)", File: largestName, BytesTotal: totalBytes, Percent: 1, Detail: "Initializing Hugging Face Xet upload…"})
+	token := c.Token()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	// uv runs Python as a child process. A kill, the default on a cancel,
+	// stops only uv: the upload goes on, and Wait blocks on its output. uv
+	// passes SIGTERM on to the child.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = xetStopDelay
 	cmd.Env = append(os.Environ(),
-		"HF_TOKEN="+c.Token(),
-		"HUGGING_FACE_HUB_TOKEN="+c.Token(),
+		"HF_TOKEN="+token,
+		"HUGGING_FACE_HUB_TOKEN="+token,
 		"HF_HUB_ENABLE_HF_TRANSFER=0",
 		"HF_HUB_DISABLE_PROGRESS_BARS=0",
 		"PYTHONUNBUFFERED=1",
@@ -606,7 +684,7 @@ func (c *Client) uploadViaXet(ctx context.Context, repoID, branch, commitMsg str
 		if ctx.Err() != nil {
 			return CommitResult{}, ctx.Err()
 		}
-		return CommitResult{}, fmt.Errorf("Hugging Face Xet upload failed: %w\n%s", waitErr, strings.Join(tail, "\n"))
+		return CommitResult{}, fmt.Errorf("Hugging Face Xet upload failed: %w\n%s", waitErr, hideSecrets(strings.Join(tail, "\n"), token))
 	}
 
 	emit(UploadProgress{Stage: "done", BytesSent: totalBytes, BytesTotal: totalBytes, Percent: 100})
@@ -694,7 +772,7 @@ func (c *Client) preupload(ctx context.Context, repoID, branch string, files []p
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("preupload %s: %w", repoID, err)
+		return fmt.Errorf("preupload %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -721,6 +799,32 @@ func (c *Client) preupload(ctx context.Context, repoID, branch string, files []p
 	return nil
 }
 
+// newActionRequest is http.NewRequestWithContext for an address from an LFS
+// reply. Such an address can hold a signature, and the error for one that
+// does not parse repeats all of it, so this error leaves it out.
+func newActionRequest(ctx context.Context, method, href string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, href, body)
+	if err != nil {
+		return nil, errors.New("Hugging Face gave an upload address that is not valid")
+	}
+	return req, nil
+}
+
+// setActionAuth adds the token to a request whose address came from an LFS
+// reply, but only when that address is on the Hugging Face site itself.
+// The reply can also name a file store, which must not get the token. An
+// Authorization header that the reply gave for the action stays.
+func (c *Client) setActionAuth(req *http.Request) {
+	if req.Header.Get("Authorization") != "" {
+		return
+	}
+	site, err := url.Parse(c.siteURL())
+	if err != nil || req.URL.Scheme != site.Scheme || !strings.EqualFold(req.URL.Host, site.Host) {
+		return
+	}
+	c.SetAuth(req)
+}
+
 func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []preparedUploadFile, totalBytes int64, bytesSent *int64, emit func(UploadProgress)) error {
 	objs := make([]map[string]any, 0, len(files))
 	byOID := map[string]preparedUploadFile{}
@@ -744,7 +848,7 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("LFS batch %s: %w", repoID, err)
+		return fmt.Errorf("LFS batch %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -754,8 +858,12 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 	var batchResp struct {
 		Transfer string `json:"transfer"`
 		Objects  []struct {
-			OID     string `json:"oid"`
-			Size    int64  `json:"size"`
+			OID   string `json:"oid"`
+			Size  int64  `json:"size"`
+			Error *struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
 			Actions *struct {
 				Upload *struct {
 					Href   string            `json:"href"`
@@ -778,6 +886,9 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 		if !ok {
 			continue
 		}
+		if obj.Error != nil {
+			return fmt.Errorf("Hugging Face refused %s: %s (code %d)", pf.PathInRepo, strings.TrimSpace(obj.Error.Message), obj.Error.Code)
+		}
 		if obj.Actions == nil || obj.Actions.Upload == nil {
 			// Already exists on Hugging Face LFS storage.
 			*bytesSent += pf.size
@@ -796,7 +907,7 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 		}
 		if obj.Actions.Verify != nil && obj.Actions.Verify.Href != "" {
 			vBody, _ := json.Marshal(map[string]any{"oid": obj.OID, "size": obj.Size})
-			vReq, err := http.NewRequestWithContext(ctx, http.MethodPost, obj.Actions.Verify.Href, bytes.NewReader(vBody))
+			vReq, err := newActionRequest(ctx, http.MethodPost, obj.Actions.Verify.Href, bytes.NewReader(vBody))
 			if err != nil {
 				return err
 			}
@@ -804,10 +915,10 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 			for k, v := range obj.Actions.Verify.Header {
 				vReq.Header.Set(k, v)
 			}
-			c.SetAuth(vReq)
+			c.setActionAuth(vReq)
 			vResp, err := uploadClient.Do(vReq)
 			if err != nil {
-				return fmt.Errorf("verify LFS %s: %w", pf.PathInRepo, err)
+				return fmt.Errorf("verify LFS %s: %w", pf.PathInRepo, redact.Error(err))
 			}
 			vResp.Body.Close()
 			if vResp.StatusCode >= 400 {
@@ -833,7 +944,7 @@ func (c *Client) uploadBasicLFS(ctx context.Context, client *http.Client, pf pre
 	} else {
 		body = bytes.NewReader(pf.Content)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, href, body)
+	req, err := newActionRequest(ctx, http.MethodPut, href, body)
 	if err != nil {
 		return err
 	}
@@ -843,7 +954,7 @@ func (c *Client) uploadBasicLFS(ctx context.Context, client *http.Client, pf pre
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("upload %s: %w", pf.PathInRepo, err)
+		return fmt.Errorf("upload %s: %w", pf.PathInRepo, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -890,14 +1001,14 @@ func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf
 			*bytesSent += n
 			emit(UploadProgress{Stage: "uploading", File: pf.PathInRepo, BytesSent: *bytesSent, BytesTotal: totalBytes, Percent: pct(*bytesSent, totalBytes)})
 		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, pr)
+		req, err := newActionRequest(ctx, http.MethodPut, partURL, pr)
 		if err != nil {
 			return err
 		}
 		req.ContentLength = sz
 		resp, err := client.Do(req)
 		if err != nil {
-			return fmt.Errorf("upload %s part %d: %w", pf.PathInRepo, partNum, err)
+			return fmt.Errorf("upload %s part %d: %w", pf.PathInRepo, partNum, redact.Error(err))
 		}
 		resp.Body.Close()
 		if resp.StatusCode >= 400 {
@@ -914,15 +1025,21 @@ func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf
 		"oid":   pf.sha256,
 		"parts": parts,
 	})
-	compReq, err := http.NewRequestWithContext(ctx, http.MethodPost, completeHref, bytes.NewReader(compBody))
+	compReq, err := newActionRequest(ctx, http.MethodPost, completeHref, bytes.NewReader(compBody))
 	if err != nil {
 		return err
 	}
 	compReq.Header.Set("Content-Type", "application/json")
-	c.SetAuth(compReq)
+	for k, v := range headers {
+		// The other entries are the chunk size and the part addresses.
+		if strings.EqualFold(k, "Authorization") {
+			compReq.Header.Set(k, v)
+		}
+	}
+	c.setActionAuth(compReq)
 	compResp, err := client.Do(compReq)
 	if err != nil {
-		return fmt.Errorf("complete multipart upload %s: %w", pf.PathInRepo, err)
+		return fmt.Errorf("complete multipart upload %s: %w", pf.PathInRepo, redact.Error(err))
 	}
 	compResp.Body.Close()
 	if compResp.StatusCode >= 400 {
@@ -986,7 +1103,7 @@ func (c *Client) commitNDJSON(ctx context.Context, repoID, branch, commitMsg str
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return CommitResult{}, fmt.Errorf("commit %s: %w", repoID, err)
+		return CommitResult{}, fmt.Errorf("commit %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
