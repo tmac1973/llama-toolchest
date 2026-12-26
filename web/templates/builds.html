@@ -101,7 +101,7 @@
 
         <label title="Label added to the build ID (for example rocwmma), so builds of the same ref and profile can coexist. Lowercase letters, digits and hyphens. Also names a saved flag set.">
             Build Tag <small>(optional; names saved flag sets)</small>
-            <input type="text" id="build-tag" name="tag" placeholder="e.g. rocwmma" pattern="[a-z0-9][a-z0-9-]*" autocomplete="off">
+            <input type="text" id="build-tag" name="tag" placeholder="e.g. rocwmma" pattern="[A-Za-z0-9][A-Za-z0-9\-]*" title="Letters, digits and hyphens. The first character is a letter or a digit." autocomplete="off">
         </label>
 
         <!-- hx-target="this" is load-bearing: without it the div inherits

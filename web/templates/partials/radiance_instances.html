@@ -120,7 +120,7 @@
     {{- end}}
     <div class="grid">
         <label title="The instance's name, also part of its container's name. Lowercase letters, digits, '.', '_' and '-'.{{if .Editing}} Changing it restarts a running instance.{{end}}">Name
-            <input type="text" name="id" required pattern="[a-z0-9._-]+" placeholder="e.g. main" value="{{.Inst.ID}}">
+            <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
         </label>
         <label title="The Radiance image. Pick a Docker Hub tag, or Other image for a local build such as radiance:2.4.1.">Image
             <select name="image_tag" id="radiance-image-tag" onchange="radianceImageChanged()">

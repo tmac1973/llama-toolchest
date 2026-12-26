@@ -49,6 +49,6 @@
 {{/* Fills the Build Tag with the applied preset's name, so the build is
      labeled by the flag set that produced it. Must mirror the input's
      markup in builds.html. */}}
-<input type="text" id="build-tag" name="tag" hx-swap-oob="outerHTML" value="{{.}}" placeholder="e.g. rocwmma" pattern="[a-z0-9][a-z0-9-]*" autocomplete="off">
+<input type="text" id="build-tag" name="tag" hx-swap-oob="outerHTML" value="{{.}}" placeholder="e.g. rocwmma" pattern="[A-Za-z0-9][A-Za-z0-9\-]*" title="Letters, digits and hyphens. The first character is a letter or a digit." autocomplete="off">
 {{- end}}
 {{end}}

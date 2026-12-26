@@ -76,7 +76,7 @@
             {{- if .Editing}}
             <input type="text" value="{{.Inst.ID}}" disabled>
             {{- else}}
-            <input type="text" name="id" required pattern="[a-z0-9._-]+" placeholder="e.g. qwen-flash-next">
+            <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. qwen-flash-next">
             {{- end}}
         </label>
         <label title="The curated fork to run.">Fork
