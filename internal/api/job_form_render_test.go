@@ -14,8 +14,7 @@ import (
 // turning every form open into a blank modal.
 type jobFormTestData struct {
 	Models      []jobFormModel
-	Forks       []jobFormTarget
-	Radiance    []jobFormTarget
+	Instances   []jobFormGroup
 	Builds      []buildOpt
 	Presets     []benchmark.Preset
 	GPUOptions  []models.GPUOption
@@ -118,18 +117,23 @@ func TestJobFormRendersWithoutModels(t *testing.T) {
 	}
 }
 
-// Fork instances and Radiance models are listed beside the llama.cpp
-// models, each with its engine, and the sampling parameters are marked.
+// Fork instances, and Radiance and Basalt models, are listed beside the
+// llama.cpp models, each with its engine, and the sampling parameters are
+// marked.
 func TestJobFormListsInstanceModels(t *testing.T) {
 	data := jobFormData(t)
-	data.Forks = []jobFormTarget{{ID: "fork:avalon-1", Label: "Qwen · avalon-1", Engine: "fork"}}
-	data.Radiance = []jobFormTarget{{ID: "radiance:main/qwen4", Label: "qwen4 · main", Engine: "radiance", Running: true}}
+	data.Instances = []jobFormGroup{
+		{Title: "Fork instances", Models: []jobFormTarget{{ID: "fork:avalon-1", Label: "Qwen · avalon-1", Engine: "fork"}}},
+		{Title: "Radiance models", Models: []jobFormTarget{{ID: "radiance:main/qwen4", Label: "qwen4 · main", Engine: "radiance", Running: true}}},
+		{Title: "Basalt models", Models: []jobFormTarget{{ID: "basalt:main/qwen4", Label: "qwen4 · main", Engine: "basalt", Running: true}}},
+	}
 	out := renderJobFormPartial(t, data)
 	for _, want := range []string{
 		`value="m4" data-engine="router"`,
 		`value="fork:avalon-1" data-engine="fork"`,
 		`value="radiance:main/qwen4" data-engine="radiance"`,
-		"Fork instances", "Radiance models", `id="job-instance-note"`,
+		`value="basalt:main/qwen4" data-engine="basalt"`,
+		"Fork instances", "Radiance models", "Basalt models", "llama.cpp models</small>", `id="job-instance-note"`,
 		`data-param="temperature"`,
 	} {
 		if !strings.Contains(out, want) {

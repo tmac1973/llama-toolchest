@@ -69,7 +69,10 @@ type BenchyConfig struct {
 	GenSizes        []int
 	Runs            int
 	Concurrency     []int
-	SaveResultPath  string
+	// EarlyReply is set for a server that sends an empty message before it
+	// reads the prompt (dropEarlyReply).
+	EarlyReply     bool
+	SaveResultPath string
 
 	// HFToken is forwarded as the HF_TOKEN env var to lift the
 	// anonymous-request rate limit on huggingface.co. llama-benchy fetches
@@ -310,5 +313,59 @@ func runLlamaBenchy(ctx context.Context, c BenchyConfig) ([]LlamaBenchyResult, s
 	if len(report.Benchmarks) == 0 {
 		return nil, cmdStr, errors.New("llama-benchy produced no benchmark results")
 	}
+	if c.EarlyReply {
+		dropEarlyReply(report.Benchmarks, report.LatencyMs)
+	}
 	return report.Benchmarks, cmdStr, nil
+}
+
+// dropEarlyReply corrects the results of a server that sends an empty
+// message before it reads the prompt, as Basalt does. llama-benchy takes
+// the first message as the end of the prompt, so for one request at a time
+// it gave 888,035 tokens per second for a prompt of 469 tokens. The prompt
+// speed is worked out again from the first token, as llama-benchy itself
+// does for several requests at once. The other values that time the first
+// message are dropped.
+func dropEarlyReply(results []LlamaBenchyResult, latencyMs float64) {
+	for i := range results {
+		r := &results[i]
+		if r.Concurrency == 1 {
+			r.PPThroughput = promptSpeedToFirstToken(*r, latencyMs)
+			r.PPReqThroughput = r.PPThroughput
+		} else {
+			r.PPReqThroughput = nil
+		}
+		r.TTFR, r.EstPPT = nil, nil
+	}
+}
+
+// promptSpeedToFirstToken is the prompt speed of each run of r, one request
+// at a time, up to its first token. nil when no run has one.
+func promptSpeedToFirstToken(r LlamaBenchyResult, latencyMs float64) *LlamaBenchyMetric {
+	if r.E2ETTFT == nil {
+		return nil
+	}
+	// The result does not say how many tokens the server counted, but its
+	// speed times its time does. A run whose first message came within the
+	// latency has no speed.
+	tokens := float64(r.PromptSize)
+	if r.PPThroughput != nil && r.EstPPT != nil && len(r.PPThroughput.Values) > 0 {
+		for _, ms := range r.EstPPT.Values {
+			if ms > 0 {
+				tokens = r.PPThroughput.Values[0] * ms / 1000
+				break
+			}
+		}
+	}
+	var speeds []float64
+	for _, ms := range r.E2ETTFT.Values {
+		if ms > latencyMs {
+			speeds = append(speeds, tokens/(ms-latencyMs)*1000)
+		}
+	}
+	if len(speeds) == 0 {
+		return nil
+	}
+	mean, std := meanStd(speeds)
+	return &LlamaBenchyMetric{Mean: mean, Std: std, Values: speeds}
 }

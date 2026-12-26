@@ -1,6 +1,7 @@
 package benchmark
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"sort"
@@ -271,16 +272,17 @@ func compareColumns() []struct {
 		{"profile", func(r BenchmarkRun) string { return ProfileCellText(r.Config) }},
 		{"build", func(r BenchmarkRun) string { return compareBuildCellText(r) }},
 	}
-	// A fork or Radiance run records no file size and no settings of the
-	// job's: those columns read as a dash for it, not as zeros or
-	// llama.cpp defaults it never ran with.
+	// A fork, Radiance or Basalt run records no file size and no settings
+	// of the job's: those columns read as a dash for it, not as zeros or
+	// llama.cpp defaults it never ran with. A Basalt run knows two of its
+	// instance's own settings.
 	for i, c := range cols {
 		switch c.Name {
 		case "size", "GPUs", "context", "batch", "KV cache", "flash attention", "profile":
 			value := c.Value
 			cols[i].Value = func(r BenchmarkRun) string {
 				if r.Engine != nil {
-					return "—"
+					return cmp.Or(r.Engine.setting(c.Name), "—")
 				}
 				return value(r)
 			}
@@ -338,8 +340,8 @@ func compareColumnVariance(runs []BenchmarkRun) (map[string]bool, []CommonColumn
 		// A column that is blank in every row is hidden with no note.
 		// "build —" or "sweep —" in the summary states an absence as
 		// though it were a shared setting; there is nothing to say.
-		// Nor is "engine llama.cpp", which every run before fork and
-		// Radiance runs existed would otherwise start to carry.
+		// Nor is "engine llama.cpp", which every run before instance runs
+		// existed would otherwise start to carry.
 		if !differs && first != "" && first != "—" && !(c.Name == "engine" && first == "llama.cpp") {
 			common = append(common, CommonColumn{Name: c.Name, Value: first})
 		}
@@ -370,7 +372,7 @@ func batchCellText(r BenchmarkRun) string {
 }
 
 func compareBuildCellText(r BenchmarkRun) string {
-	if r.Engine != nil && r.Engine.Kind == string(TargetRadiance) {
+	if r.Engine != nil && r.Engine.Image != "" {
 		return r.VersionLabel()
 	}
 	b := r.EffectiveBuild()

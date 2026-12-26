@@ -200,10 +200,10 @@ func (s *Server) handleGetBenchmark(w http.ResponseWriter, r *http.Request) {
 // 1-cell job from a (model, preset) pair and submits it to the JobQueue.
 // A registry model runs on the router with the currently-active build,
 // like the new-job form with {ModelIDs:[modelID], BuildIDs:[active],
-// Presets:[preset]}. A fork instance or Radiance model (model_id
-// fork:<instance> or radiance:<instance>/<model>) runs on its own
-// instance with no build, like a batch job's instance cell; the router
-// need not be running.
+// Presets:[preset]}. A fork instance, or a Radiance or Basalt model
+// (model_id fork:<instance>, radiance:<instance>/<model> or
+// basalt:<instance>/<model>), runs on its own instance with no build, like
+// a batch job's instance cell; the router need not be running.
 func (s *Server) handleStartBenchmark(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
@@ -514,8 +514,9 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 	// correctly), but the form has no KL-reference selector, its "router
 	// is not running — start the server first" gate is meaningless for
 	// capability cells (they stop the router), and its single-run
-	// framing is built around timing results. Fork and Radiance models
-	// are offered too; the form turns off the presets they cannot take.
+	// framing is built around timing results. Fork, Radiance and Basalt
+	// models are offered too; the form turns off the presets they cannot
+	// take.
 	var quickPresets []benchmark.Preset
 	for _, p := range benchmark.VisiblePresets() {
 		if p.EffectiveSource() == benchmark.PresetSourceCapability {
@@ -524,25 +525,23 @@ func (s *Server) handleBenchmarkForm(w http.ResponseWriter, r *http.Request) {
 		quickPresets = append(quickPresets, p)
 	}
 
-	forkTargets, radianceTargets := s.jobFormInstanceTargets()
 	s.renderPartial(w, "benchmark_form", struct {
-		Models   []*models.Model
-		Forks    []jobFormTarget
-		Radiance []jobFormTarget
-		Presets  []benchmark.Preset
-		Running  bool
+		Models    []*models.Model
+		Instances []jobFormGroup
+		Presets   []benchmark.Preset
+		Running   bool
 	}{
-		Models:   enabledModels,
-		Forks:    forkTargets,
-		Radiance: radianceTargets,
-		Presets:  quickPresets,
-		Running:  s.process.IsRunning(),
+		Models:    enabledModels,
+		Instances: s.jobFormInstanceGroups(),
+		Presets:   quickPresets,
+		Running:   s.process.IsRunning(),
 	})
 }
 
 // captureTimings is called by the proxy to record passive timing data.
 // engine is the target that served the request, as the live traffic
-// viewer names it ("router", "fork:<id>", "radiance:<id>", "endpoint:<id>").
+// viewer names it ("router", "fork:<id>", "radiance:<id>", "basalt:<id>",
+// "endpoint:<id>").
 func (s *Server) captureTimings(engine, modelID string, timings map[string]any) {
 	promptN, _ := timings["prompt_n"].(float64)
 	predictedN, _ := timings["predicted_n"].(float64)

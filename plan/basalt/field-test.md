@@ -1,4 +1,4 @@
-# Basalt field test: container install on baphomet (#1010, Phase 11)
+# Basalt field test: container install on baphomet (#1010, Phases 11 and 12)
 
 Run on 2026-12-26 on baphomet: Ubuntu 24.04.5, kernel 6.8.0-163, one NVIDIA RTX 5080 (16,303 MiB, Blackwell), 64 GB of RAM (62.7 GiB usable), an NVMe disk with the models at `/data/models`.
 
@@ -88,12 +88,37 @@ Speeds in tokens per second, up to 600 tokens, temperature 0.7, thinking off, on
 - `engine.spill` is set: 3,970 of 24,576 experts, 10,976,319,520 bytes. The row shows "14.6 GiB VRAM · 45.4 GiB in RAM · 10.2 GiB on disk".
 - Basalt's author measured 13 GiB on the disk and 47 to 52 tokens per second on the same GPU and the same amount of RAM.
 
+## Benchmarks (Phase 12)
+
+On 2026-12-26, with a build of the Phase 12 branch. One job ran the same presets on both engines, with 256K of context, and nothing else on the machine.
+
+- **Basalt** 0.11.0: `Qwen4-35B-A3B-NVFP4.basalt`, 32.0 GiB, KV cache int8.
+- **llama.cpp** b13719 (CUDA): `unsloth/Qwen4-35B-A3B-GGUF` UD-Q4_K_M, 32.7 GiB, the nearest in size. Settings from Autoconfigure: KV cache q8_0, the experts of 30 layers in RAM, the model's own MTP draft layers. A second job used a batch and micro-batch of 2048, with the experts of 36 layers in RAM to make room.
+
+The two files are not the same quantization, so this compares speed at about the same size, not the same model file. Speeds in tokens per second, the mean of three requests (one for the long prompt).
+
+| Prompt | Basalt reads | llama.cpp reads | with 2048 | Basalt writes | llama.cpp writes | with 2048 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| about 130 tokens | 1,713 | 165 | 135 | 358 | 68 | 58 |
+| about 430 tokens | 3,797 | 446 | 369 | 340 | 66 | 56 |
+| 1,619 tokens | 9,463 | 516 | 1,079 | 352 | 61 | 57 |
+| 25,159 tokens | 22,783 | 700 | 1,596 | 350 | 69 | 61 |
+
+The first token of the long prompt came after 1.1 s with Basalt, and after 36.0 s and 15.8 s with llama.cpp. Autotune did not run, so better llama.cpp settings are possible.
+
+- Quick Benchmark on the running instance (`internal-standard`): 316 to 425 tokens per second. The hand-made measurement gave 398 to 453 with another prompt.
+- A job on the stopped instance started it, and stopped it after the last cell. An instance that ran before a job still ran after it.
+- Two packs in one instance (Gemma 4 and the STQ pack): one start, a warm-up for each model, 234 and 378 tokens per second, then the stop.
+- `benchy-concurrency` with one slot: 390 tokens per second in total for one request, 107 for four and 97 for eight. Basalt takes turns between the requests that wait: with four, each answer took about 1 s of work but came in over 3 s.
+- A llama.cpp cell does not stop a running instance. The model then runs out of memory, and the cell fails with that message. Radiance and forks have the same rule. The docs now say to stop the instance first.
+
 ## Findings
 
 1. **The first start cut every open connection to toolchest** (fixed). The start joins toolchest's own container to the network of the instances. Docker gives a container's default route, and with it the published ports, to the network whose name sorts first, and `llama-toolchest-radiance` sorts before `llama-toolchest_default`. The browser got "connection closed" for the start, live pages lost their stream, and the start itself stopped, because its request was gone. Radiance and ACE Music use the same step. Now toolchest joins with a lower gateway priority, so the route stays: an open stream went on through a first start. Docker before 28 and Podman do not know this setting. Podman 6.2.1 was checked: it accepts the request, also for a container that is on the network already. For older Docker, a Basalt start also goes on now when its client is gone.
 2. **The message about a stopped generation instance did not help** (fixed). With eviction off, a stopped generation instance keeps its reservation, so it blocks a Basalt, Radiance or fork start. The message said to stop it. Now it says that the memory stays reserved, and what frees it.
 3. **Live Performance left out `/v1/messages`** (fixed). Basalt sends its speeds there too, whole and streamed. Toolchest now records them for Basalt, Radiance and external endpoints. `/v1/responses` has no speeds.
 4. **`video` is missing from the input types.** Basalt's own list names `video` for the models that read it, and toolchest's `/v1/models` gives text and image only. Left as it is: toolchest has no video input for any engine.
+5. **llama-benchy gave a prompt speed of 888,035 tokens per second** (fixed). Basalt sends an empty message before it reads the prompt, and llama-benchy takes the first message as the end of the prompt. Toolchest now works out this speed from the first token, which gives 3,780 for the same prompt size; Basalt's own number is about 3,800. TTFR, which times the empty message, is left out.
 
 ## Not tested
 
@@ -101,4 +126,4 @@ Speeds in tokens per second, up to 600 tokens, temperature 0.7, thinking off, on
 - Docker before 28, and rootless Podman with an NVIDIA GPU.
 - A pack in several files: the smallest one found is 237 GB.
 - Two Blackwell GPUs in one machine.
-- Benchmarks (Phase 12) and the host install (Phase 13).
+- The host install (Phase 13).

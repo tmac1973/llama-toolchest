@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
@@ -17,20 +18,26 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-// This file is the part of jobEnv that measures fork and Radiance models:
-// benchmark cells that go through the toolchest's own /v1 API instead of
-// the llama.cpp router.
+// This file is the part of jobEnv that measures fork, Radiance and Basalt
+// models: benchmark cells that go through the toolchest's own /v1 API
+// instead of the llama.cpp router.
 
-// ResolveInstance describes a fork instance or a Radiance model for a
-// cell.
+// ResolveInstance describes a fork instance, or a Radiance or Basalt
+// model, for a cell.
 func (e *jobEnv) ResolveInstance(t benchmark.Target) (benchmark.InstanceInfo, error) {
 	switch t.Kind {
 	case benchmark.TargetFork:
 		return e.s.forkBenchInfo(t.Instance)
 	case benchmark.TargetRadiance:
 		return e.s.radianceBenchInfo(t.Instance, t.Model)
+	case benchmark.TargetBasalt:
+		return e.s.basaltBenchInfo(t.Instance, t.Model)
 	}
-	return benchmark.InstanceInfo{}, fmt.Errorf("%s is not a fork or Radiance model", t.ID())
+	return benchmark.InstanceInfo{}, notInstanceModel(t)
+}
+
+func notInstanceModel(t benchmark.Target) error {
+	return fmt.Errorf("%s is not a fork, Radiance or Basalt model", t.ID())
 }
 
 // forkBenchInfo describes a fork instance: its model, the build it runs
@@ -168,6 +175,44 @@ func radianceEntryRepo(e radiance.ModelEntry) string {
 	return owner + "/" + repo
 }
 
+// basaltBenchInfo describes one model of a Basalt instance.
+func (s *Server) basaltBenchInfo(id, model string) (benchmark.InstanceInfo, error) {
+	inst, entry, err := s.basaltBenchEntry(id, model)
+	if err != nil {
+		return benchmark.InstanceInfo{}, err
+	}
+	info := benchmark.InstanceInfo{
+		Engine: benchmark.EngineSnapshot{
+			Kind: string(benchmark.TargetBasalt), Instance: inst.ID, Name: "Basalt",
+			Model: model, Image: inst.Image, GPUs: []int{inst.GPU},
+			ContextSize: entry.MaxContext, KVCache: entry.KV,
+		},
+		DisplayName: model + " · " + inst.ID,
+		ServedName:  model,
+	}
+	if t, ok := basaltTargetOf(entry.File); ok {
+		info.HFRepoID = t.Repo
+	}
+	return info, nil
+}
+
+// basaltBenchEntry finds a Basalt model that a benchmark names, or says
+// what is missing.
+func (s *Server) basaltBenchEntry(id, model string) (basalt.Instance, basalt.ModelEntry, error) {
+	if !s.basaltEnabled() {
+		return basalt.Instance{}, basalt.ModelEntry{}, fmt.Errorf("Basalt instance %q does not exist: Basalt is switched off", id)
+	}
+	inst, err := s.basalt.Instance(id)
+	if err != nil {
+		return inst, basalt.ModelEntry{}, fmt.Errorf("Basalt instance %q does not exist", id)
+	}
+	i := slices.IndexFunc(inst.Models, func(m basalt.ModelEntry) bool { return m.Name == model })
+	if i < 0 {
+		return inst, basalt.ModelEntry{}, fmt.Errorf("Basalt instance %q does not serve %q", id, model)
+	}
+	return inst, inst.Models[i], nil
+}
+
 // StartInstance starts a stopped instance and waits until it answers.
 func (e *jobEnv) StartInstance(ctx context.Context, t benchmark.Target) (bool, error) {
 	switch t.Kind {
@@ -175,8 +220,10 @@ func (e *jobEnv) StartInstance(ctx context.Context, t benchmark.Target) (bool, e
 		return e.s.ensureForkStarted(ctx, t.Instance)
 	case benchmark.TargetRadiance:
 		return e.s.ensureRadianceStarted(ctx, t.Instance)
+	case benchmark.TargetBasalt:
+		return e.s.ensureBasaltStarted(ctx, t.Instance)
 	}
-	return false, fmt.Errorf("%s is not a fork or Radiance model", t.ID())
+	return false, notInstanceModel(t)
 }
 
 // ensureForkStarted starts a fork instance unless it is starting or
@@ -227,6 +274,24 @@ func (s *Server) ensureRadianceStarted(ctx context.Context, id string) (bool, er
 	return started, s.radianceMgr.WaitRunning(ctx, id)
 }
 
+// ensureBasaltStarted starts a Basalt instance unless it is starting or
+// running (the start unloads idle router models on its GPU), and waits
+// until its server answers. The benchmark's warmup request loads the
+// model, also when the instance has another one loaded.
+func (s *Server) ensureBasaltStarted(ctx context.Context, id string) (bool, error) {
+	if !s.basaltEnabled() {
+		return false, errors.New(basaltOff)
+	}
+	started := false
+	if !s.basaltActive(id) {
+		if err := s.startBasaltInstance(ctx, id); err != nil {
+			return false, err
+		}
+		started = true
+	}
+	return started, s.basaltMgr.WaitRunning(ctx, id)
+}
+
 // StopInstance stops an instance a job started.
 func (e *jobEnv) StopInstance(_ context.Context, t benchmark.Target) error {
 	switch t.Kind {
@@ -237,6 +302,11 @@ func (e *jobEnv) StopInstance(_ context.Context, t benchmark.Target) error {
 			return nil
 		}
 		return e.s.radianceMgr.Stop(t.Instance)
+	case benchmark.TargetBasalt:
+		if e.s.basaltMgr == nil {
+			return nil
+		}
+		return e.s.basaltMgr.Stop(t.Instance)
 	}
 	return nil
 }
@@ -283,6 +353,10 @@ func (e *jobEnv) InstanceLog(t benchmark.Target) []string {
 		if e.s.radianceMgr != nil {
 			return e.s.radianceMgr.RecentLogs(t.Instance)
 		}
+	case benchmark.TargetBasalt:
+		if e.s.basaltMgr != nil {
+			return e.s.basaltMgr.RecentLogs(t.Instance)
+		}
 	}
 	return nil
 }
@@ -308,8 +382,8 @@ func selfURLFor(listen string) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
-// splitJobModels separates a job's registry models from its fork and
-// Radiance models.
+// splitJobModels separates a job's registry models from its fork,
+// Radiance and Basalt models.
 func splitJobModels(ids []string) (router, instance []string) {
 	for _, id := range ids {
 		if benchmark.IsInstanceID(id) {
@@ -321,8 +395,9 @@ func splitJobModels(ids []string) (router, instance []string) {
 	return router, instance
 }
 
-// validateInstanceTargets checks a job's fork and Radiance models: each
-// exists, and the job asks nothing of them that only the router can do.
+// validateInstanceTargets checks a job's fork, Radiance and Basalt
+// models: each exists, and the job asks nothing of them that only the
+// router can do.
 // It runs after resolveSweeps, so the overrides and sweeps are final.
 func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 	_, instanceIDs := splitJobModels(req.ModelIDs)
@@ -350,11 +425,15 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 			if _, ok := radianceEntry(inst, t.Model); !ok {
 				return fmt.Errorf("Radiance instance %q does not serve %q", t.Instance, t.Model)
 			}
+		case benchmark.TargetBasalt:
+			if _, _, err := s.basaltBenchEntry(t.Instance, t.Model); err != nil {
+				return err
+			}
 		}
 	}
 	// Lowercase and without a final period, like the other job checks;
 	// the form shows the text as it is.
-	const remove = "; remove the fork and Radiance models, or "
+	const remove = "; remove the fork, Radiance and Basalt models, or "
 	if len(req.Sweeps) > 0 {
 		return errors.New("sweeps need llama.cpp router models only" + remove + "the sweep")
 	}
@@ -370,7 +449,7 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 		}
 	}
 	if names := req.Overrides.ServerSettingLabels(); len(names) > 0 {
-		return fmt.Errorf("fork and Radiance models take sampling settings only; remove %s, or the fork and Radiance models", strings.Join(names, ", "))
+		return fmt.Errorf("fork, Radiance and Basalt models take sampling settings only; remove %s, or the fork, Radiance and Basalt models", strings.Join(names, ", "))
 	}
 	for _, names := range req.Starts {
 		if slices.ContainsFunc(names, func(n string) bool { return n != "" }) {
@@ -380,8 +459,8 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 	return nil
 }
 
-// instanceCellLabels names a fork or Radiance cell before it has a run:
-// its model (as the run will) and its engine. Unknown instances keep
+// instanceCellLabels names a fork, Radiance or Basalt cell before it has a
+// run: its model (as the run will) and its engine. Unknown instances keep
 // their target ID, so a cell whose instance was deleted still reads.
 func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
 	switch t.Kind {
@@ -395,44 +474,66 @@ func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
 		return model, engine
 	case benchmark.TargetRadiance:
 		return t.Model + " · " + t.Instance, "Radiance · " + t.Instance
+	case benchmark.TargetBasalt:
+		return t.Model + " · " + t.Instance, "Basalt · " + t.Instance
 	}
 	return t.ID(), "llama.cpp"
 }
 
-// jobFormTarget is a fork instance or a Radiance model in the job form.
+// jobFormTarget is a fork instance, or a Radiance or Basalt model, in the
+// job form.
 type jobFormTarget struct {
-	ID    string // the job model ID: fork:<instance> or radiance:<instance>/<model>
+	ID    string // the job model ID, such as fork:<instance> or basalt:<instance>/<model>
 	Label string // "<model> · <instance>"
-	// Engine is "fork" or "radiance", the form's data-engine.
+	// Engine is "fork", "radiance" or "basalt", the form's data-engine.
 	Engine string
 	// Running is false when the job will start the instance itself.
 	Running bool
 }
 
-// jobFormInstanceTargets lists the fork instances and Radiance models the
-// job form offers, in instance order. Radiance does not say which of its
-// models make images rather than text, so all are listed; an image
-// model's cell fails on its first chat request, with Radiance's reason.
-func (s *Server) jobFormInstanceTargets() (forkTargets, radianceTargets []jobFormTarget) {
+// jobFormGroup is the models of one engine in the benchmark forms.
+type jobFormGroup struct {
+	Title  string
+	Models []jobFormTarget
+}
+
+// jobFormInstanceGroups lists what the benchmark forms offer next to the
+// llama.cpp models: the fork instances, then the Radiance and the Basalt
+// models, in instance order. An engine with none is left out. Radiance does
+// not say which of its models make images rather than text, so all are
+// listed; an image model's cell fails on its first chat request, with
+// Radiance's reason.
+func (s *Server) jobFormInstanceGroups() []jobFormGroup {
+	forkGroup := jobFormGroup{Title: "Fork instances"}
+	radianceGroup := jobFormGroup{Title: "Radiance models"}
+	basaltGroup := jobFormGroup{Title: "Basalt models"}
 	if s.forksEnabled() {
 		for _, inst := range s.forkInstances() {
-			model, _ := s.instanceCellLabels(benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID})
-			forkTargets = append(forkTargets, jobFormTarget{
-				ID: benchmark.ForkTargetID(inst.ID), Label: model, Engine: string(benchmark.TargetFork),
-				Running: s.forkMgr.IsRunning(inst.ID),
-			})
+			forkGroup.add(s, benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID}, s.forkMgr.IsRunning(inst.ID))
 		}
 	}
 	if s.radianceEnabled() {
 		for _, inst := range s.radiance.Instances() {
 			running := s.radianceStatus(inst.ID).State == process.StateRunning
 			for _, e := range inst.Models {
-				radianceTargets = append(radianceTargets, jobFormTarget{
-					ID: benchmark.RadianceTargetID(inst.ID, e.Name), Label: e.Name + " · " + inst.ID,
-					Engine: string(benchmark.TargetRadiance), Running: running,
-				})
+				radianceGroup.add(s, benchmark.Target{Kind: benchmark.TargetRadiance, Instance: inst.ID, Model: e.Name}, running)
 			}
 		}
 	}
-	return forkTargets, radianceTargets
+	if s.basaltEnabled() {
+		for _, inst := range s.basalt.Instances() {
+			running := s.basaltStatus(inst.ID).State == process.StateRunning
+			for _, e := range inst.Models {
+				basaltGroup.add(s, benchmark.Target{Kind: benchmark.TargetBasalt, Instance: inst.ID, Model: e.Name}, running)
+			}
+		}
+	}
+	return slices.DeleteFunc([]jobFormGroup{forkGroup, radianceGroup, basaltGroup}, func(g jobFormGroup) bool {
+		return len(g.Models) == 0
+	})
+}
+
+func (g *jobFormGroup) add(s *Server, t benchmark.Target, running bool) {
+	label, _ := s.instanceCellLabels(t)
+	g.Models = append(g.Models, jobFormTarget{ID: t.ID(), Label: label, Engine: string(t.Kind), Running: running})
 }

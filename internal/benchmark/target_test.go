@@ -18,6 +18,11 @@ func TestParseTarget(t *testing.T) {
 		{"radiance:main", Target{Kind: TargetRouter, Model: "radiance:main"}},
 		{"radiance:/m", Target{Kind: TargetRouter, Model: "radiance:/m"}},
 		{"radiance:main/", Target{Kind: TargetRouter, Model: "radiance:main/"}},
+		{"basalt:main/qwen4", Target{Kind: TargetBasalt, Instance: "main", Model: "qwen4"}},
+		{"basalt:main/org/model", Target{Kind: TargetBasalt, Instance: "main", Model: "org/model"}},
+		{"basalt:main", Target{Kind: TargetRouter, Model: "basalt:main"}},
+		{"basalt:/m", Target{Kind: TargetRouter, Model: "basalt:/m"}},
+		{"basalt:main/", Target{Kind: TargetRouter, Model: "basalt:main/"}},
 	}
 	for _, c := range cases {
 		got := ParseTarget(c.id)
@@ -28,10 +33,10 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("ParseTarget(%q).ID() = %q", c.id, got.ID())
 		}
 	}
-	if !IsInstanceID("fork:x") || !IsInstanceID("radiance:a/b") || IsInstanceID("model.gguf") {
+	if !IsInstanceID("fork:x") || !IsInstanceID("radiance:a/b") || !IsInstanceID("basalt:a/b") || IsInstanceID("model.gguf") {
 		t.Error("IsInstanceID")
 	}
-	if ForkTargetID("f") != "fork:f" || RadianceTargetID("r", "m") != "radiance:r/m" {
+	if ForkTargetID("f") != "fork:f" || RadianceTargetID("r", "m") != "radiance:r/m" || BasaltTargetID("b", "m") != "basalt:b/m" {
 		t.Error("target ID formatting")
 	}
 }

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 )
 
-// activeInstance is the fork or Radiance instance a job's current cells
-// measure.
+// activeInstance is the fork, Radiance or Basalt instance a job's current
+// cells measure.
 type activeInstance struct {
 	set    bool
 	key    string
@@ -18,7 +18,8 @@ type activeInstance struct {
 }
 
 // instanceKey names the instance a target runs on: two models of one
-// Radiance instance share it, so the instance is started once for both.
+// Radiance or Basalt instance share it, so the instance is started once
+// for both.
 // "" for a router target.
 func instanceKey(t Target) string {
 	if !t.IsInstance() {
@@ -44,14 +45,14 @@ func (q *JobQueue) stopInstance(ctx context.Context, jobID string, active *activ
 	*active = activeInstance{}
 }
 
-// runInstanceCell measures one fork or Radiance cell through the
+// runInstanceCell measures one fork, Radiance or Basalt cell through the
 // toolchest's /v1 API. The instance is started the first time one of its
 // cells runs (and stopped by the job loop when it moves on); the cell
 // holds the instance's GPUs from image and music jobs while it measures.
 func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell *JobCell, t Target, active *activeInstance) error {
 	preset := GetPreset(cell.Preset)
 	if preset.EffectiveSource() == PresetSourceCapability {
-		return fmt.Errorf("capability benchmarks need llama.cpp router models; %s is a fork or Radiance model", cell.ModelID)
+		return fmt.Errorf("capability benchmarks need llama.cpp router models; %s is a fork, Radiance or Basalt model", cell.ModelID)
 	}
 	cellOv, err := CellOverrides(job.Overrides, cell.SweepValues)
 	if err != nil {

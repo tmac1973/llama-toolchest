@@ -3,9 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,14 +86,11 @@ func TestResolveRadianceInstanceErrors(t *testing.T) {
 	}
 }
 
-// A job cell for a stopped Radiance model goes through the toolchest's own
-// /v1 API with its key: the instance is started, measured with its own
-// key added by the proxy, and stopped again.
-func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
-	s, _, fake := radianceServer(t)
-	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
-		t.Fatalf("add: %d %s", rec.Code, rec.Body)
-	}
+// runInstanceJob runs a quick job of models that go through the
+// toolchest's own /v1 API, which needs a key, and returns the job and the
+// run of each cell.
+func runInstanceJob(t *testing.T, s *Server, models ...string) (*benchmark.BenchmarkJob, []*benchmark.BenchmarkRun) {
+	t.Helper()
 	s.cfg.APIKey = "toolchest-key"
 	srv := httptest.NewServer(s.buildRouter())
 	t.Cleanup(srv.Close)
@@ -98,9 +98,8 @@ func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
 
 	store := benchmark.NewStore(t.TempDir(), nil)
 	q := benchmark.NewJobQueue(store, newJobEnv(s))
-	models := []string{"radiance:main/minicpm"}
 	job := benchmark.BenchmarkJob{
-		ID: "job-rad", Name: "rad", Kind: benchmark.JobKindBatch,
+		ID: "job-inst", Name: "inst", Kind: benchmark.JobKindBatch,
 		ModelIDs: models, Presets: []string{"internal-quick"},
 		Cells: benchmark.ExpandCells(models, nil, []string{"internal-quick"}),
 	}
@@ -113,13 +112,30 @@ func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done.Status != benchmark.JobStatusCompleted {
-		t.Fatalf("job = %s, cell %q", done.Status, done.Cells[0].Error)
+	var runs []*benchmark.BenchmarkRun
+	for _, c := range done.Cells {
+		if c.Status != benchmark.CellStatusCompleted {
+			t.Fatalf("job = %s, cell %s = %s %q", done.Status, c.ModelID, c.Status, c.Error)
+		}
+		run, err := store.Get(c.BenchmarkRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs = append(runs, run)
 	}
-	run, err := store.Get(done.Cells[0].BenchmarkRunID)
-	if err != nil {
-		t.Fatal(err)
+	return done, runs
+}
+
+// A job cell for a stopped Radiance model goes through the toolchest's own
+// /v1 API with its key: the instance is started, measured with its own
+// key added by the proxy, and stopped again.
+func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
+	s, _, fake := radianceServer(t)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
 	}
+	_, runs := runInstanceJob(t, s, "radiance:main/minicpm")
+	run := runs[0]
 	if run.Engine == nil || run.Engine.Instance != "main" || run.Summary == nil || run.Summary.AvgGenTokPerSec != 200 {
 		t.Errorf("run = %+v engine %+v summary %+v", run, run.Engine, run.Summary)
 	}
@@ -137,6 +153,96 @@ func TestBenchmarkJobMeasuresARadianceModel(t *testing.T) {
 	}
 	// The job started it, so the job stopped it.
 	waitRadianceState(t, s, "main", process.StateStopped)
+}
+
+// ResolveInstance describes a Basalt model, or says what is missing.
+func TestResolveBasaltInstance(t *testing.T) {
+	r := newBasaltRig(t)
+	writeBasaltFile(t, r.Server, "q4.basalt")
+	r.call(t, "POST", "", basaltMainJSON, http.StatusCreated, "")
+	env := newJobEnv(r.Server)
+	for id, want := range map[string]string{
+		"basalt:nope/qwen4": `Basalt instance "nope" does not exist`,
+		"basalt:main/other": `Basalt instance "main" does not serve "other"`,
+	} {
+		if _, err := env.ResolveInstance(benchmark.ParseTarget(id)); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", id, err, want)
+		}
+	}
+	info, err := env.ResolveInstance(benchmark.ParseTarget("basalt:main/qwen4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := benchmark.EngineSnapshot{Kind: "basalt", Instance: "main", Name: "Basalt", Model: "qwen4", Image: "basalt:1", GPUs: []int{0}, ContextSize: 131072, KVCache: "int8"}
+	if !reflect.DeepEqual(info.Engine, want) || info.DisplayName != "qwen4 · main" || info.ServedName != "qwen4" || info.HFRepoID != "" {
+		t.Errorf("info = %+v", info)
+	}
+
+	// A pack in the folder of a repo names the repo.
+	inst, err := r.basalt.Instance("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst.Models[1].File = "org--my-repo/gemma.basalt"
+	if _, err := r.basalt.Update(inst); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := env.ResolveInstance(benchmark.ParseTarget("basalt:main/gemma")); err != nil || info.HFRepoID != "org/my-repo" || info.Engine.ContextSize != 0 {
+		t.Errorf("info = %+v, %v", info, err)
+	}
+
+	r.cfg.BasaltEnabled = false
+	if _, err := env.ResolveInstance(benchmark.ParseTarget("basalt:main/qwen4")); err == nil || !strings.Contains(err.Error(), "Basalt is switched off") {
+		t.Errorf("Basalt off: %v", err)
+	}
+	if started, err := env.StartInstance(context.Background(), benchmark.ParseTarget("basalt:main/qwen4")); started || err == nil {
+		t.Errorf("start with Basalt off = %v, %v", started, err)
+	}
+}
+
+// Two models of a stopped Basalt instance: the job starts it once, warms up
+// each model with a request that is not in the results, and stops it. An
+// instance that ran before the job goes on running.
+func TestBenchmarkJobMeasuresBasaltModels(t *testing.T) {
+	r := newBasaltRig(t)
+	r.fake.timings = func(body map[string]any) string {
+		if body["max_tokens"] == float64(16) { // the warmup, slowed by the load
+			return `{"prompt_n":50,"prompt_per_second":10,"predicted_n":16,"predicted_per_second":1}`
+		}
+		return `{"prompt_n":200,"prompt_ms":10,"prompt_per_second":20000,"predicted_n":128,"predicted_ms":400,"predicted_per_second":320}`
+	}
+	r.call(t, "POST", "", basaltMainJSON, http.StatusCreated, "")
+	models := []string{"basalt:main/qwen4", "basalt:main/gemma"}
+	_, runs := runInstanceJob(t, r.Server, models...)
+	for i, run := range runs {
+		if run.Engine == nil || run.Engine.Name != "Basalt" || len(run.Results) != 1 || run.Results[0].GenTokPerSec != 320 || run.Results[0].PromptTokPerSec != 20000 {
+			t.Errorf("run %d = %+v engine %+v", i, run, run.Engine)
+		}
+	}
+	var asked []string
+	for _, req := range r.fake.requests() {
+		if req.Path != "/v1/chat/completions" {
+			continue
+		}
+		asked = append(asked, fmt.Sprint(req.Body["model"], " ", req.Body["max_tokens"]))
+		if req.Auth != "Bearer remote-key" {
+			t.Errorf("Basalt got auth %q", req.Auth)
+		}
+	}
+	if want := []string{"qwen4 16", "qwen4 128", "gemma 16", "gemma 128"}; !slices.Equal(asked, want) {
+		t.Errorf("Basalt got %v, want %v", asked, want)
+	}
+	r.wait(t, "main", process.StateStopped)
+	if n := r.starts("main"); n != 1 {
+		t.Errorf("the job started the instance %d times", n)
+	}
+
+	r.call(t, "POST", "/main/start", "", http.StatusAccepted, "")
+	r.wait(t, "main", process.StateRunning)
+	runInstanceJob(t, r.Server, models[0])
+	if st := r.basaltStatus("main"); st.State != process.StateRunning {
+		t.Errorf("an instance that ran before the job is %s after it", st.State)
+	}
 }
 
 // instanceJobServer has Radiance (instance "main" running, chat model
@@ -201,19 +307,65 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 	}
 }
 
-// The job form offers each fork instance and each Radiance model.
-func TestJobFormInstanceTargets(t *testing.T) {
+// The benchmark forms offer each fork instance, and each Radiance and
+// Basalt model.
+func TestJobFormInstanceGroups(t *testing.T) {
 	s := instanceJobServer(t)
-	forkT, radT := s.jobFormInstanceTargets()
-	if len(forkT) != 1 || forkT[0].ID != "fork:f1" || forkT[0].Running {
+	got := s.jobFormInstanceGroups()
+	if len(got) != 2 || got[0].Title != "Fork instances" || got[1].Title != "Radiance models" {
+		t.Fatalf("groups = %+v", got)
+	}
+	if forkT := got[0].Models; len(forkT) != 1 || forkT[0].ID != "fork:f1" || forkT[0].Running {
 		t.Errorf("fork targets = %+v", forkT)
 	}
-	if len(radT) != 2 || radT[0].ID != "radiance:main/inkling" || radT[1].ID != "radiance:main/minicpm" || !radT[1].Running || radT[1].Label != "minicpm · main" {
+	if radT := got[1].Models; len(radT) != 2 || radT[0].ID != "radiance:main/inkling" || radT[1].ID != "radiance:main/minicpm" || !radT[1].Running || radT[1].Label != "minicpm · main" {
 		t.Errorf("Radiance targets = %+v", radT)
+	}
+
+	r := newBasaltRig(t)
+	if got := r.jobFormInstanceGroups(); len(got) != 0 {
+		t.Errorf("groups with no instance = %+v", got)
+	}
+	r.run(t, "main", basaltMainJSON)
+	want := []jobFormGroup{{Title: "Basalt models", Models: []jobFormTarget{
+		{ID: "basalt:main/qwen4", Label: "qwen4 · main", Engine: "basalt", Running: true},
+		{ID: "basalt:main/gemma", Label: "gemma · main", Engine: "basalt", Running: true},
+	}}}
+	if got := r.jobFormInstanceGroups(); !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %+v, want %+v", got, want)
+	}
+	r.cfg.BasaltEnabled = false
+	if got := r.jobFormInstanceGroups(); len(got) != 0 {
+		t.Errorf("groups with Basalt off = %+v", got)
 	}
 }
 
-// Quick Benchmark takes a fork or Radiance model like a batch job does:
+// A job takes Basalt models with the limits of the other instance models.
+func TestJobRequestWithBasaltModels(t *testing.T) {
+	r := newBasaltRig(t)
+	r.call(t, "POST", "", basaltMainJSON, http.StatusCreated, "")
+	if _, err := decodeJob(r.Server, `{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"temperature":["0.7"]}}`); err != nil {
+		t.Errorf("Basalt only: %v", err)
+	}
+	for body, want := range map[string]string{
+		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`: "remove the fork, Radiance and Basalt models, or the sweep",
+		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["perplexity-quick"]}`:                                      "capability benchmarks need",
+		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:     "fork, Radiance and Basalt models take sampling settings only",
+		`{"name":"j","model_ids":["basalt:gone/qwen4"],"presets":["internal-quick"]}`:                                        `Basalt instance "gone" does not exist`,
+		`{"name":"j","model_ids":["basalt:main/other"],"presets":["internal-quick"]}`:                                        `Basalt instance "main" does not serve "other"`,
+	} {
+		if _, err := decodeJob(r.Server, body); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s:\n got %v\nwant %q", body, err, want)
+		}
+	}
+	r.cfg.BasaltEnabled = false
+	if _, err := decodeJob(r.Server, `{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"]}`); err == nil || !strings.Contains(err.Error(), "Basalt is switched off") {
+		t.Errorf("Basalt off: %v", err)
+	}
+}
+
+// Quick Benchmark takes a fork, Radiance or Basalt model like a batch job
+// does:
 // a one-cell job with no build, which needs no running router, and the
 // same refusals.
 func TestQuickBenchmarkInstanceModel(t *testing.T) {

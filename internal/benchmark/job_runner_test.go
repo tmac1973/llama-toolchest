@@ -90,7 +90,7 @@ type fakeEnv struct {
 	// ReleaseGPUs call.
 	owners, gpusReleased []string
 
-	// inst is the fork and Radiance side (instance_cells_test.go).
+	// inst is the fork, Radiance and Basalt side (instance_cells_test.go).
 	inst fakeInstances
 }
 

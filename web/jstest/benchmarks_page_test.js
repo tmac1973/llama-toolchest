@@ -365,7 +365,7 @@ function listen(doc) {
     klSel.value = '';
     await ticks();
 
-    // A fork or Radiance model takes no server overrides.
+    // A fork, Radiance or Basalt model takes no server overrides.
     reset();
     const fork = form.appendChild(el('input', { type: 'checkbox', checked: true, value: 'fork:f1',
                                                 attrs: { name: 'model', 'data-engine': 'fork' } }));

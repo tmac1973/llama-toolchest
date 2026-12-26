@@ -11,7 +11,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
 
-// fakeInstances is the fork and Radiance side of fakeEnv.
+// fakeInstances is the fork, Radiance and Basalt side of fakeEnv.
 type fakeInstances struct {
 	proxyURL, proxyKey string
 	// running lists the instances (by instanceKey) that were running
@@ -126,10 +126,10 @@ func TestMixedJobRunsInstanceCells(t *testing.T) {
 		inst: fakeInstances{
 			proxyURL: proxy.URL, proxyKey: "k",
 			running: map[string]bool{"radiance:r1": false},
-			gpus:    map[string][]int{"fork:f1": {1}, "radiance:r1": {0, 1}},
+			gpus:    map[string][]int{"fork:f1": {1}, "radiance:r1": {0, 1}, "basalt:b1": {0}},
 		},
 	}
-	job, store := runJob(t, mixedJob([]string{"m", "fork:f1", "radiance:r1/a", "radiance:r1/b"}, []string{"internal-quick"}), env)
+	job, store := runJob(t, mixedJob([]string{"m", "basalt:b1/a", "fork:f1", "radiance:r1/a", "radiance:r1/b", "basalt:b1/b"}, []string{"internal-quick"}), env)
 	if job.Status != JobStatusCompleted {
 		t.Fatalf("job = %s", job.Status)
 	}
@@ -139,9 +139,10 @@ func TestMixedJobRunsInstanceCells(t *testing.T) {
 		}
 	}
 	want := []string{
+		// Two models of one instance: started once (the second start finds
+		// it running), stopped once.
+		"start basalt:b1", "claim", "start basalt:b1", "claim", "stop basalt:b1",
 		"start fork:f1", "claim", "stop fork:f1",
-		// Two models of one Radiance instance: started once (the second
-		// start finds it running), stopped once.
 		"start radiance:r1", "claim", "start radiance:r1", "claim", "stop radiance:r1",
 	}
 	if got := env.instanceEvents(); !slices.Equal(got, want) {

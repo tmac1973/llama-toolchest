@@ -17,6 +17,7 @@
             <small><strong>Engine</strong></small><br>
             <small>
                 {{.EngineLabel}}{{if .Engine.Model}} &middot; model <kbd>{{.Engine.Model}}</kbd>{{end}}<br>
+                {{if .Engine.ContextSize}}Context: {{.Engine.ContextSize}}{{if .Engine.KVCache}} | {{end}}{{end}}{{if .Engine.KVCache}}KV cache: {{.Engine.KVCache}}{{end}}{{if or .Engine.ContextSize .Engine.KVCache}}<br>{{end}}
                 The instance used its own settings. The job sent the requests through the <code>/v1</code> API.
                 {{if .SweepValues}}<br>Sweep point: {{range $k, $v := .SweepValues}}<kbd>{{$k}}={{$v}}</kbd> {{end}}{{end}}
             </small>
@@ -65,7 +66,7 @@
                 {{if and (gt .CardDeltaGiB 0.0) (not .Contended)}}<br>Cards reported {{printf "%.1f" .CardDeltaGiB}} GiB, {{printf "%.1f" .Unreported}} above what llama.cpp itemises{{end}}
                 {{if .Contended}}<br>Another model was loading at the same time, so the card total could not be attributed{{end}}
                 {{else}}{{if $.Engine}}
-                Not measured for fork and Radiance runs. The free memory of the cards is below.
+                Not measured for fork, Radiance and Basalt runs. The free memory of the cards is below.
                 {{else}}
                 Not measured — llama.cpp reports what it allocated only at Model loading detail 4, on the <a href="/settings">Settings</a> page.
                 {{end}}{{end}}

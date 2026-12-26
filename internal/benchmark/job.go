@@ -159,19 +159,20 @@ func (o *ConfigOverrides) IsEmpty() bool {
 }
 
 // samplingOverrideNames are the override fields sent with each request
-// rather than loaded into the server: the only ones a fork or Radiance
-// model takes.
+// rather than loaded into the server: the only ones a fork, Radiance or
+// Basalt model takes.
 var samplingOverrideNames = map[string]bool{
 	"temperature": true, "top_p": true, "top_k": true, "min_p": true, "repeat_penalty": true,
 }
 
 // IsSamplingField reports whether a parameter is a sampling setting,
-// sent with each request: the only kind a fork or Radiance model takes.
+// sent with each request: the only kind a fork, Radiance or Basalt model
+// takes.
 func IsSamplingField(name string) bool { return samplingOverrideNames[name] }
 
 // ServerSettingLabels lists, sorted by label, the set fields that are
 // server settings (everything but sampling), by their form label. A job
-// with a fork or Radiance model may set none of them.
+// with a fork, Radiance or Basalt model may set none of them.
 func (o *ConfigOverrides) ServerSettingLabels() []string {
 	if o == nil {
 		return nil

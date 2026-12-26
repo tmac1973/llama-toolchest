@@ -18,7 +18,7 @@ function select(options){
   });
   return s;
 }
-const model = select([opt('m1', {'data-engine':'router'}), opt('fork:f1', {'data-engine':'fork'})]);
+const model = select([opt('m1', {'data-engine':'router'}), opt('fork:f1', {'data-engine':'fork'}), opt('basalt:main/qwen4', {'data-engine':'basalt'})]);
 const preset = select([opt('internal-echo', {'data-style':'echo'}), opt('internal-quick'), opt('internal-code', {'data-style':'code'})]);
 const form = { querySelector: function(q){ return q.indexOf('model_id') !== -1 ? model : preset; } };
 
@@ -37,6 +37,10 @@ assert.strictEqual(preset.changes, 1, 'the move updates the description');
 model.selectedIndex = 0;
 quickBenchModelChanged(form);
 assert.ok(preset.options.every(function(o){ return !o.disabled; }), 'presets come back');
+
+model.selectedIndex = 2;
+quickBenchModelChanged(form);
+assert.deepStrictEqual(preset.options.map(function(o){ return o.disabled; }), [true, false, true], 'a Basalt model has the same limits');
 quickBenchModelChanged(null);
 
 console.log('ALL PASS');

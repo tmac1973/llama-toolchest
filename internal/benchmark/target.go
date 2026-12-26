@@ -16,6 +16,8 @@ const (
 	TargetFork TargetKind = "fork"
 	// TargetRadiance is one model of a Radiance instance.
 	TargetRadiance TargetKind = "radiance"
+	// TargetBasalt is one model of a Basalt instance.
+	TargetBasalt TargetKind = "basalt"
 )
 
 // Prefixes of instance targets in a job's model IDs: the same keys the
@@ -23,15 +25,18 @@ const (
 const (
 	forkTargetPrefix     = enginekey.Fork
 	radianceTargetPrefix = enginekey.Radiance
+	basaltTargetPrefix   = enginekey.Basalt
 )
 
 // Target is what one model ID of a job names.
 type Target struct {
 	Kind TargetKind
-	// Instance is the fork or Radiance instance ID; "" for the router.
+	// Instance is the fork, Radiance or Basalt instance ID; "" for the
+	// router.
 	Instance string
 	// Model is the registry ID for the router, the model name a Radiance
-	// instance serves, and "" for a fork (the instance is the model).
+	// or Basalt instance serves, and "" for a fork (the instance is the
+	// model).
 	Model string
 }
 
@@ -44,11 +49,16 @@ func ParseTarget(modelID string) Target {
 	if inst, ok := strings.CutPrefix(modelID, forkTargetPrefix); ok && inst != "" && !strings.Contains(inst, "/") {
 		return Target{Kind: TargetFork, Instance: inst}
 	}
-	if rest, ok := strings.CutPrefix(modelID, radianceTargetPrefix); ok {
-		// Instance IDs cannot hold "/"; model names may.
-		inst, model, found := strings.Cut(rest, "/")
-		if found && inst != "" && model != "" {
-			return Target{Kind: TargetRadiance, Instance: inst, Model: model}
+	for _, k := range []struct {
+		prefix string
+		kind   TargetKind
+	}{{radianceTargetPrefix, TargetRadiance}, {basaltTargetPrefix, TargetBasalt}} {
+		if rest, ok := strings.CutPrefix(modelID, k.prefix); ok {
+			// Instance IDs cannot hold "/"; model names may.
+			inst, model, found := strings.Cut(rest, "/")
+			if found && inst != "" && model != "" {
+				return Target{Kind: k.kind, Instance: inst, Model: model}
+			}
 		}
 	}
 	return Target{Kind: TargetRouter, Model: modelID}
@@ -62,9 +72,16 @@ func RadianceTargetID(instance, model string) string {
 	return radianceTargetPrefix + instance + "/" + model
 }
 
-// IsInstance reports whether the target is a fork or Radiance model,
-// which a job measures through the /v1 API rather than the router.
-func (t Target) IsInstance() bool { return t.Kind == TargetFork || t.Kind == TargetRadiance }
+// BasaltTargetID is the job model ID of a Basalt instance's model.
+func BasaltTargetID(instance, model string) string {
+	return basaltTargetPrefix + instance + "/" + model
+}
+
+// IsInstance reports whether the target is a fork, Radiance or Basalt
+// model, which a job measures through the /v1 API rather than the router.
+func (t Target) IsInstance() bool {
+	return t.Kind == TargetFork || t.Kind == TargetRadiance || t.Kind == TargetBasalt
+}
 
 // ID is the job model ID that names t.
 func (t Target) ID() string {
@@ -73,10 +90,12 @@ func (t Target) ID() string {
 		return ForkTargetID(t.Instance)
 	case TargetRadiance:
 		return RadianceTargetID(t.Instance, t.Model)
+	case TargetBasalt:
+		return BasaltTargetID(t.Instance, t.Model)
 	}
 	return t.Model
 }
 
-// IsInstanceID reports whether a job model ID names a fork or Radiance
-// model.
+// IsInstanceID reports whether a job model ID names a fork, Radiance or
+// Basalt model.
 func IsInstanceID(modelID string) bool { return ParseTarget(modelID).IsInstance() }

@@ -299,8 +299,8 @@ func validateJobRequest(req jobCreateRequest) error {
 	if len(req.ModelIDs) == 0 || len(req.Presets) == 0 {
 		return errors.New("model_ids and presets are both required")
 	}
-	// Fork and Radiance models run on their instance's own build, so a
-	// job of only those needs none.
+	// Fork, Radiance and Basalt models run on their instance's own build
+	// or image, so a job of only those needs none.
 	if len(routerIDs) > 0 && len(req.BuildIDs) == 0 {
 		return errors.New("build_ids is required for llama.cpp router models")
 	}
@@ -461,7 +461,7 @@ func (s *Server) validateBatchMatrix(modelIDs []string, overrides *benchmark.Con
 	// side the job left alone.
 	for _, id := range modelIDs {
 		if benchmark.IsInstanceID(id) {
-			continue // fork and Radiance models take no batch settings
+			continue // instance models take no batch settings
 		}
 		saved, err := s.registry.GetConfig(id)
 		if err != nil {
@@ -841,7 +841,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		ModelName  string
 		Quant      string
 		BuildLbl   string
-		EngineLbl  string // "llama.cpp", or the fork or Radiance instance
+		EngineLbl  string // "llama.cpp", or the fork, Radiance or Basalt instance
 		TGTPS      string // formatted, "—" when no summary
 		PPTPS      string
 		Peak       string // "344 · c8" for a run at several concurrencies, "—" otherwise
@@ -867,8 +867,8 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 	// a job with no sweep has nothing to put there, and would be paying
 	// that width for a column of em-dashes.
 	hasSweep := false
-	// Whether any cell measures a fork or Radiance model: only then is
-	// the Engine column worth its width.
+	// Whether any cell measures a fork, Radiance or Basalt model: only
+	// then is the Engine column worth its width.
 	hasEngine := false
 	// Whether any run measured several numbers of requests at once: only
 	// then is the Peak column shown.
@@ -957,8 +957,8 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		// HasProfiles adds the Profile column: only a job comparing
 		// saved profiles has one worth showing.
 		HasProfiles bool
-		// HasEngine adds the Engine column: only a job with a fork or
-		// Radiance model has more than one engine.
+		// HasEngine adds the Engine column: only a job with a fork,
+		// Radiance or Basalt model has more than one engine.
 		HasEngine bool
 		// HasPeak adds the Peak gen t/s column.
 		HasPeak bool
@@ -1033,11 +1033,9 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		formModels = append(formModels, fm)
 	}
 
-	forkTargets, radianceTargets := s.jobFormInstanceTargets()
 	s.renderPartial(w, "job_form", struct {
 		Models      []jobFormModel
-		Forks       []jobFormTarget
-		Radiance    []jobFormTarget
+		Instances   []jobFormGroup
 		Builds      []buildOpt
 		Presets     []benchmark.Preset
 		GPUOptions  []models.GPUOption
@@ -1047,8 +1045,7 @@ func (s *Server) handleJobForm(w http.ResponseWriter, r *http.Request) {
 		KLReference []klRepoGroup
 	}{
 		Models:      formModels,
-		Forks:       forkTargets,
-		Radiance:    radianceTargets,
+		Instances:   s.jobFormInstanceGroups(),
 		Builds:      builds,
 		Presets:     benchmark.VisiblePresets(),
 		GPUOptions:  withGPULinks(models.GPUAssignOptions(numGPUs, igpuFlags(gpuList)), gpuList),
