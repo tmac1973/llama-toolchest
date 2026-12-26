@@ -1719,6 +1719,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		RadianceEnabled   bool
 		RadianceSupported bool
 		RadianceNote      string
+		Basalt            basaltCard
 		Eviction          evictionView
 		GenPortStart      int
 		GenPortEnd        int
@@ -1762,6 +1763,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	data.GenPortEnd = data.GenPortStart + data.GenPortCount - 1
 	data.RadianceEnabled = cfg.RadianceEnabled
 	data.RadianceSupported, data.RadianceNote = s.radianceSupported()
+	data.Basalt = s.basaltCardInfo(cfg.BasaltEnabled)
 	for _, f := range curatedForks() {
 		data.ForkSwitches = append(data.ForkSwitches, forkSwitch{Fork: f, On: !slices.Contains(cfg.ForksOff, f.ID)})
 	}

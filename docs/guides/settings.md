@@ -5,7 +5,7 @@ The Settings page has one tab for each group of settings:
 | Tab | Settings |
 |---|---|
 | General | [Auto-start](#auto-start), [Server URL](#server-url), [Theme](#theme), [Models directory](#models-directory) |
-| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [External endpoints](#external-endpoints) |
+| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [Basalt](#basalt), [External endpoints](#external-endpoints) |
 | llama-server | [Runtime environment](#runtime-environment), [Built-in chat](#llama-chat) |
 | GPU memory | [Eviction](#eviction), [GPU memory margin](#gpu-memory-margin) |
 | API & access | The proxy address, [API Key](#api-key), [Default model](#default-model) |
@@ -72,6 +72,14 @@ Sends requests for some model names to an OpenAI-compatible server that llama-to
 ## Radiance { #radiance }
 
 Turns on Radiance, an inference server for AMD GPUs, run in its own containers on whole GPUs. The switch shows only on machines with AMD GPUs, and with eviction set to llama.cpp, toolchest decides what to unload while it is on. See [Radiance](radiance.md).
+
+## Basalt { #basalt }
+
+Turns on Basalt, an inference server for NVIDIA Blackwell GPUs, run in its own containers on one GPU each. Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). This version has only the switch, and you cannot add instances yet.
+
+The switch shows on machines with at least one Blackwell GPU, such as a card of the RTX 50 series. Other GPUs in the same machine do not matter. With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
+
+Basalt runs in containers, so toolchest needs access to the container engine, as for Radiance. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it.
 
 ## Server URL { #server-url }
 

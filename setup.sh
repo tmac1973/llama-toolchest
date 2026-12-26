@@ -50,13 +50,15 @@ GEN_PORT_START_EXPLICIT="${GEN_PORT_START_EXPLICIT:-false}"
 readonly SECURE_GEN_APP_PORT_START=18081
 readonly SECURE_GEN_DEBUG_INF_PORT=18080
 
-# Radiance (#746) and ACE Music (#906): llama-toolchest starts their
-# containers through the container engine's API socket, mounted into its own
-# container by docker-compose.radiance.yml. Opt-in (ROCm and CUDA installs
-# only: Radiance runs on AMD GPUs, ACE Music on AMD and NVIDIA), because the
-# socket of a rootful engine gives full control of the machine. Stored in
-# .env as LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 and the host socket path as
-# LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST.
+# Radiance (#746), ACE Music (#906) and Basalt (#1010): llama-toolchest
+# starts their containers through the container engine's API socket, mounted
+# into its own container by docker-compose.radiance.yml. Opt-in (ROCm and CUDA
+# installs only: Radiance runs on AMD GPUs, ACE Music on AMD and NVIDIA,
+# Basalt on NVIDIA Blackwell), because the socket of a rootful engine gives
+# full control of the machine. Stored in .env as
+# LLAMA_TOOLCHEST_RADIANCE_SOCKET=1 and the host socket path as
+# LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST. The names say Radiance because it came
+# first.
 case "${RADIANCE_SOCKET:-}" in
     1|true|yes) RADIANCE_SOCKET=true;  RADIANCE_SOCKET_EXPLICIT=true ;;
     0|false|no) RADIANCE_SOCKET=false; RADIANCE_SOCKET_EXPLICIT=true ;;
@@ -1053,8 +1055,8 @@ install_host_podman() {
 }
 
 # prompt_radiance_socket asks whether llama-toolchest may start containers
-# of its own (Radiance and ACE Music on AMD GPUs, ACE Music on NVIDIA),
-# which gives it the engine's socket: mounted into its container, or on a
+# of its own (Radiance and ACE Music on AMD GPUs, ACE Music and Basalt on
+# NVIDIA), which gives it the engine's socket: mounted into its container, or on a
 # host install named in the unit. ROCm and CUDA installs only. The default
 # is no; on a re-run the saved choice is the default.
 prompt_radiance_socket() {
@@ -1064,9 +1066,9 @@ prompt_radiance_socket() {
             what="Radiance and ACE Music"
             tier="$(radiance_gpu_tier "${AMD_GFX_TARGET:-}")"
             ;;
-        cuda) what="ACE Music" ;;
+        cuda) what="ACE Music and Basalt" ;;
         *)
-            [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance and ACE Music need AMD or NVIDIA GPUs, so they are not set up on a ${GPU_VENDOR} install."
+            [[ "$RADIANCE_SOCKET" == true ]] && warn "Radiance, ACE Music and Basalt need AMD or NVIDIA GPUs, so they are not set up on a ${GPU_VENDOR} install."
             RADIANCE_SOCKET=false
             return 0
             ;;
@@ -1133,8 +1135,9 @@ prompt_radiance_socket() {
                 echo "  less tuned than RDNA4, though actively improving upstream."
             fi
         else
-            echo "  llama-toolchest can start ACE Music, a music model, in containers"
-            echo "  of its own (this needs the NVIDIA Container Toolkit)."
+            echo "  llama-toolchest can start ACE Music (a music model) and Basalt (an"
+            echo "  inference server) in containers of its own. This needs the NVIDIA"
+            echo "  Container Toolkit. Basalt needs an RTX 50-series or other Blackwell GPU."
         fi
         echo "  For that it needs the container"
         if [[ "$INSTALL_MODE" == "host" ]]; then
@@ -1636,7 +1639,8 @@ compose_cmd() {
         cmd+=" -f docker-compose.gen-ports.yml"
         [[ "$SECURE" == true ]] && cmd+=" -f docker-compose.secure-gen-ports.yml"
     fi
-    # Mount the container engine's socket for Radiance (opt-in).
+    # Mount the container engine's socket for Radiance, ACE Music and
+    # Basalt (opt-in).
     if [[ "$RADIANCE_SOCKET" == true ]]; then
         cmd+=" -f docker-compose.radiance.yml"
     fi
@@ -1718,7 +1722,7 @@ write_env_file() {
         } >> "$env_file"
     fi
 
-    # The engine socket for Radiance, read by docker-compose.radiance.yml.
+    # The engine socket, read by docker-compose.radiance.yml.
     if [[ "$RADIANCE_SOCKET" == true ]]; then
         {
             echo "LLAMA_TOOLCHEST_RADIANCE_SOCKET=1"
@@ -3270,11 +3274,12 @@ Generation backends (container install):
                            --gen-ports. In secure mode these are Caddy's
                            ports, each behind the admin login.
 
-Radiance and ACE Music (AMD GPUs; ACE Music also NVIDIA):
+Radiance, ACE Music and Basalt (Radiance: AMD GPUs; ACE Music: AMD and NVIDIA;
+Basalt: NVIDIA Blackwell, such as the RTX 50 series):
   --radiance-socket / --no-radiance-socket   Let llama-toolchest start
-                           Radiance and ACE Music containers (or not), by
-                           mounting the container engine's socket into its
-                           container.
+                           Radiance, ACE Music and Basalt containers (or
+                           not), by mounting the container engine's socket
+                           into its container.
                            With rootful Docker or Podman that is root access
                            to this machine; rootless Podman is safer. Without
                            either flag, `install` asks; the default is no.
@@ -3678,8 +3683,8 @@ main() {
             echo ""
         fi
 
-        # The Radiance socket (#746): asked on install, ROCm only. A
-        # socket already in the unit override is the default.
+        # The engine socket (#746): asked on install, ROCm and CUDA only.
+        # A socket already in the unit override is the default.
         if [[ "$command" == "install" ]]; then
             if [[ "$RADIANCE_SOCKET_EXPLICIT" != true ]] && host_unit_engine_socket >/dev/null; then
                 RADIANCE_SOCKET=true

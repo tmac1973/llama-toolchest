@@ -55,6 +55,7 @@ func renderSettings(t *testing.T, hasHF, hasMS bool) string {
 		RadianceEnabled   bool
 		RadianceSupported bool
 		RadianceNote      string
+		Basalt            basaltCard
 		Eviction          evictionView
 		GenPortStart      int
 		GenPortEnd        int
@@ -215,6 +216,7 @@ func TestSettingsPageDefaultSourceSelect(t *testing.T) {
 			RadianceEnabled   bool
 			RadianceSupported bool
 			RadianceNote      string
+			Basalt            basaltCard
 			Eviction          evictionView
 			GenPortStart      int
 			GenPortEnd        int

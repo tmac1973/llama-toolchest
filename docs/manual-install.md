@@ -121,9 +121,9 @@ host install:
   Without it those jobs are refused before they start; see
   [Videos with sound need ffmpeg](guides/generation.md#ffmpeg).
 
-## Radiance instances
+## Radiance and Basalt instances { #radiance-instances }
 
-[Radiance](guides/radiance.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+[Radiance](guides/radiance.md) and [Basalt](guides/settings.md#basalt) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
 
 ```ini
 [Service]

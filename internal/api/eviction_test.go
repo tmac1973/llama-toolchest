@@ -158,6 +158,15 @@ func TestEvictionInfo(t *testing.T) {
 	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Radiance on" || !v.GaveWay {
 		t.Errorf("Radiance only: %+v", v)
 	}
+	s.cfg.BasaltEnabled = true
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Radiance or Basalt on" {
+		t.Errorf("Radiance and Basalt: %q", v.LlamaCppBlocked)
+	}
+	s.cfg.RadianceEnabled = false
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Basalt on" || !v.GaveWay || v.Checked != config.EvictionToolchest {
+		t.Errorf("Basalt only: %+v", v)
+	}
+	s.cfg.BasaltEnabled = false
 	s.cfg.GenerationEnabled, s.cfg.ForksEnabled, s.cfg.RadianceEnabled = true, true, false
 	s.cfg.Eviction = config.EvictionToolchest
 	if v := s.evictionInfo(); v.GaveWay {
