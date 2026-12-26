@@ -88,9 +88,8 @@ ENV HIP_PATH=/opt/rocm \
 #   error while loading shared libraries: libhipblas.so.3:
 #   cannot open shared object file
 #
-# The Fedora image never had this problem because the ROCm RPMs ship the
-# ld.so.conf.d entry themselves. /opt/rocm/lib is a symlink through
-# /etc/alternatives, which ldconfig follows.
+# AMD's RPMs do not add the entry either, so Dockerfile.rocm has the same step.
+# /opt/rocm/lib is a symlink through /etc/alternatives, which ldconfig follows.
 RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib > /etc/ld.so.conf.d/rocm.conf \
     && ldconfig \
     && ldconfig -p | grep -q libhipblas

@@ -114,10 +114,12 @@ func projects() []Project {
 		Submodules: true,
 		IDPrefix:   "sd-",
 		// The flags that built sd-server on gfx1201 on 2026-10-24, minus
-		// CMAKE_BUILD_WITH_INSTALL_RPATH: it left the binary without the
-		// path to the GPU runtime (/opt/rocm-7.2.4/lib), which the Fedora
-		// ROCm image does not give the system loader, so sd-server could not
-		// start in a container. llama.cpp builds keep that path the same way.
+		// CMAKE_BUILD_WITH_INSTALL_RPATH: it drops the path to the ROCm
+		// libraries that a pinned build gets (CMAKE_BUILD_RPATH, see
+		// pinCMakeFlags). A build that is not pinned has no such path in
+		// sd-server either way: ROCm's own clang links it and searches
+		// /opt/rocm/lib by itself, so cmake leaves that directory out. The
+		// system loader has to know it then, which both ROCm images see to.
 		BaseCMakeArgs: []string{"-DSD_BUILD_EXAMPLES=ON", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"},
 		Backends:      gpuOnly,
 		Required:      BinarySpec{"sd-server", []string{filepath.Join("bin", "sd-server")}},
