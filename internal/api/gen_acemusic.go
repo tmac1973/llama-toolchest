@@ -53,6 +53,9 @@ func (s *Server) launchAceMusic(inst generation.Instance, set generation.ModelSe
 	vendor := s.monitor.GPUVendor()
 	place := generation.AceMusicPlace{Access: p.GPUAccess, Vendor: vendor}
 	if vendor == "nvidia" {
+		if err := p.CheckNVIDIA(); err != nil {
+			return conflictf("%v.", err)
+		}
 		place.Access = p.NVIDIAAccess(gpu.CDIDevice())
 	}
 	if image := generation.AceMusicInstanceImage(inst.Image, vendor); image != inst.Image {

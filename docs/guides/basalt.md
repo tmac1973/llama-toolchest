@@ -4,17 +4,27 @@
 
 llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#files) from Hugging Face. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
 
-Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)).
-
 ## What you need { #needs }
 
 - **An NVIDIA Blackwell GPU.** An instance uses one GPU. Other GPUs in the same machine do not matter.
 - **NVIDIA driver 580 or newer**, and the NVIDIA Container Toolkit with its CDI file. `nvidia-ctk cdi list` shows the GPUs that containers can use.
-- **Access to a container engine**, Docker or Podman. It is the same access Radiance and ACE Music use. On a container install, allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. On a host install, toolchest finds the engine's socket by itself. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
+- **Docker 25 or newer, or Podman 5.4 or newer.** Older versions cannot give an NVIDIA GPU to a container that toolchest starts, so an instance does not start there. Ubuntu 24.04 and Debian 12 have an older Podman; use Docker on them.
+- **Access to that container engine.** It is the same access Radiance and ACE Music use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows. If toolchest is installed on the host, see also [Host installs](#host-install).
 - **RAM for the experts.** What does not fit on the GPU goes to RAM: about 17 GiB for Qwen4-35B-A3B on a 16 GB card. A model that is larger than both still runs, but slower; see [Models larger than memory](#larger-than-memory).
 - **About 6 GB of disk** for the image, and room for the model files.
 
 Then turn on **Basalt (experimental)** in [Settings](settings.md#basalt). The switch shows only on machines with a Blackwell GPU.
+
+### Host installs { #host-install }
+
+Basalt runs in containers also when toolchest itself is [installed on the host](../manual-install.md#radiance-instances). `./setup.sh install --host` asks about the access to the container engine. With yes, it takes Podman if that is installed and new enough, and Docker if not, and writes the engine's socket into the service's settings.
+
+- **Docker** needs your user in the `docker` group, unless toolchest runs as a system service. That group is root access to the machine.
+- **Port.** Each instance listens on a port of the generation port range, on `127.0.0.1` only. Other machines cannot reach it; they use toolchest's own address.
+- **Stopping.** When the service stops, it stops its Basalt containers too. If toolchest is killed, a container can keep running and hold the GPU. The next start of toolchest removes it.
+- **Logging out.** A user service stops when you log out, and the instances with it, unless you allow it to stay: `sudo loginctl enable-linger $USER`.
+
+A host install was tested with Docker 29 on Ubuntu 24.04. Podman 5.4 was tested as root; rootless Podman 5.4 or newer should work in the same way, but was not tested with a GPU.
 
 ## Model files { #files }
 
@@ -145,9 +155,24 @@ Keep the models folder on an NVMe disk for such a model. To limit the RAM that B
 
 ## Troubleshooting { #troubleshooting }
 
-**The tab says that no container engine answered.** See [What you need](#needs). After you allow the access, restart toolchest.
+**The tab says that no container engine answered.** Toolchest has no access to Docker or Podman. On a container install, run `./setup.sh install --radiance-socket`. On a host install, check that the engine runs, and that your user can use it: `docker ps` must work without `sudo`. See [What you need](#needs).
+
+**"… cannot give an NVIDIA GPU to the containers that llama-toolchest starts."** The Docker or Podman that toolchest found is too old. Update it, or use the other one. On a host install with both, name the socket of the one to use in the service's settings; see [Manual install](../manual-install.md#radiance-instances).
+
+**"The container engine has no CDI file for the NVIDIA GPUs."** The engine finds the GPU in a file that the NVIDIA Container Toolkit writes. Install the toolkit, then write the file and check it:
+
+```sh
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+nvidia-ctk cdi list    # shows nvidia.com/gpu=0, ...
+```
+
+Then start the instance again. After a driver update, write the file again if the toolkit does not do it at boot.
 
 **The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest.
+
+**The log has a CUDA error at the start.** Look at the driver's version with `nvidia-smi`. Basalt needs 580 or newer. Update the driver on the host, restart the machine, and start the instance again.
+
+**An update is refused with a message about a setting.** The new version of Basalt does not know the setting any more, or wants another value. The instance stays on its old version and keeps running. See [Updates and roll back](#updates).
 
 **There is no Update button.** Toolchest offers an update only for its own image, and only when a newer version is published. It reads the list from GitHub's registry, `ghcr.io`, every 10 minutes. When it cannot, the **Image** field of the dialog says why.
 
@@ -157,7 +182,7 @@ Keep the models folder on an NVMe disk for such a model. To limit the RAM that B
 
 **A request answers HTTP 503 and names KV cache formats.** The model does not have the format in its **KV cache format** field. The answer lists the formats it has. Choose one of them, or empty the field.
 
-**A model is slow.** Look at the row. A large part on the disk is slow; see [Models larger than memory](#larger-than-memory).
+**A model is slow.** Look at the row. A large part on the disk is slow, and it means that there was too little free RAM when the model loaded. Stop programs that use much RAM, then restart the instance. See [Models larger than memory](#larger-than-memory).
 
 **The model runs out of context early.** Look at the context in the row. An empty field means only 8,192 tokens.
 

@@ -172,11 +172,15 @@ func (s *Server) checkBasaltGPUFree(gpu int, skipID string, idleOK bool) error {
 // --- start and stop ---
 
 // basaltPlacement works out where Basalt's containers run, as
-// radiancePlacement does for Radiance.
+// radiancePlacement does for Radiance. It refuses an engine that cannot
+// give them the GPU.
 func (s *Server) basaltPlacement(ctx context.Context) (basalt.Place, error) {
 	p, err := s.enginePlacement(ctx, "Basalt", basaltEngineNeeded)
 	if err != nil {
 		return basalt.Place{}, err
+	}
+	if err := p.CheckNVIDIA(); err != nil {
+		return basalt.Place{}, conflictf("%v.", err)
 	}
 	place := basalt.NewPlace(p)
 	if s.testBasalt.keepOwner {

@@ -68,7 +68,7 @@ export HOME="${TMP_ROOT}/home"
 mkdir -p "$HOME"
 unset XDG_CONFIG_HOME XDG_DATA_HOME ROCM_PATH LLAMA_TOOLCHEST_PORT \
       LLAMA_TOOLCHEST_INFERENCE_PORT AMD_GFX_VERSION CONTAINER_CMD \
-      HOST_INSTALL_MODE DISTRO_FAMILY DISTRO_ID
+      HOST_INSTALL_MODE DISTRO_FAMILY DISTRO_ID DOCKER_HOST
 
 # shellcheck source=scripts/lib/service.sh
 source "${LIB_DIR}/service.sh"
@@ -1082,10 +1082,11 @@ LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=8081" "$(grep GEN_ "$SCRIPT_DIR/.env")"
 # engine's socket, writes it to .env, and mounts it through the compose
 # override and the Quadlet unit.
 test_radiance_socket() (
-    load_setup_fns "${GEN_SETUP_FNS[@]}" radiance_gpu_tier install_host_podman detect_engine_socket prompt_radiance_socket
+    load_setup_fns "${GEN_SETUP_FNS[@]}" radiance_gpu_tier install_host_podman detect_engine_socket \
+        podman_gives_nvidia_gpu prompt_radiance_socket
     gen_setup_env
     export XDG_RUNTIME_DIR="${TMP_ROOT}/run"
-    local sockets="" calls="${TMP_ROOT}/radiance-calls"
+    local sockets="" calls="${TMP_ROOT}/radiance-calls" BOLD="" NC=""
     : > "$calls"
     is_socket() { [[ " $sockets " == *" $1 "* ]]; }
     systemctl() { echo "systemctl $*" >> "$calls"; }
@@ -1171,6 +1172,34 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     RADIANCE_SOCKET=true
     prompt_radiance_socket
     check_eq "radiance host: podman picked" "podman ${XDG_RUNTIME_DIR}/podman/podman.sock" "$CONTAINER_CMD $ENGINE_SOCKET_HOST"
+
+    # On NVIDIA it needs Podman 5.4: an older one is passed over for
+    # Docker, and without Docker nothing is set up. AMD keeps any Podman.
+    local podman_version=4.9.3
+    podman() { [[ -n "$podman_version" ]] && echo "$podman_version"; }
+    id() { case "$1" in -nG) echo "users docker" ;; *) command id "$@" ;; esac; }
+    log() { echo "$*"; }
+    warn() { echo "$*"; }
+    need_cmd() { [[ "$1" == podman || "$1" == docker ]]; }
+    sockets="${XDG_RUNTIME_DIR}/podman/podman.sock /var/run/docker.sock"
+    engine_picked() {
+        CONTAINER_CMD="" GPU_VENDOR="$1" podman_version="$2" RADIANCE_SOCKET=true
+        prompt_radiance_socket > "${TMP_ROOT}/socket-text" 2>&1
+        echo "$CONTAINER_CMD $RADIANCE_SOCKET"
+    }
+    check_eq "engine socket: old podman, docker there" "docker true" "$(engine_picked cuda 4.9.3)"
+    check_true "engine socket: old podman, docker named" grep -q "Podman 4.9.3 cannot give.*so Docker is used" "${TMP_ROOT}/socket-text"
+    check_eq "engine socket: podman 5.3 is old too" "docker true" "$(engine_picked cuda 5.3.2)"
+    check_eq "engine socket: podman 5.4 picked" "podman true" "$(engine_picked cuda 5.4.0)"
+    check_eq "engine socket: podman of unknown version picked" "podman true" "$(engine_picked cuda "")"
+    check_eq "engine socket: AMD keeps an old podman" "podman true" "$(engine_picked rocm 4.9.3)"
+    need_cmd() { [[ "$1" == podman ]]; }
+    check_eq "engine socket: only an old podman" "podman false" "$(engine_picked cuda 4.9.3)"
+    check_true "engine socket: old podman, the reason" grep -q "need Podman 5.4 or newer, or Docker.*This is Podman 4.9.3" "${TMP_ROOT}/socket-text"
+    unset -f id podman
+    log() { :; }
+    warn() { :; }
+    CONTAINER_CMD="" GPU_VENDOR=rocm
 
     # radiance_gpu_tier classifies RDNA4, RDNA3, and other targets.
     check_eq "radiance tier: gfx1201 is rdna4" "rdna4" "$(radiance_gpu_tier gfx1201)"
@@ -1671,46 +1700,51 @@ test_rocm_base_tags() (
 
 # ─── Run ─────────────────────────────────────────────────────────────────────
 
-test_scope_current_user
-test_scope_system
-test_version_ge
-test_installed_cuda_version
-test_gpu_compute_cap
-test_rocm_version
-test_pkg_arch_ext
-test_rhel_crb
-test_apt_helpers
-test_backend_applicable
-test_rocm_prefix_candidates
-test_find_rocm_tool_and_prefix
-test_rocm_cmake_pkgs
-test_rocm_optional_absent
-test_effective_port
-test_write_config
-test_host_gen_port_start
-test_write_unit_override
-test_migrate_config
-test_migrate_model_paths
-test_rocm10_repo_dist
-test_rocm10_install_state
-test_rocm10_refused_beside_old_amd
-test_rhel_rocm
-test_choose_rocm
-test_rocm10_not_old_line
-test_gfx_target_from_kfd
-test_gen_ports_off
-test_gen_ports_on
-test_gen_port_count
-test_gen_ports_secure
-test_radiance_socket
-test_label_for_build_mount
-test_quick_needs_rebuild
-test_detect_install_mode
-test_secure_custom_ports
-test_migrate_legacy_config_name
-test_pnpm
-test_ffmpeg
-test_rocm_base_tags
+# A test that stops early, as setup.sh's fatal makes it, is a failure too.
+for t in \
+    test_scope_current_user \
+    test_scope_system \
+    test_version_ge \
+    test_installed_cuda_version \
+    test_gpu_compute_cap \
+    test_rocm_version \
+    test_pkg_arch_ext \
+    test_rhel_crb \
+    test_apt_helpers \
+    test_backend_applicable \
+    test_rocm_prefix_candidates \
+    test_find_rocm_tool_and_prefix \
+    test_rocm_cmake_pkgs \
+    test_rocm_optional_absent \
+    test_effective_port \
+    test_write_config \
+    test_host_gen_port_start \
+    test_write_unit_override \
+    test_migrate_config \
+    test_migrate_model_paths \
+    test_rocm10_repo_dist \
+    test_rocm10_install_state \
+    test_rocm10_refused_beside_old_amd \
+    test_rhel_rocm \
+    test_choose_rocm \
+    test_rocm10_not_old_line \
+    test_gfx_target_from_kfd \
+    test_gen_ports_off \
+    test_gen_ports_on \
+    test_gen_port_count \
+    test_gen_ports_secure \
+    test_radiance_socket \
+    test_label_for_build_mount \
+    test_quick_needs_rebuild \
+    test_detect_install_mode \
+    test_secure_custom_ports \
+    test_migrate_legacy_config_name \
+    test_pnpm \
+    test_ffmpeg \
+    test_rocm_base_tags
+do
+    "$t" || fail "$t stopped early or its last command failed (status $?)"
+done
 
 passes="$(grep -c '^PASS$' "$RESULTS")"
 fails="$(grep -c '^FAIL$' "$RESULTS")"

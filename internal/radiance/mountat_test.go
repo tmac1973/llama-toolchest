@@ -100,3 +100,15 @@ func TestNVIDIAAccess(t *testing.T) {
 		t.Errorf("NVIDIA with SELinux: %+v", spec)
 	}
 }
+
+// An engine too old for CDI names is refused with what to use.
+func TestCheckNVIDIA(t *testing.T) {
+	ok := Placement{Engine: containerapi.Version{Engine: "podman", Version: "5.4.2", SupportsCDI: true}}
+	if err := ok.CheckNVIDIA(); err != nil {
+		t.Errorf("Podman 5.4.2: %v", err)
+	}
+	old := Placement{Engine: containerapi.Version{Engine: "podman", Version: "4.9.3"}}
+	if err := old.CheckNVIDIA(); err == nil || !strings.HasPrefix(err.Error(), "Podman 4.9.3 cannot give an NVIDIA GPU") {
+		t.Errorf("Podman 4.9.3: %v", err)
+	}
+}

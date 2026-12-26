@@ -189,7 +189,13 @@ func (r *Runner) launch(cur *run) {
 		return
 	}
 
-	// Follow the log before the start, so no early line is lost.
+	if serr := r.eng.Start(cur.ctx, id); serr != nil {
+		err = cur.cfg.explain(fmt.Errorf("start container: %w", serr))
+		return
+	}
+	r.broadcast("==> " + r.label + " container started")
+	// Follow the log after the start: Docker and Podman both end the stream
+	// of a container that has not started. It has every line so far.
 	logsDone := make(chan struct{})
 	if ch, lerr := r.eng.Logs(cur.ctx, id, true, time.Time{}); lerr == nil {
 		go func() {
@@ -202,11 +208,6 @@ func (r *Runner) launch(cur *run) {
 		close(logsDone)
 		r.broadcast("==> cannot read the container's log: " + lerr.Error())
 	}
-	if serr := r.eng.Start(cur.ctx, id); serr != nil {
-		err = cur.cfg.explain(fmt.Errorf("start container: %w", serr))
-		return
-	}
-	r.broadcast("==> " + r.label + " container started")
 	go r.pollHealth(cur)
 
 	code, err = r.eng.Wait(cur.ctx, id)

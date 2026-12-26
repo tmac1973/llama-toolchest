@@ -16,7 +16,7 @@ To start Radiance containers, toolchest needs the container engine's API socket:
 
 > Let llama-toolchest start Radiance and ACE Music containers?
 
-On an NVIDIA machine the question names only ACE Music, since Radiance needs AMD GPUs.
+On an NVIDIA machine the question names ACE Music and [Basalt](basalt.md), since Radiance needs AMD GPUs.
 
 The answer is no unless you say yes. With yes, setup.sh finds the socket of the engine it uses, starts Podman's socket unit if it is not running, and adds `docker-compose.radiance.yml` to the compose files (or the same lines to the Quadlet unit). That file mounts the socket into the toolchest container at `/run/llama-toolchest/engine.sock`. The choice and the socket path are saved in `.env` as `LLAMA_TOOLCHEST_RADIANCE_SOCKET=1` and `LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST`, so `rebuild` and `quick` keep it.
 
@@ -43,7 +43,7 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
 
 ### Host installs { #host-install }
 
-A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance (and its `rad-convert` model converter) still runs in containers. On AMD machines `install --host` asks the same question; if an RDNA4 (such as R9700) or RDNA3 GPU is detected and neither Podman nor Docker is installed yet, it offers (opt-in, default no) to install rootless Podman and enable `podman.socket`. With yes, setup.sh picks Podman when it is installed (else Docker), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
+A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance (and its `rad-convert` model converter) still runs in containers. On AMD machines `install --host` asks the same question; if an RDNA4 (such as R9700) or RDNA3 GPU is detected and neither Podman nor Docker is installed yet, it offers (opt-in, default no) to install rootless Podman and enable `podman.socket`. With yes, setup.sh picks Podman when it is installed (else Docker, and also when Podman is older than 5.4 on an NVIDIA machine), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
 
 - **Rootless Podman** is the recommended engine here too: the socket is your own user's.
 - **Docker** on a user install: your user must be in the `docker` group to reach the socket, and that group is root access to the machine. setup.sh does not add you. If you are not in it, it prints `sudo usermod -aG docker <you>` and leaves Radiance off; run setup.sh again after you log in again.

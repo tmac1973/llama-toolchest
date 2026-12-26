@@ -8,7 +8,12 @@ import "strings"
 // the NVIDIA Container Toolkit's CDI file on the engine's host.
 func CDIHint(what string) func(error) string {
 	return func(err error) string {
-		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "cdi") {
+		if err == nil {
+			return ""
+		}
+		// A failure of the toolkit's hook, nvidia-cdi-hook, is something
+		// else: the engine did find the device.
+		if !strings.Contains(strings.ReplaceAll(strings.ToLower(err.Error()), "nvidia-cdi-hook", ""), "cdi") {
 			return ""
 		}
 		return "the container engine has no CDI file for the NVIDIA GPUs: install the NVIDIA Container Toolkit, " +

@@ -92,12 +92,16 @@ func (f *fakeEngine) Remove(_ context.Context, id string, _ bool) error {
 	return nil
 }
 
-func (f *fakeEngine) Logs(context.Context, string, bool, time.Time) (<-chan string, error) {
+// Logs ends at once for a container that has not started, as Docker and
+// Podman do.
+func (f *fakeEngine) Logs(_ context.Context, id string, _ bool, _ time.Time) (<-chan string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	ch := make(chan string, len(f.lines))
-	for _, l := range f.lines {
-		ch <- l
+	if slices.Contains(f.started, id) {
+		for _, l := range f.lines {
+			ch <- l
+		}
 	}
 	close(ch)
 	return ch, nil

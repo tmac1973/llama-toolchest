@@ -132,6 +132,22 @@ func (p Placement) MountAt(dir, target string, readOnly bool) (containerapi.Moun
 	return m, nil
 }
 
+// CheckNVIDIA reports an engine that cannot give a container an NVIDIA
+// GPU, with what to do. The start of such a container would not say so
+// itself: an old Podman leaves the GPU out without an error.
+func (p Placement) CheckNVIDIA() error {
+	if p.Engine.SupportsCDI {
+		return nil
+	}
+	name := "Docker"
+	if p.Engine.Engine == "podman" {
+		name = "Podman"
+	}
+	return fmt.Errorf("%s %s cannot give an NVIDIA GPU to the containers that llama-toolchest starts. "+
+		"Use Docker 25 or newer, or Podman 5.4 or newer. When both engines are installed, "+
+		"LLAMA_TOOLCHEST_ENGINE_SOCKET names the socket of the one to use", name, p.Engine.Version)
+}
+
 // NVIDIAAccess returns what a container needs to use one NVIDIA GPU:
 // its CDI device (as CDIDevice names it), and SELinux labels off where
 // the placement needs it. The NVIDIA Container Toolkit's CDI file adds

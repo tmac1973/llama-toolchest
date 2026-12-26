@@ -103,6 +103,14 @@ func TestSpecHostInstall(t *testing.T) {
 	if want := []string{"no-new-privileges", "label=disable"}; got.User != "1234:100" || !reflect.DeepEqual(got.SecurityOpt, want) {
 		t.Errorf("user %s, security options %v", got.User, got.SecurityOpt)
 	}
+	if !got.ReadOnlyRootfs {
+		t.Error("the root is writable")
+	}
+	// crun cannot run the NVIDIA hooks in a container with a read-only root.
+	p.Engine.Engine = "podman"
+	if got, err = Spec(inst, p, "nvidia.com/gpu=0"); err != nil || got.ReadOnlyRootfs || len(got.CapDrop) == 0 {
+		t.Errorf("on Podman: %+v, %v", got, err)
+	}
 	if u := BaseURL(inst, false); u != "http://127.0.0.1:8095" {
 		t.Errorf("BaseURL = %s", u)
 	}

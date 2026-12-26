@@ -130,7 +130,16 @@ host install:
 Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=%t/podman/podman.sock
 ```
 
-`%t` is your runtime folder (`/run/user/<uid>`); start the socket with `systemctl --user enable --now podman.socket`. Rootless Podman is the safer choice: Docker's socket (`/var/run/docker.sock`) needs the `docker` group on a user install, and that group is root access to the machine. Each instance listens on `127.0.0.1` at a port of the generation range. See [Host installs](guides/radiance.md#host-install).
+`%t` is your runtime folder (`/run/user/<uid>`); start the socket with `systemctl --user enable --now podman.socket`. Rootless Podman is the safer choice: Docker's socket needs the `docker` group on a user install, and that group is root access to the machine.
+
+On NVIDIA GPUs, Podman must be 5.4 or newer. With an older one, such as Podman 4.9 on Ubuntu 24.04, use Docker 25 or newer:
+
+```ini
+[Service]
+Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/var/run/docker.sock
+```
+
+Set the line also when both engines are installed: without it, toolchest looks for Podman's socket first. Each instance listens on `127.0.0.1` at a port of the generation range. See the host install sections of [Radiance](guides/radiance.md#host-install) and [Basalt](guides/basalt.md#host-install).
 
 ## Switching to script-managed install later
 

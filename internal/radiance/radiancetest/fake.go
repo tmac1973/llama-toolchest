@@ -58,7 +58,7 @@ type fakeCtr struct {
 // one volume mounted at dataDir, and which has the image radiance:1.
 func NewFakeEngine(dataDir string) *FakeEngine {
 	return &FakeEngine{
-		VersionInfo: containerapi.Version{Engine: "podman", Version: "6.2.0", APIVersion: "1.44", SupportsSubpath: true},
+		VersionInfo: containerapi.Version{Engine: "podman", Version: "6.2.0", APIVersion: "1.44", SupportsSubpath: true, SupportsCDI: true},
 		SelfOK:      true,
 		SelfInfo: containerapi.SelfInfo{ID: "self", Name: "llama-toolchest",
 			Mounts: []containerapi.Mount{{Type: "volume", Source: "llama-toolchest-data", Target: dataDir,
@@ -317,6 +317,12 @@ func (f *FakeEngine) Logs(ctx context.Context, id string, follow bool, _ time.Ti
 		for _, l := range c.history {
 			out <- l
 		}
+		close(out)
+		return out, nil
+	}
+	if c.started.IsZero() {
+		// The engines end the stream of a container that has not started.
+		out := make(chan string)
 		close(out)
 		return out, nil
 	}
