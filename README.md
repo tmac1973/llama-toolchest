@@ -244,8 +244,8 @@ Container installs offer two ROCm versions. An AMD install asks which, defaultin
 | | Stable | Experimental |
 |---|---|---|
 | ROCm | 7.2.4 | 10.2.0 (any tag you name) |
-| Base image | Fedora 43 + RPMs from `repo.radeon.com` | `rocm/dev-ubuntu-24.04` |
-| Image size | 14.1 GB | 24.1 GB |
+| Base image | Fedora 45 + RPMs from `repo.radeon.com` | `rocm/dev-ubuntu-24.04` |
+| Image size | 14.9 GB | 24.1 GB |
 | Dockerfile | `Dockerfile.rocm` | `Dockerfile.rocm-next` |
 
 **Why the experimental one exists.** `repo.radeon.com`'s `el9`, `el10`, `rhel9` and `rhel10` paths all stop at 7.2.4, as does the `amdgpu-install` route, so the Fedora image cannot reach anything newer. AMD now packages ROCm 10 in a separate repository (`stable.repo.amd.com`, used by [host installs](#rocm-on-a-host-install)); the container variant builds on AMD's own ROCm image instead, which also offers the 7.14.x line.
