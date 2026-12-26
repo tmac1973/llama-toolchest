@@ -169,6 +169,65 @@ func TestSupervisorHooks(t *testing.T) {
 	}
 }
 
+// The log says how a program ended: "stopped" when Stop asked for it,
+// however the program reacts, and "exited" only when it ended by itself. The
+// engine notes count router stops and router exits by these lines.
+func TestSupervisorLogsStopAndExitApart(t *testing.T) {
+	onTerm := func(action string) string {
+		return "trap '" + action + "' TERM\necho ready\nwhile true; do sleep 0.05; done"
+	}
+	for name, tc := range map[string]struct {
+		body string
+		stop bool
+		want string
+	}{
+		"stop, clean exit":       {onTerm("exit 0"), true, "==> Fake stopped"},
+		"stop, error status":     {onTerm("exit 3"), true, "==> Fake stopped"},
+		"stop, ends by signal":   {"echo ready\nexec sleep 30", true, "==> Fake stopped"},
+		"stop, has to be killed": {onTerm(""), true, "==> Fake stopped"},
+		"own clean exit":         {"echo ready\nexit 0", false, "==> Fake exited normally"},
+		"own error":              {"echo ready\nexit 3", false, "==> Fake exited with error: exit status 3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewSupervisor("Fake", 50)
+			exited := make(chan ExitInfo, 1)
+			cfg := testConfig(t, tc.body)
+			cfg.StopTimeout = 300 * time.Millisecond
+			cfg.OnExit = func(i ExitInfo) { exited <- i }
+			if err := s.Start(cfg); err != nil {
+				t.Fatal(err)
+			}
+			// Only then is the signal handler of the script in place.
+			testutil.WaitFor(t, "the fake to print ready", func() bool {
+				return slices.Contains(s.RecentLogs(), "ready")
+			})
+			if tc.stop {
+				if err := s.Stop(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				t.Fatal("OnExit was not called")
+			}
+
+			var got []string
+			for _, line := range s.RecentLogs() {
+				if line == "==> Fake stopped" || strings.HasPrefix(line, "==> Fake exited") {
+					got = append(got, line)
+				}
+			}
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("log lines = %q, want only %q", got, tc.want)
+			}
+			if st := s.GetStatus(); tc.stop && (st.State != StateStopped || st.Error != "") {
+				t.Errorf("status after Stop = %+v, want stopped without an error", st)
+			}
+		})
+	}
+}
+
 func TestSupervisorStartTwiceRefused(t *testing.T) {
 	s := NewSupervisor("Fake", 50)
 	cfg := testConfig(t, "exec sleep 30")
