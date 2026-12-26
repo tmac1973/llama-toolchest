@@ -17,7 +17,6 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
-	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
 	"github.com/tmac1973/llama-toolchest/internal/process"
@@ -152,21 +151,10 @@ func (s *Server) radianceCompanions(ctx context.Context, repo, file string) []st
 	return slices.DeleteFunc(c.Files, func(f string) bool { return f == file })
 }
 
-// radianceFileInPlace reports whether a downloaded file is there at its
-// size, with no unfinished part beside it.
-func radianceFileInPlace(p string, size int64) bool {
-	info, err := os.Stat(p)
-	if err != nil || !info.Mode().IsRegular() || (size > 0 && info.Size() != size) {
-		return false
-	}
-	_, err = os.Stat(p + atomicfile.PartSuffix)
-	return err != nil
-}
-
 // startRadianceDownload starts the downloads of a target's missing
 // files. A target already downloading keeps its downloads.
 func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) error {
-	if !validRadianceRepo(t.Repo) {
+	if !validHubRepo(t.Repo) {
 		return fmt.Errorf("%q is not a Hugging Face repo (Owner/name)", t.Repo)
 	}
 	if !t.Whole() && !filepath.IsLocal(t.File) {
@@ -179,43 +167,13 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 	if err != nil {
 		return err
 	}
-	root := s.radModelsDir()
-	dl := radianceDownload{Target: t, Files: files, IDs: make([]string, len(files))}
-	var missing int64
-	for _, f := range files {
-		if !radianceFileInPlace(huggingface.FilePath(root, t.Repo, f.Path), f.Size) {
-			missing += f.Size
-		}
+	ids, err := s.startRepoFiles(s.radModelsDir(), t.Repo, files, downloadOwner{Kind: ownerRadiance, Target: &t}, "radiance")
+	if err != nil {
+		return err
 	}
-	if err := s.checkDownloadSpace(missing); err != nil {
-		return &radianceConflict{msg: err.Error()}
-	}
-	for i, f := range files {
-		dest := huggingface.FilePath(root, t.Repo, f.Path)
-		if radianceFileInPlace(dest, f.Size) {
-			continue
-		}
-		s.downloader.ExpectSize(dest, f.Size)
-		// onDone keeps the file out of the LLM registry: without it the
-		// downloader would register it as a language model.
-		id, err := s.downloader.StartTo(modelsource.SourceHuggingFace, t.Repo, f.Path, root, f.Size,
-			func(p string, n int64) { slog.Info("radiance model file downloaded", "path", p, "bytes", n) },
-			encodeDownloadOwner(downloadOwner{Kind: ownerRadiance, Target: &t}))
-		if err != nil && id == "" {
-			return fmt.Errorf("starting %s: %w", f.Path, err)
-		}
-		dl.IDs[i] = id
-	}
-	s.radianceDLs.set(dl)
+	s.radianceDLs.set(radianceDownload{Target: t, Files: files, IDs: ids})
 	slog.Info("radiance model download started", "repo", t.Repo, "file", t.File, "files", len(files))
 	return nil
-}
-
-// validRadianceRepo accepts "Owner/name" with no path tricks.
-func validRadianceRepo(repo string) bool {
-	owner, name, ok := strings.Cut(repo, "/")
-	return ok && owner != "" && name != "" && !strings.Contains(name, "/") &&
-		owner != "." && owner != ".." && name != "." && name != ".." && !strings.ContainsAny(repo, `\`)
 }
 
 // radianceDLView is a target's download state, for the status fragment.
@@ -250,29 +208,13 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 	v := radianceDLView{Target: t, State: "missing", SizeBytes: t.Size}
 	root := s.radModelsDir()
 	if dl, ok := s.radianceDLs.get(t.Key()); ok {
-		var done, total int64
-		downloading := false
-		for i, f := range dl.Files {
-			total += f.Size
-			st, ok := s.downloader.Status(dl.IDs[i])
-			switch {
-			case dl.IDs[i] != "" && ok && st.Status == "downloading":
-				downloading = true
-				done += min(st.BytesDownloaded, f.Size)
-			case dl.IDs[i] != "" && ok && st.Status == "failed":
-				v.Error = st.Error
-			case dl.IDs[i] != "" && ok && st.Status == "cancelled":
-				v.Error = "The download was stopped."
-			case radianceFileInPlace(huggingface.FilePath(root, t.Repo, f.Path), f.Size):
-				done += f.Size
-			}
-		}
-		v.SizeBytes = total
-		if total > 0 {
-			v.Percent = int(done * 100 / total)
+		st := s.repoFilesState(root, t.Repo, dl.Files, dl.IDs)
+		v.Error, v.SizeBytes, v.Percent = st.Error, st.Total, st.Percent()
+		if st.Stopped && v.Error == "" {
+			v.Error = "The download was stopped."
 		}
 		switch {
-		case downloading:
+		case st.Downloading:
 			v.State = "downloading"
 			return v
 		case v.Error != "":
@@ -291,7 +233,7 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 // parts in it.
 func radianceTargetOnDisk(p string, whole bool) bool {
 	if !whole {
-		return radianceFileInPlace(p, 0)
+		return repoFileInPlace(p, 0)
 	}
 	return radiance.CheckpointComplete(p)
 }
@@ -345,7 +287,7 @@ func radianceTargetFromRequest(w http.ResponseWriter, r *http.Request) (radiance
 		http.Error(w, "name a file, or ask for the whole repo", http.StatusBadRequest)
 		return radianceTarget{}, false
 	}
-	if !validRadianceRepo(req.Repo) {
+	if !validHubRepo(req.Repo) {
 		http.Error(w, fmt.Sprintf("%q is not a Hugging Face repo (Owner/name)", req.Repo), http.StatusBadRequest)
 		return radianceTarget{}, false
 	}
@@ -373,8 +315,7 @@ func (s *Server) handleRadianceModelDownload(w http.ResponseWriter, r *http.Requ
 	}
 	if err := s.startRadianceDownload(r.Context(), t); err != nil {
 		code := http.StatusBadGateway
-		var conflict *radianceConflict
-		if errors.As(err, &conflict) {
+		if errors.As(err, new(noSpaceError)) {
 			code = http.StatusInsufficientStorage
 		}
 		if isHTMX(r) {
@@ -452,7 +393,7 @@ func (s *Server) handleRadianceRepoFiles(w http.ResponseWriter, r *http.Request)
 	}
 	repo := strings.Trim(strings.TrimSpace(r.URL.Query().Get("repo")), "/")
 	repo = strings.TrimPrefix(repo, "https://huggingface.co/")
-	if !validRadianceRepo(repo) {
+	if !validHubRepo(repo) {
 		http.Error(w, fmt.Sprintf("%q is not a Hugging Face repo. Type it as Owner/name.", repo), http.StatusBadRequest)
 		return
 	}

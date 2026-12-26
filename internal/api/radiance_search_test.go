@@ -19,7 +19,7 @@ func radianceSearchServer(t *testing.T, list []huggingface.TaggedModel, err erro
 	t.Helper()
 	s, _, _ := radianceServer(t)
 	calls := 0
-	s.radianceSearchFake = func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error) {
+	s.tagSearchFake = func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error) {
 		calls++
 		if tag != radianceHubTag || limit != radianceSearchLimit {
 			t.Errorf("tag %q limit %d", tag, limit)

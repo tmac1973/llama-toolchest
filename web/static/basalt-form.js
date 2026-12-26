@@ -12,6 +12,31 @@ window.basaltForm = (function () {
         byId('basalt-form-dialog').showModal();
     }
 
+    // openFromAddress opens the dialog for a link from the Models page:
+    // ?basalt_file= is the model to add, and ?basalt_instance= the instance
+    // to add it to, a new one when it is not there. A reload does not open
+    // it again.
+    function openFromAddress() {
+        var params = new URLSearchParams(location.search);
+        var file = params.get('basalt_file');
+        var id = params.get('basalt_instance');
+        if (!file) return;
+        params.delete('basalt_file');
+        params.delete('basalt_instance');
+        var rest = params.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+        var query = new URLSearchParams({ file: file });
+        if (id) query.set('id', id);
+        var form = byId('basalt-form');
+        form.addEventListener('htmx:afterRequest', function (ev) {
+            open(ev, id ? 'Edit Basalt instance' : 'Add Basalt instance');
+            // The new model is the last one, below the others.
+            var names = form.querySelectorAll('[name="model_name"]');
+            if (names.length) names[names.length - 1].focus();
+        }, { once: true });
+        htmx.ajax('GET', '/api/basalt/instances/form?' + query, { source: form, target: form, swap: 'innerHTML' });
+    }
+
     function addEntry() {
         byId('basalt-entries').appendChild(byId('basalt-entry-new').content.cloneNode(true));
     }
@@ -46,5 +71,5 @@ window.basaltForm = (function () {
         if (!dialog.open) dialog.showModal();
     }
 
-    return { open: open, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged, done: done, failed: failed };
+    return { open: open, openFromAddress: openFromAddress, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged, done: done, failed: failed };
 })();

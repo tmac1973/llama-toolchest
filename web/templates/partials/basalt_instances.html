@@ -118,7 +118,7 @@
     <h6 style="margin:1rem 0 0.25rem;">Models</h6>
     <p style="margin:0 0 0.5rem;"><small>An instance can have several models. It has one loaded at a time, and loads the one a request names. <a href="{{docsURL "guides/basalt#several-models"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
     {{- if not .Files}}
-    <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">No <code>.basalt</code> files found. Put them in the folder <code>basalt</code> of the models folder, then open this dialog again. <a href="{{docsURL "guides/basalt#files"}}" target="_blank" rel="noopener">Where to get them</a></small></p>
+    <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">No models yet. Get one on the <a href="/models/browse#basalt">Download Models</a> page, then open this dialog again.</small></p>
     {{- end}}
     <div id="basalt-entries">
         {{- range .Entries}}{{template "basalt_entry_row" ($.Row .)}}{{end}}

@@ -51,7 +51,7 @@ func radianceUpdateTargetOf(rel string) (radianceTarget, bool) {
 	}
 	dir, file, _ := strings.Cut(rel, "/")
 	repo := models.ModelIDFromSafe(dir)
-	if !validRadianceRepo(repo) || models.SafeModelID(repo) != dir {
+	if !validHubRepo(repo) || models.SafeModelID(repo) != dir {
 		return radianceTarget{}, false
 	}
 	return radianceTarget{Repo: repo, File: file}, true

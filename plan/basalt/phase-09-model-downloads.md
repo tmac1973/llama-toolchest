@@ -14,18 +14,20 @@ The user downloads `.basalt` packs from the curated list or from a Hugging Face 
 - `internal/api/download_resume.go` — the owner kind `basalt`.
 - `internal/api/engine_tabs.go`, `internal/api/server.go` — the Models page count, routes and page data.
 - `web/templates/partials/basalt_models.html` (new), `web/templates/models.html`, `web/templates/models_browse.html`.
-- `web/jstest/browse_tabs_test.js`, `web/apidocs/openapi.yaml`.
-- `docs/guides/basalt.md`, `docs/guides/download-models.md`, `docs/guides/models.md`.
+- `internal/api/repo_files.go` (new) — the search and download steps that Radiance and Basalt share.
+- `internal/basalt/files.go` — groups the parts of a pack.
+- `web/static/basalt-form.js`, `web/jstest/basalt_form_test.js`.
+- `docs/api.md` (the OpenAPI file has no management routes), `docs/guides/basalt.md`, `docs/guides/download-models.md`, `docs/guides/models.md`.
 
 ## Steps
 
-1. Files go to `<models>/basalt/<Owner>--<repo>/<file>` through `downloader.StartTo` and `huggingface.FilePath`, with the expected size and the free-space check. The completion step keeps them out of the GGUF registry.
-2. A target is one repo and one `.basalt` file. Basalt packs hold everything in one file, so there are no companion files and no whole-repo downloads.
-3. `ownerBasalt` in `download_resume.go` carries the repo and the file. A restart resumes it as it does a Radiance file, and only while Basalt is on.
+1. The files of a pack go to `<models>/basalt/<Owner>--<repo>/<file>` through `downloader.StartTo` and `huggingface.FilePath`, with the expected size and the free-space check. The completion step keeps them out of the GGUF registry.
+2. A target is one repo and one pack. A pack is one `.basalt` file, or for a very large model the parts `NAME-01.basalt`, `NAME-02.basalt` and so on, beside each other: Hugging Face takes no file larger than 500 GB, and Basalt opens part 1 and finds the rest by name. The target names the first file. A download, a row of a list and a delete always cover all parts. There are no other companion files and no whole-repo downloads.
+3. `ownerBasalt` in `download_resume.go` carries the target, so a restart gets the missing parts too. A restart resumes it as it does a Radiance file, and only while Basalt is on.
 4. **Download Models page.** A Basalt tab in `models_browse.html` shows the curated list first, then the search. A curated entry shows its size and tested values, and its download state.
 5. **Search.** `SearchTag` with the tag `basalt`, cached as `radianceHubSearch` does. The tag works today: Hugging Face returns the first 100 repos with it, so there are at least that many, and the list shows the most downloaded first. A text query searches the rest. Opening a row lists the repo's `.basalt` files with their sizes. An unknown license is shown as such.
 6. Each file shows its size next to this machine's VRAM and RAM. There is no "fits" verdict and no refusal, because Basalt can read experts from the disk, and toolchest cannot predict the split. When a file is larger than the VRAM of the largest `sm_120` GPU plus the host's total RAM (`hostRAMMiB()`), a note says: "Larger than this machine's VRAM and RAM. Basalt may read a part from the disk, which is slower." The note links to `#larger-than-memory` in the Basalt guide. It says "may", because a file also holds tables that Basalt always reads from the disk.
-7. **Models page.** A Basalt tab in `models.html` lists the files on disk: file, repo, size, the instances that use it, and Delete. Delete is refused while an instance uses the file.
+7. **Models page.** A Basalt tab in `models.html` lists the packs on disk: file, repo, size, the instances that use it, and Delete. Delete is refused while an instance uses the file. A pack that is not there in full is in the list too, with Resume, because the page's Downloads card does not show the files of this folder after a restart.
 8. A file that no instance uses has a menu "Add to an instance". It lists "New instance" and each instance. The choice opens that dialog with a new model row for the file.
 
 ## Build gate

@@ -86,4 +86,35 @@ field(first, 'model_kv').value = 'nvfp4';
 choose(first, 3);
 assert.deepStrictEqual(values(first), ['', 'mine', '128', 'nvfp4', 'dynamic']);
 
+// A link from the Models page opens the dialog with the file, once: the
+// address loses it, so that a reload does not open it again.
+{
+  const form = el('div', 'basalt-form', dialog);
+  const asked = [], urls = [];
+  global.htmx = { ajax: (method, url, opts) => { assert.strictEqual(opts.source, form); assert.strictEqual(opts.target, form); asked.push(method + ' ' + url); } };
+  global.history = { replaceState: (_, __, url) => urls.push(url) };
+  const focused = [];
+  for (const id of ['old', 'new']) {
+    const name = el('input', id, form);
+    name.setAttribute('name', 'model_name');
+    name.focus = () => focused.push(id);
+  }
+  const visit = search => {
+    basaltForm.done();
+    form.listeners = {};
+    global.location = { search, pathname: '/server', hash: '#basalt' };
+    basaltForm.openFromAddress();
+    form.dispatch('htmx:afterRequest', { detail: { successful: true } });
+  };
+  visit('?basalt_file=a--b%2Fq+%26+4.basalt&basalt_instance=main&x=1');
+  assert.ok(dialog.open && title.textContent === 'Edit Basalt instance');
+  assert.deepStrictEqual(focused, ['new']);
+  visit('?basalt_file=q4.basalt');
+  assert.ok(dialog.open && title.textContent === 'Add Basalt instance');
+  visit('?basalt_instance=main');
+  assert.ok(!dialog.open);
+  assert.deepStrictEqual(asked, ['GET /api/basalt/instances/form?file=a--b%2Fq+%26+4.basalt&id=main', 'GET /api/basalt/instances/form?file=q4.basalt']);
+  assert.deepStrictEqual(urls, ['/server?x=1#basalt', '/server#basalt']);
+}
+
 console.log('ALL PASS');

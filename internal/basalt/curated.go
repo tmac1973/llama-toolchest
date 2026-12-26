@@ -13,10 +13,10 @@ type Curated struct {
 	Title string
 	// Repo is the Hugging Face repo, "jesdga/Qwen4-35B-A3B-Basalt".
 	Repo string
-	// File is the .basalt file in the repo.
+	// File is the pack's first file in the repo.
 	File string
-	// SizeBytes is the file's exact size, which with its name tells the
-	// pack from any other file (FindCurated).
+	// SizeBytes is the exact size of all the pack's files, which with the
+	// name tells the pack from any other (FindCurated).
 	SizeBytes int64
 	// Entry is the model entry it adds. Entry.File is
 	// "<Owner>--<repo>/<file>", where downloads put it.

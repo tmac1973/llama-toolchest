@@ -84,6 +84,16 @@
             Loading...
         </div>
     </div>
+    {{- else if eq .Kind "basalt"}}
+    <div role="tabpanel" id="panel-basalt" aria-labelledby="basalt" class="engine-panel" hidden>
+    <div class="models-panel-head">
+        <h4 title="Models for the Basalt instances on the Server page: the .basalt files in the folder basalt of the models folder.">Basalt models</h4>
+        <a href="/models/browse#basalt" role="button" class="outline" title="Opens the Download Models tab with the tested Basalt models and a search of Hugging Face.">Get Basalt models</a>
+    </div>
+        <div id="basalt-models" hx-get="/api/basalt/models" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
     {{- else if eq .Kind "fork"}}
     <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
         <div class="models-panel-head">

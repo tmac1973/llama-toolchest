@@ -56,6 +56,13 @@ func radianceModelServer(t *testing.T) (*Server, *radDownloadFake) {
 			{Path: "model-00001-of-00002.safetensors", Size: 40}, {Path: "model-00002-of-00002.safetensors", Size: 50},
 		},
 	}
+	return s, fakeHub(t, s, files)
+}
+
+// fakeHub gives the server a Hugging Face with these files. Their content
+// is all "x".
+func fakeHub(t *testing.T, s *Server, files map[string][]modelsource.RepoFile) *radDownloadFake {
+	t.Helper()
 	s.hfRepoFake = &hfFake{files: files}
 	sizes := map[string]int64{}
 	for repo, fs := range files {
@@ -106,7 +113,7 @@ func radianceModelServer(t *testing.T) (*Server, *radDownloadFake) {
 			return srv.URL + "/" + repo + "/" + rev + "/" + file
 		},
 	})
-	return s, fake
+	return fake
 }
 
 func radianceDownloadState(t *testing.T, s *Server, query string) radianceDownloadJSON {

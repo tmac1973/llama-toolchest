@@ -137,38 +137,9 @@
     .instance-log-tools label { margin: 0; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
     .instance-log-tools input { margin: 0; }
     .instance-log-tools button { margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; width: auto; }
-    /* An instance row's actions: one button, then the ⋯ menu. */
-    .instance-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
     /* The Live Performance table is wide: it scrolls in its card, or the
        page, and on a phone each dialog, would get its width. */
     #timings-summary { overflow-x: auto; }
-    /* On a phone (layout.html's phone shell) each row of a .phone-rows
-       table is a block with one cell per line, so the page does not
-       scroll sideways. A cell's data-label stands in for its heading. */
-    @media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
-        .phone-rows thead { display: none; }
-        .phone-rows, .phone-rows tbody, .phone-rows tr, .phone-rows td { display: block; }
-        .phone-rows tr { padding: 0.6rem 0; border-bottom: 1px solid var(--pico-muted-border-color); }
-        .phone-rows td { padding: 0.15rem 0.75rem; border: none; background: none; }
-        .phone-rows td[data-label]::before { content: attr(data-label) " "; color: var(--pico-muted-color); }
-        .phone-rows .instance-actions { justify-content: flex-start; padding-top: 0.4rem; }
-        .phone-rows .instance-menu > ul { direction: ltr; left: 0; right: auto; }
-    }
-    .instance-menu { margin: 0; }
-    .instance-menu > summary {
-        margin: 0; padding: 0.1rem 0.6rem; font-size: 0.9rem; line-height: 1.3; height: auto;
-    }
-    details.dropdown.instance-menu > summary::after { display: none; }
-    .instance-menu > ul { min-width: 11rem; font-size: 0.85rem; z-index: 20; }
-    .instance-menu > ul li { padding: 0; }
-    .instance-menu .menu-item {
-        display: block; width: 100%; margin: 0; padding: 0.35rem 0.8rem; text-align: left; direction: ltr;
-        background: none; border: none; color: var(--pico-dropdown-color); font-size: 0.85rem;
-    }
-    /* Pico sets --pico-color to the button-fill text color on every button,
-       so the items take the dropdown colors, which keep the page text color. */
-    .instance-menu .menu-item:hover, .instance-menu .menu-item:focus-visible { background: var(--pico-dropdown-hover-background-color); }
-    .instance-menu .menu-item.danger { color: var(--pico-del-color); }
     #engine-notes-body { max-height: 70vh; overflow-y: auto; font-size: 0.85rem; }
     .engine-notes-periods { width: auto; margin-bottom: 0.6rem; }
     .engine-notes-periods button { padding: 0.25rem 0.75rem; font-size: 0.8rem; }
@@ -805,6 +776,7 @@ function openRadianceLog(id) {
 <script>
 document.body.addEventListener('basaltFormDone', basaltForm.done);
 document.body.addEventListener('basaltSaveFailed', basaltForm.failed);
+document.addEventListener('DOMContentLoaded', basaltForm.openFromAddress);
 </script>
 {{end}}
 

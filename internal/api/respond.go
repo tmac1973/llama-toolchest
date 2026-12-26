@@ -85,6 +85,16 @@ func respondJSONStatus(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// answerError answers a request with an error: its text for the page, and
+// a JSON object for the API.
+func answerError(w http.ResponseWriter, r *http.Request, code int, err error) {
+	if isHTMX(r) {
+		http.Error(w, capitalize(err.Error()), code)
+		return
+	}
+	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
+}
+
 // respondHTML sets the Content-Type header for HTML responses.
 func respondHTML(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

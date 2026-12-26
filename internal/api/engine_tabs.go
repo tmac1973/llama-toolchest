@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -113,8 +112,6 @@ func (s *Server) engineTabBarData() engineTabBar {
 // every set can be deleted.
 func (s *Server) modelsTabBar() engineTabBar {
 	bar := engineTabBar{Page: "models", Tabs: s.engineTabsWith(s.modelsForkTabs())}
-	// The page has no panel for Basalt's models yet (#1010, phase 09).
-	bar.Tabs = slices.DeleteFunc(bar.Tabs, func(t engineTab) bool { return t.Kind == tabBasalt })
 	for i := range bar.Tabs {
 		t := &bar.Tabs[i]
 		switch t.Kind {
@@ -124,6 +121,8 @@ func (s *Server) modelsTabBar() engineTabBar {
 			t.Count = count(len(s.gen.ModelSets()), "set", "sets")
 		case tabRadiance:
 			t.Count = count(len(s.radianceModelsView()), "model", "models")
+		case tabBasalt:
+			t.Count = count(len(s.basaltFileRows()), "model", "models")
 		case tabFork:
 			// Every set the tab lists, part-downloaded ones too.
 			n := 0

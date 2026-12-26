@@ -74,7 +74,7 @@ func radianceRepoOf(file string) string {
 		return ""
 	}
 	repo := models.ModelIDFromSafe(first)
-	if !validRadianceRepo(repo) {
+	if !validHubRepo(repo) {
 		return ""
 	}
 	return repo
