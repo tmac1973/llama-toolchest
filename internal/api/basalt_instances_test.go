@@ -790,6 +790,21 @@ func TestBasaltHostInstall(t *testing.T) {
 	r.call(t, "POST", "/two/start", "", http.StatusAccepted, port(start+1))
 }
 
+// An engine that cannot give a container the GPU is refused before
+// anything is pulled or saved, and the tab says why.
+func TestBasaltRefusesOldEngine(t *testing.T) {
+	r := newBasaltRig(t)
+	r.call(t, "POST", "", basaltMainJSON, http.StatusCreated, "")
+	r.eng.VersionInfo = containerapi.Version{Engine: "podman", Version: "4.9.3"}
+	const reason = "Podman 4.9.3 cannot give an NVIDIA GPU"
+	r.call(t, "POST", "/main/start", "", http.StatusConflict, reason)
+	r.call(t, "POST", "", basaltOtherJSON, http.StatusConflict, reason)
+	r.page(t, "GET", "", nil, http.StatusOK, reason)
+	if _, ok := r.eng.Spec(basalt.ContainerName("main")); ok {
+		t.Error("a container was created")
+	}
+}
+
 // A start goes on when its client goes away: Docker can drop the client's
 // connection when toolchest's container joins the network.
 func TestBasaltStartOutlivesItsClient(t *testing.T) {

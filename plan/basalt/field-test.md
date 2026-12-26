@@ -1,4 +1,4 @@
-# Basalt field test: container install on baphomet (#1010, Phases 11 and 12)
+# Basalt field test on baphomet (#1010, Phases 11 to 13)
 
 Run on 2026-12-26 on baphomet: Ubuntu 24.04.5, kernel 6.8.0-163, one NVIDIA RTX 5080 (16,303 MiB, Blackwell), 64 GB of RAM (62.7 GiB usable), an NVMe disk with the models at `/data/models`.
 
@@ -112,6 +112,27 @@ The first token of the long prompt came after 1.1 s with Basalt, and after 36.0 
 - `benchy-concurrency` with one slot: 390 tokens per second in total for one request, 107 for four and 97 for eight. Basalt takes turns between the requests that wait: with four, each answer took about 1 s of work but came in over 3 s.
 - A llama.cpp cell does not stop a running instance. The model then runs out of memory, and the cell fails with that message. Radiance and forks have the same rule. The docs now say to stop the instance first.
 
+## Host install (Phase 13)
+
+On 2026-12-26, with builds of the Phase 13 branch. The container install was stopped first and started again after the test. The host install had its own data folder and the same models folder.
+
+`./setup.sh install --host --from-source --radiance-socket --yes` ran as a normal user in 9 s, without sudo. The model was `Qwen4-35B-A3B-NVFP4.basalt`.
+
+| What | Docker 29.10.2 | Podman 4.9.3, rootless | Podman 5.4.2, root |
+| --- | --- | --- | --- |
+| Start, then chat | Pass. Running after 2 s, first answer with the load after 9.9 s. | Refused, with the reason. Finding 6. | Pass. 2 s and 11.6 s. |
+| Port on `127.0.0.1` only | Pass (8081) | | Pass |
+| Stop | Pass. The GPU is free. | | Pass |
+| Delete, with the instance's folder | Pass. The folder belongs to the user. | | Pass |
+| `systemctl --user stop` with a loaded model | Pass. 2.4 s, no container left. | | not run |
+| `kill -9` of toolchest with a loaded model | Pass. The container stayed; the next start removed it. | | not run |
+| Start with llama-toolchest | Pass | | not run |
+
+- **Podman 5.4.2** ran inside a Docker container, because Ubuntu 24.04 has no newer package than 4.9.3. Toolchest ran next to it, in the same network. Rootless Podman in that container gave no working CUDA, also without any of toolchest's limits, so that says nothing about a normal installation.
+- **Podman 4.9.3** by hand, on the command line, gave the GPU to a container with all of toolchest's limits, after the CDI file was written in an older format (`nvidia-ctk cdi generate --feature-flag=no-additional-gids-for-device-nodes`). Through its API it cannot.
+- The container also answered as uid 1234, so a user ID other than 1000 works.
+- `./setup.sh uninstall --host` removed the program and the service, and kept the settings and the data.
+
 ## Findings
 
 1. **The first start cut every open connection to toolchest** (fixed). The start joins toolchest's own container to the network of the instances. Docker gives a container's default route, and with it the published ports, to the network whose name sorts first, and `llama-toolchest-radiance` sorts before `llama-toolchest_default`. The browser got "connection closed" for the start, live pages lost their stream, and the start itself stopped, because its request was gone. Radiance and ACE Music use the same step. Now toolchest joins with a lower gateway priority, so the route stays: an open stream went on through a first start. Docker before 28 and Podman do not know this setting. Podman 6.2.1 was checked: it accepts the request, also for a container that is on the network already. For older Docker, a Basalt start also goes on now when its client is gone.
@@ -119,11 +140,17 @@ The first token of the long prompt came after 1.1 s with Basalt, and after 36.0 
 3. **Live Performance left out `/v1/messages`** (fixed). Basalt sends its speeds there too, whole and streamed. Toolchest now records them for Basalt, Radiance and external endpoints. `/v1/responses` has no speeds.
 4. **`video` is missing from the input types.** Basalt's own list names `video` for the models that read it, and toolchest's `/v1/models` gives text and image only. Left as it is: toolchest has no video input for any engine.
 5. **llama-benchy gave a prompt speed of 888,035 tokens per second** (fixed). Basalt sends an empty message before it reads the prompt, and llama-benchy takes the first message as the end of the prompt. Toolchest now works out this speed from the first token, which gives 3,780 for the same prompt size; Basalt's own number is about 3,800. TTFR, which times the empty message, is left out.
+6. **An old Podman starts the container without the GPU, and gives no error** (fixed). Podman reads the GPU from an API request only from version 5.4 on. Toolchest now refuses to add or start a Basalt instance, or an ACE Music instance on NVIDIA, with an older Podman or a Docker before 25, and names what is needed. `setup.sh` takes Docker when Podman is too old and both are installed.
+7. **The instance log had only toolchest's own lines** (fixed). Toolchest asked for the log before it started the container, and every engine ends such a log at once. It did this for ACE Music too: on compute2 the log had two lines, and Docker's had 1,064. The log is now read after the start.
+8. **The read-only root does not work with `crun`,** Podman's usual runtime. The NVIDIA toolkit's hook writes links to the driver's libraries when the root is read-only already, and the start fails. The container has a writable root on Podman; the other limits stay.
+9. **A failure of the toolkit's hook gave the advice to write a CDI file** (fixed). The hook's name has "cdi" in it.
+10. **A test in `scripts/test-lib.sh` that stopped early counted as passed** (fixed). The checks after that point did not run, and nothing said so. A test that stops early is now a failure.
 
 ## Not tested
 
 - An update between two real releases, because only 0.11.0 is published. Phase 10 tested a refused configuration with Basalt's real message.
-- Docker before 28, and rootless Podman with an NVIDIA GPU.
+- Docker before 28, and rootless Podman 5.4 or newer with an NVIDIA GPU.
+- A driver older than 580.
 - A pack in several files: the smallest one found is 237 GB.
 - Two Blackwell GPUs in one machine.
-- The host install (Phase 13).
+- A host install as a system service.

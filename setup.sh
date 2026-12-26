@@ -1010,6 +1010,15 @@ detect_engine_socket() {
     is_socket "$ENGINE_SOCKET_HOST"
 }
 
+# podman_gives_nvidia_gpu reports whether the installed Podman can give an
+# NVIDIA GPU to a container that is started through its API socket. Before
+# 5.4 it leaves the GPU out without an error. An unknown version passes:
+# llama-toolchest checks it again. Sets PODMAN_VERSION.
+podman_gives_nvidia_gpu() {
+    PODMAN_VERSION="$(podman version --format '{{.Client.Version}}' 2>/dev/null)" || PODMAN_VERSION=""
+    [[ -z "$PODMAN_VERSION" ]] || host_version_ge "$PODMAN_VERSION" "5.4"
+}
+
 # radiance_gpu_tier classifies an AMD gfx target for Radiance support:
 #   rdna4 — gfx1200/gfx1201 (Radeon AI PRO R9700, RX 9070, RX 9060: primary target)
 #   rdna3 — gfx1100..gfx1103 (RX 7900/7800/7700/7600: experimental, improving upstream)
@@ -1074,12 +1083,18 @@ prompt_radiance_socket() {
             ;;
     esac
     # A host install has not looked for an engine yet: Podman when it is
-    # there (rootless is the safer choice), else Docker. When neither is
+    # there (rootless is the safer choice), else Docker. On NVIDIA an old
+    # Podman does not work, so Docker goes first there. When neither is
     # installed on an RDNA4/RDNA3 host, offer (default no) to install
     # rootless Podman so Radiance and its .rad converter are available.
     if [[ "$INSTALL_MODE" == "host" && -z "$CONTAINER_CMD" ]]; then
         if need_cmd podman; then
             CONTAINER_CMD=podman
+            if [[ "$GPU_VENDOR" == "cuda" ]] && ! podman_gives_nvidia_gpu && need_cmd docker; then
+                CONTAINER_CMD=docker
+                [[ "$RADIANCE_SOCKET" == true || "$INTERACTIVE" == true ]] \
+                    && log "Podman ${PODMAN_VERSION} cannot give an NVIDIA GPU to ${what} (5.4 or newer can), so Docker is used."
+            fi
         elif need_cmd docker; then
             CONTAINER_CMD=docker
         else
@@ -1120,6 +1135,11 @@ prompt_radiance_socket() {
                 return 0
             fi
         fi
+    fi
+    if [[ "$GPU_VENDOR" == "cuda" && "$CONTAINER_CMD" == "podman" ]] && ! podman_gives_nvidia_gpu; then
+        warn "${what} instances need Podman 5.4 or newer, or Docker, to use an NVIDIA GPU. This is Podman ${PODMAN_VERSION}, so they are not set up."
+        RADIANCE_SOCKET=false
+        return 0
     fi
     if [[ "$RADIANCE_SOCKET_EXPLICIT" != true && "$INTERACTIVE" == true && "$ASSUME_YES" != true ]]; then
         detect_engine_socket || true
