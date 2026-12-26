@@ -79,7 +79,7 @@ func (t *convertPublishTracker) set(id string, st *publishJobState) {
 }
 
 func (s *Server) handleConvertPublishWhoAmI(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if s.hfClient == nil {
@@ -95,7 +95,7 @@ func (s *Server) handleConvertPublishWhoAmI(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleConvertJobReadme(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	job, err := s.radConvert.Job(chi.URLParam(r, "id"))
@@ -122,7 +122,7 @@ func (s *Server) handleConvertJobReadme(w http.ResponseWriter, r *http.Request) 
 	if req.Polish {
 		polished, perr := radconvert.PolishModelCard(r.Context(), s.convertLLMClient(), req.AssistantModel, md)
 		if perr != nil {
-			writeAssistantError(w, perr)
+			writeAssistantError(w, r, perr)
 			return
 		}
 		md = polished
@@ -131,7 +131,7 @@ func (s *Server) handleConvertJobReadme(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleConvertJobPublishStart(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if s.hfClient == nil {
@@ -265,7 +265,7 @@ func (s *Server) handleConvertJobPublishStart(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleConvertJobPublishStatus(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	jobID := chi.URLParam(r, "id")
@@ -291,7 +291,7 @@ func (s *Server) handleConvertJobPublishStatus(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleConvertJobPublishCancel(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if st := s.radConvertPubs.get(chi.URLParam(r, "id")); st != nil && st.cancel != nil {

@@ -2,20 +2,18 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
+	"github.com/tmac1973/llama-toolchest/internal/llmcall"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
@@ -28,28 +26,6 @@ type convertPageData struct {
 	ReadOnly    string
 	Presets     []radconvert.TargetPreset
 	HasHFToken  bool
-}
-
-func (s *Server) requireRadianceConvert(w http.ResponseWriter, needEngine bool) bool {
-	if !s.radianceOn() {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{
-			"error": "Radiance support is turned off in Settings.",
-		})
-		return false
-	}
-	if s.radConvert == nil || s.radConvertRunner == nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{
-			"error": "Radiance converter is not initialized.",
-		})
-		return false
-	}
-	if needEngine && s.engine == nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{
-			"error": radianceEngineNeeded,
-		})
-		return false
-	}
-	return true
 }
 
 func (s *Server) handleConvertPage(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +55,7 @@ func (s *Server) handleConvertPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConvertImages(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	tags, tagErr := s.radianceTags(r.Context())
@@ -104,7 +80,7 @@ func (s *Server) handleConvertImages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConvertSources(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	cfg := s.cfgCopy()
@@ -124,50 +100,31 @@ func (s *Server) handleConvertSources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConvertProbe(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, true) {
+	if !s.requireRadianceConvert(w, r, true) {
 		return
 	}
 	var req struct {
 		Image string `json:"image"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 1<<20, &req) {
 		return
 	}
-	p, err := s.radiancePlacement(r.Context())
+	info, err := s.probeConvertImage(r.Context(), strings.TrimSpace(req.Image))
 	if err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-	cacheDir := radconvert.ImageCacheDir(s.cfgCopy().DataDir)
-	info, err := radconvert.ProbeImage(r.Context(), s.engine, p, cacheDir, strings.TrimSpace(req.Image), nil)
-	if err != nil {
-		respondJSONStatus(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusBadGateway)
 		return
 	}
 	respondJSON(w, info)
 }
 
 func (s *Server) handleConvertDiscover(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
-	cfg := s.cfgCopy()
 	imgRef := strings.TrimSpace(r.URL.Query().Get("image"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 
-	var imgInfo radconvert.ImageInfo
-	var probeErr string
-	if imgRef != "" && s.engine != nil {
-		if p, perr := s.radiancePlacement(r.Context()); perr == nil {
-			if pi, err := radconvert.ProbeImage(r.Context(), s.engine, p, radconvert.ImageCacheDir(cfg.DataDir), imgRef, nil); err == nil {
-				imgInfo = pi
-			} else {
-				probeErr = err.Error()
-			}
-		}
-	}
-
+	imgInfo, probeErr := s.tryProbeConvertImage(r.Context(), imgRef)
 	curated := radconvert.CuratedCompatibleModels(imgInfo, q)
 	var hfResults []radconvert.DiscoverModel
 	var searchErr string
@@ -190,8 +147,78 @@ func (s *Server) handleConvertDiscover(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// convertSource is what /inspect reads of a model before a conversion.
+type convertSource struct {
+	spec radconvert.ModelSpec
+	// card is the text of the model card, "" when there is none.
+	card string
+	// downloadBytes estimates what is still to download.
+	downloadBytes int64
+}
+
+// readConvertSource reads the config and the model card of a checkpoint on
+// disk or on Hugging Face.
+func (s *Server) readConvertSource(ctx context.Context, src radconvert.SourceSpec) (convertSource, error) {
+	switch src.Kind {
+	case radconvert.SourceLocalCheckpoint:
+		return s.readLocalConvertSource(src.LocalPath)
+	case radconvert.SourceHFRepo:
+		return s.readHubConvertSource(ctx, strings.TrimSpace(src.Repo))
+	}
+	return convertSource{}, errors.New("source.kind must be local_checkpoint or hf_repo")
+}
+
+func (s *Server) readLocalConvertSource(rel string) (out convertSource, err error) {
+	dir, err := s.radPath(rel)
+	if err != nil {
+		return out, err
+	}
+	if out.spec, err = radconvert.ReadLocalConfigJSON(dir); err != nil {
+		return out, err
+	}
+	out.spec.SourceRepo = rel
+	if raw, err := os.ReadFile(filepath.Join(dir, "README.md")); err == nil {
+		out.card = string(raw)
+	}
+	return out, nil
+}
+
+func (s *Server) readHubConvertSource(ctx context.Context, repo string) (out convertSource, err error) {
+	if repo == "" {
+		return out, errors.New("Hugging Face repository is required")
+	}
+	if err := checkConvertRepo(repo); err != nil {
+		return out, err
+	}
+	if s.hfClient == nil {
+		return out, conflictf("Hugging Face client is unavailable")
+	}
+	raw, err := s.hfClient.FetchRawFile(ctx, repo, "main", "config.json", 4<<20)
+	if err != nil {
+		return out, hubError(err)
+	}
+	if out.spec, err = radconvert.ParseConfigJSON(raw); err != nil {
+		return out, err
+	}
+	out.spec.SourceRepo = repo
+	if raw, err := s.hfClient.FetchRawFile(ctx, repo, "main", "model.safetensors.index.json", 8<<20); err == nil {
+		out.spec.ApplySafetensorsIndex(raw)
+	}
+	if raw, err := s.hfClient.FetchRawFile(ctx, repo, "main", "README.md", 256<<10); err == nil {
+		out.card = string(raw)
+	}
+	if !radiance.CheckpointComplete(filepath.Join(s.radModelsDir(), models.SafeModelID(repo))) {
+		bf16 := out.spec.EstimatedDenseBytesBF16 + out.spec.EstimatedExpertBytesBF16
+		out.downloadBytes = out.spec.IndexTotalBytes
+		if out.downloadBytes <= 0 || (bf16 > 0 && out.downloadBytes > bf16*3) {
+			out.downloadBytes = bf16
+		}
+	}
+	return out, nil
+}
+
 func (s *Server) handleConvertInspect(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
@@ -201,85 +228,23 @@ func (s *Server) handleConvertInspect(w http.ResponseWriter, r *http.Request) {
 		CustomRecipeText string                `json:"custom_recipe_text,omitempty"`
 		GPUs             []int                 `json:"gpus,omitempty"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 2<<20, &req) {
 		return
 	}
 
 	cfg := s.cfgCopy()
-	var spec radconvert.ModelSpec
-	var cardText string
-	var err error
-	var estDownloadBytes int64
-
-	switch req.Source.Kind {
-	case radconvert.SourceLocalCheckpoint:
-		dir := filepath.Join(cfg.ModelsPath(), models.RadModelsDirName, req.Source.LocalPath)
-		spec, err = radconvert.ReadLocalConfigJSON(dir)
-		if err != nil {
-			respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		spec.SourceRepo = req.Source.LocalPath
-		if raw, rerr := os.ReadFile(filepath.Join(dir, "README.md")); rerr == nil {
-			cardText = string(raw)
-		}
-	case radconvert.SourceHFRepo:
-		repo := strings.TrimSpace(req.Source.Repo)
-		if repo == "" {
-			respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "Hugging Face repository is required"})
-			return
-		}
-		if s.hfClient == nil {
-			respondJSONStatus(w, http.StatusConflict, map[string]string{"error": "Hugging Face client is unavailable"})
-			return
-		}
-		rawCfg, ferr := s.hfClient.FetchRawFile(r.Context(), repo, "main", "config.json", 4<<20)
-		if ferr != nil {
-			respondJSONStatus(w, http.StatusBadGateway, map[string]string{"error": ferr.Error()})
-			return
-		}
-		spec, err = radconvert.ParseConfigJSON(rawCfg)
-		if err != nil {
-			respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		spec.SourceRepo = repo
-		if idxRaw, ierr := s.hfClient.FetchRawFile(r.Context(), repo, "main", "model.safetensors.index.json", 8<<20); ierr == nil {
-			spec.ApplySafetensorsIndex(idxRaw)
-		}
-		if readmeRaw, rerr := s.hfClient.FetchRawFile(r.Context(), repo, "main", "README.md", 256<<10); rerr == nil {
-			cardText = string(readmeRaw)
-		}
-		localDir := filepath.Join(cfg.ModelsPath(), models.RadModelsDirName, models.SafeModelID(repo))
-		if !radiance.CheckpointComplete(localDir) {
-			bf16Est := spec.EstimatedDenseBytesBF16 + spec.EstimatedExpertBytesBF16
-			estDownloadBytes = spec.IndexTotalBytes
-			if estDownloadBytes <= 0 || (bf16Est > 0 && estDownloadBytes > bf16Est*3) {
-				estDownloadBytes = bf16Est
-			}
-		}
-	default:
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "source.kind must be local_checkpoint or hf_repo"})
+	src, err := s.readConvertSource(r.Context(), req.Source)
+	if err != nil {
+		writeConvertError(w, r, err, http.StatusBadRequest)
 		return
 	}
 
-	var imgInfo radconvert.ImageInfo
-	var probeErr string
-	if strings.TrimSpace(req.Image) != "" && s.engine != nil {
-		if p, perr := s.radiancePlacement(r.Context()); perr == nil {
-			if pi, err := radconvert.ProbeImage(r.Context(), s.engine, p, radconvert.ImageCacheDir(cfg.DataDir), strings.TrimSpace(req.Image), nil); err == nil {
-				imgInfo = pi
-			} else {
-				probeErr = err.Error()
-			}
-		}
-	}
+	imgInfo, probeErr := s.tryProbeConvertImage(r.Context(), strings.TrimSpace(req.Image))
 
 	var custom []radconvert.StockRecipe
 	if strings.TrimSpace(req.CustomRecipeText) != "" {
 		if verr := radconvert.ValidateRecipe(req.CustomRecipeText); verr != nil {
-			respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "custom recipe: " + verr.Error()})
+			writeConvertError(w, r, fmt.Errorf("custom recipe: %w", verr), http.StatusBadRequest)
 			return
 		}
 		custom = []radconvert.StockRecipe{radconvert.ParseStockRecipe("custom.recipe", "", req.CustomRecipeText)}
@@ -290,7 +255,7 @@ func (s *Server) handleConvertInspect(w http.ResponseWriter, r *http.Request) {
 	if target.TP <= 0 && len(presets) > 0 {
 		target = presets[0].Target
 	}
-	fitPlan := radconvert.Plan(spec, imgInfo, target, custom)
+	fitPlan := radconvert.Plan(src.spec, imgInfo, target, custom)
 
 	// Disk space preflight estimate.
 	var estRAD int64
@@ -298,7 +263,7 @@ func (s *Server) handleConvertInspect(w http.ResponseWriter, r *http.Request) {
 		estRAD = fitPlan.Candidates[0].EstimatedRADBytes
 	}
 	diskRes, diskErr := radconvert.CheckDiskSpace(cfg.ModelsPath(), cfg.DataDir, radconvert.DiskRequirement{
-		ModelsBytes: estDownloadBytes + estRAD,
+		ModelsBytes: src.downloadBytes + estRAD,
 		DataBytes:   fitPlan.EstimatedCalibRAMMiB << 20,
 	})
 	diskErrMsg := ""
@@ -317,26 +282,29 @@ func (s *Server) handleConvertInspect(w http.ResponseWriter, r *http.Request) {
 	}
 	var conflicts radconvert.GPUConflictReport
 	if len(checkGPUs) > 0 && s.radConvertCoord != nil {
-		conflicts, _ = s.radConvertCoord.CheckConflicts(checkGPUs)
+		var err error
+		if conflicts, err = s.radConvertCoord.CheckConflicts(checkGPUs); err != nil {
+			conflicts.BlockingOccupants = append(conflicts.BlockingOccupants, err.Error())
+		}
 	}
 
 	respondJSON(w, map[string]any{
-		"model_spec":      spec,
-		"card_preview":    truncateText(cardText, 4000),
-		"has_card":        strings.TrimSpace(cardText) != "",
-		"image_info":      imgInfo,
-		"probe_warning":   probeErr,
-		"presets":         presets,
-		"fit_plan":        fitPlan,
-		"disk":            diskRes,
-		"disk_error":      diskErrMsg,
-		"gpu_conflicts":   conflicts,
-		"download_bytes":  estDownloadBytes,
+		"model_spec":     src.spec,
+		"card_preview":   truncateText(src.card, 4000),
+		"has_card":       strings.TrimSpace(src.card) != "",
+		"image_info":     imgInfo,
+		"probe_warning":  probeErr,
+		"presets":        presets,
+		"fit_plan":       fitPlan,
+		"disk":           diskRes,
+		"disk_error":     diskErrMsg,
+		"gpu_conflicts":  conflicts,
+		"download_bytes": src.downloadBytes,
 	})
 }
 
 func (s *Server) handleConvertJobsList(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	jobs := s.radConvert.Jobs()
@@ -359,115 +327,108 @@ func (s *Server) handleConvertJobsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConvertJobCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, true) {
+	if !s.requireRadianceConvert(w, r, true) {
 		return
 	}
 	var job radconvert.Job
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&job); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 2<<20, &job) {
 		return
 	}
 	// Pre-check locked GPU conflicts when GPU stages are requested.
 	if radconvert.NeedsGPUWindow(job) && s.radConvertCoord != nil && len(job.GPUs) > 0 {
 		rep, err := s.radConvertCoord.CheckConflicts(job.GPUs)
-		if err != nil {
-			respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
-			return
+		if err == nil && rep.HasLockedRadiance {
+			err = errors.New("One or more selected GPUs are held by a locked Radiance instance. Unlock it on the Server page first.")
 		}
-		if rep.HasLockedRadiance {
-			respondJSONStatus(w, http.StatusConflict, map[string]string{"error": "One or more selected GPUs are held by a locked Radiance instance. Unlock it on the Server page first."})
+		if err != nil {
+			writeConvertError(w, r, err, http.StatusConflict)
 			return
 		}
 	}
 	created, err := s.radConvertRunner.Enqueue(job)
 	if err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusBadRequest)
 		return
 	}
 	respondJSONStatus(w, http.StatusCreated, created)
 }
 
 func (s *Server) handleConvertJobGet(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
-	job, err := s.radConvert.Job(chi.URLParam(r, "id"))
-	if errors.Is(err, radconvert.ErrNotFound) {
-		respondJSONStatus(w, http.StatusNotFound, map[string]string{"error": "job not found"})
-		return
-	}
-	if err != nil {
-		respondJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	job, ok := s.convertJob(w, r)
+	if !ok {
 		return
 	}
 	respondJSON(w, job)
 }
 
 func (s *Server) handleConvertJobPatch(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var patch radconvert.JobPatch
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&patch); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 2<<20, &patch) {
 		return
 	}
-	updated, err := s.radConvertRunner.UpdateJobForResume(chi.URLParam(r, "id"), patch)
-	if errors.Is(err, radconvert.ErrNotFound) {
-		respondJSONStatus(w, http.StatusNotFound, map[string]string{"error": "job not found"})
+	job, ok := s.convertJob(w, r)
+	if !ok {
 		return
 	}
+	updated, err := s.radConvertRunner.UpdateJobForResume(job.ID, patch)
 	if err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		// A job in another state cannot change; else the patch is wrong.
+		other := http.StatusBadRequest
+		if job.Status != radconvert.JobStatusFailed && job.Status != radconvert.JobStatusCanceled {
+			other = http.StatusConflict
+		}
+		writeConvertError(w, r, err, other)
 		return
 	}
 	respondJSON(w, updated)
 }
 
 func (s *Server) handleConvertJobCancel(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if err := s.radConvertRunner.Cancel(chi.URLParam(r, "id")); err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	respondJSON(w, map[string]string{"status": "canceled"})
 }
 
 func (s *Server) handleConvertJobResume(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, true) {
+	if !s.requireRadianceConvert(w, r, true) {
 		return
 	}
 	updated, err := s.radConvertRunner.Resume(chi.URLParam(r, "id"))
-	if errors.Is(err, radconvert.ErrNotFound) {
-		respondJSONStatus(w, http.StatusNotFound, map[string]string{"error": "job not found"})
-		return
-	}
 	if err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	respondJSON(w, updated)
 }
 
 func (s *Server) handleConvertJobRestoreGPUs(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if err := s.radConvertRunner.RestoreJobGPUs(r.Context(), chi.URLParam(r, "id")); err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	respondJSON(w, map[string]string{"status": "restoring"})
 }
 
 func (s *Server) handleConvertJobDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if err := s.radConvertRunner.Delete(chi.URLParam(r, "id")); err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	if isHTMX(r) {
@@ -478,112 +439,110 @@ func (s *Server) handleConvertJobDelete(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleConvertJobLogs(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
-	id := chi.URLParam(r, "id")
-	if _, err := s.radConvert.Job(id); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	flusher, ok := w.(http.Flusher)
+	job, ok := s.convertJob(w, r)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-
-	// Send persisted/recent history first if broadcaster history is empty.
-	ch := s.radConvertRunner.SubscribeLogs(id)
-	defer s.radConvertRunner.UnsubscribeLogs(id, ch)
-
-	sendLine := func(line string) {
-		fmt.Fprintf(w, "data: %s\n\n", strings.ReplaceAll(line, "\n", " "))
-		flusher.Flush()
+	// Subscribe before the look at the state, so no line is lost between.
+	ch := s.radConvertRunner.SubscribeLogs(job.ID)
+	defer s.radConvertRunner.UnsubscribeLogs(job.ID, ch)
+	sse, err := NewSSEWriter(w)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
-	// If job already finished and broadcaster had no lines, replay from log file.
-	if j, err := s.radConvert.Job(id); err == nil && j.Status != radconvert.JobStatusRunning && j.Status != radconvert.JobStatusQueued {
-		for _, line := range s.radConvertRunner.RecentLogs(id) {
-			sendLine(line)
+	if state, over := s.convertJobOver(job.ID); over {
+		// The job file has the log of a job from before a restart too.
+		for _, line := range s.radConvertRunner.RecentLogs(job.ID) {
+			sse.sendConvertLine(line)
 		}
+		sse.SendEvent("done", state)
 		return
 	}
+	s.streamConvertLogs(r.Context(), sse, job.ID, ch)
+}
 
-	keepalive := time.NewTicker(15 * time.Second)
-	defer keepalive.Stop()
+// convertLogPoll is how often a log stream looks if its job has ended: the
+// runner does not close the stream itself.
+const convertLogPoll = 500 * time.Millisecond
+
+// streamConvertLogs sends the log lines of a job until the job ends, and
+// then the "done" event with the job's last status.
+func (s *Server) streamConvertLogs(ctx context.Context, sse *SSEWriter, id string, ch <-chan string) {
+	keepAlive := time.NewTicker(sseKeepAliveInterval)
+	defer keepAlive.Stop()
+	poll := time.NewTicker(convertLogPoll)
+	defer poll.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case line, ok := <-ch:
 			if !ok {
+				ch = nil // no more lines; the state comes from the job
+				continue
+			}
+			sse.sendConvertLine(line)
+		case <-keepAlive.C:
+			if sse.SendKeepAlive() != nil {
 				return
 			}
-			sendLine(line)
-		case <-keepalive.C:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
+		case <-poll.C:
+			state, over := s.convertJobOver(id)
+			if !over {
+				continue
+			}
+			// The runner logs its last line before it saves the state.
+			for len(ch) > 0 {
+				if line, ok := <-ch; ok {
+					sse.sendConvertLine(line)
+				}
+			}
+			sse.SendEvent("done", state)
+			return
 		}
 	}
 }
 
+// convertJobOver returns a job's status and whether the job has ended. A
+// job that is gone was deleted.
+func (s *Server) convertJobOver(id string) (state string, over bool) {
+	job, err := s.radConvert.Job(id)
+	if err != nil {
+		return "deleted", true
+	}
+	return job.Status, job.Status != radconvert.JobStatusQueued && job.Status != radconvert.JobStatusRunning
+}
+
+// sendConvertLine sends one log line as one data line: the page adds the
+// line break itself.
+func (s *SSEWriter) sendConvertLine(line string) {
+	s.SendData(strings.ReplaceAll(line, "\n", " "))
+}
+
 func (s *Server) handleConvertDeleteSourceCheckpoint(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
-	job, err := s.radConvert.Job(chi.URLParam(r, "id"))
-	if errors.Is(err, radconvert.ErrNotFound) {
-		respondJSONStatus(w, http.StatusNotFound, map[string]string{"error": "job not found"})
+	job, ok := s.convertJob(w, r)
+	if !ok {
 		return
+	}
+	rel, err := removableCheckpoint(job)
+	if err == nil {
+		err = s.checkpointInUse(rel)
 	}
 	if err != nil {
-		respondJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusBadRequest)
 		return
 	}
-	rel := strings.TrimSpace(job.Source.LocalPath)
-	if rel == "" && job.Source.Repo != "" {
-		rel = models.SafeModelID(job.Source.Repo)
-	}
-	if rel == "" || strings.Contains(rel, "..") || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "local--") {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "no removable source checkpoint path recorded for this job"})
-		return
-	}
-
-	// Refuse if any running/starting Radiance instance uses this checkpoint.
-	if s.radiance != nil {
-		for _, inst := range s.radiance.Instances() {
-			if !s.radianceActive(inst.ID) {
-				continue
-			}
-			for _, m := range inst.Models {
-				if m.File == rel || strings.HasPrefix(m.File, rel+"/") {
-					respondJSONStatus(w, http.StatusConflict, map[string]string{
-						"error": fmt.Sprintf("Cannot delete source checkpoint %s: Radiance instance %s is currently serving it.", rel, inst.ID),
-					})
-					return
-				}
-			}
-		}
-	}
-	// Refuse if any active/queued converter job uses it.
-	for _, j := range s.radConvert.Jobs() {
-		if j.ID == job.ID || (j.Status != radconvert.JobStatusQueued && j.Status != radconvert.JobStatusRunning) {
-			continue
-		}
-		if j.Source.LocalPath == rel || (j.Source.Repo != "" && models.SafeModelID(j.Source.Repo) == rel) {
-			respondJSONStatus(w, http.StatusConflict, map[string]string{
-				"error": fmt.Sprintf("Cannot delete source checkpoint %s: job %s is currently using it.", rel, j.ID),
-			})
-			return
-		}
-	}
-
 	fullPath := filepath.Join(s.radModelsDir(), rel)
 	freed := radconvert.DirSize(fullPath)
 	if err := os.RemoveAll(fullPath); err != nil {
-		respondJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusInternalServerError)
 		return
 	}
 	respondJSON(w, map[string]any{
@@ -593,8 +552,24 @@ func (s *Server) handleConvertDeleteSourceCheckpoint(w http.ResponseWriter, r *h
 	})
 }
 
+// removableCheckpoint is the clean path of a job's source checkpoint. It
+// refuses the paths that hold something else: the whole rad folder, the
+// converted models (local--<name>) and hidden folders such as the staging
+// folder.
+func removableCheckpoint(job radconvert.Job) (string, error) {
+	rel := job.Source.LocalPath
+	if strings.TrimSpace(rel) == "" && job.Source.Repo != "" {
+		rel = models.SafeModelID(job.Source.Repo)
+	}
+	clean, err := cleanRadPath(rel)
+	if err != nil || strings.HasPrefix(clean, "local--") || strings.HasPrefix(clean, ".") {
+		return "", fmt.Errorf("This job has no source checkpoint that can be deleted (path %q).", rel)
+	}
+	return clean, nil
+}
+
 func (s *Server) handleConvertCalibrationsList(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	cals := s.radConvert.Calibrations()
@@ -611,11 +586,11 @@ func (s *Server) handleConvertCalibrationsList(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleConvertCalibrationDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if err := s.radConvertRunner.DeleteCalibration(chi.URLParam(r, "id")); err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	if isHTMX(r) {
@@ -626,7 +601,7 @@ func (s *Server) handleConvertCalibrationDelete(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleConvertCorporaList(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	corpora := append([]radconvert.CorpusEntry{radconvert.StarterCorpusEntry()}, s.radConvert.Corpora()...)
@@ -634,7 +609,7 @@ func (s *Server) handleConvertCorporaList(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleConvertCorpusCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
@@ -642,8 +617,7 @@ func (s *Server) handleConvertCorpusCreate(w http.ResponseWriter, r *http.Reques
 		JSONL       string `json:"jsonl"`
 		BlendBaseID string `json:"blend_base_id,omitempty"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 8<<20, &req) {
 		return
 	}
 	id := radconvert.NewJobID("corpus")
@@ -655,18 +629,18 @@ func (s *Server) handleConvertCorpusCreate(w http.ResponseWriter, r *http.Reques
 		entry, err = radconvert.SaveCustomCorpus(s.cfgCopy().DataDir, s.radConvert, id, req.Name, radconvert.CorpusCustom, []byte(req.JSONL))
 	}
 	if err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusBadRequest)
 		return
 	}
 	respondJSONStatus(w, http.StatusCreated, entry)
 }
 
 func (s *Server) handleConvertCorpusDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	if err := s.radConvertRunner.DeleteCorpus(chi.URLParam(r, "id")); err != nil {
-		respondJSONStatus(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeConvertError(w, r, err, http.StatusConflict)
 		return
 	}
 	if isHTMX(r) {
@@ -677,21 +651,21 @@ func (s *Server) handleConvertCorpusDelete(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleConvertAssistantModels(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	respondJSON(w, map[string]any{"models": s.ListAssistantModels()})
 }
 
 func (s *Server) handleConvertAssistantReadiness(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	modelRef := r.URL.Query().Get("model")
 	respondJSON(w, s.AssistantReadiness(r.Context(), modelRef))
 }
 
-func writeAssistantError(w http.ResponseWriter, err error) {
+func writeAssistantError(w http.ResponseWriter, r *http.Request, err error) {
 	var restoring *ErrModelRestoring
 	if errors.As(err, &restoring) {
 		respondJSONStatus(w, http.StatusAccepted, map[string]string{
@@ -701,11 +675,15 @@ func writeAssistantError(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	respondJSONStatus(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	if errors.Is(err, llmcall.ErrBusy) {
+		writeConvertError(w, r, err, http.StatusConflict)
+		return
+	}
+	writeConvertError(w, r, err, http.StatusBadGateway)
 }
 
 func (s *Server) handleConvertAssistantAdvise(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
@@ -716,8 +694,7 @@ func (s *Server) handleConvertAssistantAdvise(w http.ResponseWriter, r *http.Req
 		FitPlan   radconvert.FitPlan   `json:"fit_plan"`
 		ImageInfo radconvert.ImageInfo `json:"image_info"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 4<<20, &req) {
 		return
 	}
 	availableGPUs := 0
@@ -728,14 +705,14 @@ func (s *Server) handleConvertAssistantAdvise(w http.ResponseWriter, r *http.Req
 	}
 	adv, err := radconvert.AdviseRecipe(r.Context(), s.convertLLMClient(), req.Model, req.Mode, req.ModelSpec, req.FitPlan, req.ImageInfo, req.Goal, availableGPUs)
 	if err != nil {
-		writeAssistantError(w, err)
+		writeAssistantError(w, r, err)
 		return
 	}
 	respondJSON(w, adv)
 }
 
 func (s *Server) handleConvertAssistantCard(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
@@ -744,62 +721,62 @@ func (s *Server) handleConvertAssistantCard(w http.ResponseWriter, r *http.Reque
 		Repo      string               `json:"repo,omitempty"`
 		ModelSpec radconvert.ModelSpec `json:"model_spec"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 4<<20, &req) {
 		return
 	}
 	cardText := req.CardText
-	if strings.TrimSpace(cardText) == "" && strings.TrimSpace(req.Repo) != "" && s.hfClient != nil {
-		if raw, err := s.hfClient.FetchRawFile(r.Context(), strings.TrimSpace(req.Repo), "main", "README.md", 256<<10); err == nil {
-			cardText = string(raw)
+	if repo := strings.TrimSpace(req.Repo); strings.TrimSpace(cardText) == "" && repo != "" && s.hfClient != nil {
+		if err := checkConvertRepo(repo); err != nil {
+			writeConvertError(w, r, err, http.StatusBadRequest)
+			return
 		}
+		raw, err := s.hfClient.FetchRawFile(r.Context(), repo, "main", "README.md", 256<<10)
+		if err != nil {
+			writeConvertError(w, r, hubError(err), http.StatusBadGateway)
+			return
+		}
+		cardText = string(raw)
 	}
 	hints, err := radconvert.ExtractModelCard(r.Context(), s.convertLLMClient(), req.Model, cardText, req.ModelSpec)
 	if err != nil {
-		writeAssistantError(w, err)
+		writeAssistantError(w, r, err)
 		return
 	}
 	respondJSON(w, hints)
 }
 
 func (s *Server) handleConvertAssistantDiagnose(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
 		Model string `json:"model"`
 		JobID string `json:"job_id"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 1<<20, &req) {
 		return
 	}
-	job, err := s.radConvert.Job(req.JobID)
-	if errors.Is(err, radconvert.ErrNotFound) {
-		respondJSONStatus(w, http.StatusNotFound, map[string]string{"error": "job not found"})
-		return
-	}
-	if err != nil {
-		respondJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	job, ok := s.convertJobByID(w, r, req.JobID)
+	if !ok {
 		return
 	}
 	logTail := strings.Join(s.radConvertRunner.RecentLogs(job.ID), "\n")
 	var specPtr *radconvert.ModelSpec
-	if job.Source.LocalPath != "" {
-		if sp, serr := radconvert.ReadLocalConfigJSON(filepath.Join(s.radModelsDir(), job.Source.LocalPath)); serr == nil {
+	if dir, perr := s.radPath(job.Source.LocalPath); perr == nil {
+		if sp, serr := radconvert.ReadLocalConfigJSON(dir); serr == nil {
 			specPtr = &sp
 		}
 	}
 	diag, err := radconvert.DiagnoseFailure(r.Context(), s.convertLLMClient(), req.Model, job, logTail, specPtr)
 	if err != nil {
-		writeAssistantError(w, err)
+		writeAssistantError(w, r, err)
 		return
 	}
 	respondJSON(w, diag)
 }
 
 func (s *Server) handleConvertAssistantCorpus(w http.ResponseWriter, r *http.Request) {
-	if !s.requireRadianceConvert(w, false) {
+	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
 	var req struct {
@@ -809,8 +786,7 @@ func (s *Server) handleConvertAssistantCorpus(w http.ResponseWriter, r *http.Req
 		Count             int    `json:"count,omitempty"`
 		RawText           string `json:"raw_text,omitempty"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
-		respondJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+	if !decodeConvertBody(w, r, 4<<20, &req) {
 		return
 	}
 	var lines []string
@@ -821,7 +797,7 @@ func (s *Server) handleConvertAssistantCorpus(w http.ResponseWriter, r *http.Req
 		lines, err = radconvert.GenerateCorpus(r.Context(), s.convertLLMClient(), req.Model, req.DomainDescription, req.Count)
 	}
 	if err != nil {
-		writeAssistantError(w, err)
+		writeAssistantError(w, r, err)
 		return
 	}
 	respondJSON(w, map[string]any{
@@ -837,11 +813,3 @@ func truncateText(s string, maxLen int) string {
 	}
 	return s[:maxLen]
 }
-
-// Helper used by tests and future callers to check if an instance ID is in a slice.
-func containsString(list []string, target string) bool {
-	return slices.Contains(list, target)
-}
-
-// Unused context import safeguard for future extensions.
-var _ = context.Background
