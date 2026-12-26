@@ -21,13 +21,9 @@ import (
 // LabelCheck marks a throwaway container of Check.
 const LabelCheck = "llama-toolchest.basalt-check"
 
-const (
-	// checkCleanupTimeout bounds the removal of a check's container.
-	checkCleanupTimeout = 30 * time.Second
-	// checkLogLines is how much of the output an error shows when it is
-	// not a check result.
-	checkLogLines = 20
-)
+// checkLogLines is how much of the output an error shows when it is not a
+// check result.
+const checkLogLines = 20
 
 // checkTimeout bounds a config check, without the pull before it. A
 // variable, so that a test can shorten it.
@@ -87,7 +83,7 @@ func Check(ctx context.Context, eng containerrun.Engine, inst Instance, p Place,
 
 	runCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	code, lines, err := runToEnd(runCtx, eng, spec)
+	code, lines, err := containerrun.RunToEnd(runCtx, eng, spec)
 	if err != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			return fmt.Errorf("Basalt's config check did not end within %s", checkTimeout)
@@ -142,41 +138,6 @@ func fileProblem(root, file string) string {
 		return fmt.Sprintf("%s is not a file", file)
 	}
 	return ""
-}
-
-// runToEnd runs a container until its program ends, and removes it in
-// every case. It returns the exit code and the output.
-func runToEnd(ctx context.Context, eng containerrun.Engine, spec containerapi.CreateSpec) (code int, lines []string, err error) {
-	if err := eng.Remove(ctx, spec.Name, true); err != nil {
-		return -1, nil, fmt.Errorf("remove an old container: %w", err)
-	}
-	// By name, and before Create returns: an engine finishes a create
-	// whose client went away.
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkCleanupTimeout)
-		defer cancel()
-		if rmErr := eng.Remove(ctx, spec.Name, true); rmErr != nil && err == nil {
-			err = fmt.Errorf("remove the container: %w", rmErr)
-		}
-	}()
-	id, err := eng.Create(ctx, spec)
-	if err != nil {
-		return -1, nil, fmt.Errorf("create container: %w", err)
-	}
-	if err := eng.Start(ctx, id); err != nil {
-		return -1, nil, fmt.Errorf("start container: %w", err)
-	}
-	if code, err = eng.Wait(ctx, id); err != nil {
-		return -1, nil, err
-	}
-	out, err := eng.Logs(ctx, id, false, time.Time{})
-	if err != nil {
-		return code, nil, fmt.Errorf("read the output: %w", err)
-	}
-	for line := range out {
-		lines = append(lines, line)
-	}
-	return code, lines, ctx.Err()
 }
 
 // checkResult turns the output of "basalt config check --json" into an
