@@ -19,15 +19,18 @@ import (
 // ContainerPort is the port Basalt listens on in its container.
 const ContainerPort = 8080
 
-// Files in an instance's folder, which the container sees as /data.
+// Files in an instance's folder.
 const (
 	// ConfigFile is the name the image's entrypoint reads.
 	ConfigFile = "basalt_config.json"
 	KeyFile    = "api_key"
 )
 
-// containerModels is where the container sees ModelsDir.
-const containerModels = "/models"
+// Where the container sees ModelsDir and the instance's folder.
+const (
+	containerModels = "/models"
+	containerData   = "/data"
+)
 
 // configVersion is the format of Basalt's config file.
 const configVersion = 2
@@ -209,6 +212,12 @@ func Prepare(dir string, inst Instance, uid, gid int) error {
 	if err != nil {
 		return err
 	}
+	return writeFolder(dir, map[string][]byte{ConfigFile: config, KeyFile: []byte(inst.APIKey + "\n")}, uid, gid)
+}
+
+// writeFolder writes files into the folder dir, all for the user uid and
+// gid only.
+func writeFolder(dir string, files map[string][]byte, uid, gid int) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -217,7 +226,7 @@ func Prepare(dir string, inst Instance, uid, gid int) error {
 		return err
 	}
 	owned := []string{dir}
-	for name, data := range map[string][]byte{ConfigFile: config, KeyFile: []byte(inst.APIKey + "\n")} {
+	for name, data := range files {
 		p := filepath.Join(dir, name)
 		if err := atomicfile.WriteMode(p, data, 0o600); err != nil {
 			return err
