@@ -94,7 +94,7 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return AccountInfo{}, fmt.Errorf("contacting Hugging Face: %w", err)
+		return AccountInfo{}, fmt.Errorf("contacting Hugging Face: %w", redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
@@ -733,7 +733,7 @@ func (c *Client) preupload(ctx context.Context, repoID, branch string, files []p
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("preupload %s: %w", repoID, err)
+		return fmt.Errorf("preupload %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -760,6 +760,32 @@ func (c *Client) preupload(ctx context.Context, repoID, branch string, files []p
 	return nil
 }
 
+// newActionRequest is http.NewRequestWithContext for an address from an LFS
+// reply. Such an address can hold a signature, and the error for one that
+// does not parse repeats all of it, so this error leaves it out.
+func newActionRequest(ctx context.Context, method, href string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, href, body)
+	if err != nil {
+		return nil, errors.New("Hugging Face gave an upload address that is not valid")
+	}
+	return req, nil
+}
+
+// setActionAuth adds the token to a request whose address came from an LFS
+// reply, but only when that address is on the Hugging Face site itself.
+// The reply can also name a file store, which must not get the token. An
+// Authorization header that the reply gave for the action stays.
+func (c *Client) setActionAuth(req *http.Request) {
+	if req.Header.Get("Authorization") != "" {
+		return
+	}
+	site, err := url.Parse(c.siteURL())
+	if err != nil || req.URL.Scheme != site.Scheme || !strings.EqualFold(req.URL.Host, site.Host) {
+		return
+	}
+	c.SetAuth(req)
+}
+
 func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []preparedUploadFile, totalBytes int64, bytesSent *int64, emit func(UploadProgress)) error {
 	objs := make([]map[string]any, 0, len(files))
 	byOID := map[string]preparedUploadFile{}
@@ -783,7 +809,7 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("LFS batch %s: %w", repoID, err)
+		return fmt.Errorf("LFS batch %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -793,8 +819,12 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 	var batchResp struct {
 		Transfer string `json:"transfer"`
 		Objects  []struct {
-			OID     string `json:"oid"`
-			Size    int64  `json:"size"`
+			OID   string `json:"oid"`
+			Size  int64  `json:"size"`
+			Error *struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
 			Actions *struct {
 				Upload *struct {
 					Href   string            `json:"href"`
@@ -817,6 +847,9 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 		if !ok {
 			continue
 		}
+		if obj.Error != nil {
+			return fmt.Errorf("Hugging Face refused %s: %s (code %d)", pf.PathInRepo, strings.TrimSpace(obj.Error.Message), obj.Error.Code)
+		}
 		if obj.Actions == nil || obj.Actions.Upload == nil {
 			// Already exists on Hugging Face LFS storage.
 			*bytesSent += pf.size
@@ -835,7 +868,7 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 		}
 		if obj.Actions.Verify != nil && obj.Actions.Verify.Href != "" {
 			vBody, _ := json.Marshal(map[string]any{"oid": obj.OID, "size": obj.Size})
-			vReq, err := http.NewRequestWithContext(ctx, http.MethodPost, obj.Actions.Verify.Href, bytes.NewReader(vBody))
+			vReq, err := newActionRequest(ctx, http.MethodPost, obj.Actions.Verify.Href, bytes.NewReader(vBody))
 			if err != nil {
 				return err
 			}
@@ -843,10 +876,10 @@ func (c *Client) uploadLFSObjects(ctx context.Context, repoID string, files []pr
 			for k, v := range obj.Actions.Verify.Header {
 				vReq.Header.Set(k, v)
 			}
-			c.SetAuth(vReq)
+			c.setActionAuth(vReq)
 			vResp, err := uploadClient.Do(vReq)
 			if err != nil {
-				return fmt.Errorf("verify LFS %s: %w", pf.PathInRepo, err)
+				return fmt.Errorf("verify LFS %s: %w", pf.PathInRepo, redact.Error(err))
 			}
 			vResp.Body.Close()
 			if vResp.StatusCode >= 400 {
@@ -872,7 +905,7 @@ func (c *Client) uploadBasicLFS(ctx context.Context, client *http.Client, pf pre
 	} else {
 		body = bytes.NewReader(pf.Content)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, href, body)
+	req, err := newActionRequest(ctx, http.MethodPut, href, body)
 	if err != nil {
 		return err
 	}
@@ -882,7 +915,7 @@ func (c *Client) uploadBasicLFS(ctx context.Context, client *http.Client, pf pre
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("upload %s: %w", pf.PathInRepo, err)
+		return fmt.Errorf("upload %s: %w", pf.PathInRepo, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -929,14 +962,14 @@ func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf
 			*bytesSent += n
 			emit(UploadProgress{Stage: "uploading", File: pf.PathInRepo, BytesSent: *bytesSent, BytesTotal: totalBytes, Percent: pct(*bytesSent, totalBytes)})
 		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, pr)
+		req, err := newActionRequest(ctx, http.MethodPut, partURL, pr)
 		if err != nil {
 			return err
 		}
 		req.ContentLength = sz
 		resp, err := client.Do(req)
 		if err != nil {
-			return fmt.Errorf("upload %s part %d: %w", pf.PathInRepo, partNum, err)
+			return fmt.Errorf("upload %s part %d: %w", pf.PathInRepo, partNum, redact.Error(err))
 		}
 		resp.Body.Close()
 		if resp.StatusCode >= 400 {
@@ -953,15 +986,21 @@ func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf
 		"oid":   pf.sha256,
 		"parts": parts,
 	})
-	compReq, err := http.NewRequestWithContext(ctx, http.MethodPost, completeHref, bytes.NewReader(compBody))
+	compReq, err := newActionRequest(ctx, http.MethodPost, completeHref, bytes.NewReader(compBody))
 	if err != nil {
 		return err
 	}
 	compReq.Header.Set("Content-Type", "application/json")
-	c.SetAuth(compReq)
+	for k, v := range headers {
+		// The other entries are the chunk size and the part addresses.
+		if strings.EqualFold(k, "Authorization") {
+			compReq.Header.Set(k, v)
+		}
+	}
+	c.setActionAuth(compReq)
 	compResp, err := client.Do(compReq)
 	if err != nil {
-		return fmt.Errorf("complete multipart upload %s: %w", pf.PathInRepo, err)
+		return fmt.Errorf("complete multipart upload %s: %w", pf.PathInRepo, redact.Error(err))
 	}
 	compResp.Body.Close()
 	if compResp.StatusCode >= 400 {
@@ -1025,7 +1064,7 @@ func (c *Client) commitNDJSON(ctx context.Context, repoID, branch, commitMsg str
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return CommitResult{}, fmt.Errorf("commit %s: %w", repoID, err)
+		return CommitResult{}, fmt.Errorf("commit %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
