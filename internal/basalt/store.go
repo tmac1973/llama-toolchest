@@ -106,11 +106,13 @@ func (s *Store) Update(inst Instance) (Instance, error) {
 }
 
 // Rename updates the stored instance oldID, whose ID becomes inst.ID. It
-// keeps its place in the list, and its API key when inst has none.
+// keeps its place in the list, and its API key when inst has none. When
+// the file cannot be written, the instance stays as it was.
 func (s *Store) Rename(oldID string, inst Instance) (Instance, error) {
 	if err := Validate(inst); err != nil {
 		return Instance{}, err
 	}
+	var was *Instance
 	err := s.f.Update(func(d *storeFile) error {
 		i := instanceList.Index(d.Instances, oldID)
 		if i < 0 {
@@ -123,9 +125,19 @@ func (s *Store) Rename(oldID string, inst Instance) (Instance, error) {
 			return err
 		}
 		inst.APIKey = cmp.Or(inst.APIKey, d.Instances[i].APIKey, newAPIKey())
+		old := d.Instances[i]
+		was = &old
 		d.Instances[i] = inst.clone()
 		return nil
 	})
+	if err != nil && was != nil {
+		// The change is in memory although the save failed.
+		s.f.Fix(func(d *storeFile) {
+			if i := instanceList.Index(d.Instances, inst.ID); i >= 0 {
+				d.Instances[i] = *was
+			}
+		})
+	}
 	if err != nil {
 		return Instance{}, err
 	}

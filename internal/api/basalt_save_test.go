@@ -180,6 +180,76 @@ func TestBasaltRename(t *testing.T) {
 	}
 }
 
+// When the store refuses a rename or cannot write its file, all is as
+// before: the instance has its old name and its folder, and runs again if
+// it ran.
+func TestBasaltRenameRollsBack(t *testing.T) {
+	renamed := strings.Replace(basaltMainJSON, `"id":"main"`, `"id":"big"`, 1)
+	for name, tc := range map[string]struct {
+		// broken makes the store fail from here on.
+		broken func(t *testing.T, r *basaltRig, path string)
+		code   int
+		text   string
+	}{
+		"a read-only store": {func(t *testing.T, r *basaltRig, path string) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			newer := strings.Replace(string(data), `"schema_version": 1`, `"schema_version": 99`, 1)
+			if err := os.WriteFile(path, []byte(newer), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if r.basalt = basalt.Load(r.cfg.DataDir); r.basalt.ReadOnlyReason() == "" {
+				t.Fatal("the store is not read-only")
+			}
+		}, http.StatusConflict, "Basalt settings will not be saved"},
+		"a file that cannot be written": {func(t *testing.T, r *basaltRig, path string) {
+			// A folder in its place, which also root cannot replace.
+			if err := errors.Join(os.Remove(path), os.MkdirAll(filepath.Join(path, "x"), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+		}, http.StatusBadRequest, "basalt.json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newBasaltRig(t)
+			dir := func(id string) string { return basalt.Dir(r.cfg.DataDir, id) }
+			unchanged := func(state string, starts int) {
+				t.Helper()
+				if got := r.basalt.Instances(); len(got) != 1 || got[0].ID != "main" {
+					t.Errorf("the store has %+v", got)
+				}
+				if _, err := os.Stat(filepath.Join(dir("main"), "kept")); err != nil {
+					t.Errorf("the folder did not come back: %v", err)
+				}
+				if _, err := os.Stat(dir("big")); !os.IsNotExist(err) {
+					t.Errorf("a folder with the new name is left: %v", err)
+				}
+				r.wait(t, "main", state)
+				if n := r.starts("main"); n != starts || r.starts("big") != 0 {
+					t.Errorf("%d starts of main and %d of big, want %d and none", n, r.starts("big"), starts)
+				}
+			}
+			r.run(t, "main", basaltMainJSON)
+			if err := os.WriteFile(filepath.Join(dir("main"), "kept"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tc.broken(t, r, basalt.StorePath(r.cfg.DataDir))
+
+			r.call(t, "PUT", "/main", renamed, tc.code, tc.text)
+			unchanged(process.StateRunning, 2)
+
+			// Stopped by the user: it stays so.
+			r.call(t, "POST", "/main/stop", "", http.StatusOK, "")
+			r.call(t, "PUT", "/main", renamed, tc.code, tc.text)
+			unchanged(process.StateStopped, 2)
+			if !r.wholeUse.stoppedByUser("basalt:main") {
+				t.Error("the user's stop is forgotten")
+			}
+		})
+	}
+}
+
 // A running instance moves to another GPU only when that one is free, and
 // a save says when the instance did not start again.
 func TestBasaltMoveToAnotherGPU(t *testing.T) {
