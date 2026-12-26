@@ -57,7 +57,8 @@ type ModelEntry struct {
 	// MaxContext is the context in tokens; 0 is Basalt's default.
 	MaxContext int `json:"max_context,omitempty"`
 	// KV is the KV cache format, such as "int8"; "" is Basalt's default.
-	// Each model has its own list, which Basalt checks.
+	// Each model has its own list, which Basalt checks when it loads the
+	// model.
 	KV string `json:"kv,omitempty"`
 	// Vision is where the model reads images: one of the Vision
 	// constants, or "" for Basalt's default (off).
