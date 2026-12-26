@@ -54,7 +54,7 @@ RUN printf '%s\n' \
 # Fedora's ffmpeg is ffmpeg-free; it has both encoders.
 RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --nodocs --setopt=install_weak_deps=False --setopt=keepcache=True \
-  --exclude='*sdk*' --exclude='*samples*' --exclude='*-doc*' --exclude='*-docs*' \
+  --setopt='ROCm-7.2.excludepkgs=*sdk*,*samples*,*-doc*,*-docs*' \
   install \
   rocm-llvm rocm-device-libs hip-runtime-amd hip-devel \
   rocblas rocblas-devel hipblas hipblas-devel rocwmma-devel rocm-cmake libomp-devel libomp \
