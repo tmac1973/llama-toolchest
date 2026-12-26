@@ -659,6 +659,53 @@ async function testRecipeChoice() {
     assert.equal(job.run_calibration, true);
     assert.equal(job.planned_host_pool_mib, 1, 'the numbers are from before the last check');
     $('cw-advanced-toggle').checked = false;
+
+    // The suggested output names follow the recipe and the model, so that a
+    // job does not replace the file of another one.
+    const names = () => [$('cw-output-slug').value, $('cw-output-filename').value];
+    listed = [recipe('a.recipe', 'a.* rtn\n', { quant_family: 'W4A8' }), recipe('b.recipe', 'b.* rtn\n')];
+    await open('org/m');
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-w4a8.rad']);
+    rc.prevStep();
+    pick(1);
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-iq4r.rad']);
+    job = await startJob();
+    assert.deepEqual([job.output_slug, job.output_filename], ['org-m', 'org-m-iq4r.rad']);
+    await open('org/other');
+    await rc.nextStep();
+    assert.deepEqual(names(), ['org-other', 'org-other-w4a8.rad']);
+
+    // A name that the user typed stays when the recipe changes. A folder
+    // that they typed is in the suggested file name.
+    $('cw-output-slug').value = 'My folder';
+    rc.prevStep();
+    await rc.nextStep();
+    assert.deepEqual(names(), ['My folder', 'my-folder-w4a8.rad']);
+    $('cw-output-filename').value = 'mine.rad';
+    rc.prevStep();
+    pick(1);
+    await rc.nextStep();
+    assert.deepEqual(names(), ['My folder', 'mine.rad']);
+
+    // It does not stay for another model in the same wizard.
+    for (let i = 0; i < 3; i++) rc.prevStep();
+    $('cw-hf-repo').value = 'org/m';
+    for (let i = 0; i < 3; i++) await rc.nextStep();
+    assert.deepEqual(names(), ['org-m', 'org-m-w4a8.rad']);
+
+    // A local checkpoint gives its own name, not the one of a repository
+    // that is still in the other field.
+    const kind = add(wizard, 'kind', 'input');
+    Object.assign(kind, { value: 'local_checkpoint', checked: true });
+    kind.setAttribute('name', 'cw-source-kind');
+    $('cw-local-checkpoint').value = 'my-tiny';
+    for (let i = 0; i < 3; i++) rc.prevStep();
+    for (let i = 0; i < 3; i++) await rc.nextStep();
+    kind.remove();
+    assert.deepEqual(names(), ['my-tiny', 'my-tiny-w4a8.rad']);
+    wizard.close();
 }
 
 async function testStartJob() {

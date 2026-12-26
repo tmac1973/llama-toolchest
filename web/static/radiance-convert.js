@@ -270,6 +270,7 @@
         keepGPUsOnFailure: false,
         outputSlug: '',
         outputFilename: '',
+        suggestedNames: {},
         serveHints: null,
         diagnoseJobID: '',
         publishJobID: '',
@@ -443,8 +444,7 @@
     async function inspectSource() {
         readStep1And2Inputs();
         const source = state.sourceKind + ' ' + (state.sourceKind === 'local_checkpoint' ? state.sourceLocalPath : state.sourceRepo);
-        // A choice for one model says nothing about another.
-        if (source !== state.inspectedSource) forgetRecipe();
+        if (source !== state.inspectedSource) forgetChoices();
         showStepError('');
         const statusEl = byId('cw-inspect-status');
         if (statusEl) statusEl.textContent = 'Inspecting model & probing image...';
@@ -603,7 +603,10 @@
 
     const isCustomRecipe = cand => cand.recipe.name === CUSTOM_RECIPE || cand.recipe.name === ASSISTANT_RECIPE;
 
-    function forgetRecipe() {
+    // forgetChoices drops what the user chose for one model: it says nothing
+    // about another.
+    function forgetChoices() {
+        ['cw-output-slug', 'cw-output-filename'].forEach(id => { const el = byId(id); if (el) el.value = ''; });
         state.selectedCandidate = null;
         state.selectedRecipeName = '';
         state.recipeText = '';
@@ -804,19 +807,24 @@
         state.draftLocalPath = (byId('cw-draft-local')?.value || '').trim();
     }
 
+    // suggestName fills an output field and returns the name in it. A name
+    // that the user typed stays. A suggested one is replaced, so that it
+    // follows the model and the recipe: a finished job replaces a file that
+    // has the same name.
+    function suggestName(id, name) {
+        const el = byId(id);
+        if (!el) return '';
+        if (!el.value || el.value === state.suggestedNames[id]) el.value = name;
+        state.suggestedNames[id] = name;
+        return el.value;
+    }
+
     function renderStep4Review() {
         syncStep3Inputs();
-        const slugInput = byId('cw-output-slug');
-        const fileInput = byId('cw-output-filename');
-        if (slugInput && !slugInput.value) {
-            slugInput.value = sanitizeSlug(state.sourceRepo || state.sourceLocalPath);
-        }
-        if (fileInput && !fileInput.value) {
-            const fam = (state.selectedCandidate?.recipe?.quant_family || 'rad').toLowerCase();
-            fileInput.value = (slugInput.value || 'model') + '-' + fam + '.rad';
-        }
-        state.outputSlug = slugInput?.value || '';
-        state.outputFilename = fileInput?.value || '';
+        const source = state.sourceKind === 'local_checkpoint' ? state.sourceLocalPath : state.sourceRepo;
+        state.outputSlug = suggestName('cw-output-slug', sanitizeSlug(source));
+        const fam = (state.selectedCandidate?.recipe?.quant_family || 'rad').toLowerCase();
+        state.outputFilename = suggestName('cw-output-filename', sanitizeSlug(state.outputSlug) + '-' + fam + '.rad');
 
         const needsGPU = (state.runCalibration && !state.stripCalib && !state.savedCalibID) || state.runKLD || state.useGPUConvert;
         const stages = [];
@@ -1205,7 +1213,7 @@
             state.draftLocalPath = '';
             state.draftAutoFilled = false;
             state.inspectedSource = '';
-            forgetRecipe();
+            forgetChoices();
             const dInp = byId('cw-draft-hf-repo');
             if (dInp) dInp.value = '';
             const dDet = byId('cw-draft-details');
