@@ -18,7 +18,7 @@ A manual GitHub Actions workflow builds upstream's own Dockerfile at a release t
 3. Free the runner's disk with the same step as `acemusic-image.yml`.
 4. Check out `jesdga95/basalt` at `v<version>` with `actions/checkout`, `persist-credentials: false`. Use upstream's `Dockerfile` unchanged, with `BASALT_MODELS=all`.
 5. Build with labels: `org.opencontainers.image.source` (this repository, so GHCR links the package here), `.description`, `.licenses=MIT`, `.version`, and `.revision` with upstream's commit.
-6. Test the image before the push, without a GPU: `basalt --version` prints the version, and `basalt config check --json` accepts a small config written by the workflow, run with `--read-only --cap-drop ALL --network none --user 1234:1234`.
+6. Test the image before the push, without a GPU: `basalt --version` prints the version, and `basalt config check --json` accepts a small config written by the workflow and refuses the same config with an unknown key. The check needs no GPU and no model file. Both run with `--read-only --cap-drop ALL --network none --user 1234:1234`.
 7. Push `ghcr.io/<owner>/basalt:<version>`. There is no `latest` tag: instances pin versions.
 8. The README lists the steps for a new version: read upstream's release notes for removed settings, run the workflow, and start the image once on baphomet before toolchest's default changes.
 
@@ -31,7 +31,7 @@ A manual GitHub Actions workflow builds upstream's own Dockerfile at a release t
 
 ## Test plan
 
-- Before the merge, run the workflow's build and test commands by hand on baphomet at `v0.11.0`. They must pass there with the same arguments.
+- Before the merge, run the workflow's build and test commands by hand on baphomet at `v0.11.0`. They must pass there with the same arguments. Done on 2026-12-25: 458 s with 16 threads, 4,735 core-seconds and at most 9 GB of RAM in use, so a runner with 4 cores and 16 GB is enough.
 - After the merge, the owner runs the workflow with `push` on. `docker pull ghcr.io/tmac1973/basalt:0.11.0` then works on baphomet without a login.
 - A version such as `0.11.0; id` is refused at step 2.
 
