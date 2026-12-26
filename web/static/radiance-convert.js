@@ -1,6 +1,9 @@
 (function (global) {
     'use strict';
 
+    // As enoughCorpusTokens in internal/radconvert/calib.go.
+    const ENOUGH_CORPUS_TOKENS = 65536;
+
     // Pure helper functions exported for unit testing in Node (make js-test).
     function sanitizeSlug(raw) {
         return String(raw || '')
@@ -276,6 +279,7 @@
         useGPUConvert: false,
         savedCalibID: '',
         corpusID: 'starter',
+        corpora: null,
         calibLayersOverride: '',
         gpus: [],
         allGPUs: [],
@@ -421,12 +425,26 @@
                     { value: '', text: 'Record new calibration' });
             }),
             lookup('corpora', 'corpora', 'cw-corpus-select', res => {
+                state.corpora = res && (res.corpora || []);
                 fillSelect('cw-corpus-select', res && (res.corpora || []),
                     c => ({ value: c.id, text: c.name + ' (' + c.lines + ' prompts)' }),
                     res ? null : { value: 'starter', text: 'Built-in multi-domain starter corpus' });
+                updateCorpusHint();
             }),
             loadAssistantModels('cw-assistant-model'),
         ]);
+    }
+
+    // A calibration with little text makes the model better for that text only.
+    // A token is about four bytes.
+    function updateCorpusHint() {
+        const hint = byId('cw-corpus-hint');
+        if (!hint) return;
+        const corpus = (state.corpora || []).find(c => c.id === byId('cw-corpus-select')?.value);
+        const tokens = Math.round((corpus?.bytes || 0) / 400) * 100;
+        hint.hidden = !tokens || tokens >= ENOUGH_CORPUS_TOKENS;
+        hint.textContent = hint.hidden ? '' : 'Little text: about ' + tokens.toLocaleString('en-US') + ' tokens. ' +
+            'A calibration needs about 65,000 or more. With less, the model gets better for this text, but hardly for any other.';
     }
 
     async function loadAssistantModels(id) {
@@ -1250,6 +1268,8 @@
             byId('convert-wizard-dialog')?.close();
         },
 
+        updateCorpusHint,
+
         async toggleAdvanced() {
             const on = Boolean(byId('cw-advanced-toggle')?.checked);
             const panel = byId('cw-advanced-panel');
@@ -1464,6 +1484,8 @@
                     opt.textContent = saved.name + ' (' + saved.lines + ' prompts)';
                     sel.appendChild(opt);
                     sel.value = saved.id;
+                    state.corpora = (state.corpora || []).concat(saved);
+                    updateCorpusHint();
                 }
                 out.innerHTML = '<span style="color:var(--pico-ins-color);">Saved corpus "' + escapeHTML(saved.name) + '" (' + saved.lines + ' prompts) and selected it.</span>';
                 if (typeof htmx !== 'undefined') htmx.trigger(document.body, 'convertCalibChanged');

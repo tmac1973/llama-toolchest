@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,8 +65,11 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	if err != nil {
 		return err
 	}
-	_, corpusName, _ := ResolveCorpusPath(r.dataDir, r.store, job.CorpusID)
+	// A saved reference can be of another corpus than the one this job asks for.
+	corpusID := corpusKey(cmp.Or(report.corpusID, job.CorpusID))
+	_, corpusName, _ := ResolveCorpusPath(r.dataDir, r.store, corpusID)
 	report.CorpusName = corpusName
+	report.CalibrationText = job.UsesCalibration() && corpusID == corpusKey(cal.CorpusID)
 
 	// Copy the JSON report next to the promoted .rad for Hugging Face publish provenance.
 	stem := strings.TrimSuffix(job.OutputFilename, ".rad")
@@ -77,9 +81,17 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	job.KLD = &report
 
 	summary := fmt.Sprintf("mean KLD %.4f, top-1 %.1f%%", report.MeanKLD, report.Top1Agreement*100)
+	if report.CalibrationText {
+		summary += " (on the calibration text)"
+	}
 	logf("[llama-toolchest] KLD verification complete: " + summary)
 	r.markStage(job, StageKLDRef, StageCompleted, summary)
 	return nil
+}
+
+// corpusKey is the ID of a corpus; the built-in one is also the default.
+func corpusKey(id string) string {
+	return cmp.Or(id, StarterCorpusID)
 }
 
 // WriteKLDRefConfig builds the temporary Radiance YAML config for kld-ref + kld-out.
@@ -158,6 +170,7 @@ func ParseKLDReport(raw []byte) (KLDReport, error) {
 		ScoredPositions int64    `json:"scored_positions"`
 		KLD             *kldSub  `json:"kld"`
 		All             *allSub  `json:"all"`
+		Corpus          string   `json:"corpus"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return KLDReport{}, fmt.Errorf("parse KLD JSON: %w", err)
@@ -208,5 +221,6 @@ func ParseKLDReport(raw []byte) (KLDReport, error) {
 		P9999KLD:        p9999,
 		Top1Agreement:   top1,
 		ScoredPositions: pos,
+		corpusID:        strings.TrimSuffix(wire.Corpus[strings.LastIndex(wire.Corpus, "/")+1:], ".jsonl"),
 	}, nil
 }

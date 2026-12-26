@@ -305,14 +305,19 @@ func TestConvertListsSayWhatIsCalibrated(t *testing.T) {
 	s := setupConvertTestServer(t)
 	const calib = "blk.*.attn_q.weight gptq codes=i4 calib=$CALIB\n"
 	for id, change := range map[string]func(*radconvert.Job){
-		"calibrated": func(j *radconvert.Job) { j.RecipeText = calib },
-		"stripped":   func(j *radconvert.Job) { j.RecipeText, j.StripCalib, j.RunCalibration = calib, true, true },
-		"data-free":  func(j *radconvert.Job) { j.RecipeText, j.RunCalibration = "blk.*.attn_q.weight rtn codes=i8\n", true },
+		"calibrated": func(j *radconvert.Job) {
+			j.RecipeText, j.KLD = calib, &radconvert.KLDReport{MeanKLD: 0.01, CalibrationText: true}
+		},
+		"stripped":  func(j *radconvert.Job) { j.RecipeText, j.StripCalib, j.RunCalibration = calib, true, true },
+		"data-free": func(j *radconvert.Job) { j.RecipeText, j.RunCalibration = "blk.*.attn_q.weight rtn codes=i8\n", true },
 	} {
 		addConvertJob(t, s, id, radconvert.JobStatusCompleted, change)
 		row := radianceHTMX(s, "GET", convertAPI+"/jobs", nil).Body.String()
 		if got := strings.Contains(row, "Calibrated"); got != (id == "calibrated") {
 			t.Errorf("%s: the job is shown as calibrated = %v", id, got)
+		}
+		if got := strings.Contains(row, "on the calibration text"); got != (id == "calibrated") {
+			t.Errorf("%s: the KLD is shown as measured on the calibration text = %v", id, got)
 		}
 		if err := s.radConvert.DeleteJob(id); err != nil {
 			t.Fatal(err)
@@ -323,6 +328,7 @@ func TestConvertListsSayWhatIsCalibrated(t *testing.T) {
 		{ID: "b", LayersCompleted: []radconvert.LayerRange{{Start: 0, End: 4}}},
 		{ID: "c", HasKLDRef: true},
 		{ID: "d"},
+		{ID: "e", Complete: true, CorpusTokens: 1218},
 	} {
 		if err := s.radConvert.UpsertCalibration(c); err != nil {
 			t.Fatal(err)
@@ -332,6 +338,7 @@ func TestConvertListsSayWhatIsCalibrated(t *testing.T) {
 	for _, want := range []string{
 		"<td>Complete · KLD reference</td>", "<td>Partial (layer ranges done: 1)</td>",
 		"<td>No calibration · KLD reference</td>", "<td>No data</td>",
+		"little text: 1218 tokens",
 	} {
 		convertAnswer(t, html, 200, want)
 	}

@@ -59,11 +59,66 @@ func TestCalibrationTellsRadianceTheTokensOfTheCorpus(t *testing.T) {
 			t.Errorf("container %d: has the number of tokens = %v", i, got)
 		}
 	}
+	if rec, err := g.store.Calibration(done.CalibrationID); err != nil || rec.CorpusTokens != 1218 {
+		t.Errorf("record = %+v, %v; want the number of tokens", rec, err)
+	}
+	if st := stage(t, done, StageCalibrate); !strings.Contains(st.Message, "The corpus is small: 1218 tokens") {
+		t.Errorf("stage = %+v; want a warning about the corpus", st)
+	}
 	calib := CalibDir(g.dataDir, done.CalibrationID)
 	for _, name := range []string{"CALIB", "EXPCALIB", "MTP_CALIB"} {
 		if !hasEnv(specs[3], name+"="+calib) {
 			t.Errorf("rad-convert has no %s: %q", name, specs[3].Env)
 		}
+	}
+}
+
+func TestFewTokens(t *testing.T) {
+	// A calibration of an older toolchest has no number.
+	for tokens, want := range map[int64]bool{0: false, 1218: true, enoughCorpusTokens: false} {
+		if got := (CalibrationRecord{CorpusTokens: tokens}).FewTokens(); got != want {
+			t.Errorf("%d tokens: few = %v", tokens, got)
+		}
+	}
+}
+
+// A model is better on the text that it was calibrated with, so the result
+// says when it was measured on that text.
+func TestKLDSaysWhenItUsesTheCalibrationText(t *testing.T) {
+	for _, tt := range []struct {
+		name, reportCorpus string
+		calibrate, want    bool
+	}{
+		{"same corpus", "/data/corpora/starter.jsonl", true, true},
+		{"a report without a corpus", "", true, true},
+		{"a reference of another corpus", "/data/corpora/corp-1.jsonl", true, false},
+		{"no calibration", "/data/corpora/starter.jsonl", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRunnerRig(t)
+			g.setOnStart(func(spec containerapi.CreateSpec) (bool, int, []string) {
+				handled, code, lines := g.writeResults(spec)
+				if strings.HasSuffix(spec.Name, "-kldref") {
+					for _, m := range spec.Mounts {
+						if !m.ReadOnly {
+							writeFile(t, filepath.Join(m.Target, "kld.json"), fmt.Sprintf(`{"corpus":%q,"all":{"positions":9,"top1_agreement":0.9,"kld":{"mean":0.01}}}`, tt.reportCorpus))
+						}
+					}
+				}
+				return handled, code, lines
+			})
+			g.Start()
+			job := g.calibJob()
+			job.RunKLD, job.RunCalibration = true, tt.calibrate
+			done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
+			if done.KLD == nil || done.KLD.CalibrationText != tt.want {
+				t.Fatalf("KLD = %+v, want calibration text = %v", done.KLD, tt.want)
+			}
+			card, err := os.ReadFile(filepath.Join(OutputDir(g.modelsDir, "demo"), "README.md"))
+			if got := strings.Contains(string(card), "Measured on the text that the model was calibrated with"); err != nil || got != tt.want {
+				t.Errorf("the model card says so = %v, %v", got, err)
+			}
+		})
 	}
 }
 

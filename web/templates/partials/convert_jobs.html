@@ -40,6 +40,7 @@
                 {{if .Error}}<br><small style="color:var(--pico-del-color);">{{.Error}}</small>{{end}}
                 {{if .KLD}}
                 <div class="convert-kld">mean KLD {{printf "%.4f" .KLD.MeanKLD}} · top-1 {{printf "%.1f" (mul100 .KLD.Top1Agreement)}}%</div>
+                {{if .KLD.CalibrationText}}<small class="convert-muted" title="The model was calibrated with the text that this measures. On other text the KLD is higher.">on the calibration text</small>{{end}}
                 {{end}}
                 {{if eq $pub.Status "uploading"}}
                 <div style="margin-top:0.35rem;font-size:0.8rem;color:var(--pico-primary);">

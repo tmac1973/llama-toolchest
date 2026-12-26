@@ -37,7 +37,7 @@ add(main, 'convert-log-job-label', 'span');
 add(main, 'convert-log-output', 'pre');
 const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-error', 'cw-image-select:select', 'cw-image-warning:small',
     'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
-    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-assistant-model:select', 'cw-inspect-btn:button',
+    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-corpus-hint:small', 'cw-assistant-model:select', 'cw-inspect-btn:button',
     'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
     'cw-recipe-cards', 'cw-advanced-toggle:input', 'cw-run-calib:input', 'cw-use-gpu-convert:input', 'cw-hf-repo:input',
     'cw-assistant-output', 'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
@@ -364,7 +364,7 @@ async function testWizard() {
         ['GET ' + api + 'images']: reply(200, { images: null, warning: 'Docker Hub: timeout' }),
         ['GET ' + api + 'sources']: reply(200, { checkpoints: null, rad_files: [{ Path: 'local--a/a.rad' }] }),
         ['GET ' + api + 'calibrations']: reply(200, { calibrations: [{ id: 'c1', name: 'Cal', source_key: 'k', complete: true }, { id: 'c2', name: 'Part' }] }),
-        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48 }] }),
+        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48, bytes: 6000 }, { id: 'big', name: 'Big', lines: 90, bytes: 400000 }] }),
         ['GET ' + api + 'assistant/models']: reply(200, { models: [{ ref: 'default', engine: 'Helper', label: 'Default', readiness: 'loads on use' }] }),
     };
     await rc.openWizard();
@@ -376,6 +376,15 @@ async function testWizard() {
     assert.deepEqual(optionTexts('cw-reuse-rad'), ['None (full conversion)', 'local--a/a.rad']);
     assert.deepEqual(optionTexts('cw-saved-calib'), ['Record new calibration', 'Cal (k)']);
     assert.equal(noticeText(), '');
+
+    // The wizard says when a corpus has too little text to calibrate with.
+    $('cw-corpus-select').value = 'starter';
+    rc.updateCorpusHint();
+    assert.equal($('cw-corpus-hint').hidden, false);
+    assert.match($('cw-corpus-hint').textContent, /about 1,500 tokens/);
+    $('cw-corpus-select').value = 'big';
+    rc.updateCorpusHint();
+    assert.equal($('cw-corpus-hint').hidden, true);
 
     // A failed lookup shows the server's message in the dialog. Its list
     // says that it failed, and the other lists still load.

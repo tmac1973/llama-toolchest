@@ -74,6 +74,9 @@ func GenerateModelCard(job Job, repoID string) string {
 			fmt.Fprintf(&b, "| Scored Positions | `%d` |\n", job.KLD.ScoredPositions)
 		}
 		b.WriteString("\n")
+		if job.KLD.CalibrationText {
+			b.WriteString("Measured on the text that the model was calibrated with. Expect higher values on other text.\n\n")
+		}
 	}
 
 	b.WriteString("## Serve with Radiance\n\n")

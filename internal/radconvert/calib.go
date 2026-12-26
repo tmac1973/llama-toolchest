@@ -133,8 +133,6 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 	// Case 1: Run calibration (with KLD reference piggybacked onto the first pass if also requested).
 	if needCalib {
 		r.markStage(job, StageCalibrate, StageRunning, fmt.Sprintf("%d pass(es)", len(chunks)))
-		// corpusTokens is 0 until Radiance has counted them.
-		var corpusTokens int64
 		weights := 0
 		for idx, ch := range chunks {
 			if slices.Contains(rec.LayersCompleted, ch) {
@@ -164,7 +162,7 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 				what = "combined calibration + KLD reference"
 			}
 			logf(fmt.Sprintf("[llama-toolchest] Running %s pass (%s)", what, label))
-			if err := r.runCalibrationPass(ctx, *job, p, gpus, pass, &corpusTokens, logf); err != nil {
+			if err := r.runCalibrationPass(ctx, *job, p, gpus, pass, &rec.CorpusTokens, logf); err != nil {
 				return err
 			}
 			if recordKLDNow {
@@ -196,7 +194,11 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 		rec.Complete = true
 		rec.SizeBytes = DirSize(rec.DirPath)
 		saveRec()
-		r.markStage(job, StageCalibrate, StageCompleted, fmt.Sprintf("%d weights, %.2f GiB saved (%s)", weights, float64(rec.SizeBytes)/(1<<30), rec.ID))
+		done := fmt.Sprintf("%d weights, %.2f GiB saved (%s)", weights, float64(rec.SizeBytes)/(1<<30), rec.ID)
+		if rec.FewTokens() {
+			done += fmt.Sprintf(". The corpus is small: %d tokens", rec.CorpusTokens)
+		}
+		r.markStage(job, StageCalibrate, StageCompleted, done)
 	}
 
 	// Case 2: Standalone kld-record (when calibration was skipped or reused without KLD ref).
@@ -251,6 +253,17 @@ func calibrationEnv(dir string, layers LayerRange, partial bool) []string {
 	return env
 }
 
+// enoughCorpusTokens is how much text Radiance records when nobody sets a
+// number. A corpus with fewer tokens than a weight has columns says nothing
+// about most of its directions, and the conversion hides its error there: the
+// result is good for the corpus only.
+const enoughCorpusTokens = 65536
+
+// FewTokens reports whether the calibration had too little text.
+func (c CalibrationRecord) FewTokens() bool {
+	return c.CorpusTokens > 0 && c.CorpusTokens < enoughCorpusTokens
+}
+
 // corpusTokensLine is what Radiance prints about the corpus before it loads
 // the model, for example "calib: 32 documents, 1218 tokens from corpus.jsonl".
 var corpusTokensLine = regexp.MustCompile(`\bcalib: .*?(\d+) tokens from `)
@@ -278,6 +291,9 @@ func (r *Runner) runCalibrationPass(ctx context.Context, job Job, p radiance.Pla
 			return err
 		}
 		logf(fmt.Sprintf("[llama-toolchest] The corpus has %d tokens. Starting Radiance again to record them", *corpusTokens))
+		if *corpusTokens < enoughCorpusTokens {
+			logf(fmt.Sprintf("[llama-toolchest] Warning: this is little text. A calibration needs about %d tokens or more. With less, the model gets better for this text, but hardly for any other", enoughCorpusTokens))
+		}
 	}
 	pass.env = append(slices.Clip(pass.env), fmt.Sprintf("RADIANCE_CALIB_TOKENS=%d", *corpusTokens))
 	return r.runGPUPass(ctx, job, p, gpus, pass, logf)

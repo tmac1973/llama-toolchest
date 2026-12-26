@@ -186,7 +186,8 @@
                     </label>
                     <label>
                         Calibration / KLD corpus
-                        <select id="cw-corpus-select"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                        <select id="cw-corpus-select" onchange="radConvert.updateCorpusHint()"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                        <small id="cw-corpus-hint" style="color:#b86e00;" hidden></small>
                     </label>
                 </div>
                 <div id="cw-gpu-picker-box">
