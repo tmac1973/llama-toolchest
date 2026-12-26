@@ -195,6 +195,9 @@
         return { applied, needsReinspect };
     }
 
+    // The wait before a lost log stream connects again.
+    const LOG_RETRY_MS = 3000;
+
     // The image to offer when the list of image tags is empty.
     const DEFAULT_IMAGE = 'stilldeadcode/radiance:latest';
 
@@ -237,7 +240,7 @@
         diagnoseJobID: '',
         publishJobID: '',
         publishTimer: null,
-        logES: null,
+        logStream: null,
         logJobID: '',
     };
 
@@ -892,6 +895,21 @@
         };
     }
 
+    function endedStatus(status) {
+        return status === 'completed' || status === 'failed' || status === 'canceled';
+    }
+
+    // jobHasEnded asks the server. No answer counts as "no", so that a lost
+    // log stream keeps trying while the server restarts.
+    async function jobHasEnded(jobID) {
+        try {
+            const resp = await fetch(jobURL(jobID));
+            return resp.ok && endedStatus((await resp.json()).status);
+        } catch (_) {
+            return false;
+        }
+    }
+
     function stopPublishPoll() {
         if (state.publishTimer) clearInterval(state.publishTimer);
         state.publishTimer = null;
@@ -1266,23 +1284,45 @@
             api.watchLogs(job.id);
         },
 
-        watchLogs(jobID) {
+        // watchLogs streams a job's log into the log card. Each connection
+        // sends the log from the start again, so the card is emptied when one
+        // opens. The stream ends for good on the server's "done" event. A
+        // connection that ends without it was either lost, or belongs to a
+        // server that does not send "done": then the job's status decides
+        // whether to connect again, so that a finished job does not replay
+        // its log over and over. ended says that the job had already finished
+        // when the connection opened, so that connection got the whole log.
+        watchLogs(jobID, ended) {
             if (!jobID) return;
-            if (state.logES) { state.logES.close(); state.logES = null; }
+            if (state.logStream) state.logStream.close();
+            state.logStream = null;
             state.logJobID = jobID;
             const pre = byId('convert-log-output');
             const lbl = byId('convert-log-job-label');
             if (lbl) lbl.textContent = '(' + jobID + ')';
             if (pre) pre.textContent = '';
-            if (typeof EventSource === 'undefined') return;
-            const es = new EventSource('/api/radiance/convert/jobs/' + encodeURIComponent(jobID) + '/logs');
-            es.onmessage = ev => {
-                if (!pre) return;
-                pre.textContent += ev.data + '\n';
-                pre.scrollTop = pre.scrollHeight;
+            if (!pre || typeof LiveStream === 'undefined') return;
+
+            const stream = new LiveStream(jobURL(jobID, '/logs'));
+            let opened = false;
+            stream.onopen = () => { opened = true; pre.textContent = ''; };
+            stream.onmessage = ev => { pre.textContent += ev.data.endsWith('\n') ? ev.data : ev.data + '\n'; };
+            stream.onerror = async () => {
+                if (stream.readyState === LiveStream.CLOSED) {
+                    if (state.logStream === stream && !pre.textContent) pre.textContent = 'There is no log for this job.';
+                    return;
+                }
+                if (ended && opened) {
+                    stream.close();
+                    return;
+                }
+                opened = false;
+                stream.setActive(false);
+                ended = await jobHasEnded(jobID);
+                // On a closed stream, setActive does nothing.
+                setTimeout(() => stream.setActive(true), LOG_RETRY_MS);
             };
-            es.onerror = () => { es.close(); if (state.logES === es) state.logES = null; };
-            state.logES = es;
+            state.logStream = stream;
         },
 
         autoWatchActiveJob() {
@@ -1599,7 +1639,10 @@
         });
         document.addEventListener('click', ev => {
             const logBtn = ev.target.closest('[data-convert-logs]');
-            if (logBtn) api.watchLogs(logBtn.getAttribute('data-convert-logs'));
+            if (logBtn) {
+                const row = logBtn.closest('tr');
+                api.watchLogs(logBtn.getAttribute('data-convert-logs'), endedStatus(row && row.getAttribute('data-job-status')));
+            }
             const diagBtn = ev.target.closest('[data-convert-diagnose]');
             if (diagBtn) api.openDiagnose(diagBtn.getAttribute('data-convert-diagnose'));
             const pubBtn = ev.target.closest('[data-convert-publish]');
