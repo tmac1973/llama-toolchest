@@ -104,11 +104,13 @@ host install:
   music APIs go through the UI port and don't need it.
 - **The sd-server web UI.** Building stable-diffusion.cpp with its built-in
   web UI needs Node.js 20 or newer and `pnpm` on `PATH`. The package only
-  recommends `nodejs`; install pnpm with `sudo npm install -g pnpm@9.15.4`
-  (the version the container images use). `./setup.sh install --host` offers
-  to run that for you when Node.js 20+ and npm are already there, and
-  `./setup.sh deps --host` reports both. Without pnpm the Builds page leaves
-  the web UI option off, and the API still works.
+  recommends `nodejs`; install pnpm with `sudo npm install -g pnpm@10.34.10`
+  (the version the container images use). pnpm 11 and 12 do not work: they
+  stop at a build script of one of the web UI's dependencies.
+  `./setup.sh install --host` offers to run that command for you when
+  Node.js 20+ and npm are already there, and `./setup.sh deps --host` reports
+  both. Without pnpm the Builds page leaves the web UI option off, and the
+  API still works.
 - **audio.cpp needs hipCUB on a ROCm host.** Its ggml sorts with hipCUB, so a
   ROCm build of audio.cpp (sound effects) stops at "'hipcub/hipcub.hpp' file
   not found" without the headers. On Fedora install `hipcub-devel` and

@@ -3,10 +3,18 @@
 // chart kinds are described in the page; DATA comes from the page's
 // viz-data JSON tag.
 (function () {
+    // The options of every chart. showSendToCloud is on by default since
+    // Plotly 4: it puts a "Share chart" button in the toolbar that uploads
+    // the chart's data to Plotly's own server. The runs stay on this
+    // machine, so the button is off, and there is no server to send to.
+    var CONFIG = { displaylogo: false, responsive: true,
+                   showSendToCloud: false, plotlyServerURL: '',
+                   toImageButtonOptions: { filename: 'llama-toolchest-benchmark' } };
+
     // Under node (web/jstest) the module exports its pure helpers and
     // touches no page. The function declarations below are hoisted, so
     // they exist here already.
-    var api = { pointsWith: pointsWith, buildGrid: buildGrid, paretoFront: paretoFront };
+    var api = { pointsWith: pointsWith, buildGrid: buildGrid, paretoFront: paretoFront, CONFIG: CONFIG };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
         return;
@@ -574,12 +582,10 @@
     // outside the visible area and the chart came up empty with only
     // its labels showing. Rebuilding each time costs nothing at these
     // data sizes.
-    var CONFIG = { displaylogo: false, responsive: true,
-                   toImageButtonOptions: { filename: 'llama-toolchest-benchmark' } };
-
+    //
     // The first render happens LAST: everything above it is function
     // declarations (hoisted) plus var-assigned tables like CONTROLS and
-    // CONFIG, which hold their values only once execution passes them.
+    // CAT, which hold their values only once execution passes them.
     window.vizRender = vizRender;
     vizRender();
 })();

@@ -34,7 +34,9 @@ ARG DROP_GFX="gfx90a gfx942 gfx950"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# uv 0.14.0 and later refuse AMD's rocm-sdk-core wheel, because one of its
+# commands is named amdclang++. Try the build before you raise this version.
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /usr/local/bin/uv
 ENV UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_LINK_MODE=copy \
     UV_NO_CACHE=1

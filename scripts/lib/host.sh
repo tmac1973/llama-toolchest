@@ -2162,8 +2162,9 @@ host_report_uv_dep() {
 
 # pnpm builds the built-in web UI of stable-diffusion.cpp's sd-server.
 # Pinned to the same version the container images install, so host and
-# container builds behave the same.
-HOST_PNPM_VERSION="9.15.4"
+# container builds behave the same. Not pnpm 11 or 12: they stop with an
+# error at a build script of one of the web UI's dependencies.
+HOST_PNPM_VERSION="10.34.10"
 
 # Echo the major version of the node on PATH. Returns 1 when there is no
 # node or its version can't be read.

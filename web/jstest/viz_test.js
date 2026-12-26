@@ -3,7 +3,7 @@
 // frontier. Run by internal/api/js_visualize_test.go.
 const assert = require('assert');
 const path = require('path');
-const { pointsWith, buildGrid, paretoFront } = require(path.join(__dirname, 'visualize.js'));
+const { pointsWith, buildGrid, paretoFront, CONFIG } = require(path.join(__dirname, 'visualize.js'));
 
 // ---- pointsWith ----
 // Not every run carries every metric: a run measured before memory was
@@ -102,5 +102,11 @@ assert.deepStrictEqual(shuffled.map(p => p.run_id), ['c', 'a', 'b'], 'the caller
 // either (it must beat it).
 const eq = paretoFront([sp('x', 500, 40), sp('y', 400, 40)]);
 assert.deepStrictEqual(Object.keys(eq), ['x'], 'a run that only matches the generation speed is dominated');
+
+// ---- CONFIG ----
+// Plotly 4 shows a "Share chart" button that uploads the chart's data to
+// its own server unless the page says no. This page has to say no.
+assert.strictEqual(CONFIG.showSendToCloud, false, 'no button that uploads the runs to Plotly');
+assert.strictEqual(CONFIG.plotlyServerURL, '', 'no server to upload the runs to');
 
 console.log('ALL PASS');

@@ -896,6 +896,54 @@ test_gfx_target_from_kfd() (
     check_false "gfx_target_from_kfd with no GPU node" gfx_target_from_kfd "$t"
 )
 
+# What setup.sh takes from the gfx target: the generation, the Radiance tier,
+# the HSA override, and the kernel version the card needs.
+test_gfx_family() (
+    load_setup_fns gfx_family radiance_gpu_tier rocm_gfx_kernel_floor detect_amd_gfx_version
+    local target want AMD_GFX_TARGET AMD_GFX_VERSION
+    need_cmd() { [[ "$1" == rocminfo ]]; }
+    rocminfo() { echo "  Name:                    ${target}"; }
+    while IFS='=' read -r target want; do
+        detect_amd_gfx_version
+        check_eq "gfx target ${target}" "$want" \
+            "$(gfx_family "$target")|$(radiance_gpu_tier "$target")|${AMD_GFX_VERSION}|$(rocm_gfx_kernel_floor "$target")"
+    done <<'TARGETS'
+gfx1201=rdna4|rdna4||6.12 RDNA 4
+gfx1151=rdna3.5|other||6.10 RDNA 3.5
+gfx1100=rdna3|rdna3||6.0 RDNA 3
+gfx1036=rdna2|other||5.9 RDNA 2
+gfx1010=rdna1|other|10.1.0|5.3 RDNA 1
+gfx906=other|other|9.0.0|4.15 Vega
+gfx908=other|other|9.0.0|
+gfx942=other|other||
+TARGETS
+    check_eq "gfx target unknown" "other|other|" "$(gfx_family)|$(radiance_gpu_tier)|$(rocm_gfx_kernel_floor)"
+)
+
+# The install command of each package manager, and the two ways to fail.
+test_install_packages() (
+    load_setup_fns install_packages
+    local PKG_MANAGER rc
+    run_sudo() { echo "$*"; }
+    PKG_MANAGER=apt
+    check_eq "install_packages: apt" "apt-get update -qq
+apt-get install -y podman curl" "$(install_packages podman curl)"
+    PKG_MANAGER=dnf
+    check_eq "install_packages: dnf" "dnf install -y podman curl" "$(install_packages podman curl)"
+    PKG_MANAGER=pacman
+    check_eq "install_packages: pacman" "pacman -S --needed --noconfirm podman curl" "$(install_packages podman curl)"
+    PKG_MANAGER=zypper
+    check_eq "install_packages: zypper" "zypper install -y podman curl" "$(install_packages podman curl)"
+    PKG_MANAGER="" rc=0
+    install_packages podman || rc=$?
+    check_eq "install_packages: unknown package manager" "2" "$rc"
+    # A failed command is 1, also when it exits with 2 itself.
+    run_sudo() { return 2; }
+    PKG_MANAGER=dnf rc=0
+    install_packages podman || rc=$?
+    check_eq "install_packages: failed install" "1" "$rc"
+)
+
 # ─── Generation web UI ports (setup.sh) ──────────────────────────────────────
 
 # load_setup_fns <name>... loads functions from setup.sh without running it.
@@ -1082,7 +1130,8 @@ LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=8081" "$(grep GEN_ "$SCRIPT_DIR/.env")"
 # engine's socket, writes it to .env, and mounts it through the compose
 # override and the Quadlet unit.
 test_radiance_socket() (
-    load_setup_fns "${GEN_SETUP_FNS[@]}" radiance_gpu_tier install_host_podman detect_engine_socket \
+    load_setup_fns "${GEN_SETUP_FNS[@]}" gfx_family radiance_gpu_tier install_packages \
+        start_podman_socket install_host_podman detect_engine_socket \
         podman_older_than podman_gives_nvidia_gpu prompt_radiance_socket
     gen_setup_env
     export XDG_RUNTIME_DIR="${TMP_ROOT}/run"
@@ -1826,7 +1875,8 @@ test_podman_cdi() (
 # podman-compose does the work there.
 test_podman_compose_choice() (
     load_setup_fns podman_older_than podman_gives_nvidia_gpu podman_compose_version compose_loses_nvidia_gpu \
-        use_podman_compose detect_container_runtime check_prerequisites install_podman_compose
+        use_podman_compose detect_container_runtime check_prerequisites \
+        install_packages install_podman_compose
     local podman_version provider="Docker Compose version 2.40.3" have="podman podman-compose"
     local GPU_VENDOR=cuda CONTAINER_CMD COMPOSE_CMD COMPOSE_VERSION PODMAN_COMPOSE_VERSION CONTAINER_VERSION
     local calls="${TMP_ROOT}/compose-calls" PREREQS ACTIONS PKG_MANAGER=apt RUNTIME=podman
@@ -1974,6 +2024,8 @@ for t in \
     test_choose_rocm \
     test_rocm10_not_old_line \
     test_gfx_target_from_kfd \
+    test_gfx_family \
+    test_install_packages \
     test_gen_ports_off \
     test_gen_ports_on \
     test_gen_port_count \

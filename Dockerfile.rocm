@@ -1,4 +1,4 @@
-# Runtime image — AMD ROCm 7.2 on Fedora 43.
+# Runtime image — AMD ROCm 7.2 on Fedora 45.
 #
 # Default: install the released .rpm from the GitHub releases page. The
 # package's hard deps come along automatically. ROCm SDK comes from
@@ -19,7 +19,7 @@
 # To pin a specific release version (avoid hitting the GH API at build time):
 #   docker build --build-arg LLAMA_TOOLCHEST_VERSION=1.0.0 -f Dockerfile.rocm .
 
-FROM registry.fedoraproject.org/fedora:43
+FROM registry.fedoraproject.org/fedora:45
 
 # Image revision. Raise this number in a release whose image must be rebuilt
 # from scratch: a new system package, a new base image, a new exposed port —
@@ -28,7 +28,7 @@ FROM registry.fedoraproject.org/fedora:43
 # the one on the running image, and offers a full rebuild when the image is
 # older. It sits right after FROM so that raising it also makes every later
 # step build again, even from cache.
-LABEL io.github.tmac1973.llama-toolchest.image-revision="2"
+LABEL io.github.tmac1973.llama-toolchest.image-revision="3"
 
 ARG INSTALL_PACKAGE=""
 ARG LLAMA_TOOLCHEST_VERSION="latest"
@@ -52,15 +52,17 @@ RUN printf '%s\n' \
 # writer is silent, so for a clip with audio it runs ffmpeg with libvpx-vp9
 # and libopus. Without it the job fails after the GPU work (issue #872).
 # Fedora's ffmpeg is ffmpeg-free; it has both encoders.
+# openssl3-libs: Fedora 45 has OpenSSL 4. A llama-server that was built in an
+# older image needs OpenSSL 3, and keeps working with these libraries.
 RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --nodocs --setopt=install_weak_deps=False --setopt=keepcache=True \
-  --exclude='*sdk*' --exclude='*samples*' --exclude='*-doc*' --exclude='*-docs*' \
+  --setopt='ROCm-7.2.excludepkgs=*sdk*,*samples*,*-doc*,*-docs*' \
   install \
   rocm-llvm rocm-device-libs hip-runtime-amd hip-devel \
   rocblas rocblas-devel hipblas hipblas-devel rocwmma-devel rocm-cmake libomp-devel libomp \
   rccl rccl-devel \
   rocminfo \
-  curl ca-certificates openssl-devel \
+  curl ca-certificates openssl-devel openssl3-libs \
   ffmpeg-free
 
 # ROCm environment
@@ -73,17 +75,29 @@ ENV ROCM_PATH=/opt/rocm \
 # uv is required by the llama-benchy benchmark integration — the
 # benchmark runner shells out to `uvx llama-benchy`. Install
 # system-wide so the llama-toolchest service finds it on $PATH.
-RUN curl -LsSf https://astral.sh/uv/install.sh \
-    | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh
+# Pinned, so that every image has the same version; the installer of a named
+# version checks the download against its own checksum. `uv --version` fails
+# the build when the installer could not be fetched.
+ARG UV_VERSION=0.14.0
+RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
+    | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh && \
+    uv --version
 
 # Node.js and pnpm build the built-in web UI of stable-diffusion.cpp's
 # sd-server (a build option on the Builds page). The web UI needs Node 20 or
-# newer; Fedora 43's nodejs is 22. pnpm is pinned so every image builds the
+# newer; Fedora 45's nodejs is 22. pnpm is pinned so every image builds the
 # web UI with the same version.
+#
+# pnpm 10, not a later major: 11 and 12 stop with an error when a dependency
+# has a build script that nobody approved, and the web UI has one (esbuild,
+# which works without it). The ENV keeps the pnpm installed here. Without it,
+# pnpm 10 downloads and runs the older version that the web UI's package.json
+# names, which has known security problems.
+ENV npm_config_manage_package_manager_versions=false
 RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --nodocs --setopt=install_weak_deps=False --setopt=keepcache=True \
       install nodejs npm && \
-    npm install -g pnpm@9.15.4 && \
+    npm install -g pnpm@10.34.10 && \
     node --version && pnpm --version
 
 RUN --mount=type=bind,target=/build_context \
