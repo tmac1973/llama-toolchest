@@ -1,0 +1,126 @@
+name: basalt-image
+
+# Builds the Basalt image from upstream's own Dockerfile and pushes it to GHCR
+# as ghcr.io/<owner>/basalt:<Basalt release>. Upstream publishes no image.
+# Issue #1010.
+#
+# Manual only: run it from the Actions tab when toolchest should offer a new
+# Basalt release (containers/basalt/README.md says what to check first). There
+# is no "latest" tag, because each instance pins a version.
+#
+# The engine is compiled for every model it knows, which took 8 minutes with
+# 16 threads. A standard runner has 4 cores, so expect about an hour. It also
+# has about 14 GB of free disk, and the build needs more: the first step after
+# the version check removes the runner's preinstalled toolchains.
+
+on:
+  workflow_dispatch:
+    inputs:
+      basalt_version:
+        description: "Basalt release to build, without the v (e.g. 0.11.0)"
+        required: true
+        default: "0.11.0"
+      push:
+        description: "Push the image to GHCR"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/basalt
+      VERSION: ${{ inputs.basalt_version }}
+    steps:
+      # The version becomes a git ref and an image tag, so nothing uses it
+      # before this check.
+      - name: Check the version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 0.11.0, without a v."
+            exit 1
+          fi
+
+      - name: Free runner disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/share/powershell /usr/local/lib/node_modules
+          sudo docker image prune --all --force
+          df -h /
+
+      # The whole folder, with .git, goes into the build. The checkout must
+      # therefore not leave the job's token in it.
+      - name: Check out Basalt
+        uses: actions/checkout@v7
+        with:
+          repository: jesdga95/basalt
+          ref: refs/tags/v${{ inputs.basalt_version }}
+          path: basalt
+          persist-credentials: false
+
+      - name: Build
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          docker build \
+            --build-arg BASALT_MODELS=all \
+            --label org.opencontainers.image.source="$SOURCE" \
+            --label org.opencontainers.image.description="Basalt inference server for NVIDIA Blackwell GPUs, for llama-toolchest" \
+            --label org.opencontainers.image.licenses="MIT" \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.revision="$(git -C basalt rev-parse HEAD)" \
+            -t "$IMAGE:$VERSION" \
+            basalt
+          docker image ls "$IMAGE"
+          df -h /
+
+      # No GPU is needed for these. The limits are the ones toolchest starts
+      # the container with, and the user is not the image's own.
+      - name: Test
+        run: |
+          mkdir -p check
+          cat > check/good.json <<'JSON'
+          {
+            "version": 2,
+            "models": [
+              { "model": "/models/test.basalt", "alias": "test", "gpu": 0, "kv": "int8", "max-context": 8192 }
+            ],
+            "server": { "port": 8080, "lazy": true }
+          }
+          JSON
+          sed 's/"kv": "int8"/"bogus-key": 1/' check/good.json > check/bad.json
+          basalt() {
+            docker run --rm --read-only --tmpfs /tmp --cap-drop ALL \
+              --security-opt no-new-privileges --network none --user 1234:1234 \
+              -v "$PWD/check:/check:ro" --entrypoint basalt "$IMAGE:$VERSION" "$@"
+          }
+
+          got="$(basalt --version)"
+          echo "$got"
+          if [[ "$got" != "v$VERSION "* ]]; then
+            echo "::error::The image reports version '$got', not v$VERSION."
+            exit 1
+          fi
+          basalt config check /check/good.json --json
+          if out="$(basalt config check /check/bad.json --json)"; then
+            echo "::error::The config check accepted an unknown key."
+            exit 1
+          fi
+          echo "$out"
+          grep -q "bogus-key" <<<"$out"
+
+      - name: Push
+        if: inputs.push
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker push "$IMAGE:$VERSION"
