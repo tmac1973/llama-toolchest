@@ -742,8 +742,14 @@
             if (state.inspectData.disk_error) {
                 diskBox.innerHTML = '<strong style="color:var(--pico-del-color);">Disk check failed: ' + escapeHTML(state.inspectData.disk_error) + '</strong>';
             } else if (state.inspectData.disk) {
-                const availGB = (state.inspectData.disk.models_avail_bytes / (1024 ** 3)).toFixed(1);
-                diskBox.innerHTML = '<span style="color:var(--pico-ins-color);">Disk space OK</span> (' + availGB + ' GiB free on models volume).';
+                const disk = state.inspectData.disk;
+                // A negative number is a volume whose free space cannot be read.
+                if (disk.models_avail_bytes < 0 || disk.data_avail_bytes < 0) {
+                    diskBox.innerHTML = '<span style="color:#b86e00;">Free disk space is unknown.</span> Check that there is room for the model before you start.';
+                } else {
+                    const availGB = (disk.models_avail_bytes / (1024 ** 3)).toFixed(1);
+                    diskBox.innerHTML = '<span style="color:var(--pico-ins-color);">Disk space OK</span> (' + availGB + ' GiB free on models volume).';
+                }
             }
         }
 
@@ -761,6 +767,13 @@
             } else {
                 swapBox.hidden = true;
             }
+        }
+
+        const blockedBox = byId('cw-blocked-box');
+        if (blockedBox) {
+            const blockers = (needsGPU && conflicts && conflicts.blocking_occupants) || [];
+            byId('cw-blocked-list').innerHTML = blockers.map(b => '<li>' + escapeHTML(b) + '</li>').join('');
+            blockedBox.hidden = blockers.length === 0;
         }
 
         const check = canSubmitStep4(state, state.inspectData);
@@ -1598,7 +1611,8 @@
                 byId('cp-cancel-upload-btn').hidden = true;
                 setPublishButtonBusy(false);
                 jobsChanged();
-                let problem = st.status === 'done' ? '' : st.error;
+                // An upload that worked can have an error too: its record was not saved.
+                let problem = st.error;
                 if (st.status === 'idle') {
                     byId('cp-progress-box').hidden = true;
                     problem = 'The server no longer knows this upload. It may have restarted. Publish again to continue.';
