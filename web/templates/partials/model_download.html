@@ -1,0 +1,37 @@
+{{/* What the downloads and the search results of Radiance and Basalt models
+     share. Data types are in internal/api/model_download.go. */}}
+
+{{/* The state of a download: a button to start it, its progress (polled
+     while it runs), its error with Retry, what is there of an unfinished
+     one with Resume, or Downloaded. Data: modelDownload. */}}
+{{define "model_download"}}
+<span class="{{.Engine}}-dl" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"
+      {{- if eq .State "downloading"}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
+    {{- if eq .State "done"}}
+    {{if .DoneURL}}<a href="{{.DoneURL}}" title="{{.DoneTip}}">Downloaded</a>{{else}}<ins title="{{.DoneTip}}">Downloaded</ins>{{end}}
+    {{- else if eq .State "downloading"}}
+    <progress value="{{.Percent}}" max="100" style="margin:0;width:6rem;"{{if .SizeBytes}} title="{{.Percent}}% of {{fmtBytes .SizeBytes}}"{{end}}></progress>
+    <small>{{.Percent}}%</small>
+    {{- else}}
+    {{- if eq .State "failed"}}<small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Failed: {{.Error}}</small>
+    {{- else if eq .State "unfinished"}}<small title="The download was stopped. Resume continues it from here.">{{if .Percent}}{{.Percent}}%{{else}}{{fmtBytes .OnDisk}}{{end}} downloaded</small>{{end}}
+    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+            title="{{.Tip}}"
+            hx-post="/api/{{.Engine}}/models/download" hx-vals='{{.Vals}}'
+            hx-target="closest .{{.Engine}}-dl" hx-swap="outerHTML"
+            data-error-label="Download not started">{{.Label}}</button>
+    {{- end}}
+</span>
+{{end}}
+
+{{/* The parts of a search result, a Hugging Face repo. Data: the row, with
+     Downloads, Likes, Updated and Gated. */}}
+{{define "hub_row_stats"}}{{.Downloads}} downloads · {{.Likes}} likes{{with .Updated}} · updated {{.}}{{end}}{{end}}
+
+{{define "hub_row_gated"}}{{if .Gated}}<small class="rec-muted" title="Accept the terms on the repo page first, and set a Hugging Face token in Settings.">Gated: accept its terms on Hugging Face first.</small>{{end}}{{end}}
+
+{{/* The button that lists what the repo has, and the place for the list.
+     Data: hubRowFiles. */}}
+{{define "hub_row_files"}}<div id="{{.Engine}}-row-files-{{.Index}}"></div>{{end}}
+
+{{define "hub_row_button"}}<div class="rec-actions"><button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" hx-get="/api/{{.Engine}}/models/repo?repo={{.Repo}}" hx-target="#{{.Engine}}-row-files-{{.Index}}" hx-swap="innerHTML" title="{{.Tip}}" data-error-label="{{.ErrorLabel}}">{{.Label}}</button></div>{{end}}

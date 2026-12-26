@@ -83,7 +83,7 @@ func (s *Server) handleRadianceUpdateCheck(w http.ResponseWriter, r *http.Reques
 		http.Error(w, fmt.Sprintf("%s is not on the disk", rel), http.StatusNotFound)
 		return
 	}
-	if v := s.radianceDownloadView(t); v.State == "downloading" {
+	if v := s.radianceDownloadView(t); v.State == downloadRunning {
 		http.Error(w, fmt.Sprintf("%s is downloading now. Check for an update when the download is complete.", rel), http.StatusConflict)
 		return
 	}

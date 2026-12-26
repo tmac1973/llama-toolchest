@@ -160,7 +160,7 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 	if !t.Whole() && !filepath.IsLocal(t.File) {
 		return fmt.Errorf("%q is not a file of the repo", t.File)
 	}
-	if v := s.radianceDownloadView(t); v.State == "downloading" {
+	if v := s.radianceDownloadView(t); v.State == downloadRunning {
 		return nil
 	}
 	files, err := s.radianceTargetFiles(ctx, t)
@@ -179,12 +179,13 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 // radianceDLView is a target's download state, for the status fragment.
 type radianceDLView struct {
 	Target radianceTarget
-	// State is "missing", "downloading", "failed" or "done".
+	// State is one of the download states (model_download.go).
 	State   string
 	Percent int
 	Error   string
-	// SizeBytes is the download's size, 0 when not known.
-	SizeBytes int64
+	// SizeBytes is the download's size, 0 when not known, and OnDisk what
+	// is there of an unfinished one.
+	SizeBytes, OnDisk int64
 }
 
 // StatusURL is where the fragment polls its state.
@@ -202,10 +203,30 @@ func (v radianceDLView) StatusURL() string {
 	return "/api/radiance/models/status?" + strings.Join(q, "&")
 }
 
+// Download is the state for the model_download partial.
+func (v radianceDLView) Download() modelDownload {
+	what, pairs := v.Target.File, []any{"repo", v.Target.Repo, "file", v.Target.File, "size", v.SizeBytes}
+	if v.Target.Whole() {
+		what, pairs = "every model file of "+v.Target.Repo, []any{"repo", v.Target.Repo, "whole", "1", "size", v.SizeBytes}
+	}
+	if v.Target.Curated != "" {
+		pairs = []any{"curated", v.Target.Curated}
+	}
+	vals, _ := hxVals(pairs...) // fails only for a key without a value
+	tip := "Download " + what + " into the rad folder of the models folder."
+	if v.SizeBytes > 0 {
+		tip += " About " + evaluate.FormatBytes(v.SizeBytes) + "."
+	}
+	return modelDownload{Engine: "radiance", State: v.State, Percent: v.Percent, Error: v.Error,
+		SizeBytes: v.SizeBytes, OnDisk: v.OnDisk, StatusURL: v.StatusURL(), Vals: vals, Tip: tip, ShowSize: true,
+		DoneTip: "The files are in the rad folder of the models folder.",
+	}
+}
+
 // radianceDownloadView works out a target's state from its downloads
 // and the files on disk.
 func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
-	v := radianceDLView{Target: t, State: "missing", SizeBytes: t.Size}
+	v := radianceDLView{Target: t, State: downloadMissing, SizeBytes: t.Size}
 	root := s.radModelsDir()
 	if dl, ok := s.radianceDLs.get(t.Key()); ok {
 		st := s.repoFilesState(root, t.Repo, dl.Files, dl.IDs)
@@ -215,15 +236,16 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 		}
 		switch {
 		case st.Downloading:
-			v.State = "downloading"
+			v.State = downloadRunning
 			return v
 		case v.Error != "":
-			v.State = "failed"
+			v.State = downloadFailed
 			return v
 		}
 	}
-	if radianceTargetOnDisk(filepath.Join(root, filepath.FromSlash(t.Key())), t.Whole()) {
-		v.State, v.Percent = "done", 100
+	p := filepath.Join(root, filepath.FromSlash(t.Key()))
+	if radianceTargetOnDisk(p, t.Whole()) {
+		v.State, v.Percent = downloadDone, 100
 	}
 	return v
 }
@@ -360,7 +382,7 @@ func (s *Server) writeRadianceDownloadView(w http.ResponseWriter, r *http.Reques
 		respondJSON(w, v.JSON())
 		return
 	}
-	if v.State == "done" {
+	if v.State == downloadDone {
 		// The instance dialog's curated model row picks the file it was
 		// waiting for (server.html).
 		ev, _ := json.Marshal(map[string]any{"radianceFileReady": map[string]string{
@@ -369,7 +391,7 @@ func (s *Server) writeRadianceDownloadView(w http.ResponseWriter, r *http.Reques
 		w.Header().Set("HX-Trigger", string(ev))
 	}
 	respondHTML(w)
-	s.renderPartial(w, "radiance_download", v)
+	s.renderPartial(w, "model_download", v.Download())
 }
 
 // radianceRepoView feeds the radiance_repo_files partial: a repo's .rad
@@ -463,7 +485,7 @@ type radianceModelRow struct {
 	// them that run or start.
 	UsedBy  []string
 	Running []string
-	// Downloading is a download of it in progress.
+	// Downloading is a download of it that is not done.
 	Downloading *radianceDLView
 	// CanUpdate: it was downloaded from a Hugging Face repo, so its
 	// files can be compared with the repo's (radiance_update.go).
@@ -484,7 +506,7 @@ func (s *Server) radianceModelsView() []radianceModelRow {
 	}
 	for _, dl := range s.radianceDLs.all() {
 		v := s.radianceDownloadView(dl.Target)
-		if v.State != "downloading" && v.State != "failed" {
+		if v.State != downloadRunning && v.State != downloadFailed {
 			continue
 		}
 		key := dl.Target.Key()
@@ -624,7 +646,7 @@ func (s *Server) handleRadianceModelDelete(w http.ResponseWriter, r *http.Reques
 // that a download is still fetching, or "".
 func (s *Server) radianceStillDownloading(inst radiance.Instance) string {
 	for _, dl := range s.radianceDLs.all() {
-		if s.radianceDownloadView(dl.Target).State != "downloading" {
+		if s.radianceDownloadView(dl.Target).State != downloadRunning {
 			continue
 		}
 		for _, m := range inst.Models {
