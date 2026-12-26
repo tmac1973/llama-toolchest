@@ -119,8 +119,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # uv is required by the llama-benchy benchmark integration — the benchmark
 # runner shells out to `uvx llama-benchy`. Install system-wide so the
 # llama-toolchest service finds it on $PATH.
-RUN curl -LsSf https://astral.sh/uv/install.sh \
-    | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh
+# Pinned, so that every image has the same version; the installer of a named
+# version checks the download against its own checksum. `uv --version` fails
+# the build when the installer could not be fetched.
+ARG UV_VERSION=0.14.0
+RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
+    | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh && \
+    uv --version
 
 # Node.js and pnpm build the built-in web UI of stable-diffusion.cpp's
 # sd-server (a build option on the Builds page). The web UI needs Node 20 or
