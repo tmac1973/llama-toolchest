@@ -81,6 +81,23 @@ func CheckpointComplete(dir string) bool {
 	return !partial
 }
 
+// UnfinishedBytes is how much is on disk of a download that is not
+// complete: the .part file of the model file p, or the whole of the
+// checkpoint folder p while a .part file is in it. 0 when there is none.
+func UnfinishedBytes(p string, folder bool) int64 {
+	if !folder {
+		info, err := os.Stat(p + atomicfile.PartSuffix)
+		if err != nil {
+			return 0
+		}
+		return info.Size()
+	}
+	if !isCheckpoint(p) || CheckpointComplete(p) {
+		return 0
+	}
+	return dirSize(p)
+}
+
 func dirSize(dir string) int64 {
 	var n int64
 	walkFiles(dir, func(d fs.DirEntry) bool {

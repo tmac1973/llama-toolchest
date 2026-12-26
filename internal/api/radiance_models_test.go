@@ -318,6 +318,63 @@ func TestRadianceCuratedRowDownload(t *testing.T) {
 	}
 }
 
+// A download of which a part is on disk shows how much is there, and
+// Resume goes on with it: also after a restart, when nothing is known but
+// the files.
+func TestRadianceDownloadResumes(t *testing.T) {
+	s, fake := radianceModelServer(t)
+	const curated = "curated=minicpm5-2b"
+	fake.mu.Lock()
+	fake.hold[radCuratedRepo+"/minicpm5-2b-iq8r.rad"] = true
+	fake.mu.Unlock()
+	if rec := radianceAPI(s, "POST", "/api/radiance/models/download", `{"curated":"minicpm5-2b"}`); rec.Code != http.StatusOK {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	part := filepath.Join(s.radModelsDir(), filepath.FromSlash(radCuratedFile)+".part")
+	testutil.Eventually(t, func() bool {
+		info, err := os.Stat(part)
+		return err == nil && info.Size() == 50
+	}, "half of the file did not arrive")
+	dl, ok := s.radianceDLs.get(radCuratedFile)
+	if !ok {
+		t.Fatal("the download is not known")
+	}
+	s.cancelRunning(dl.IDs)
+	testutil.Eventually(t, func() bool {
+		v := radianceDownloadState(t, s, curated)
+		return v.State == downloadFailed && v.Error == "The download was stopped."
+	}, "a download just stopped does not say so")
+
+	page := func(h http.HandlerFunc, target string) string {
+		rec := httptest.NewRecorder()
+		h(rec, htmxReq("GET", target, nil))
+		return rec.Body.String()
+	}
+	// The downloader forgets a stopped download after a while.
+	for i := range dl.IDs {
+		dl.IDs[i] = "forgotten"
+	}
+	s.radianceDLs.set(dl)
+	if v := radianceDownloadState(t, s, curated); v.State != downloadUnfinished || v.Percent != 50 || v.SizeBytes != 100 {
+		t.Errorf("forgotten: %+v", v)
+	}
+	if body := page(s.handleRadianceModels, "/api/radiance/models"); !strings.Contains(body, "50% downloaded") || !strings.Contains(body, ">Resume</button>") || strings.Contains(body, "every 3s") {
+		t.Errorf("Models page: %s", body)
+	}
+
+	// As after a restart.
+	s.radianceDLs.drop(radCuratedFile)
+	repo := "repo=" + url.QueryEscape(radCuratedRepo) + "&file=minicpm5-2b-iq8r.rad"
+	if body := page(s.handleRadianceModelStatus, "/api/radiance/models/status?"+repo); !strings.Contains(body, "50 B downloaded") || !strings.Contains(body, ">Resume</button>") {
+		t.Errorf("after a restart: %s", body)
+	}
+	close(fake.release)
+	if rec := radianceAPI(s, "POST", "/api/radiance/models/download", `{"curated":"minicpm5-2b"}`); rec.Code != http.StatusOK {
+		t.Fatalf("resume: %d %s", rec.Code, rec.Body)
+	}
+	testutil.Eventually(t, func() bool { return radianceDownloadState(t, s, curated).State == downloadDone }, "the resumed download is not done")
+}
+
 // The model list in the API uses the same snake_case keys as the rest
 // of the API.
 func TestRadianceModelsJSON(t *testing.T) {

@@ -109,7 +109,7 @@
 {{/* The Models page's Radiance models section. Data: []radianceModelRow. */}}
 {{define "radiance_models"}}
 {{- $downloading := false}}{{$checking := false}}
-{{- range .}}{{if .Downloading}}{{$downloading = true}}{{end}}{{with .Update}}{{if eq .State "checking"}}{{$checking = true}}{{end}}{{end}}{{end}}
+{{- range .}}{{with .Downloading}}{{if ne .State "unfinished"}}{{$downloading = true}}{{end}}{{end}}{{with .Update}}{{if eq .State "checking"}}{{$checking = true}}{{end}}{{end}}{{end}}
 {{- if $checking}}
 <div hidden hx-get="/api/radiance/models" hx-trigger="every 1s" hx-target="#radiance-models" hx-swap="innerHTML"></div>
 {{- else if $downloading}}

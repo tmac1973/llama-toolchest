@@ -246,6 +246,8 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 	p := filepath.Join(root, filepath.FromSlash(t.Key()))
 	if radianceTargetOnDisk(p, t.Whole()) {
 		v.State, v.Percent = downloadDone, 100
+	} else if n := radiance.UnfinishedBytes(p, t.Whole()); n > 0 {
+		v.State, v.OnDisk, v.Percent = downloadUnfinished, n, percentOnDisk(n, v.SizeBytes)
 	}
 	return v
 }
@@ -506,7 +508,7 @@ func (s *Server) radianceModelsView() []radianceModelRow {
 	}
 	for _, dl := range s.radianceDLs.all() {
 		v := s.radianceDownloadView(dl.Target)
-		if v.State != downloadRunning && v.State != downloadFailed {
+		if v.State != downloadRunning && v.State != downloadFailed && v.State != downloadUnfinished {
 			continue
 		}
 		key := dl.Target.Key()
