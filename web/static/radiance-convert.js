@@ -195,6 +195,26 @@
         return { applied, needsReinspect };
     }
 
+    const FIX_LABELS = {
+        image: 'Container image',
+        recipe_text: 'Recipe',
+        calib_layers_override: 'Calibration layers (calib-layers)',
+        strip_calib: 'Strip calibration (fast RTN fallback)',
+    };
+
+    // fixChanges lists what a suggested fix changes in the job. The assistant
+    // writes the fix from log text, so the user must see all of it before
+    // they apply it: a field without a label here shows under its own name.
+    function fixChanges(patch) {
+        return Object.keys(patch || {}).filter(key => patch[key] !== null && patch[key] !== undefined).map(key => {
+            const v = patch[key];
+            let value = JSON.stringify(v);
+            if (typeof v === 'string') value = v;
+            if (typeof v === 'boolean') value = v ? 'on' : 'off';
+            return { key: key, label: FIX_LABELS[key] || key, value: value };
+        });
+    }
+
     // The wait before a lost log stream connects again.
     const LOG_RETRY_MS = 3000;
 
@@ -895,6 +915,37 @@
         };
     }
 
+    function fixChangeHTML(change) {
+        const value = escapeHTML(change.value);
+        if (change.key === 'recipe_text') {
+            return '<div>' + escapeHTML(change.label) + ':<pre style="max-height:10rem;overflow:auto;margin:0.2rem 0 0;font-size:0.78rem;">' + value + '</pre></div>';
+        }
+        const tip = change.key === 'image'
+            ? ' title="Toolchest runs this image on your server. The assistant suggested it, so check the name first." style="cursor:help;"'
+            : '';
+        return '<div' + tip + '>' + escapeHTML(change.label) + ': <code style="white-space:normal;overflow-wrap:anywhere;">' + value + '</code></div>';
+    }
+
+    // fixCard shows one suggested fix: why, what it changes, and the button
+    // that applies it.
+    function fixCard(fix, onApply) {
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:0.5rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.4rem;';
+        const changes = fixChanges(fix.patch);
+        card.innerHTML = '<strong>' + escapeHTML(fix.title) + '</strong><br><small>' + escapeHTML(fix.explanation) + '</small>' +
+            (changes.length ? '<div style="margin-top:0.35rem;font-size:0.85rem;"><strong>This fix changes:</strong>' + changes.map(fixChangeHTML).join('') + '</div>' : '');
+        if (changes.length) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'outline';
+            btn.style.cssText = 'width:auto;margin:0.35rem 0 0;padding:0.2rem 0.6rem;font-size:0.8rem;';
+            btn.textContent = 'Apply fix & Resume';
+            btn.addEventListener('click', () => onApply(btn));
+            card.appendChild(btn);
+        }
+        return card;
+    }
+
     function endedStatus(status) {
         return status === 'completed' || status === 'failed' || status === 'canceled';
     }
@@ -967,6 +1018,7 @@
         recipeBenefitsFromGPUConvert,
         applyAdviceToState,
         formatPublishProgress,
+        fixChanges,
 
         useMaxContext() {
             const maxPos = state.inspectData?.model_spec?.max_position_embeddings || 0;
@@ -1349,35 +1401,28 @@
         },
 
         async runDiagnose() {
+            const jobID = state.diagnoseJobID;
             const st = byId('cd-status');
             const res = byId('cd-result');
             st.textContent = 'Analyzing failure logs...';
             res.hidden = true;
+            // An answer that comes after the dialog opened for another job is
+            // not for this dialog: its fix would go to the wrong job.
+            const current = () => state.diagnoseJobID === jobID;
             try {
                 const diag = await callAssistantWithRestorePoll(fetch, '/api/radiance/convert/assistant/diagnose', {
                     model: byId('cd-assistant-model')?.value || 'default',
-                    job_id: state.diagnoseJobID,
-                }, (_inst, msg) => { st.textContent = msg; });
+                    job_id: jobID,
+                }, (_inst, msg) => { if (current()) st.textContent = msg; });
+                if (!current()) return;
                 st.textContent = '';
                 res.hidden = false;
-                let html = '<p><strong>' + escapeHTML(diag.summary) + '</strong></p><p>' + escapeHTML(diag.root_cause) + '</p>';
-                (diag.suggested_fixes || []).forEach((fix, idx) => {
-                    html += '<div style="padding:0.5rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);margin-bottom:0.4rem;">' +
-                        '<strong>' + escapeHTML(fix.title) + '</strong><br><small>' + escapeHTML(fix.explanation) + '</small>';
-                    if (fix.patch) {
-                        html += '<div style="margin-top:0.35rem;"><button type="button" class="outline" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;" data-apply-fix="' + idx + '">Apply fix &amp; Resume</button></div>';
-                    }
-                    html += '</div>';
-                });
-                res.innerHTML = html;
-                (diag.suggested_fixes || []).forEach((fix, idx) => {
-                    const btn = res.querySelector('[data-apply-fix="' + idx + '"]');
-                    if (btn && fix.patch) {
-                        btn.onclick = () => api.applyFixAndResume(state.diagnoseJobID, fix.patch);
-                    }
+                res.innerHTML = '<p><strong>' + escapeHTML(diag.summary) + '</strong></p><p>' + escapeHTML(diag.root_cause) + '</p>';
+                (diag.suggested_fixes || []).forEach(fix => {
+                    res.appendChild(fixCard(fix, btn => api.applyFixAndResume(jobID, fix.patch, btn)));
                 });
             } catch (err) {
-                st.innerHTML = '<span style="color:var(--pico-del-color);">' + escapeHTML(err.message) + '</span>';
+                if (current()) st.innerHTML = '<span style="color:var(--pico-del-color);">' + escapeHTML(err.message) + '</span>';
             }
         },
 
