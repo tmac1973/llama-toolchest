@@ -822,8 +822,9 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			slog.Warn("remove Radiance config folder", "instance", old.ID, "error", err)
 		}
 		s.radianceFits.rename(old.ID, saved.ID, saved)
-		s.endpointProber.ForgetEndpoint(radianceKey(old.ID))
-		s.wholeUse.setUserStopped(radianceKey(old.ID), false)
+		stopped := s.wholeUse.stoppedByUser(radianceKey(old.ID))
+		s.forgetRadiance(old.ID)
+		s.wholeUse.setUserStopped(radianceKey(saved.ID), stopped)
 	}
 	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved), radianceReplacedModels(old, saved))
 	msg, ask := "Saved.", false

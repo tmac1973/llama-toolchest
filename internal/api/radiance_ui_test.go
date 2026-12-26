@@ -950,3 +950,35 @@ func TestRadianceRenameInstanceStoppedAndRunning(t *testing.T) {
 		t.Errorf("old container new-name still active after live rename")
 	}
 }
+
+// An instance that the user stopped stays stopped under its new name: no
+// request wakes it. A deleted one leaves no mark for the next instance
+// with its name.
+func TestRadianceStoppedByUserFollowsTheName(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	body := strings.Replace(radianceMainJSON, `"gpus":[0],`, `"gpus":[0],"idle_stop_min":5,`, 1)
+	call := func(method, path, body string, code int) {
+		t.Helper()
+		if rec := radianceAPI(s, method, "/api/radiance/instances"+path, body); rec.Code != code {
+			t.Fatalf("%s %s: %d %s, want %d", method, path, rec.Code, rec.Body, code)
+		}
+	}
+	call("POST", "", body, http.StatusCreated)
+	call("POST", "/main/start", "", http.StatusAccepted)
+	waitRadianceState(t, s, "main", process.StateRunning)
+	call("POST", "/main/stop", "", http.StatusOK)
+
+	call("PUT", "/main", strings.Replace(body, `"main"`, `"big"`, 1), http.StatusOK)
+	if !s.wholeUse.stoppedByUser("radiance:big") || s.wholeUse.stoppedByUser("radiance:main") {
+		t.Error("the user's stop did not go with the new name")
+	}
+	rec := proxyPost(s, "/v1/chat/completions", `{"model":"inkling","messages":[]}`)
+	if rec.Code != http.StatusServiceUnavailable || s.radianceActive("big") {
+		t.Errorf("a request woke the renamed instance: %d %s", rec.Code, rec.Body)
+	}
+
+	call("DELETE", "/big", "", http.StatusNoContent)
+	if s.wholeUse.stoppedByUser("radiance:big") {
+		t.Error("the user's stop outlives the instance")
+	}
+}

@@ -791,12 +791,19 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	if err := radiance.RemoveConfigDir(s.cfgCopy().DataDir, id); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
-	s.endpointProber.ForgetEndpoint(radianceKey(id))
+	s.forgetRadiance(id)
 	if isHTMX(r) {
 		s.radianceChanged(w, r)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// forgetRadiance drops what toolchest keeps outside the store of an
+// instance that is deleted or has another name now.
+func (s *Server) forgetRadiance(id string) {
+	s.endpointProber.ForgetEndpoint(radianceKey(id))
+	s.wholeUse.setUserStopped(radianceKey(id), false)
 }
 
 // handleRadianceInstanceAction starts, stops, restarts, locks, unlocks
