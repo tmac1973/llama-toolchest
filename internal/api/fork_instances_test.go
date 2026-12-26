@@ -310,6 +310,14 @@ func TestForkInstanceRunsAndReservesItsGPU(t *testing.T) {
 	if v := s.genVRAM("", false)[1]; v != nil {
 		t.Errorf("reservation kept after stop: %+v", v)
 	}
+
+	// Stopped: a delete also drops the mark of the Stop button.
+	s.wholeUse.setUserStopped(forkKey(inst.ID), true)
+	rec = httptest.NewRecorder()
+	s.handleForkDeleteInstance(rec, withID(httptest.NewRequest("DELETE", "/", nil), inst.ID))
+	if rec.Code != http.StatusOK || s.wholeUse.stoppedByUser(forkKey(inst.ID)) {
+		t.Errorf("delete: %d %s, still marked as stopped by the user: %v", rec.Code, rec.Body, s.wholeUse.stoppedByUser(forkKey(inst.ID)))
+	}
 }
 
 func TestForkSwitchOnAutoStarts(t *testing.T) {

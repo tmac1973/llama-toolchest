@@ -401,6 +401,8 @@ func (s *Server) handleForkDeleteInstance(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if deleteStoppedInstance(w, s.forkMgr.Instances, inst.ID, store.DeleteInstance) {
+		// A new instance with this name must not inherit the user's stop.
+		s.wholeUse.setUserStopped(forkKey(inst.ID), false)
 		s.forkInstancesChanged(w, r)
 	}
 }
