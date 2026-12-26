@@ -38,10 +38,6 @@ const (
 	// basaltStartTimeout bounds a start, without the image pull. A start
 	// loads no model, so the server answers after about 3 s.
 	basaltStartTimeout = 3 * time.Minute
-	// basaltLoadTimeout bounds a load asked for with the load action. A
-	// pack of 34 GB took 11 s from an NVMe disk; a larger one on a slow
-	// disk takes minutes.
-	basaltLoadTimeout = 30 * time.Minute
 	// basaltLogHistory is how many log lines an instance keeps for new
 	// viewers.
 	basaltLogHistory = 500
@@ -431,39 +427,16 @@ func (s *Server) basaltModels(ctx context.Context) []endpointModel {
 	return out
 }
 
-// loadBasaltModel asks a running instance to load one of its models now,
-// as a request for it would, and returns at once: the load goes on in the
-// background. The load counts as a request in flight, so idle stop and
-// room-making leave the instance alone while it runs.
+// loadBasaltModel asks a running instance to load one of its models now
+// (loadWhole).
 func (s *Server) loadBasaltModel(id, model string) error {
 	inst, err := s.basalt.Instance(id)
 	if err != nil {
 		return err
 	}
-	if !inst.Serves(model) {
-		return conflictf("Basalt instance %s has no model %q", id, model)
-	}
-	if s.basaltStatus(id).State != process.StateRunning {
-		return conflictf("Basalt instance %s is not running; start it first", id)
-	}
-	end, notReady, _ := s.enterWhole(context.Background(), s.basaltWhole(inst))
-	if notReady != "" {
-		end()
-		return conflictf("%s", notReady)
-	}
-	key := basaltKey(id)
-	s.endpointProber.Forget(key)
-	go func() {
-		defer end()
-		ctx, cancel := context.WithTimeout(context.Background(), basaltLoadTimeout)
-		defer cancel()
-		slog.Info("loading a Basalt model", "instance", id, "model", model)
-		if err := s.postBasaltLoad(ctx, inst, model); err != nil {
-			slog.Warn("could not load a Basalt model", "instance", id, "model", model, "error", err)
-		}
-		s.endpointProber.Forget(key)
-	}()
-	return nil
+	return s.loadWhole(s.basaltWhole(inst), model, inst.Serves(model), func(ctx context.Context) error {
+		return s.postBasaltLoad(ctx, inst, model)
+	})
 }
 
 // postBasaltLoad sends the load to the instance's server, which answers

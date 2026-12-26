@@ -903,46 +903,16 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 	respondJSONStatus(w, code, s.radianceInstanceView(inst))
 }
 
-// radianceLoadTimeout bounds a load started from the Available Models
-// card. GLM-5.3-Flash takes about four minutes; a slow disk takes longer.
-const radianceLoadTimeout = 30 * time.Minute
-
-// loadRadianceModel asks a running instance to load one of its models
-// now, as a request for it would, and returns at once: the load goes on
-// in the background. The load counts as a request in flight, so idle stop
-// and room-making leave the instance alone while it runs.
+// loadRadianceModel asks a running instance to load one of its models now
+// (loadWhole).
 func (s *Server) loadRadianceModel(id, model string) error {
 	inst, err := s.radiance.Instance(id)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(inst.Models, func(m radiance.ModelEntry) bool { return m.Name == model }) {
-		return conflictf("Radiance instance %s has no model %q", id, model)
-	}
-	if s.radianceStatus(id).State != process.StateRunning {
-		return conflictf("Radiance instance %s is not running. Start it on the Server page", id)
-	}
-	p, err := s.radiancePlacement(context.Background())
-	if err != nil {
-		return err
-	}
-	end, notReady, _ := s.enterWhole(context.Background(), s.radianceWhole(inst))
-	if notReady != "" {
-		end()
-		return conflictf("%s", notReady)
-	}
-	s.endpointProber.Forget(radianceKey(id))
-	go func() {
-		defer end()
-		ctx, cancel := context.WithTimeout(context.Background(), radianceLoadTimeout)
-		defer cancel()
-		slog.Info("loading a Radiance model", "instance", id, "model", model)
-		if err := s.radianceMgr.LoadModel(ctx, inst, p, model); err != nil {
-			slog.Warn("could not load a Radiance model", "instance", id, "model", model, "error", err)
-		}
-		s.endpointProber.Forget(radianceKey(id))
-	}()
-	return nil
+	return s.loadWhole(s.radianceWhole(inst), model, inst.Serves(model), func(ctx context.Context) error {
+		return s.radianceMgr.LoadModel(ctx, inst, s.radianceReach(), model)
+	})
 }
 
 // startRadianceAsync checks a start, then starts the instance in the
