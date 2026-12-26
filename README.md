@@ -9,7 +9,7 @@ A self-hosted web app for running local AI models on your own GPUs. Llama Toolch
 It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp), and llama.cpp is still the default engine. Today it also runs:
 
 - **Curated llama.cpp forks** that are much faster than upstream for the models they were tuned for.
-- **[Radiance](https://codeberg.org/StillDeadcode/radiance)**, an inference server for AMD GPUs with its own model format (experimental).
+- **[Radiance](https://git.radiance.stilldeadco.de/radiance/radiance-ro)**, an inference server for AMD GPUs with its own model format (experimental).
 - **[Basalt](https://github.com/jesdga95/basalt)**, an inference server for NVIDIA Blackwell GPUs (RTX 50 series) with its own model format (experimental).
 - **[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)** for image and video generation, image editing and upscaling.
 - **[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)** for music.

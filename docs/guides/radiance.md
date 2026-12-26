@@ -1,6 +1,6 @@
 # Radiance (experimental)
 
-[Radiance](https://codeberg.org/StillDeadcode/radiance) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
+[Radiance](https://git.radiance.stilldeadco.de/radiance/radiance-ro) is an inference server for AMD GPUs. It has its own kernels for RDNA4 and RDNA3 cards and its own model format, `.rad`, and one Radiance server can serve several models at once, loading each one when a request names it. On one Radeon AI PRO R9700 it ran Inkling 2 Mini about 3 to 8 times faster at generation, and about 8 times faster at prompt reading, than llama.cpp did (measured on issue #746).
 
 llama-toolchest can run Radiance for you: in containers of its own, on whole GPUs, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#models) from Hugging Face. You can also run Radiance yourself and route models to it as an [external endpoint](endpoints.md).
 
