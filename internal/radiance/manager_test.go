@@ -662,6 +662,26 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// The engine finishes a create whose client went away, so a check that is
+// cancelled then still removes its container.
+func TestCheckCancelledDuringTheCreate(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.eng.OnCall = func(_ context.Context, call string) error {
+		if strings.HasPrefix(call, "create ") {
+			cancel()
+		}
+		return nil
+	}
+	if err := r.m.Check(ctx, testInstance(0), r.p); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+	if n := r.eng.Containers(); n != 0 {
+		t.Errorf("%d check containers left", n)
+	}
+}
+
 // A check container must not have the name of another instance's container:
 // Check removes a container of that name first.
 func TestCheckLeavesOtherInstances(t *testing.T) {

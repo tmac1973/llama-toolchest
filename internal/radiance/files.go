@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
 // ModelFile is a model Radiance can load from <models>/rad/: a .rad file,
@@ -22,7 +23,7 @@ type ModelFile struct {
 // ListModelFiles finds the models under <modelsDir>/rad/, one and two
 // levels down: downloads put them in <Owner>--<repo>/. Sorted by path.
 func ListModelFiles(modelsDir string) []ModelFile {
-	root := filepath.Join(modelsDir, "rad")
+	root := filepath.Join(modelsDir, models.RadModelsDirName)
 	var out []ModelFile
 	var walk func(dir, rel string, depth int)
 	walk = func(dir, rel string, depth int) {
@@ -79,6 +80,23 @@ func CheckpointComplete(dir string) bool {
 		return !partial
 	})
 	return !partial
+}
+
+// UnfinishedBytes is how much is on disk of a download that is not
+// complete: the .part file of the model file p, or the whole of the
+// checkpoint folder p while a .part file is in it. 0 when there is none.
+func UnfinishedBytes(p string, folder bool) int64 {
+	if !folder {
+		info, err := os.Stat(p + atomicfile.PartSuffix)
+		if err != nil {
+			return 0
+		}
+		return info.Size()
+	}
+	if !isCheckpoint(p) || CheckpointComplete(p) {
+		return 0
+	}
+	return dirSize(p)
 }
 
 func dirSize(dir string) int64 {

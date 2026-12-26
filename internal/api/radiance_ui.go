@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,10 +31,6 @@ import (
 
 // radianceRepo is the Docker Hub repository of Radiance's images.
 const radianceRepo = "stilldeadcode/radiance"
-
-// radianceFreeHostMiB is the host RAM Radiance keeps free for itself
-// (its free-host floor), counted in the dialog's RAM warning.
-const radianceFreeHostMiB = 8 * 1024
 
 // --- the instance table ---
 
@@ -89,7 +86,18 @@ func (m radianceModelView) CopyButton() copyButtonData {
 
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
-	return r.Status.State == process.StateStarting || r.Status.State == process.StateRunning
+	return activeState(r.Status.Status)
+}
+
+// Shared is what the row has in common with the other engines' rows.
+func (r radianceRow) Shared() instanceRow {
+	return instanceRow{Engine: "radiance", Kind: "Radiance", ID: r.ID,
+		URL: "/api/radiance/instances/" + r.ID, Target: "#radiance-instances",
+		AutoStart: r.AutoStart, Locked: r.Locked, IdleStopMin: r.IdleStopMin,
+		Status: r.Status.Status, Wakes: r.Wakes,
+		StartTip:    "Start Radiance. It uses each of its GPUs whole, so they must be empty.",
+		StartingTip: "Getting the image and starting Radiance. The first pull of an image can take several minutes.",
+	}
 }
 
 // radianceFleetModel is one model in a running instance's /admin/fleet.
@@ -135,7 +143,7 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	for _, g := range s.gpuReadings() {
 		gpuNames[g.Index] = g.Name
 	}
-	tags, _ := s.radianceTags(ctx)
+	tags, _ := s.radianceTagsWithin(ctx, 0)
 	for _, inst := range s.radiance.Instances() {
 		row := radianceRow{Instance: inst, Status: s.radianceStatus(inst.ID)}
 		row.APIKey = ""
@@ -188,34 +196,24 @@ func radianceSplitImage(image string) (repo, tag string) {
 	return ref, "latest"
 }
 
-// radianceTagCache remembers a failed Hub lookup for a while, so an
-// offline machine does not wait on the Hub at every refresh.
-type radianceTagCache struct {
-	mu       sync.Mutex
-	failedAt time.Time
-	err      error
-}
+// radianceTagsWait is how long a dialog or an update waits for the list of
+// the published images.
+const radianceTagsWait = 4 * time.Second
 
 // radianceTags lists Radiance's Hub tags, newest first.
 func (s *Server) radianceTags(ctx context.Context) ([]containerapi.Tag, error) {
+	return s.radianceTagsWithin(ctx, radianceTagsWait)
+}
+
+// radianceTagsWithin is radianceTags with the time that it waits at most
+// for a new list, when the one it has is old.
+func (s *Server) radianceTagsWithin(ctx context.Context, wait time.Duration) ([]containerapi.Tag, error) {
 	if s.radianceTagsFn != nil {
 		return s.radianceTagsFn(ctx)
 	}
-	c := &s.radianceTagState
-	c.mu.Lock()
-	if c.err != nil && time.Since(c.failedAt) < 10*time.Minute {
-		err := c.err
-		c.mu.Unlock()
-		return nil, err
-	}
-	c.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	tags, err := containerapi.HubTags(ctx, radianceRepo)
-	c.mu.Lock()
-	c.err, c.failedAt = err, time.Now()
-	c.mu.Unlock()
-	return tags, err
+	return s.radianceTagState.get(ctx, wait, func(ctx context.Context) ([]containerapi.Tag, error) {
+		return containerapi.HubTags(ctx, radianceRepo)
+	})
 }
 
 // radianceFleet reads a running instance's models from /admin/fleet.
@@ -258,7 +256,7 @@ type radianceFormView struct {
 	Editing    bool
 	OriginalID string
 	Inst       radiance.Instance
-	GPUs    []radianceGPUChoice
+	GPUs       []radianceGPUChoice
 	// Tags are the Hub tags; ImageTag is the chosen one, or "other" with
 	// OtherImage.
 	Tags       []containerapi.Tag
@@ -456,7 +454,7 @@ func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("id"); id != "" {
 		var err error
 		if inst, err = s.radiance.Instance(id); err != nil {
-			writeRadianceError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 		editing = true
@@ -571,9 +569,9 @@ type radianceSaveJob struct {
 	Phase string
 	Line  string
 	Image string
-	// Form is the dialog to show again when the check fails (Err).
+	// Form is the dialog to show again when the save fails, with Err.
 	Form radianceFormView
-	Err  string
+	Err  error
 	// Saved instance; Message says what was done after the save;
 	// AskRestart asks to restart a running instance to apply it.
 	ID         string
@@ -609,15 +607,12 @@ func (j *saveJobs[J]) add(job J) string {
 
 func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 
-// radianceSaveView feeds the radiance_save partial.
-type radianceSaveView struct {
-	Token      string
-	Phase      string
-	Line       string
-	Image      string
-	ID         string
-	Message    string
-	AskRestart bool
+// view is the save's progress for the dialog. The caller holds mu, or is
+// the only one that has the job.
+func (j *radianceSaveJob) view(token string) instanceSaveView {
+	return instanceSaveView{Engine: "radiance", Token: token, Phase: j.Phase, Line: j.Line,
+		Image: j.Image, ImageSize: "about 1 GB", CheckText: "Checking the config…",
+		ID: j.ID, Message: j.Message, AskRestart: j.AskRestart}
 }
 
 // handleRadianceSaveForm checks the dialog, then starts the save job and
@@ -633,7 +628,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		}
 		var lookupErr error
 		if old, lookupErr = s.radiance.Instance(oldID); lookupErr != nil {
-			writeRadianceError(w, r, lookupErr)
+			writeInstanceError(w, r, lookupErr)
 			return
 		}
 		carryStoredFields(&inst, old)
@@ -648,7 +643,7 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		s.renderPartial(w, "radiance_form", v)
 	}
 	if err == nil {
-		err = s.radiancePort(&inst, r.FormValue("port"), oldID)
+		err = s.radiancePort(&inst, r.FormValue("port"), cmp.Or(oldID, inst.ID))
 	}
 	if err != nil {
 		fail(err)
@@ -689,8 +684,7 @@ func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, inst,
 	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
 		job.Phase = "image"
 	}
-	view := radianceSaveView{Phase: job.Phase, Image: inst.Image, ID: inst.ID}
-	view.Token = s.radianceSaves.add(job)
+	view := job.view(s.radianceSaves.add(job))
 	go s.runRadianceSave(job, inst, old, editing, p)
 	respondHTML(w)
 	s.renderPartial(w, "radiance_save", view)
@@ -707,17 +701,17 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	old, err := s.radiance.Instance(chi.URLParam(r, "id"))
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	tags, err := s.radianceTags(r.Context())
 	if err != nil {
-		writeRadianceError(w, r, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
+		answerError(w, r, http.StatusBadGateway, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
 		return
 	}
 	_, tag := radianceImageInfo(old.Image, tags)
 	if tag == "" {
-		writeRadianceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
+		writeInstanceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
 		return
 	}
 	inst := old
@@ -728,7 +722,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 		err = s.checkRadianceInstance(inst, old.ID)
 	}
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if isHTMX(r) {
@@ -737,14 +731,14 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	job := &radianceSaveJob{}
 	s.runRadianceSave(job, inst, old, true, p)
-	if job.Err != "" {
-		writeRadianceError(w, r, errors.New(job.Err))
+	if job.Err != nil {
+		writeInstanceError(w, r, job.Err)
 		return
 	}
 	// Answer with the instance as the save stored it.
 	saved, err := s.radiance.Instance(inst.ID)
 	if err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	respondJSON(w, s.radianceInstanceView(saved))
@@ -777,7 +771,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			v.OriginalID = old.ID
 		}
 		v.Error = capitalize(err.Error())
-		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err.Error(), time.Now() })
+		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err, time.Now() })
 	}
 	err := radiance.EnsureImage(ctx, s.engine, inst.Image, func(line string) {
 		set(func() { job.Line = line })
@@ -822,8 +816,9 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			slog.Warn("remove Radiance config folder", "instance", old.ID, "error", err)
 		}
 		s.radianceFits.rename(old.ID, saved.ID, saved)
-		s.endpointProber.ForgetEndpoint(radianceKey(old.ID))
-		s.wholeUse.setUserStopped(radianceKey(old.ID), false)
+		stopped := s.wholeUse.stoppedByUser(radianceKey(old.ID))
+		s.forgetRadiance(old.ID)
+		s.wholeUse.setUserStopped(radianceKey(saved.ID), stopped)
 	}
 	s.endpointProber.ForgetModels(radianceKey(saved.ID), radianceChangedModels(old, saved), radianceReplacedModels(old, saved))
 	msg, ask := "Saved.", false
@@ -930,9 +925,8 @@ func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request
 		return
 	}
 	job.mu.Lock()
-	v := radianceSaveView{Token: token, Phase: job.Phase, Line: job.Line, Image: job.Image, ID: job.ID,
-		Message: job.Message, AskRestart: job.AskRestart}
-	form, failed := job.Form, job.Err != ""
+	v := job.view(token)
+	form, failed := job.Form, job.Err != nil
 	job.mu.Unlock()
 	respondHTML(w)
 	switch {
@@ -957,7 +951,7 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 	if _, note := s.radianceSupported(); note != "" {
 		out = append(out, note)
 	}
-	needMiB := radianceFreeHostMiB
+	needMiB := radiance.FreeHostMiB
 	for _, m := range inst.Models {
 		needMiB += hostPoolMiB(m.ExtraYAML)
 	}
@@ -1026,7 +1020,7 @@ func (s *Server) handleRadianceInstanceLogs(w http.ResponseWriter, r *http.Reque
 	}
 	id := chi.URLParam(r, "id")
 	if _, err := s.radiance.Instance(id); err != nil {
-		writeRadianceError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	streamInstanceLogs(w, r, s.radianceMgr)

@@ -38,10 +38,13 @@ type basaltSearchRow struct {
 
 // Updated is the day the repo last changed, for the card.
 func (r basaltSearchRow) Updated() string {
-	if r.LastModified.IsZero() {
-		return ""
-	}
-	return r.LastModified.Format("2006-01-02")
+	return hubDay(r.LastModified)
+}
+
+// FilesButton is the button of the i-th result.
+func (r basaltSearchRow) FilesButton(i int) hubRowFiles {
+	return hubRowFiles{Engine: "basalt", Index: i, Repo: r.Repo, Label: "Models",
+		Tip: "List the models of this repo, with their sizes.", ErrorLabel: "Models not listed"}
 }
 
 // basaltSearchRows makes the rows of a search. A repo with the tag but

@@ -66,7 +66,7 @@ func TestLiveBasalt(t *testing.T) {
 	t.Logf("%s install, %s %s, rootless %v; container user %s, folder owner %d", p.Mode, p.Engine.Engine, p.Engine.Version, p.Rootless, p.User, p.OwnerUID)
 
 	inst := Instance{
-		ID: "live", Image: DefaultImage, Port: 18095, APIKey: newAPIKey(),
+		ID: "live", Image: DefaultImage, Port: 18095, APIKey: "live-test-key",
 		Models: []ModelEntry{{Name: "live", File: file, MaxContext: 32768, KV: "int8", Vision: VisionDynamic}},
 	}
 	step := time.Now()

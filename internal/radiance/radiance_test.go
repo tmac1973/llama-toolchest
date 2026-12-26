@@ -104,7 +104,7 @@ func TestStoreJSONKeys(t *testing.T) {
 	}
 }
 
-func TestValidateInstance(t *testing.T) {
+func TestValidate(t *testing.T) {
 	mod := func(f func(*Instance)) Instance {
 		inst := inkling()
 		inst.APIKey = "k"
@@ -148,7 +148,7 @@ func TestValidateInstance(t *testing.T) {
 		{"env line break", mod(func(i *Instance) { i.Env = []string{"A=1\nB=2"} }), "line breaks"},
 	}
 	for _, c := range cases {
-		err := validateInstance(c.inst)
+		err := Validate(c.inst)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v; want an error with %q", c.name, err, c.want)
 		}
@@ -160,7 +160,7 @@ func TestValidateInstance(t *testing.T) {
 		i.Models = append(i.Models, ModelEntry{Name: "asr", File: "Qwen--Qwen3-ASR-1.7B", TP: 1})
 		i.Env = []string{"RADIANCE_DS41_CHAIN=1", "EMPTY=", "WITH_EQUALS=a=b"}
 	})
-	if err := validateInstance(ok); err != nil {
+	if err := Validate(ok); err != nil {
 		t.Errorf("a valid two-GPU instance: %v", err)
 	}
 }
@@ -350,7 +350,7 @@ func TestCuratedModels(t *testing.T) {
 			gpus[i] = i
 		}
 		inst := Instance{ID: "x", GPUs: gpus, Image: "i", APIKey: "k", Models: []ModelEntry{st.Entry}}
-		if err := validateInstance(inst); err != nil {
+		if err := Validate(inst); err != nil {
 			t.Errorf("%s: %v", st.ID, err)
 		}
 		if st.Source == "" || st.Entry.Curated != st.ID || st.SizeGiB <= 0 {

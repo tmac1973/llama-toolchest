@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,7 +63,18 @@ type basaltRow struct {
 
 // Active reports whether the instance is starting or running.
 func (r basaltRow) Active() bool {
-	return r.Status.State == process.StateStarting || r.Status.State == process.StateRunning
+	return activeState(r.Status)
+}
+
+// Shared is what the row has in common with the other engines' rows.
+func (r basaltRow) Shared() instanceRow {
+	return instanceRow{Engine: "basalt", Kind: "Basalt", ID: r.ID,
+		URL: "/api/basalt/instances/" + r.ID, Target: "#basalt-instances",
+		AutoStart: r.AutoStart, Locked: r.Locked, IdleStopMin: r.IdleStopMin,
+		Status: r.Status, Wakes: r.Wakes, OneGPU: true, OneModel: true,
+		StartTip:    "Start Basalt. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload.",
+		StartingTip: "Getting the image and starting Basalt. The first pull of an image can take several minutes.",
+	}
 }
 
 // basaltModelRow is one model of an instance.
@@ -413,7 +425,7 @@ func (s *Server) handleBasaltForm(w http.ResponseWriter, r *http.Request) {
 	if id != "" {
 		var err error
 		if inst, err = s.basalt.Instance(id); err != nil {
-			writeBasaltError(w, r, err)
+			writeInstanceError(w, r, err)
 			return
 		}
 	}
@@ -458,11 +470,11 @@ func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, e
 	}
 	if inst.Image == basaltOtherImage {
 		if inst.Image = text(r.FormValue("image_other")); inst.Image == "" {
-			keep(fmt.Errorf("type the name of the other image"))
+			keep(errors.New("type the name of the other image"))
 		}
 	}
 	if text(r.FormValue("gpu")) == "" {
-		keep(fmt.Errorf("choose a GPU"))
+		keep(errors.New("choose a GPU"))
 	}
 	inst.GPU = number("gpu", "GPU")
 	inst.Port = number("port", "port")
@@ -518,15 +530,6 @@ func (s *Server) saveBasaltFromForm(w http.ResponseWriter, r *http.Request, old 
 	s.followBasaltSave(w, &basaltSaveJob{Phase: basaltSaveImage, Asked: inst, OriginalID: old.ID}, old)
 }
 
-// basaltSaveView feeds the basalt_save partial.
-type basaltSaveView struct {
-	Token   string
-	Phase   string
-	Line    string
-	Image   string
-	Message string
-}
-
 // handleBasaltSaveStatus answers a save's progress. A failed one shows the
 // dialog again, with what was typed and the reason.
 func (s *Server) handleBasaltSaveStatus(w http.ResponseWriter, r *http.Request) {
@@ -541,8 +544,9 @@ func (s *Server) handleBasaltSaveStatus(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) renderBasaltSave(w http.ResponseWriter, token string, job *basaltSaveJob) {
 	job.mu.Lock()
-	v := basaltSaveView{Token: token, Phase: job.Phase, Line: job.Line,
-		Image: cmp.Or(job.Asked.Image, basalt.DefaultImage), Message: job.Saved.Message}
+	v := instanceSaveView{Engine: "basalt", Token: token, Phase: job.Phase, Line: job.Line,
+		Image: cmp.Or(job.Asked.Image, basalt.DefaultImage), CheckText: "Basalt checks the settings…",
+		ID: job.Asked.ID, Message: job.Saved.Message}
 	err, notStarted := job.Err, job.Saved.NotStarted
 	job.mu.Unlock()
 	respondHTML(w)

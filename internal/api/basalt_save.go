@@ -104,7 +104,7 @@ func (s *Server) followBasaltSave(w http.ResponseWriter, job *basaltSaveJob, old
 func (s *Server) answerBasaltSave(w http.ResponseWriter, r *http.Request, job *basaltSaveJob, old basalt.Instance) {
 	s.runBasaltSave(job, old)
 	if job.Err != nil {
-		writeBasaltError(w, r, job.Err)
+		writeInstanceError(w, r, job.Err)
 		return
 	}
 	view := s.basaltInstanceView(job.Saved.Inst)

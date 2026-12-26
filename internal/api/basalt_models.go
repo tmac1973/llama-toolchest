@@ -102,7 +102,7 @@ func (s *Server) startBasaltDownload(ctx context.Context, t basaltTarget) error 
 	if err := t.check(); err != nil {
 		return err
 	}
-	if s.basaltPackView(basaltPack{basaltTarget: t}).State == basaltDownloading {
+	if s.basaltPackView(basaltPack{basaltTarget: t}).State == downloadRunning {
 		return nil
 	}
 	packs, err := s.basaltRepoPacks(ctx, t.Repo)
@@ -123,17 +123,6 @@ func (s *Server) startBasaltDownload(ctx context.Context, t basaltTarget) error 
 	return nil
 }
 
-// The states of a basaltPackView.
-const (
-	basaltMissing     = "missing"
-	basaltDownloading = "downloading"
-	// basaltUnfinished: a part of it is on disk, and nothing downloads the
-	// rest: paused, or stopped by a restart.
-	basaltUnfinished = "unfinished"
-	basaltFailed     = "failed"
-	basaltDone       = "done"
-)
-
 // basaltPack is a pack that can be downloaded.
 type basaltPack struct {
 	basaltTarget
@@ -143,8 +132,8 @@ type basaltPack struct {
 	Parts     int
 }
 
-// basaltPackView is a pack with its download state, for the
-// basalt_download partial and the API.
+// basaltPackView is a pack with its download state, for the page and the
+// API.
 type basaltPackView struct {
 	basaltPack
 	State   string
@@ -160,6 +149,21 @@ type basaltPackView struct {
 // StatusURL is where the partial polls its state.
 func (v basaltPackView) StatusURL() string {
 	return "/api/basalt/models/status?" + url.Values{"repo": {v.Repo}, "file": {v.File}}.Encode()
+}
+
+// Download is the state for the model_download partial.
+func (v basaltPackView) Download() modelDownload {
+	vals, _ := hxVals("repo", v.Repo, "file", v.File) // fails only for a key without a value
+	parts := ""
+	if v.Parts > 1 {
+		parts = " and its other parts"
+	}
+	return modelDownload{Engine: "basalt", State: v.State, Percent: v.Percent, Error: v.Error,
+		SizeBytes: v.SizeBytes, OnDisk: v.OnDisk, StatusURL: v.StatusURL(), Vals: vals,
+		Tip:     "Download " + v.File + parts + " into the folder basalt of the models folder.",
+		DoneTip: "Opens the Basalt tab of the Models page, where you can add the model to an instance.",
+		DoneURL: "/models#basalt",
+	}
 }
 
 // basaltPackJSON is a pack's download state in the API.
@@ -192,7 +196,7 @@ func (s *Server) basaltPackViews(packs []basaltPack) []basaltPackView {
 	}
 	var out []basaltPackView
 	for _, p := range packs {
-		v := basaltPackView{basaltPack: p, State: basaltMissing}
+		v := basaltPackView{basaltPack: p, State: downloadMissing}
 		var st repoFilesState
 		if d, ok := s.basaltDLs.Get(p.Path()); ok {
 			st = s.repoFilesState(root, p.Repo, d.Files, d.IDs)
@@ -201,16 +205,13 @@ func (s *Server) basaltPackViews(packs []basaltPack) []basaltPackView {
 		f, there := disk[p.Path()]
 		switch {
 		case st.Downloading:
-			v.State, v.Percent = basaltDownloading, st.Percent()
+			v.State, v.Percent = downloadRunning, st.Percent()
 		case st.Error != "":
-			v.State, v.Error = basaltFailed, st.Error
+			v.State, v.Error = downloadFailed, st.Error
 		case there && (f.Unfinished || len(f.Files) < v.Parts):
-			v.State, v.OnDisk = basaltUnfinished, f.SizeBytes
-			if v.SizeBytes > 0 {
-				v.Percent = int(min(100, f.SizeBytes*100/v.SizeBytes))
-			}
+			v.State, v.OnDisk, v.Percent = downloadUnfinished, f.SizeBytes, percentOnDisk(f.SizeBytes, v.SizeBytes)
 		case there:
-			v.State, v.Percent = basaltDone, 100
+			v.State, v.Percent = downloadDone, 100
 		}
 		v.Larger = machine.TooSmall(v.SizeBytes)
 		out = append(out, v)
@@ -269,8 +270,8 @@ func (s *Server) handleBasaltModelCatalog(w http.ResponseWriter, r *http.Request
 	}
 	var rows []row
 	for i, v := range s.basaltPackViews(packs) {
-		if v.State == basaltMissing && there[curated[i].ID] {
-			v.State = basaltDone
+		if v.State == downloadMissing && there[curated[i].ID] {
+			v.State = downloadDone
 		}
 		rows = append(rows, row{Tested: basaltFileChoice{Curated: curated[i]}, Pack: v})
 	}
@@ -378,7 +379,7 @@ func (s *Server) writeBasaltPack(w http.ResponseWriter, r *http.Request, t basal
 		return
 	}
 	respondHTML(w)
-	s.renderPartial(w, "basalt_download", v)
+	s.renderPartial(w, "model_download", v.Download())
 }
 
 // --- the Models page ---
@@ -427,7 +428,7 @@ func (s *Server) basaltFileRows() []basaltFileRow {
 		if slices.ContainsFunc(files, func(f basalt.ModelFile) bool { return f.Path == p }) {
 			continue
 		}
-		if v := s.basaltPackView(basaltPack{basaltTarget: d.Target}); v.State == basaltDownloading || v.State == basaltFailed {
+		if v := s.basaltPackView(basaltPack{basaltTarget: d.Target}); v.State == downloadRunning || v.State == downloadFailed {
 			files = append(files, basalt.ModelFile{Path: p, Unfinished: true})
 		}
 	}
@@ -447,7 +448,7 @@ func (s *Server) basaltFileRows() []basaltFileRow {
 		}
 	}
 	for i, v := range s.basaltPackViews(packs) {
-		if v.State != basaltDone {
+		if v.State != downloadDone {
 			packRows[i].Download = &v
 		}
 	}
@@ -477,11 +478,11 @@ func (s *Server) handleBasaltModels(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []modelJSON{}
 	for _, row := range s.basaltFileRows() {
-		m := modelJSON{Path: row.Path, Repo: row.Repo, SizeBytes: row.SizeBytes, UsedBy: append([]string{}, row.UsedBy...), State: basaltDone}
+		m := modelJSON{Path: row.Path, Repo: row.Repo, SizeBytes: row.SizeBytes, UsedBy: append([]string{}, row.UsedBy...), State: downloadDone}
 		if row.Download != nil {
 			m.State = row.Download.State
 		} else if row.Unfinished {
-			m.State = basaltUnfinished
+			m.State = downloadUnfinished
 		}
 		out = append(out, m)
 	}
@@ -500,7 +501,7 @@ func (s *Server) handleBasaltModelDelete(w http.ResponseWriter, r *http.Request)
 			answerError(w, r, http.StatusNotFound, err)
 			return
 		}
-		writeBasaltError(w, r, err)
+		writeInstanceError(w, r, err)
 		return
 	}
 	if !isHTMX(r) {

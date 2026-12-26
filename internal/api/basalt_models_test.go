@@ -98,7 +98,7 @@ func TestBasaltDownloadPackInParts(t *testing.T) {
 		t.Error("the dialog offers a pack that is not there in full")
 	}
 	close(fake.release)
-	r.packState(t, basaltTwoForm, basaltDone)
+	r.packState(t, basaltTwoForm, downloadDone)
 	r.htmx(t, "GET", "/api/basalt/models/status?"+basaltTwoForm.Encode(), nil, http.StatusOK, "Downloaded")
 
 	r.models(t, "GET", "", "", http.StatusOK, `[{"path":"`+basaltTwoPath+`","repo":"acme/ds","size_bytes":500,"used_by":[],"state":"done"}]`)
@@ -127,7 +127,7 @@ func TestBasaltDownloadResumes(t *testing.T) {
 		t.Fatalf("interrupted downloads: %+v", recs)
 	}
 	r.cancelRunning(d.IDs)
-	r.packState(t, basaltOneForm, basaltUnfinished)
+	r.packState(t, basaltOneForm, downloadUnfinished)
 	r.htmx(t, "GET", "/api/basalt/models", nil, http.StatusOK, "50% downloaded", "Resume")
 
 	// As after a restart: nothing is known but the file.
@@ -135,7 +135,7 @@ func TestBasaltDownloadResumes(t *testing.T) {
 	r.cfg.BasaltEnabled = false
 	r.resumeInterruptedDownloads(recs)
 	r.cfg.BasaltEnabled = true
-	if got := r.packState(t, basaltOneForm, basaltUnfinished); got.SizeBytes != 0 {
+	if got := r.packState(t, basaltOneForm, downloadUnfinished); got.SizeBytes != 0 {
 		t.Errorf("pack = %+v", got)
 	}
 	r.htmx(t, "GET", "/api/basalt/models", nil, http.StatusOK, "50 B downloaded", "Resume")
@@ -143,7 +143,7 @@ func TestBasaltDownloadResumes(t *testing.T) {
 
 	close(fake.release)
 	r.resumeInterruptedDownloads(append(recs, recs...))
-	r.packState(t, basaltOneForm, basaltDone)
+	r.packState(t, basaltOneForm, downloadDone)
 	if got := r.onDisk(basaltOnePath); got != 100 {
 		t.Errorf("%d bytes on disk", got)
 	}
@@ -171,7 +171,7 @@ func TestBasaltDownloadRefusals(t *testing.T) {
 	r.models(t, "POST", "/download", `{"repo":"acme/ds","file":"ds-IQ1.basalt"}`, http.StatusInsufficientStorage, "Not enough disk space")
 	*size = 90
 	r.models(t, "POST", "/download", `{"repo":"acme/ds","file":"ds-IQ1.basalt"}`, http.StatusOK, "")
-	if got := r.packState(t, basaltOneForm, basaltFailed); got.Error == "" {
+	if got := r.packState(t, basaltOneForm, downloadFailed); got.Error == "" {
 		t.Error("no reason for the failure")
 	}
 	r.htmx(t, "GET", "/api/basalt/models", nil, http.StatusOK, "ds-IQ1.basalt", "Failed: ", "Retry")

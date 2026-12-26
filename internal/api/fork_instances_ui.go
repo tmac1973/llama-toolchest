@@ -66,7 +66,18 @@ type forkRow struct {
 
 // Active reports whether the instance is starting or running.
 func (r forkRow) Active() bool {
-	return r.Status.State == process.StateStarting || r.Status.State == process.StateRunning
+	return activeState(r.Status)
+}
+
+// Shared is what the row has in common with the other engines' rows.
+func (r forkRow) Shared() instanceRow {
+	return instanceRow{Engine: "fork", Kind: "fork", ID: r.ID,
+		URL: "/api/forks/instances/" + r.ID, Query: "?fork=" + r.ForkID, Target: "closest .fork-instances",
+		AutoStart: r.AutoStart, Locked: r.Locked, IdleStopMin: r.IdleStopMin,
+		Status: r.Status, Wakes: r.Wakes,
+		StartTip:    "Start the fork server. It uses each of its GPUs whole, so they must be empty.",
+		StartingTip: "Loading the model. A large model can take several minutes.",
+	}
 }
 
 func (s *Server) forkRows(store *forks.Store) []forkRow {

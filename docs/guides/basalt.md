@@ -168,7 +168,7 @@ nvidia-ctk cdi list    # shows nvidia.com/gpu=0, ...
 
 Then start the instance again. After a driver update, write the file again if the toolkit does not do it at boot.
 
-**The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest.
+**The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest. Toolchest writes the reason to its own log too, so it is still there after a restart.
 
 **The log has a CUDA error at the start.** Look at the driver's version with `nvidia-smi`. Basalt needs 580 or newer. Update the driver on the host, restart the machine, and start the instance again.
 

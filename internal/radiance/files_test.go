@@ -66,3 +66,33 @@ func TestCheckpointComplete(t *testing.T) {
 		t.Error("a missing folder is complete")
 	}
 }
+
+// What is there of a download that is not complete: of a model file, its
+// .part file, and of a checkpoint folder, everything in it.
+func TestUnfinishedBytes(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel string, size int) {
+		p := filepath.Join(dir, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, make([]byte, size), 0o644)
+	}
+	write("whole.rad", 9)
+	write("half.rad.part", 4)
+	write("done/config.json", 1)
+	write("part/config.json", 1)
+	write("part/a.safetensors", 20)
+	write("part/sub/b.safetensors.part", 5)
+	write("files/x.rad.part", 5)
+	for _, c := range []struct {
+		name   string
+		folder bool
+		want   int64
+	}{
+		{"whole.rad", false, 0}, {"half.rad", false, 4}, {"none.rad", false, 0},
+		{"done", true, 0}, {"part", true, 26}, {"files", true, 0}, {"none", true, 0},
+	} {
+		if got := UnfinishedBytes(filepath.Join(dir, c.name), c.folder); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", c.name, got, c.want)
+		}
+	}
+}

@@ -25,7 +25,7 @@ func (r *basaltRig) publish(err error, tags ...string) {
 	r.tags, r.tagsErr = tags, err
 	r.eng.Mu.Unlock()
 	r.basaltTags.mu.Lock()
-	r.basaltTags.at = time.Time{}
+	r.basaltTags.aged = 24 * time.Hour
 	r.basaltTags.mu.Unlock()
 }
 
@@ -177,7 +177,7 @@ func TestBasaltVersionsCache(t *testing.T) {
 	age := func(d time.Duration) {
 		r.basaltTags.mu.Lock()
 		defer r.basaltTags.mu.Unlock()
-		r.basaltTags.at = r.basaltTags.at.Add(-d)
+		r.basaltTags.aged += d
 	}
 	want := func(when string, n int, versions ...string) {
 		t.Helper()
@@ -188,7 +188,7 @@ func TestBasaltVersionsCache(t *testing.T) {
 	}
 	r.publish(nil, "0.9.0", "0.11.0")
 	want("first", 1, "0.11.0", "0.9.0")
-	age(basaltTagsTTL - time.Minute)
+	age(imageTagsTTL - time.Minute)
 	want("before it is old", 1, "0.11.0", "0.9.0")
 	r.eng.Mu.Lock()
 	r.tagsErr = errors.New("offline")
@@ -196,7 +196,7 @@ func TestBasaltVersionsCache(t *testing.T) {
 	age(time.Minute)
 	want("old", 2)
 	want("just after a failed read", 2)
-	age(basaltTagsRetry)
+	age(imageTagsRetry)
 	r.eng.Mu.Lock()
 	r.tagsErr = nil
 	r.eng.Mu.Unlock()
@@ -210,7 +210,7 @@ func TestBasaltVersionsCache(t *testing.T) {
 		<-answer
 		return []string{"0.12.0"}, nil
 	}
-	age(basaltTagsTTL)
+	age(imageTagsTTL)
 	for range 3 {
 		if got, err := r.basaltVersions(0); err != nil || len(got) != 2 {
 			t.Errorf("during a read: %v, %v", got, err)

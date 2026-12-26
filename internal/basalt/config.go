@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/instancestore"
 )
 
 // ContainerPort is the port Basalt listens on in its container.
@@ -209,7 +210,7 @@ func Dir(dataDir, id string) string {
 // hand can have an instance "..", whose folder would be the data folder,
 // so it refuses a name that Validate refuses.
 func RemoveDir(dataDir, id string) error {
-	if err := validateID(id); err != nil {
+	if err := instancestore.ValidateID(id); err != nil {
 		return err
 	}
 	return os.RemoveAll(Dir(dataDir, id))
@@ -219,7 +220,7 @@ func RemoveDir(dataDir, id string) error {
 // never ran has none. It does not replace a folder that is there already.
 // The container must not run.
 func MoveDir(dataDir, oldID, newID string) error {
-	if err := errors.Join(validateID(oldID), validateID(newID)); err != nil {
+	if err := errors.Join(instancestore.ValidateID(oldID), instancestore.ValidateID(newID)); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(Dir(dataDir, newID)); err == nil {

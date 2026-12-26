@@ -5,11 +5,7 @@
 // entries.
 package radiance
 
-import (
-	"crypto/rand"
-	"encoding/base64"
-	"slices"
-)
+import "slices"
 
 // Instance is one Radiance server: a container on whole GPUs that serves
 // its model entries.
@@ -85,11 +81,4 @@ func (inst Instance) clone() Instance {
 	inst.Models = slices.Clone(inst.Models)
 	inst.Env = slices.Clone(inst.Env)
 	return inst
-}
-
-// newAPIKey returns 32 random bytes as base64url.
-func newAPIKey() string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }

@@ -3,6 +3,7 @@ package radiance
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/containerrun"
 )
 
 // checkTimeout bounds a --check run, the pull not counted.
@@ -57,12 +59,8 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	name := checkContainerName(inst.ID)
-	if err := m.eng.Remove(ctx, name, true); err != nil {
-		return fmt.Errorf("remove old check container: %w", err)
-	}
-	cid, err := m.eng.Create(ctx, containerapi.CreateSpec{
-		Name:        name,
+	code, lines, err := containerrun.RunToEnd(ctx, m.eng, containerapi.CreateSpec{
+		Name:        checkContainerName(inst.ID),
 		Image:       inst.Image,
 		Cmd:         []string{"--config", checkPath, "--check"},
 		Env:         append(slices.Clone(inst.Env), APIKeyEnv+"=check"),
@@ -72,25 +70,15 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 		SecurityOpt: secOpts,
 		Mounts:      mounts,
 	})
-	if err != nil {
-		return fmt.Errorf("create check container: %w", err)
-	}
-	defer m.eng.Remove(context.WithoutCancel(ctx), cid, true)
-	if err := m.eng.Start(ctx, cid); err != nil {
-		return fmt.Errorf("start check container: %w", err)
-	}
-	code, err := m.eng.Wait(ctx, cid)
-	if err != nil {
+	if code < 0 {
 		return fmt.Errorf("config check: %w", err)
+	}
+	if err != nil {
+		// The exit code is Radiance's answer all the same.
+		slog.Warn("a Radiance config check did not end cleanly", "instance", inst.ID, "error", err)
 	}
 	if code == 0 {
 		return nil
-	}
-	var lines []string
-	if ch, err := m.eng.Logs(ctx, cid, false, time.Time{}); err == nil {
-		for l := range ch {
-			lines = append(lines, l)
-		}
 	}
 	return fmt.Errorf("Radiance refused the config (exit code %d):\n%s", code, strings.Join(lastN(lines, 20), "\n"))
 }

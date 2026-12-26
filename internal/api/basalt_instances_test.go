@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -654,6 +656,58 @@ func TestBasaltFailedStart(t *testing.T) {
 	}
 }
 
+// The server log says why an instance ended, but not when the user stopped
+// it.
+func TestBasaltExitIsLogged(t *testing.T) {
+	log := captureSlog(t)
+	r := newBasaltRig(t)
+	const ended = `level=WARN msg="a Basalt instance ended" instance=main error=`
+	expect := func(when, reason string) {
+		t.Helper()
+		testutil.EventuallyMsg(t, func() bool { return strings.Contains(log.String(), ended+reason) },
+			func() string { return when + ": the server log has no " + reason + ":\n" + log.String() })
+		if n := strings.Count(log.String(), ended); n != 1 {
+			t.Errorf("%s: %d lines", when, n)
+		}
+		testutil.Eventually(t, func() bool { return !r.basaltActive("main") }, "main is still active after %s", when)
+		log.Reset()
+	}
+	name := basalt.ContainerName("main")
+
+	r.run(t, "main", basaltMainJSON)
+	r.call(t, "POST", "/main/stop", "", http.StatusOK, "")
+	if strings.Contains(log.String(), ended) {
+		t.Errorf("a stop by the user is in the server log:\n%s", log.String())
+	}
+
+	start := func() { r.call(t, "POST", "/main/start", "", http.StatusAccepted, "") }
+	start()
+	r.wait(t, "main", process.StateRunning)
+	r.eng.ExitCtr(name, 3)
+	expect("a crash", `"exit status 3"`)
+
+	start()
+	r.wait(t, "main", process.StateRunning)
+	r.eng.ExitCtr(name, 0)
+	expect("an end without an error", `"it stopped by itself, with exit status 0"`)
+
+	r.eng.Mu.Lock()
+	r.eng.Images["basalt:1"], r.eng.PullErr = false, errors.New("manifest unknown")
+	r.eng.Mu.Unlock()
+	start()
+	expect("a failed pull", `"pull image basalt:1: manifest unknown"`)
+	r.eng.Mu.Lock()
+	r.eng.Images["basalt:1"], r.eng.PullErr = true, nil
+	r.eng.Mu.Unlock()
+
+	// The container is stopped then; the reason is not its exit status.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") }))
+	t.Cleanup(other.Close)
+	r.testBasalt.url = other.URL
+	start()
+	expect("a failed health check", `"the /health answer is not JSON`)
+}
+
 // Containers that an earlier run left are removed, with Basalt on or off,
 // and nothing else is. The auto-start instances then start.
 func TestBasaltLeftoversAndAutoStart(t *testing.T) {
@@ -734,19 +788,39 @@ func TestBasaltLoadAction(t *testing.T) {
 	}
 }
 
+// freePorts returns the first of n ports in a row that nothing uses. They
+// are below the ports that a system gives to a program that asks for any
+// free one, such as the test servers of the tests that run at the same
+// time. So they stay free until the test takes them.
+func freePorts(t *testing.T, n int) int {
+	t.Helper()
+	free := func(port int) bool {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			l.Close()
+		}
+		return err == nil
+	}
+	for range 100 {
+		start, ok := 20000+rand.IntN(10000), true
+		for port := start; ok && port < start+n; port++ {
+			ok = free(port)
+		}
+		if ok {
+			return start
+		}
+	}
+	t.Fatalf("found no %d free ports in a row", n)
+	return 0
+}
+
 // On a host install each instance has a port of the generation range,
 // which its container publishes. A start refuses a port that is in use.
 func TestBasaltHostInstall(t *testing.T) {
 	r := newBasaltRig(t)
 	r.inContainerFn = func() bool { return false }
 	r.eng.SelfOK = false
-	// A range that nothing on the test machine uses.
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := free.Addr().(*net.TCPAddr).Port
-	free.Close()
+	start := freePorts(t, 3)
 	r.cfg.GenPortStart, r.cfg.GenPortCount = start, 3
 
 	port := func(n int) string { return fmt.Sprintf(`"port":%d`, n) }
@@ -770,7 +844,7 @@ func TestBasaltHostInstall(t *testing.T) {
 
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", start))
 	if err != nil {
-		t.Skip("another program took the test's port")
+		t.Fatal(err)
 	}
 	r.call(t, "POST", "/main/start", "", http.StatusConflict, fmt.Sprintf("Port %d is already used by another program", start))
 	l.Close()

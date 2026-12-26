@@ -1,29 +1,6 @@
 {{/* Basalt model downloads (#1010). Data types are in
      internal/api/basalt_models.go and basalt_search.go. */}}
 
-{{/* The download state of a pack: a button to download it, its progress
-     (polled while it runs), its error, or Downloaded. Data:
-     basaltPackView. */}}
-{{define "basalt_download"}}
-<span class="basalt-dl" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"
-      {{- if eq .State "downloading"}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
-    {{- if eq .State "done"}}
-    <a href="/models#basalt" title="Opens the Basalt tab of the Models page, where you can add the model to an instance.">Downloaded</a>
-    {{- else if eq .State "downloading"}}
-    <progress value="{{.Percent}}" max="100" style="margin:0;width:6rem;"{{if .SizeBytes}} title="{{.Percent}}% of {{fmtBytes .SizeBytes}}"{{end}}></progress>
-    <small>{{.Percent}}%</small>
-    {{- else}}
-    {{- if eq .State "failed"}}<small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Failed: {{.Error}}</small>
-    {{- else if eq .State "unfinished"}}<small title="The download was stopped. Resume continues it from here.">{{if .Percent}}{{.Percent}}%{{else}}{{fmtBytes .OnDisk}}{{end}} downloaded</small>{{end}}
-    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
-            title="Download {{.File}}{{if gt .Parts 1}} and its other parts{{end}} into the folder basalt of the models folder."
-            hx-post="/api/basalt/models/download" hx-vals='{{hxVals "repo" .Repo "file" .File}}'
-            hx-target="closest .basalt-dl" hx-swap="outerHTML"
-            data-error-label="Download not started">{{if eq .State "failed"}}Retry{{else if eq .State "unfinished"}}Resume{{else}}Download{{end}}</button>
-    {{- end}}
-</span>
-{{end}}
-
 {{/* What the sizes of packs are compared with. Data: basaltMachine. */}}
 {{define "basalt_machine"}}
 {{- if .Known}}<small class="rec-muted" title="The largest Blackwell GPU, since an instance uses one GPU, and the RAM. Basalt also needs room for the context, and other programs use some of the RAM.">This machine has {{fmtBytes .VRAMBytes}} of VRAM and {{fmtBytes .RAMBytes}} of RAM.</small>{{end}}
@@ -53,7 +30,7 @@
             {{- with .Tested.Curated.Note}}<small class="rec-muted" style="display:block;">{{.}}</small>{{end}}
             {{- template "basalt_larger" .Pack}}
         </div>
-        {{template "basalt_download" .Pack}}
+        {{template "model_download" .Pack.Download}}
     </div>
     {{- end}}
     <p style="margin:1rem 0 0.25rem;"><small><strong>Community models</strong> <span class="rec-muted">· Hugging Face repos tagged basalt. They are not tested with llama-toolchest.</span></small></p>
@@ -80,11 +57,11 @@
 <div class="rec-card" style="align-items:flex-start;">
     <div class="rec-card-main" style="flex:1;">
         <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Tested}} <small class="rec-muted">· has a tested model</small>{{end}}</span>
-        <small class="rec-muted">{{.Packs}} model{{if ne .Packs 1}}s{{end}} · {{if eq .License ""}}<span title="The repo does not state a license. Look at its page before you use the model.">license unknown</span>{{else if eq .License "other"}}<span title="The repo has a license of its own. Read it on the repo's page.">own license</span>{{else}}{{.License}}{{end}} · {{.Downloads}} downloads · {{.Likes}} likes{{with .Updated}} · updated {{.}}{{end}}</small>
-        {{- if .Gated}}<small class="rec-muted" title="Accept the terms on the repo page first, and set a Hugging Face token in Settings.">Gated: accept its terms on Hugging Face first.</small>{{end}}
-        <div id="basalt-row-files-{{$i}}"></div>
+        <small class="rec-muted">{{.Packs}} model{{if ne .Packs 1}}s{{end}} · {{if eq .License ""}}<span title="The repo does not state a license. Look at its page before you use the model.">license unknown</span>{{else if eq .License "other"}}<span title="The repo has a license of its own. Read it on the repo's page.">own license</span>{{else}}{{.License}}{{end}} · {{template "hub_row_stats" .}}</small>
+        {{- template "hub_row_gated" .}}
+        {{template "hub_row_files" (.FilesButton $i)}}
     </div>
-    <div class="rec-actions"><button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" hx-get="/api/basalt/models/repo?repo={{.Repo}}" hx-target="#basalt-row-files-{{$i}}" hx-swap="innerHTML" title="List the models of this repo, with their sizes." data-error-label="Models not listed">Models</button></div>
+    {{template "hub_row_button" (.FilesButton $i)}}
 </div>
 {{- end}}{{end}}
 </div>
@@ -101,7 +78,7 @@
 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.25rem 0.75rem;padding:0.35rem 0;">
     <span style="flex:1 1 14rem;min-width:0;overflow-wrap:anywhere;font-size:0.85rem;"><code>{{.File}}</code> <small>{{fmtBytes .SizeBytes}}{{if gt .Parts 1}} in {{.Parts}} files{{end}}</small>
         {{- template "basalt_larger" .}}</span>
-    {{template "basalt_download" .}}
+    {{template "model_download" .Download}}
 </div>
 {{- end}}
 {{template "basalt_machine" .Machine}}
@@ -127,7 +104,7 @@
         {{- $row := .}}
         <tr>
             <td style="overflow-wrap:anywhere;"><code>{{.Name}}</code>{{if gt (len .Files) 1}} <small title="Basalt opens the first file, and finds the others beside it.">{{len .Files}} files</small>{{end}}{{with .Repo}}<br><small><a href="https://huggingface.co/{{.}}" target="_blank" rel="noopener">{{.}}</a></small>{{end}}</td>
-            <td data-label="Size">{{if .Download}}{{template "basalt_download" .Download}}{{else}}<span style="white-space:nowrap;">{{fmtBytes .SizeBytes}}</span>{{if .Unfinished}} <small title="This file is not complete, and its source is not known.">not complete</small>{{end}}{{end}}</td>
+            <td data-label="Size">{{if .Download}}{{template "model_download" .Download.Download}}{{else}}<span style="white-space:nowrap;">{{fmtBytes .SizeBytes}}</span>{{if .Unfinished}} <small title="This file is not complete, and its source is not known.">not complete</small>{{end}}{{end}}</td>
             <td data-label="Used by">{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
             <td>
                 <span class="instance-actions">
