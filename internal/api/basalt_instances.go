@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -306,11 +307,28 @@ func (s *Server) launchBasalt(ctx context.Context, inst basalt.Instance, p basal
 		ErrorHint:      containerrun.CDIHint("Basalt"),
 		// The list of the run before is no longer true.
 		OnReady: func() { s.endpointProber.Forget(basaltKey(inst.ID)) },
+		OnExit:  func(info process.ExitInfo) { s.logBasaltExit(inst.ID, info) },
 	}
 	eng := s.engine
 	return process.StartWith(s.basaltMgr, inst.ID, func() process.Starter[containerrun.Config] {
 		return containerrun.New("Basalt", eng, s.basaltMgr.History())
 	}, cfg)
+}
+
+// logBasaltExit writes to the server log that an instance ended, unless
+// toolchest stopped it: a failed pull or start, a crash, or a health check
+// that did not pass. The instance's own log has the details.
+func (s *Server) logBasaltExit(id string, info process.ExitInfo) {
+	if info.Stopped {
+		return
+	}
+	// The status first: after a failed health check the container was
+	// stopped, so its exit does not say why.
+	reason := s.basaltStatus(id).Error
+	if reason == "" && info.Err != nil {
+		reason = info.Err.Error()
+	}
+	slog.Warn("a Basalt instance ended", "instance", id, "error", cmp.Or(reason, "it stopped by itself, with exit status 0"))
 }
 
 // startBasalt starts the auto-start instances, when toolchest starts and

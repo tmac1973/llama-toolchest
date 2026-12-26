@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -652,6 +653,58 @@ func TestBasaltFailedStart(t *testing.T) {
 	if got := r.gpuOccupants(0, "", "", "", false); len(got) != 0 {
 		t.Errorf("a failed instance holds its GPU: %v", got)
 	}
+}
+
+// The server log says why an instance ended, but not when the user stopped
+// it.
+func TestBasaltExitIsLogged(t *testing.T) {
+	log := captureSlog(t)
+	r := newBasaltRig(t)
+	const ended = `level=WARN msg="a Basalt instance ended" instance=main error=`
+	expect := func(when, reason string) {
+		t.Helper()
+		testutil.EventuallyMsg(t, func() bool { return strings.Contains(log.String(), ended+reason) },
+			func() string { return when + ": the server log has no " + reason + ":\n" + log.String() })
+		if n := strings.Count(log.String(), ended); n != 1 {
+			t.Errorf("%s: %d lines", when, n)
+		}
+		testutil.Eventually(t, func() bool { return !r.basaltActive("main") }, "main is still active after %s", when)
+		log.Reset()
+	}
+	name := basalt.ContainerName("main")
+
+	r.run(t, "main", basaltMainJSON)
+	r.call(t, "POST", "/main/stop", "", http.StatusOK, "")
+	if strings.Contains(log.String(), ended) {
+		t.Errorf("a stop by the user is in the server log:\n%s", log.String())
+	}
+
+	start := func() { r.call(t, "POST", "/main/start", "", http.StatusAccepted, "") }
+	start()
+	r.wait(t, "main", process.StateRunning)
+	r.eng.ExitCtr(name, 3)
+	expect("a crash", `"exit status 3"`)
+
+	start()
+	r.wait(t, "main", process.StateRunning)
+	r.eng.ExitCtr(name, 0)
+	expect("an end without an error", `"it stopped by itself, with exit status 0"`)
+
+	r.eng.Mu.Lock()
+	r.eng.Images["basalt:1"], r.eng.PullErr = false, errors.New("manifest unknown")
+	r.eng.Mu.Unlock()
+	start()
+	expect("a failed pull", `"pull image basalt:1: manifest unknown"`)
+	r.eng.Mu.Lock()
+	r.eng.Images["basalt:1"], r.eng.PullErr = true, nil
+	r.eng.Mu.Unlock()
+
+	// The container is stopped then; the reason is not its exit status.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") }))
+	t.Cleanup(other.Close)
+	r.testBasalt.url = other.URL
+	start()
+	expect("a failed health check", `"the /health answer is not JSON`)
 }
 
 // Containers that an earlier run left are removed, with Basalt on or off,
