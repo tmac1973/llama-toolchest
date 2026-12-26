@@ -420,7 +420,7 @@ func TestConvertLogsFollowARunningJob(t *testing.T) {
 	convertCheckpoint(t, s, "org--m")
 	s.initRadConvert(s.cfg.DataDir)
 	t.Cleanup(s.radConvertRunner.Stop)
-	s.recoverRadConvert()
+	s.startRadConvertWorker()
 	job, err := s.radConvertRunner.Enqueue(convertJob())
 	if err != nil {
 		t.Fatal(err)
