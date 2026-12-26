@@ -123,7 +123,7 @@ host install:
 
 ## Radiance and Basalt instances { #radiance-instances }
 
-[Radiance](guides/radiance.md) and [Basalt](guides/settings.md#basalt) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+[Radiance](guides/radiance.md) and [Basalt](guides/basalt.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
 
 ```ini
 [Service]

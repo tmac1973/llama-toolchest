@@ -100,6 +100,8 @@ Then add the endpoint with base URL `http://127.0.0.1:18000` and the key from th
 
 ## Basalt example { #basalt }
 
+Toolchest can also start and stop Basalt for you: see [Basalt](basalt.md). This example is for a server that you run yourself.
+
 [Basalt](https://github.com/jesdga95/basalt) runs `.basalt` model files on NVIDIA Blackwell cards (RTX 50-series and newer workstation cards) with driver 580 or newer. Upstream publishes no container image, so you build one from a release tag. The build takes several minutes:
 
 ```bash

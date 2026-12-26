@@ -174,7 +174,7 @@ curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_im
 
 ## Basalt instances API { #basalt-api }
 
-With Basalt turned on in [Settings](guides/settings.md#basalt), you manage its instances under `/api/basalt/instances`. There are no pages for them yet. An instance is one Basalt server in its own container. It uses one whole GPU, which must be an NVIDIA Blackwell card, and serves one or more models. The model files are `.basalt` packs in the folder `basalt/` of the models folder.
+With Basalt turned on in [Settings](guides/settings.md#basalt), you manage its instances under `/api/basalt/instances`. They are the same ones that the Server page shows on its [Basalt](guides/basalt.md) tab. An instance is one Basalt server in its own container. It uses one whole GPU, which must be an NVIDIA Blackwell card, and serves one or more models. The model files are `.basalt` packs in the folder `basalt/` of the models folder.
 
 ```bash
 curl http://localhost:3000/api/basalt/instances -H 'Content-Type: application/json' -d '{

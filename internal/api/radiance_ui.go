@@ -323,16 +323,8 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 		c := radianceGPUChoice{Index: g.Index, Name: g.Name, Checked: slices.Contains(inst.GPUs, g.Index)}
 		if busy := s.gpuOccupants(g.Index, "", inst.ID, "", true); len(busy) > 0 {
 			c.Busy = "In use by " + strings.Join(busy, ", ") + "."
-		} else if idle := s.radianceIdleLLMs([]int{g.Index}); len(idle) > 0 {
-			var names []string
-			for _, m := range idle {
-				name := m.id
-				if reg, err := s.registry.Get(m.id); err == nil && reg != nil {
-					name = reg.PublicName()
-				}
-				names = append(names, name)
-			}
-			c.Note = "Starting the instance unloads the idle models on this GPU: " + strings.Join(names, ", ") + "."
+		} else if idle := s.idleModelNames(g.Index); len(idle) > 0 {
+			c.Note = "Starting the instance unloads the idle models on this GPU: " + strings.Join(idle, ", ") + "."
 		}
 		v.GPUs = append(v.GPUs, c)
 	}
@@ -363,6 +355,20 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 		v.Curated = append(v.Curated, radianceCuratedView{Curated: st, Downloaded: v.hasFile(st.Entry.File)})
 	}
 	return v
+}
+
+// idleModelNames names the idle router models on gpu, which the start of a
+// Radiance or Basalt instance unloads.
+func (s *Server) idleModelNames(gpu int) []string {
+	var names []string
+	for _, m := range s.radianceIdleLLMs([]int{gpu}) {
+		name := m.id
+		if reg, err := s.registry.Get(m.id); err == nil && reg != nil {
+			name = reg.PublicName()
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // radianceEntryRow is what the radiance_entry_row partial gets: the form
@@ -576,27 +582,32 @@ type radianceSaveJob struct {
 	done       time.Time
 }
 
-type radianceSaveJobs struct {
-	jobs syncmap.Map[string, *radianceSaveJob]
+// ended is when the save ended, the zero time while it runs.
+func (j *radianceSaveJob) ended() time.Time {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.done
+}
+
+// saveJobs are the saves of a dialog (Radiance's or Basalt's) that run in
+// the background, by the token that the dialog asks with.
+type saveJobs[J interface{ ended() time.Time }] struct {
+	jobs syncmap.Map[string, J]
 }
 
 // add stores job under a new token, dropping jobs that ended more than
 // 10 minutes ago.
-func (j *radianceSaveJobs) add(job *radianceSaveJob) string {
-	j.jobs.DeleteFunc(func(_ string, old *radianceSaveJob) bool {
-		old.mu.Lock()
-		defer old.mu.Unlock()
-		return !old.done.IsZero() && time.Since(old.done) > 10*time.Minute
+func (j *saveJobs[J]) add(job J) string {
+	j.jobs.DeleteFunc(func(_ string, old J) bool {
+		end := old.ended()
+		return !end.IsZero() && time.Since(end) > 10*time.Minute
 	})
 	token := randomHex(8)
 	j.jobs.Set(token, job)
 	return token
 }
 
-func (j *radianceSaveJobs) get(token string) *radianceSaveJob {
-	job, _ := j.jobs.Get(token)
-	return job
-}
+func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 
 // radianceSaveView feeds the radiance_save partial.
 type radianceSaveView struct {
@@ -913,8 +924,8 @@ func queueReserve(text string) string {
 // dialog. When the check failed it is the dialog again, with the error.
 func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
-	job := s.radianceSaves.get(token)
-	if job == nil {
+	job, ok := s.radianceSaves.get(token)
+	if !ok {
 		http.Error(w, "this save is no longer known; open the dialog again", http.StatusNotFound)
 		return
 	}

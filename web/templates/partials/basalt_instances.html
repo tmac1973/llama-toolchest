@@ -1,0 +1,196 @@
+{{/* The Server page's Basalt tab (#1010). Data: basaltSectionView,
+     basaltFormView and basaltSaveView (internal/api/basalt_ui.go). The
+     dialog's script is web/static/basalt-form.js. */}}
+{{define "basalt_section"}}
+{{- with .ReadOnly}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>&#9888; {{.}} Fix or remove <code>config/basalt.json</code> in the data folder, then restart llama-toolchest.</small></article>
+{{- end}}
+{{- with .Problem}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>{{.}} <a href="{{docsURL "guides/basalt#needs"}}" target="_blank" rel="noopener">More in the docs</a></small></article>
+{{- end}}
+{{- if not .Rows}}
+<p><small>No Basalt instances yet. Press Add instance to run Basalt on a GPU.</small></p>
+{{- else}}
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr>
+            <th title="The instance's name. Clients use its model names, not this name.">Instance</th>
+            <th title="Basalt uses this whole GPU while it runs.">GPU</th>
+            <th title="The names clients send, each with its context. An instance has one model loaded at a time. It loads the one a request names.">Models</th>
+            <th title="The version of the Basalt image, or the whole name of another image.">Image</th>
+            <th>State</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    {{- range .Rows}}
+        {{- $id := .ID}}
+        <tr data-engine="basalt" data-instance-id="{{.ID}}" data-instance-name="{{.ID}}" data-instance-running="{{eq .Status.State "running"}}">
+            <td><strong>{{.ID}}</strong>{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if .Locked}} <small title="Locked: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped.">locked</small>{{else if .IdleStopMin}} <small title="Stops after {{.IdleStopMin}} minutes with no requests, so others can use its GPU. An LLM load or a generation job can stop it after 2 idle minutes. A request starts it again.">idle stop {{.IdleStopMin}} min</small>{{end}}</td>
+            <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
+            <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}{{template "copy_button" $m.CopyButton}}<code>{{$m.Name}}</code> <small title="The longest prompt and reply together.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
+                {{- if eq $m.State "loading"}} <small aria-busy="true">loading…</small>
+                {{- else if eq $m.State "failed"}} <small style="color:var(--pico-del-color);" title="Basalt could not load this model. The log says why.">failed</small>
+                {{- else if eq $m.State "asleep"}} <small title="Its GPU memory is free. A request wakes it in seconds.">asleep</small>
+                {{- else if $m.State}} <small>{{$m.State}}</small>{{end}}{{end}}
+                {{- with .Memory}}
+                <small class="basalt-memory" style="display:block;color:var(--pico-muted-color);">
+                    {{- if .VRAMMiB}}<span title="What the whole GPU has in use now.">{{printf "%.1f" .VRAMGiB}} GiB VRAM</span>{{end}}
+                    {{- if .RAMMiB}}{{if .VRAMMiB}} · {{end}}<span title="The experts of the model that are in RAM. The most used ones are on the GPU.">{{printf "%.1f" .RAMGiB}} GiB in RAM</span>{{end}}
+                    {{- if .DiskBytes}}{{if or .VRAMMiB .RAMMiB}} · {{end}}<span style="color:#cba76a;" title="This part of the model does not fit in VRAM and RAM. Basalt reads it from the disk while it generates, which is slower. To have less on the disk, free some RAM and load the model again, or use a smaller pack.">{{printf "%.1f" .DiskGiB}} GiB on disk</span>{{end}}
+                </small>{{end}}</td>
+            <td data-label="Image"><kbd>{{.ImageLabel}}</kbd></td>
+            <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
+                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="Getting the image and starting Basalt. The first pull of an image can take several minutes.">starting…</span>
+                {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
+                {{- if .NoAnswer}}<small style="display:block;color:var(--pico-del-color);" title="The container runs, but Basalt does not answer. The log can say why.">no answer</small>{{end}}
+                {{- if .Wakes}}<small style="display:block;color:var(--pico-muted-color);" title="A request for one of its models starts it again. The request waits up to 2 minutes; after that the client gets a 503 with Retry-After.">wakes on request</small>{{end}}
+            </td>
+            <td>
+                <span class="instance-actions">
+                {{- if .Active}}
+                    <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/basalt/instances/{{$id}}/stop" hx-target="#basalt-instances" data-error-label="Not stopped">Stop</button>
+                {{- else}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/basalt/instances/{{$id}}/start" hx-target="#basalt-instances" title="Start Basalt. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload." data-error-label="Not started">Start</button>
+                {{- end}}
+                {{- template "instance_menu_open" .ID}}
+                {{- if .Active}}
+                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/restart" hx-target="#basalt-instances" hx-confirm="Restart {{$id}}? Its model unloads." data-error-label="Not restarted">Restart</button></li>
+                {{- end}}
+                        <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="instanceLogs.show('basalt', this.dataset.id)">Logs</button></li>
+                {{- if .Locked}}
+                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/unlock" hx-target="#basalt-instances" title="Unlock: idle stop, LLM loads and generation jobs can stop this instance. Its GPU is free while it is stopped." data-error-label="Not unlocked">Unlock</button></li>
+                {{- else}}
+                        <li><button type="button" class="menu-item" hx-post="/api/basalt/instances/{{$id}}/lock" hx-target="#basalt-instances" title="Lock: never stopped for idleness or to make room, and its GPU stays reserved also while it is stopped. Refused if something else uses its GPU now." data-error-label="Not locked">Lock</button></li>
+                {{- end}}
+                        <li><button type="button" class="menu-item" hx-get="/api/basalt/instances/form?id={{$id}}" hx-target="#basalt-form" hx-swap="innerHTML" hx-on::after-request="basaltForm.open(event, 'Edit Basalt instance')" data-error-label="Form not loaded">Edit</button></li>
+                {{- if not .Active}}
+                        <li><button type="button" class="menu-item danger" hx-delete="/api/basalt/instances/{{$id}}" hx-confirm="Delete Basalt instance {{$id}}? Its model files are kept." hx-target="#basalt-instances" data-error-label="Not deleted">Delete</button></li>
+                {{- end}}
+                {{- template "instance_menu_close"}}
+                </span>
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- end}}
+{{end}}
+
+{{define "basalt_form"}}
+{{- /* Adds or edits an instance. The save checks the settings with Basalt
+     first, which may pull the image; the progress replaces the form
+     (basalt_save) until it is done. */}}
+<form id="basalt-edit-form" {{if .Editing}}hx-put="/api/basalt/instances/{{.OriginalID}}"{{else}}hx-post="/api/basalt/instances"{{end}} hx-target="#basalt-form" hx-swap="innerHTML"
+      {{- if .Active}} hx-confirm="Save the changes? {{.OriginalID}} runs now. Most changes restart it: its model unloads, and requests in progress stop."{{end}}
+      data-error-label="{{if .Editing}}Instance not changed{{else}}Instance not added{{end}}">
+    {{- with .Error}}
+    <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;overflow-wrap:anywhere;">{{.}}</small></article>
+    {{- end}}
+    <div class="grid">
+        <label title="The instance's name, also part of its container's name. Clients do not use it.">Name
+            <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
+        </label>
+        <label title="Basalt uses the whole GPU while it runs. Only NVIDIA Blackwell GPUs can run it. A GPU that is in use can be chosen, but the instance starts only when it is free.">GPU
+            <select name="gpu" required>
+                {{- range .GPUs}}<option value="{{.Index}}"{{if .Checked}} selected{{end}}>{{.Index}}{{if .Gone}} (not found){{else}}: {{.Name}}{{end}}{{with .Holds}} (in use by {{.}}){{end}}{{with .Idle}} (a start unloads {{.}}){{end}}</option>{{end}}
+            </select>
+        </label>
+    </div>
+    <div class="grid">
+        <label title="The Basalt image, by its full name. llama-toolchest's own image is {{.DefaultImage}}.">Image
+            <input type="text" name="image" required value="{{.Inst.Image}}" placeholder="{{.DefaultImage}}">
+        </label>
+        {{- if .HostInstall}}
+        <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: automatic.">Port
+            <input type="text" inputmode="numeric" name="port" placeholder="automatic" value="{{.Port}}">
+        </label>
+        {{- end}}
+    </div>
+    <label>
+        <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
+        Start with llama-toolchest
+    </label>
+    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPU. A request starts it again. An LLM load or a generation job that needs its GPU can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
+        <input type="text" inputmode="numeric" name="idle_stop_min" placeholder="off" value="{{.IdleStop}}" style="max-width:10rem;">
+    </label>
+
+    <h6 style="margin:1rem 0 0.25rem;">Models</h6>
+    <p style="margin:0 0 0.5rem;"><small>An instance can have several models. It has one loaded at a time, and loads the one a request names. <a href="{{docsURL "guides/basalt#several-models"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+    {{- if not .Files}}
+    <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">No <code>.basalt</code> files found. Put them in the folder <code>basalt</code> of the models folder, then open this dialog again. <a href="{{docsURL "guides/basalt#files"}}" target="_blank" rel="noopener">Where to get them</a></small></p>
+    {{- end}}
+    <div id="basalt-entries">
+        {{- range .Entries}}{{template "basalt_entry_row" ($.Row .)}}{{end}}
+    </div>
+    <button type="button" class="outline secondary" style="margin:0 0 0.75rem;padding:0.15rem 0.6rem;font-size:0.8rem;width:auto;" title="Adds an empty row for one more model." onclick="basaltForm.addEntry()">Add model</button>
+    <template id="basalt-entry-new">{{template "basalt_entry_row" .BlankRow}}</template>
+    <datalist id="basalt-kv-formats">{{range .KVFormats}}<option value="{{.}}"></option>{{end}}</datalist>
+
+    <details{{if .Inst.ExtraJSON}} open{{end}}>
+        <summary title="Basalt settings for the whole instance, as a JSON object with the sections &quot;server&quot; and &quot;engine&quot;. Basalt checks them when you save.">Extra settings for the instance (JSON)</summary>
+        <textarea name="extra_json" rows="4" spellcheck="false" style="font-family:var(--pico-font-family-monospace);font-size:0.8rem;" placeholder="{&quot;engine&quot;: {&quot;resident-budget-gib&quot;: 24}}">{{.Inst.ExtraJSON}}</textarea>
+        <small><a href="{{.SettingsURL}}" target="_blank" rel="noopener">All Basalt settings</a></small>
+    </details>
+    <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
+</form>
+{{end}}
+
+{{define "basalt_entry_row"}}
+{{- $v := .View}}{{$e := .Entry}}
+<article class="basalt-entry" style="padding:0.5rem 0.75rem;margin:0 0 0.5rem;">
+    <input type="hidden" name="model_curated" value="{{$e.Curated}}">
+    <div class="grid">
+        <label title="A .basalt file in the folder basalt of the models folder. A tested file fills in the settings it was tested with.">Model file
+            <select name="model_file" required onchange="basaltForm.fileChanged(this)">
+                {{- if not $e.File}}<option value="" selected>Choose a file…</option>
+                {{- else if not $e.FileKnown}}<option value="{{$e.File}}" selected>{{$e.File}} (not found)</option>{{end}}
+                {{- range $v.Files}}<option value="{{.Path}}"{{if eq .Path $e.File}} selected{{end}}
+                    {{- if .Curated.ID}} data-curated="{{.Curated.ID}}" data-name="{{.Curated.Entry.Name}}" data-context="{{.Context}}" data-kv="{{.Curated.Entry.KV}}" data-vision="{{.Curated.Entry.Vision}}"{{end}}>{{.Path}} ({{fmtBytes .SizeBytes}})</option>{{end}}
+            </select>
+        </label>
+        <label title="The model name clients send. No other model, instance or endpoint may use it.">Name
+            <input type="text" name="model_name" required value="{{$e.Name}}" placeholder="e.g. qwen4-35b-a3b">
+        </label>
+    </div>
+    <div class="grid">
+        <label title="The longest prompt and reply together, in K tokens: 128 is 128K (131,072 tokens). Empty: Basalt's default of 8,192 tokens.">Context (K tokens)
+            <input type="text" inputmode="decimal" name="model_context_k" value="{{$e.Context}}" placeholder="8">
+        </label>
+        <label title="How Basalt stores the KV cache. A smaller format leaves more GPU memory for the model. Empty: Basalt's default. A model may not have every format. Then the load fails, and the answer to the first request names the formats it has.">KV cache format
+            <input type="text" name="model_kv" value="{{$e.KV}}" list="basalt-kv-formats" placeholder="default" autocomplete="off">
+        </label>
+        <label title="Lets the model read images. On the CPU is slow, but uses no GPU memory. Not every pack can read images.">Image input
+            <select name="model_vision">
+                {{- if and $e.File (eq $e.Vision "")}}<option value="" selected>Not set</option>{{end}}
+                <option value="off"{{if eq $e.Vision "off"}} selected{{end}}>Off</option>
+                <option value="dynamic"{{if eq $e.Vision "dynamic"}} selected{{end}}>On the GPU</option>
+                <option value="cpu"{{if eq $e.Vision "cpu"}} selected{{end}}>On the CPU</option>
+            </select>
+        </label>
+    </div>
+    <details{{if $e.ExtraJSON}} open{{end}}>
+        <summary style="font-size:0.85rem;" title="More Basalt settings for this model, as a JSON object. Basalt checks them when you save.">Extra settings (JSON)</summary>
+        <textarea name="model_json" rows="3" spellcheck="false" style="font-family:var(--pico-font-family-monospace);font-size:0.8rem;" placeholder="{&quot;max-running&quot;: 4}">{{$e.ExtraJSON}}</textarea>
+        <small><a href="{{$v.SettingsURL}}" target="_blank" rel="noopener">All Basalt settings</a></small>
+    </details>
+    <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.75rem;width:auto;" onclick="basaltForm.removeEntry(this)">Remove</button>
+</article>
+{{end}}
+
+{{define "basalt_save"}}
+{{- /* A save in progress, polled until it is done. */}}
+<div {{if ne .Phase "done"}}hx-get="/api/basalt/instances/save/{{.Token}}" hx-trigger="every 1s" hx-target="#basalt-form" hx-swap="innerHTML"{{end}}>
+    {{- if eq .Phase "image"}}
+    <p aria-busy="true">Getting image {{.Image}}…</p>
+    {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
+    <p><small>The first pull of an image can take several minutes.</small></p>
+    {{- else if eq .Phase "check"}}
+    <p aria-busy="true">Basalt checks the settings…</p>
+    {{- else if eq .Phase "apply"}}
+    <p aria-busy="true">Saving…</p>
+    {{- else}}
+    <p style="overflow-wrap:anywhere;">{{.Message}}</p>
+    {{- end}}
+</div>
+{{end}}

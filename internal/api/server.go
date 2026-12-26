@@ -193,7 +193,7 @@ type Server struct {
 	radianceTagsFn   func(context.Context) ([]containerapi.Tag, error)
 	radianceTagState radianceTagCache
 	// radianceSaves are the Radiance dialog's saves in progress.
-	radianceSaves radianceSaveJobs
+	radianceSaves saveJobs[*radianceSaveJob]
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
 	// radianceFits are the KV cache sizes seen in running instances.
@@ -212,6 +212,8 @@ type Server struct {
 	// take the same GPU, and nothing starts an instance that is being
 	// renamed. An image pull is outside it.
 	basaltMu sync.Mutex
+	// basaltSaves are the Basalt dialog's saves in progress.
+	basaltSaves saveJobs[*basaltSaveJob]
 	// basaltSwitchMu runs the Basalt switch's stops and starts one at a
 	// time.
 	basaltSwitchMu sync.Mutex
@@ -1218,6 +1220,8 @@ func (s *Server) buildRouter() chi.Router {
 		})
 		r.Route("/basalt/instances", func(r chi.Router) {
 			r.Get("/", s.handleBasaltInstances)
+			r.Get("/form", s.handleBasaltForm)
+			r.Get("/save/{token}", s.handleBasaltSaveStatus)
 			r.Post("/", s.handleBasaltAddInstance)
 			r.Put("/{id}", s.handleBasaltEditInstance)
 			r.Delete("/{id}", s.handleBasaltDeleteInstance)
@@ -1656,8 +1660,9 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		// ForksEnabled the Fork instances section.
 		GenerationEnabled bool
 		ForksEnabled      bool
-		// RadianceOn shows the Radiance section.
+		// RadianceOn and BasaltOn add the dialogs of these tabs.
 		RadianceOn bool
+		BasaltOn   bool
 		// Eviction is the line that links to Settings → Eviction.
 		Eviction evictionView
 		// StoreNotices say why generation.json or forks.json is not saved.
@@ -1669,6 +1674,7 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		GenerationEnabled: cfg.GenerationEnabled,
 		ForksEnabled:      cfg.ForksEnabled,
 		RadianceOn:        s.radianceEnabled(),
+		BasaltOn:          s.basaltOn(),
 		pageData:          pageData{Title: "Server", Nav: "server"},
 		ActiveBuild:       cfg.ActiveBuild,
 		BuildChoices:      choices,

@@ -17,8 +17,8 @@ type availableModelGroup struct {
 }
 
 // otherModelGroups are the Available Models groups of the engines past
-// llama.cpp, in the engine tab order: Generation, Radiance, each fork,
-// Endpoints. Engines that serve nothing now are left out.
+// llama.cpp, in the engine tab order: Generation, Radiance, Basalt, each
+// fork, Endpoints. Engines that serve nothing now are left out.
 func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	var groups []availableModelGroup
 	add := func(g availableModelGroup) {
@@ -30,12 +30,21 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 
 	upstream := s.upstreamModels(ctx)
 	rad := availableModelGroup{TabID: tabRadiance, Label: engineTabLabels[tabRadiance]}
+	bas := availableModelGroup{TabID: tabBasalt, Label: engineTabLabels[tabBasalt]}
 	ep := availableModelGroup{TabID: tabEndpoints, Label: engineTabLabels[tabEndpoints]}
 	for _, m := range upstream {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
 		switch m.Kind {
 		case upstreamBasalt:
-			// Its group comes with the Basalt tab (#1010, phase 08).
+			row.Tooltip = "Basalt instance " + m.Basalt.ID + ". It has one model loaded at a time, and loads the one a request names."
+			// A model of a running instance can be loaded before its
+			// first request.
+			if row.State == "" && s.basaltStatus(m.Basalt.ID).State == process.StateRunning {
+				row.NoLoad = false
+				row.LoadURL = "/api/basalt/instances/" + url.PathEscape(m.Basalt.ID) + "/load?model=" + url.QueryEscape(m.Name)
+				row.LoadTitle = "Load now. Basalt unloads the model this instance has loaded."
+			}
+			bas.Rows = append(bas.Rows, row)
 		case upstreamRadiance:
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
 			// A parked or cold model of a running instance can be
@@ -52,6 +61,7 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 		}
 	}
 	add(rad)
+	add(bas)
 	for _, g := range s.forkModelGroups() {
 		add(g)
 	}

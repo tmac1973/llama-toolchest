@@ -49,7 +49,7 @@
 
 <div class="help-page">
     <h1>Llama Toolchest — Help</h1>
-    <p style="color: var(--pico-muted-color);">Run local LLMs, image, video and music models on your own GPUs from one web UI. llama.cpp is the default engine. Forks, Radiance and the generation backends run next to it. This page gives short answers. The <a href="{{docsURL ""}}" target="_blank" rel="noopener">documentation</a> has the full detail, with diagrams.</p>
+    <p style="color: var(--pico-muted-color);">Run local LLMs, image, video and music models on your own GPUs from one web UI. llama.cpp is the default engine. Forks, Radiance, Basalt and the generation backends run next to it. This page gives short answers. The <a href="{{docsURL ""}}" target="_blank" rel="noopener">documentation</a> has the full detail, with diagrams.</p>
 
     <nav class="help-toc">
         <a href="#quickstart">Quickstart</a>
@@ -68,6 +68,7 @@
         <a href="#endpoints">External endpoints</a>
         <a href="#radiance">Radiance</a>
         <a href="#radiance-convert">Radiance Converter</a>
+        <a href="#basalt">Basalt</a>
         <a href="#settings">Settings</a>
         <a href="#api">Using the API</a>
         <a href="#troubleshooting">Troubleshooting</a>
@@ -198,6 +199,10 @@
     <h2 id="radiance-convert">Radiance Converter</h2>
     <p>With Radiance turned on in Settings, the <a href="/convert">Convert</a> tab turns Hugging Face checkpoints into Radiance <code>.rad</code> files using the container's <code>rad-convert</code> tool. Its wizard checks whether a model fits your target <code>tp</code>, VRAM, host RAM and context before downloading weights, runs optional Hessian calibration and KLD verification in a single batched GPU swap window so your main Radiance server stays hot as long as possible, and offers on-demand help from any chat model toolchest serves. Finished models can be added straight to a Radiance instance or published to Hugging Face (Private by default).</p>
     <p class="help-more"><a href="{{docsURL "guides/radiance-convert"}}" target="_blank" rel="noopener">More in the docs</a></p>
+
+    <h2 id="basalt">Basalt (experimental)</h2>
+    <p>Basalt is an inference server for NVIDIA Blackwell GPUs (RTX 50 series), with its own model format. Turn it on in <a href="/settings#basalt">Settings</a>, then add instances on the <a href="/server#basalt">Basalt</a> tab of the Server page: each one runs in its own container on one whole GPU.</p>
+    <p class="help-more"><a href="{{docsURL "guides/basalt"}}" target="_blank" rel="noopener">More in the docs</a></p>
 
     <h2 id="settings">Settings</h2>
     <p>The settings are on tabs: General, Engines, llama-server, GPU memory, API &amp; access, Models and Backup. Type in <em>Find a setting</em> to see the matching settings from all tabs. Links to a setting, such as <a href="/settings#eviction">Settings → Eviction</a>, open its tab.</p>

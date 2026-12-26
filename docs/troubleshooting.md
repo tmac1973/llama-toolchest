@@ -30,12 +30,16 @@ None were found for this model. Try *↻ Refresh presets* later.
 
 ## "could not be parsed" or "was written by a newer version" { #store-read-only }
 
-A settings file under `<data>/config` (for example `models.json`, `builds.json`, `benchmarks.json`, `generation.json`, `forks.json`, `endpoints.json` or `radiance.json`) could not be read. The page that uses it shows a warning and stops saving to it, so nothing overwrites the file. What the file held is still shown and still runs when the file came from a newer version; when the file is damaged, that part starts empty. Changes are refused with the same warning. Fix the file, restore it from a backup, or upgrade llama-toolchest if a newer version wrote it. Then restart llama-toolchest.
+A settings file under `<data>/config` (for example `models.json`, `builds.json`, `benchmarks.json`, `generation.json`, `forks.json`, `endpoints.json`, `radiance.json` or `basalt.json`) could not be read. The page that uses it shows a warning and stops saving to it, so nothing overwrites the file. What the file held is still shown and still runs when the file came from a newer version; when the file is damaged, that part starts empty. Changes are refused with the same warning. Fix the file, restore it from a backup, or upgrade llama-toolchest if a newer version wrote it. Then restart llama-toolchest.
 
-The generation and fork warnings show on the Server and Models pages, the endpoint warning on the External endpoints card in Settings, and the Radiance warning on the Radiance tab of the Server page.
+The generation and fork warnings show on the Server and Models pages, the endpoint warning on the External endpoints card in Settings, and the Radiance and Basalt warnings on their tabs of the Server page.
 
 llama.cpp: [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 
 ## Radiance instance does not start { #radiance }
 
 See [Radiance troubleshooting](guides/radiance.md#troubleshooting): engine socket access, old engines, config refusals, an instance that stays in `starting`, GPU IDs and ports.
+
+## Basalt instance does not start { #basalt }
+
+See [Basalt troubleshooting](guides/basalt.md#troubleshooting).

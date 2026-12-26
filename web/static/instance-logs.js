@@ -1,5 +1,5 @@
 // Inline instance logs and the ⋯ action menus on the Server page's engine
-// tabs (Generation, Radiance, each fork).
+// tabs (Generation, Radiance, Basalt, each fork).
 //
 // Each of those tabs has one log panel (.instance-log, data-engine) under
 // its instance list. Its select lists the instances of the rows in the
@@ -59,29 +59,42 @@
         sel.value = want;
         sel.disabled = !options.length;
         if (want !== panel._id || !options.length) connect(panel, want);
+        else if (panel._notRun) stream(panel, want);
+    }
+
+    function disconnect(panel) {
+        if (panel._stream) panel._stream.close();
+        panel._stream = null;
+        panel._notRun = false;
     }
 
     // connect streams instance id's log into the panel; no id shows a note.
     function connect(panel, id) {
         var pre = panel.querySelector('pre');
-        if (panel._stream) {
-            panel._stream.close();
-            panel._stream = null;
-        }
+        disconnect(panel);
         panel._id = id;
         pre.textContent = '';
         if (!id) {
             pre.textContent = 'No instances yet.';
             return;
         }
-        // Each new connection sends the log from the start again, so the
-        // panel is emptied when it opens.
+        stream(panel, id);
+    }
+
+    // stream opens instance id's log. Each new connection sends the log
+    // from the start again, so the panel is emptied when it opens.
+    function stream(panel, id) {
+        var pre = panel.querySelector('pre');
+        disconnect(panel);
         var s = new LiveStream(panel._urlFor(id), { active: tabOpen(panel) });
         s.onopen = function () { pre.textContent = ''; };
         s.onmessage = function (e) { pre.textContent += e.data; };
-        // The stream answers 404 for an instance that never ran.
+        // The stream answers 404 for an instance that never ran, and is
+        // closed then. fill asks again with each new list, since the
+        // instance may run by now.
         s.onerror = function () {
             if (s.readyState !== LiveStream.CLOSED) return;
+            if (panel._stream === s) panel._notRun = true;
             if (!pre.textContent) pre.textContent = 'This instance has not run yet. Start it to see its log.';
         };
         panel._stream = s;
