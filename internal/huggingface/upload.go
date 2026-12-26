@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/redact"
 )
 
 // defaultHFMaxLFSFileBytes is Hugging Face Hub's hard 50.0 GB per-file limit
@@ -160,14 +163,17 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	return info, nil
 }
 
-// EnsureRepo creates model repository repoID ("owner/name") on Hugging Face
-// (defaulting to private when private is true). If the repo already exists
-// (HTTP 409), it returns RepoInfo with Created=false and no error.
+// EnsureRepo creates model repository repoID ("owner/name") on Hugging Face,
+// private when private is true. If the repository already exists, it is used
+// as it is: Created is false and Private is its real visibility. An existing
+// repository that is public, or whose visibility cannot be read, is an error
+// when private was asked for, so that nothing private is uploaded to it.
 func (c *Client) EnsureRepo(ctx context.Context, repoID string, private bool) (RepoInfo, error) {
-	owner, name, ok := strings.Cut(strings.TrimSpace(repoID), "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return RepoInfo{}, fmt.Errorf("repository ID %q must be in 'owner/name' form", repoID)
+	repoID = strings.TrimSpace(repoID)
+	if err := checkRepoID(repoID); err != nil {
+		return RepoInfo{}, err
 	}
+	owner, name, _ := strings.Cut(repoID, "/")
 	payload := map[string]any{
 		"type":         "model",
 		"name":         name,
@@ -183,17 +189,46 @@ func (c *Client) EnsureRepo(ctx context.Context, repoID string, private bool) (R
 	c.SetAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s: %w", repoID, err)
+		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s: %w", repoID, redact.Error(err))
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	info := RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: true}
 	if resp.StatusCode == http.StatusConflict {
-		return RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: false}, nil
+		info.Created = false
+		isPrivate, err := c.repoIsPrivate(ctx, repoID)
+		switch {
+		case err != nil && private:
+			return RepoInfo{}, fmt.Errorf("%s already exists on Hugging Face, and the app could not check that it is private. Nothing was uploaded. %w", repoID, err)
+		case err != nil:
+			// Public was asked for, so the upload shows nothing that was
+			// meant to be private.
+			slog.Warn("could not read the visibility of a Hugging Face repository", "repo", repoID, "error", err)
+		case private && !isPrivate:
+			return RepoInfo{}, fmt.Errorf("%s already exists on Hugging Face and is public, but you asked for a private repository. Nothing was uploaded. Make it private on Hugging Face, or use a different name", repoID)
+		default:
+			info.Private = isPrivate
+		}
+		return info, nil
 	}
 	if resp.StatusCode >= 400 {
 		return RepoInfo{}, fmt.Errorf("create Hugging Face repo %s failed (HTTP %d): %s", repoID, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return RepoInfo{RepoID: repoID, URL: c.siteURL() + "/" + repoID, Private: private, Created: true}, nil
+	return info, nil
+}
+
+// repoIsPrivate asks Hugging Face whether an existing repository is private.
+func (c *Client) repoIsPrivate(ctx context.Context, repoID string) (bool, error) {
+	var raw struct {
+		Private *bool `json:"private"`
+	}
+	if err := c.getModelJSON(ctx, c.apiURL()+"/models/"+repoID, repoID, &raw); err != nil {
+		return false, redact.Error(err)
+	}
+	if raw.Private == nil {
+		return false, errors.New("Hugging Face did not say whether the repository is private")
+	}
+	return *raw.Private, nil
 }
 
 type preparedUploadFile struct {
@@ -211,6 +246,10 @@ type preparedUploadFile struct {
 func (c *Client) UploadFiles(ctx context.Context, repoID, branch, commitMsg string, files []UploadFile, progress func(UploadProgress)) (CommitResult, error) {
 	if len(files) == 0 {
 		return CommitResult{}, errors.New("no files to upload")
+	}
+	repoID = strings.TrimSpace(repoID)
+	if err := checkRepoID(repoID); err != nil {
+		return CommitResult{}, err
 	}
 	if branch == "" {
 		branch = "main"
