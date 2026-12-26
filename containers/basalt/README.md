@@ -22,8 +22,8 @@ Dockerfile.
    some without a transition.
 2. Run the `basalt-image` workflow from the Actions tab with the new version.
    It builds the image, checks that it reports that version, checks that it
-   accepts a good config and refuses an unknown key, and pushes it. Expect
-   about an hour. To build without publishing, turn `push` off.
+   accepts a good config and refuses an unknown key, and pushes it. It
+   took 27 minutes for 0.11.0. To build without publishing, turn `push` off.
 3. Start the image once on a machine with a Blackwell GPU, load a model and
    send a chat request. The workflow cannot test this, because GitHub's
    runners have no GPU.

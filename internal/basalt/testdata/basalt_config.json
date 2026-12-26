@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "server": {
+    "lazy": true,
+    "max-queue": 4,
+    "port": 8080,
+    "queue-timeout": 30.50
+  },
+  "engine": {
+    "ram-reserve-mib": 4096
+  },
+  "models": [
+    {
+      "alias": "qwen4",
+      "idle-unload": 600,
+      "kv": "int8",
+      "max-context": 131072,
+      "model": "/models/jesdga--Qwen4-35B-A3B-Basalt/Qwen4-35B-A3B-NVFP4.basalt",
+      "temperature": 0.7,
+      "vision": "dynamic"
+    },
+    {
+      "alias": "org/q4<small>",
+      "model": "/models/small.basalt"
+    }
+  ]
+}

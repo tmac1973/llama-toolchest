@@ -15,6 +15,8 @@ A new package `internal/basalt` holds the instances and turns one into Basalt's 
 - `internal/basalt/curated.go` (new) — the curated list, with one entry.
 - `internal/basalt/*_test.go` (new).
 - `internal/enginekey/enginekey.go` — `Basalt = "basalt:"`.
+- `docs/guides/custom-models.md` — the `basalt/` folder in the list of folders that the scan skips. Phase 08 links the Basalt guide there.
+- `containers/basalt/README.md`, `.github/workflows/basalt-image.yml` — the real build time and disk space, from the first run.
 - `internal/models/registry.go` — `BasaltModelsDirName = "basalt"`, in `isAppModelsDir` and `IsAppModelsDirName`.
 
 ## Steps
@@ -23,10 +25,12 @@ A new package `internal/basalt` holds the instances and turns one into Basalt's 
 2. `ModelEntry`: `Name`, `File` (relative to `<models>/basalt/`), `MaxContext int`, `KV string`, `Vision string` (`off`, `dynamic` or `cpu`), `ExtraJSON string`, `Curated string`.
 3. `DefaultImage = "ghcr.io/tmac1973/basalt:0.11.0"`.
 4. The store is `<data>/config/basalt.json`, mode 0600, with a schema version. Its methods match `radiance.Store`: `Instances`, `Instance`, `ModelOwner`, `Add`, `Update`, `Rename`, `Delete`, `ReadOnlyReason`. `Add` makes a random key when there is none.
-5. Validation refuses: an ID that Radiance's rule refuses, no models, two models with the same name (also across instances), a file that is not local to `<models>/basalt/` or does not end in `.basalt`, a negative context, and an unknown `Vision`. `KV` is any single word: each model has its own list, and Basalt's check knows it.
+5. Validation refuses: an ID that Radiance's rule refuses, the IDs `.` and `..` (the ID names a folder that a delete removes), no models, two models with the same name (also across instances), a file that is not local to `<models>/basalt/` or does not end in `.basalt`, a negative context, and an unknown `Vision`. `KV` is any single word: each model has its own list, and Basalt's check knows it.
 6. `ExtraJSON` must be a JSON object, or empty.
    - For an entry: any keys except `alias`, `model`, `max-context`, `kv`, `vision` (they have fields) and `gpu` (the container sees one GPU).
    - For an instance: only the objects `engine` and `server`. Refused inside them: `engine.gpu`, and `server.host`, `port`, `listen-fd`, `web-host`, `web-port`, `lazy` and `max-loaded-models`, which toolchest sets or which cannot work on one GPU.
+   - Refused on every level: any spelling of `api-key` and `api-key-file`, which Basalt takes only on its command line.
+   - The keys are compared as Basalt reads them: `Max_Context` and `--max-context` are both `max-context`.
    - The error names the key and says which field to use, or that toolchest sets it.
 7. `WriteConfig(inst)` returns stable, indented JSON: `version` 2; `server` with `port` 8080 and `lazy` true, then the instance's `server` keys; `engine` with the instance's keys; and one entry per model with `alias`, `model` as `/models/<file>`, and `max-context`, `kv` and `vision` when set, then its own keys.
 8. `lazy` is always true. The server then answers after about 3 seconds (measured), and loads only the model that a request names. Without it, a start or a wake would load the first model, also when the request wants the second. Image input works in this mode with `vision` set to `dynamic` (tested on baphomet: the first image request took 11.2 s and was correct).
@@ -46,7 +50,7 @@ A new package `internal/basalt` holds the instances and turns one into Basalt's 
 - Name clashes within an instance and across instances are refused.
 - `../x.basalt`, an absolute path and `x.gguf` are refused.
 - `ScanModels` ignores `<models>/basalt/`.
-- On baphomet, `basalt config check --json` in the 0.11.0 image accepts the golden file.
+- On baphomet, `basalt config check --json` in the 0.11.0 image accepts the golden file. Done on 2026-12-25. A server started from a folder that `Prepare` wrote answered after 1.8 s with no model loaded, and a first request for the second model loaded that one.
 
 ## Commit
 

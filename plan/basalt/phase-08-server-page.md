@@ -17,7 +17,7 @@ Basalt has a tab on the Server page. The user adds, edits, starts, stops, locks 
 - `web/templates/server.html` — the panel and the dialog.
 - `web/static/basalt-form.js` (new) — add and remove model rows.
 - `web/jstest/basalt_form_test.js` (new), `web/jstest/engine_tabs_test.js`, `web/jstest/server_page_test.js`. The new file gets a Go wrapper named `TestBasaltFormJS` in `internal/api/basalt_ui_test.go`, because `make js-test` runs only the tests whose name ends in `JS`.
-- `docs/guides/basalt.md` (new), `zensical.toml`, `docs/guides/server.md`, `docs/guides/settings.md`, `docs/index.md`, `web/templates/help.html`.
+- `docs/guides/basalt.md` (new), `zensical.toml`, `docs/guides/custom-models.md` (link the guide in the table of skipped folders), `docs/guides/server.md`, `docs/guides/settings.md`, `docs/index.md`, `web/templates/help.html`.
 
 ## Steps
 

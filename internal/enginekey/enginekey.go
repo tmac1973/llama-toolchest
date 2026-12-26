@@ -11,6 +11,8 @@ const (
 	Fork = "fork:"
 	// Radiance is a Radiance instance.
 	Radiance = "radiance:"
+	// Basalt is a Basalt instance.
+	Basalt = "basalt:"
 	// Endpoint is an external endpoint.
 	Endpoint = "endpoint:"
 	// Gen is a generation instance (sd.cpp, acestep.cpp).
