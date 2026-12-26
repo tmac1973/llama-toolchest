@@ -8,6 +8,8 @@ package containerapi
 //	LIVE_IMAGE=stilldeadcode/radiance:2.4.1 LIVE_VOLUME=llama-toolchest-data \
 //	  LIVE_SECCOMP=seccomp-radiance.json ./containerapi.live -test.run Live -test.v
 //
+// TestLiveLimits needs only LIVE_LIMITS_IMAGE, a local image with a shell.
+//
 // The image must be local already; the volume must hold a "config"
 // folder (as toolchest's data volume does).
 
@@ -129,5 +131,72 @@ func TestLiveEngine(t *testing.T) {
 	}
 	if os.Getenv("LIVE_SECCOMP") != "" && !strings.Contains(joined, "Seccomp:\t2") {
 		t.Error("seccomp filter mode is not 2 (filtered)")
+	}
+}
+
+// The engine applies the limits of a spec. The first container has none,
+// which shows that the checks can fail.
+func TestLiveLimits(t *testing.T) {
+	image := os.Getenv("LIVE_LIMITS_IMAGE")
+	if image == "" {
+		t.Skip("LIVE_LIMITS_IMAGE not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	c, err := Discover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const script = `touch /probe 2>/dev/null && echo root: writable || echo root: read-only
+touch /tmp/probe 2>/dev/null && echo tmp: writable || echo tmp: read-only
+grep -q " /tmp tmpfs " /proc/mounts && echo tmp: in RAM || echo tmp: on disk
+grep CapEff /proc/self/status
+echo pids: $(cat /sys/fs/cgroup/pids.max)`
+	base := CreateSpec{
+		Name: "llama-toolchest-livelimits", Image: image, User: "0:0", Init: true, NetworkMode: "none",
+		Entrypoint: []string{"sh", "-c", script}, Labels: map[string]string{"llama-toolchest.livetest": "1"},
+	}
+	limited := base
+	// Not 2048: that is Podman's own default process limit.
+	limited.ReadOnlyRootfs, limited.CapDrop, limited.PidsLimit = true, []string{"ALL"}, 1000
+	limited.Tmpfs = map[string]string{"/tmp": ""}
+
+	run := func(spec CreateSpec) string {
+		c.Remove(ctx, spec.Name, true)
+		id, err := c.Create(ctx, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Remove(context.Background(), id, true)
+		if err := c.Start(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if code, err := c.Wait(ctx, id); err != nil || code != 0 {
+			t.Fatalf("exit %d, %v", code, err)
+		}
+		logs, err := c.Logs(ctx, id, false, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for l := range logs {
+			out = append(out, l)
+		}
+		return strings.Join(out, "\n")
+	}
+	limits := []string{"root: read-only", "tmp: writable", "tmp: in RAM", "CapEff:\t0000000000000000", "pids: 1000"}
+	free := run(base)
+	t.Logf("no limits:\n%s", free)
+	for _, l := range limits {
+		if l != "tmp: writable" && strings.Contains(free, l) {
+			t.Errorf("a container without limits already has %q", l)
+		}
+	}
+	got := run(limited)
+	t.Logf("limits:\n%s", got)
+	for _, l := range limits {
+		if !strings.Contains(got, l) {
+			t.Errorf("limits: %q is missing", l)
+		}
 	}
 }

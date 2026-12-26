@@ -13,7 +13,8 @@
 - `internal/containerapi/live_test.go` — one live case for both engines.
 - `internal/radiance/spec.go` — `Placement.Rootless`.
 - `internal/radiance/mounts.go` — a neutral text for the old-engine error.
-- `internal/radiance/radiance_test.go`, `internal/radiance/mountat_test.go` — updated cases.
+- `internal/radiance/mountat_test.go` — the new cases.
+- `docs/guides/radiance.md` — the new error text under Troubleshooting.
 
 ## Steps
 
@@ -30,7 +31,7 @@
 
 - A spec without the new fields gives byte for byte the same JSON as before.
 - A spec with all four gives the expected `HostConfig`.
-- Live test on baphomet (Docker) and on the workstation (rootless Podman): a container with these limits cannot write to `/`, can write to `/tmp`, and reports no effective capabilities in `/proc/self/status`.
+- Live test on baphomet (Docker) and on the workstation (rootless Podman): a container with these limits cannot write to `/`, can write to `/tmp`, reports no effective capabilities in `/proc/self/status`, and has the process limit. Done on 2026-12-25 with Docker 29.10.2 and Podman 6.2.1. The test uses a limit of 1000, because 2048 is Podman's own default.
 - `Placement.Rootless` is true for the rootless fake engine and false for the rootful one.
 
 ## Commit

@@ -1,12 +1,14 @@
 package radiance
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
 // MountAt gives a folder at another target, read-only or not, in both
@@ -42,6 +44,31 @@ func TestMountAt(t *testing.T) {
 	}
 	if _, err := cont.MountAt("/elsewhere", "/data", false); err == nil || !strings.Contains(err.Error(), "not on a mount") {
 		t.Errorf("container: outside every mount: %v", err)
+	}
+
+	// Radiance is not the only engine that gets this error.
+	cont.Engine = containerapi.Version{Engine: "docker", Version: "24.0.7"}
+	_, err = cont.MountAt("/data/gen-instances/x/acemusic", "/data", false)
+	if err == nil || !strings.HasPrefix(err.Error(), "Containers that llama-toolchest starts need Docker 26 or newer") ||
+		!strings.Contains(err.Error(), "docker 24.0.7") {
+		t.Errorf("container: old Docker: %v", err)
+	}
+}
+
+// Both placements say whether the engine is rootless.
+func TestPlacementRootless(t *testing.T) {
+	data := t.TempDir()
+	for _, rootless := range []bool{true, false} {
+		eng := radiancetest.NewFakeEngine(data)
+		eng.Rootless = rootless
+		cont, err := NewContainerPlacement(context.Background(), eng, data, data)
+		if err != nil || cont.Rootless != rootless {
+			t.Errorf("container, rootless %v: %v, %v", rootless, cont.Rootless, err)
+		}
+		host, err := NewHostPlacement(context.Background(), eng, data, data)
+		if err != nil || host.Rootless != rootless {
+			t.Errorf("host, rootless %v: %v, %v", rootless, host.Rootless, err)
+		}
 	}
 }
 

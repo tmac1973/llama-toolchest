@@ -73,7 +73,19 @@ type CreateSpec struct {
 	Annotations map[string]string
 	// MemlockUnlimited sets the memlock ulimit to unlimited.
 	MemlockUnlimited bool
-	Mounts           []Mount
+	// ReadOnlyRootfs makes the image's own files read-only. Mounts and
+	// Tmpfs stay writable.
+	ReadOnlyRootfs bool
+	// Tmpfs are folders kept in RAM: the path inside, and its mount
+	// options ("" for the engine's own).
+	Tmpfs map[string]string
+	// CapDrop are Linux capabilities the container does not get; "ALL"
+	// drops every one.
+	CapDrop []string
+	// PidsLimit is the most processes and threads the container may have;
+	// 0 leaves the engine's default.
+	PidsLimit int64
+	Mounts    []Mount
 	// Ports publishes container ports on the engine's host.
 	Ports []PortBinding
 	// StopTimeout is the seconds the engine waits after SIGTERM before
@@ -111,6 +123,18 @@ func (s CreateSpec) createBody() map[string]any {
 	}
 	if s.MemlockUnlimited {
 		host["Ulimits"] = []map[string]any{{"Name": "memlock", "Soft": -1, "Hard": -1}}
+	}
+	if s.ReadOnlyRootfs {
+		host["ReadonlyRootfs"] = true
+	}
+	if len(s.Tmpfs) > 0 {
+		host["Tmpfs"] = s.Tmpfs
+	}
+	if len(s.CapDrop) > 0 {
+		host["CapDrop"] = s.CapDrop
+	}
+	if s.PidsLimit > 0 {
+		host["PidsLimit"] = s.PidsLimit
 	}
 	if len(s.Mounts) > 0 {
 		var mounts []map[string]any

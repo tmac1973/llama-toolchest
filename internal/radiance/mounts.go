@@ -70,7 +70,7 @@ func mountFor(mounts []containerapi.Mount, dir string, eng containerapi.Version)
 			return containerapi.Mount{Type: "bind", Source: filepath.Join(best.HostPath, rel), Target: dir, ReadOnly: true}, nil
 		}
 		if !eng.SupportsSubpath {
-			return containerapi.Mount{}, fmt.Errorf("Radiance instances need Docker 26 or newer, or Podman (this engine is %s %s)", eng.Engine, eng.Version)
+			return containerapi.Mount{}, fmt.Errorf("Containers that llama-toolchest starts need Docker 26 or newer, or Podman (this engine is %s %s)", eng.Engine, eng.Version)
 		}
 		out.Subpath = filepath.ToSlash(filepath.Join(best.Subpath, rel))
 	}
