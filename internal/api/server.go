@@ -135,12 +135,12 @@ type Server struct {
 	// hfRepoFake replaces the Hugging Face client for them in tests.
 	hfRepoCache syncmap.TTL[string, []modelsource.RepoFile]
 	hfRepoFake  hfRepoAPI
-	// radianceSearches keeps recent Radiance model searches;
-	// radianceSearchFake replaces the Hub tag search in tests.
-	radianceSearches syncmap.TTL[string, []huggingface.TaggedModel]
+	// tagSearches keeps recent searches of Hugging Face by a tag (Radiance
+	// and Basalt models); tagSearchFake replaces the search in tests.
+	tagSearches   syncmap.TTL[string, []huggingface.TaggedModel]
+	tagSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
 	// uploadStores holds the Upload model store, by models directory.
-	uploadStores       syncmap.Map[string, *modelupload.Store]
-	radianceSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
+	uploadStores syncmap.Map[string, *modelupload.Store]
 	// radianceCardFake replaces the reads of model cards and repo files
 	// for a Radiance model's serve settings in tests.
 	radianceCardFake func(ctx context.Context, url string) ([]byte, error)
@@ -214,6 +214,9 @@ type Server struct {
 	basaltMu sync.Mutex
 	// basaltSaves are the Basalt dialog's saves in progress.
 	basaltSaves saveJobs[*basaltSaveJob]
+	// basaltDLs are the Basalt model downloads started since start, by the
+	// pack's path.
+	basaltDLs syncmap.Map[string, basaltDownload]
 	// basaltSwitchMu runs the Basalt switch's stops and starts one at a
 	// time.
 	basaltSwitchMu sync.Mutex
@@ -1228,6 +1231,15 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/{id}/logs", s.handleBasaltInstanceLogs)
 			r.Post("/{id}/{action}", s.handleBasaltInstanceAction)
 		})
+		r.Route("/basalt/models", func(r chi.Router) {
+			r.Get("/", s.handleBasaltModels)
+			r.Delete("/", s.handleBasaltModelDelete)
+			r.Get("/catalog", s.handleBasaltModelCatalog)
+			r.Get("/repo", s.handleBasaltRepo)
+			r.Get("/search", s.handleBasaltModelSearch)
+			r.Get("/status", s.handleBasaltModelStatus)
+			r.Post("/download", s.handleBasaltModelDownload)
+		})
 		r.Route("/radiance/models", func(r chi.Router) {
 			r.Get("/", s.handleRadianceModels)
 			r.Delete("/", s.handleRadianceModelDelete)
@@ -1612,11 +1624,12 @@ func (s *Server) handleBenchmarksPage(w http.ResponseWriter, r *http.Request) {
 type browsePageData struct {
 	pageData
 	DefaultSource string
-	// GenerationEnabled shows the "Model sets" tab, RadianceOn the
-	// Radiance "Models" tab, and ForksOn the fork "Model sets"
-	// tab while any fork is switched on.
+	// GenerationEnabled shows the "Model sets" tab, RadianceOn and
+	// BasaltOn the "Models" tabs of these engines, and ForksOn the fork
+	// "Model sets" tab while any fork is switched on.
 	GenerationEnabled bool
 	RadianceOn        bool
+	BasaltOn          bool
 	ForksOn           bool
 }
 
@@ -1627,6 +1640,7 @@ func (s *Server) handleModelsBrowsePage(w http.ResponseWriter, r *http.Request) 
 		DefaultSource:     s.defaultModelSource(),
 		GenerationEnabled: cfg.GenerationEnabled,
 		RadianceOn:        s.radianceOn(),
+		BasaltOn:          s.basaltOn() && s.basaltEnabled(),
 		ForksOn:           s.forks != nil && len(s.onForks()) > 0,
 	})
 }

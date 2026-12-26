@@ -1,0 +1,165 @@
+{{/* Basalt model downloads (#1010). Data types are in
+     internal/api/basalt_models.go and basalt_search.go. */}}
+
+{{/* The download state of a pack: a button to download it, its progress
+     (polled while it runs), its error, or Downloaded. Data:
+     basaltPackView. */}}
+{{define "basalt_download"}}
+<span class="basalt-dl" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"
+      {{- if eq .State "downloading"}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
+    {{- if eq .State "done"}}
+    <a href="/models#basalt" title="Opens the Basalt tab of the Models page, where you can add the model to an instance.">Downloaded</a>
+    {{- else if eq .State "downloading"}}
+    <progress value="{{.Percent}}" max="100" style="margin:0;width:6rem;"{{if .SizeBytes}} title="{{.Percent}}% of {{fmtBytes .SizeBytes}}"{{end}}></progress>
+    <small>{{.Percent}}%</small>
+    {{- else}}
+    {{- if eq .State "failed"}}<small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Failed: {{.Error}}</small>
+    {{- else if eq .State "unfinished"}}<small title="The download was stopped. Resume continues it from here.">{{if .Percent}}{{.Percent}}%{{else}}{{fmtBytes .OnDisk}}{{end}} downloaded</small>{{end}}
+    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+            title="Download {{.File}}{{if gt .Parts 1}} and its other parts{{end}} into the folder basalt of the models folder."
+            hx-post="/api/basalt/models/download" hx-vals='{{hxVals "repo" .Repo "file" .File}}'
+            hx-target="closest .basalt-dl" hx-swap="outerHTML"
+            data-error-label="Download not started">{{if eq .State "failed"}}Retry{{else if eq .State "unfinished"}}Resume{{else}}Download{{end}}</button>
+    {{- end}}
+</span>
+{{end}}
+
+{{/* What the sizes of packs are compared with. Data: basaltMachine. */}}
+{{define "basalt_machine"}}
+{{- if .Known}}<small class="rec-muted" title="The largest Blackwell GPU, since an instance uses one GPU, and the RAM. Basalt also needs room for the context, and other programs use some of the RAM.">This machine has {{fmtBytes .VRAMBytes}} of VRAM and {{fmtBytes .RAMBytes}} of RAM.</small>{{end}}
+{{- end}}
+
+{{/* Data: basaltPackView. */}}
+{{define "basalt_larger"}}
+{{- if .Larger}}<small style="display:block;color:#cba76a;">Larger than this machine's VRAM and RAM. Basalt may read a part from the disk, which is slower. <a href="{{docsURL "guides/basalt#larger-than-memory"}}" target="_blank" rel="noopener">More in the docs</a></small>{{end}}
+{{- end}}
+
+{{/* The Download Models page's Basalt tab (handleBasaltModelCatalog). */}}
+{{define "basalt_catalog"}}
+<article class="dl-card">
+    <div class="rec-head">
+        <div>
+            <strong>Basalt models</strong><br>
+            <small class="rec-muted">Models for Basalt instances. A model is a pack: one <code>.basalt</code> file, or a few for a very large model. After a download, add it to an instance on the <a href="/models#basalt">Models</a> page.</small>
+        </div>
+        <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('basalt', false)">Hide</button></div>
+    </div>
+    <p style="margin-bottom:0.25rem;"><small><strong>Tested models</strong> <span class="rec-muted">· the instance dialog fills in the settings they were tested with</span></small><br>{{template "basalt_machine" .Machine}}</p>
+    {{- range .Rows}}
+    <div class="rec-card">
+        <div class="rec-card-main">
+            <span>{{.Tested.Curated.Title}} <small>{{fmtBytes .Pack.SizeBytes}}</small></span>
+            <small class="rec-muted"><a href="https://huggingface.co/{{.Pack.Repo}}" target="_blank" rel="noopener">{{.Pack.Repo}}</a> · tested with a context of {{.Tested.Context}}K{{with .Tested.Curated.Entry.KV}} and KV cache {{.}}{{end}}</small>
+            {{- template "basalt_larger" .Pack}}
+        </div>
+        {{template "basalt_download" .Pack}}
+    </div>
+    {{- end}}
+    <p style="margin:1rem 0 0.25rem;"><small><strong>Community models</strong> <span class="rec-muted">· Hugging Face repos tagged basalt. They are not tested with llama-toolchest.</span></small></p>
+    <form hx-get="/api/basalt/models/search" hx-target="#basalt-search-results" hx-swap="innerHTML" hx-trigger="submit, change from:#basalt-search-sort" data-error-label="Hugging Face not searched">
+        <fieldset role="group" style="margin-bottom:0.5rem;">
+            <input type="search" name="q" placeholder="Name, e.g. qwen4" aria-label="Search Basalt models" autocomplete="off" style="flex:3 1 12rem;min-width:8rem;">
+            <button type="submit" style="white-space:nowrap;width:auto;" title="Search Hugging Face for repos tagged basalt.">Search</button>
+        </fieldset>
+        <select name="sort" id="basalt-search-sort" aria-label="Sort" style="width:auto;margin:0 0 0.5rem;" title="The order of the results.">
+            <option value="downloads">Most downloaded</option>
+            <option value="likes">Most liked</option>
+            <option value="lastModified">Newest</option>
+        </select>
+    </form>
+    <div id="basalt-search-results" hx-get="/api/basalt/models/search" hx-trigger="load" hx-swap="innerHTML" data-error-label="Hugging Face not searched"><small class="rec-muted">Searching Hugging Face…</small></div>
+</article>
+{{end}}
+
+{{/* Hugging Face repos tagged basalt (handleBasaltModelSearch). */}}
+{{define "basalt_search_results"}}
+{{- if .Rows}}
+<div style="max-height:28rem;overflow-y:auto;">
+{{- range $i, $r := .Rows}}{{with $r}}
+<div class="rec-card" style="align-items:flex-start;">
+    <div class="rec-card-main" style="flex:1;">
+        <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Tested}} <small class="rec-muted">· has a tested model</small>{{end}}</span>
+        <small class="rec-muted">{{.Packs}} model{{if ne .Packs 1}}s{{end}} · {{if eq .License ""}}<span title="The repo does not state a license. Look at its page before you use the model.">license unknown</span>{{else if eq .License "other"}}<span title="The repo has a license of its own. Read it on the repo's page.">own license</span>{{else}}{{.License}}{{end}} · {{.Downloads}} downloads · {{.Likes}} likes{{with .Updated}} · updated {{.}}{{end}}</small>
+        {{- if .Gated}}<small class="rec-muted" title="Accept the terms on the repo page first, and set a Hugging Face token in Settings.">Gated: accept its terms on Hugging Face first.</small>{{end}}
+        <div id="basalt-row-files-{{$i}}"></div>
+    </div>
+    <div class="rec-actions"><button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" hx-get="/api/basalt/models/repo?repo={{.Repo}}" hx-target="#basalt-row-files-{{$i}}" hx-swap="innerHTML" title="List the models of this repo, with their sizes." data-error-label="Models not listed">Models</button></div>
+</div>
+{{- end}}{{end}}
+</div>
+{{- if .Full}}<p><small class="rec-muted">Hugging Face has more repos than one search reads ({{.Limit}}). Type a name to find the others.</small></p>{{end}}
+{{- else}}
+<p><small>No repos tagged basalt{{with .Query}} match “{{.}}”{{end}}.</small></p>
+{{- end}}
+{{end}}
+
+{{/* The packs of one repo (handleBasaltRepo). */}}
+{{define "basalt_repo"}}
+{{- if .Packs}}
+{{- range .Packs}}
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.25rem 0.75rem;padding:0.35rem 0;">
+    <span style="flex:1 1 14rem;min-width:0;overflow-wrap:anywhere;font-size:0.85rem;"><code>{{.File}}</code> <small>{{fmtBytes .SizeBytes}}{{if gt .Parts 1}} in {{.Parts}} files{{end}}</small>
+        {{- template "basalt_larger" .}}</span>
+    {{template "basalt_download" .}}
+</div>
+{{- end}}
+{{template "basalt_machine" .Machine}}
+{{- else}}
+<p><small>{{.Repo}} has no <code>.basalt</code> files.</small></p>
+{{- end}}
+{{end}}
+
+{{/* The Models page's Basalt tab. Data: []basaltFileRow. */}}
+{{define "basalt_models"}}
+{{- $downloading := false}}
+{{- range .}}{{with .Download}}{{if eq .State "downloading"}}{{$downloading = true}}{{end}}{{end}}{{end}}
+{{- if $downloading}}
+<div hidden hx-get="/api/basalt/models" hx-trigger="every 3s [!document.querySelector('#basalt-models .instance-menu[open]')]" hx-target="#basalt-models" hx-swap="innerHTML"></div>
+{{- end}}
+{{- if .}}
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr><th title="The first file of the model, and its Hugging Face repo when the folder tells it.">Model</th><th>Size</th><th style="white-space:nowrap;" title="The Basalt instances with a model that loads this file.">Used by</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{- range .}}
+        {{- $row := .}}
+        <tr>
+            <td style="overflow-wrap:anywhere;"><code>{{.Name}}</code>{{if gt (len .Files) 1}} <small title="Basalt opens the first file, and finds the others beside it.">{{len .Files}} files</small>{{end}}{{with .Repo}}<br><small><a href="https://huggingface.co/{{.}}" target="_blank" rel="noopener">{{.}}</a></small>{{end}}</td>
+            <td data-label="Size">{{if .Download}}{{template "basalt_download" .Download}}{{else}}<span style="white-space:nowrap;">{{fmtBytes .SizeBytes}}</span>{{if .Unfinished}} <small title="This file is not complete, and its source is not known.">not complete</small>{{end}}{{end}}</td>
+            <td data-label="Used by">{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
+            <td>
+                <span class="instance-actions">
+                {{- if .UsedBy}}
+                <span title="Instance {{index .UsedBy 0}} uses this model. Remove the model from the instance on the Server page first." style="display:inline-block;cursor:help;">
+                <button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
+                </span>
+                {{- else}}
+                {{- if not (or .Download .Unfinished)}}
+                <details class="dropdown instance-menu">
+                    <summary role="button" class="outline" style="white-space:nowrap;" title="Opens the instance's settings on the Server page, with this model added. Nothing changes until you save.">Add to an instance</summary>
+                    <ul dir="rtl">
+                        <li><a class="menu-item" href="{{.AddURL ""}}">New instance</a></li>
+                        {{- range .AddTo}}
+                        <li><a class="menu-item" href="{{$row.AddURL .}}">{{.}}</a></li>
+                        {{- end}}
+                    </ul>
+                </details>
+                {{- end}}
+                <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+                        title="Delete this model from the disk{{if .Download}} and stop its download{{end}}."
+                        hx-delete="/api/basalt/models?path={{.Path}}"
+                        hx-confirm="Delete {{.Path}}{{if .SizeBytes}} ({{fmtBytes .SizeBytes}}){{end}}?"
+                        hx-target="#basalt-models" hx-swap="innerHTML"
+                        data-error-label="Not deleted">Delete</button>
+                {{- end}}
+                </span>
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- else}}
+<p><small>No Basalt models yet. <a href="/models/browse#basalt">Get Basalt models</a>.</small></p>
+{{- end}}
+{{end}}

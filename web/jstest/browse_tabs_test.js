@@ -41,7 +41,7 @@ function load(search, hash) {
   const bar = new El('div'); bar.className = 'engine-tab-bar';
   const list = new El('div'); list.setAttribute('role', 'tablist');
   bar.appendChild(list); section.appendChild(bar);
-  const kinds = { search: 'gguf-search', recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets' };
+  const kinds = { search: 'gguf-search', recommended: 'recommend-feed', embedding: 'embedding-presets', rerank: 'rerank-presets', basalt: 'basalt-catalog' };
   for (const [name, panelID] of Object.entries(kinds)) {
     const b = new El('button'); b.id = name; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panelID);
     b.focus = () => {};
@@ -109,6 +109,13 @@ function load(search, hash) {
   assert.deepStrictEqual(p.shown(), ['rerank']);
   assert.deepStrictEqual(p.loads, ['/api/models/rerank-presets']);
   assert.strictEqual(p.focused(), 0);
+}
+
+{
+  // Links to Basalt's tab open it.
+  const p = load('', '#basalt');
+  assert.deepStrictEqual(p.shown(), ['basalt']);
+  assert.deepStrictEqual(p.loads, ['/api/basalt/models/catalog']);
 }
 
 {

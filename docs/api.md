@@ -174,7 +174,7 @@ curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_im
 
 ## Basalt instances API { #basalt-api }
 
-With Basalt turned on in [Settings](guides/settings.md#basalt), you manage its instances under `/api/basalt/instances`. They are the same ones that the Server page shows on its [Basalt](guides/basalt.md) tab. An instance is one Basalt server in its own container. It uses one whole GPU, which must be an NVIDIA Blackwell card, and serves one or more models. The model files are `.basalt` packs in the folder `basalt/` of the models folder.
+With Basalt turned on in [Settings](guides/settings.md#basalt), you manage its instances under `/api/basalt/instances`. They are the same ones that the Server page shows on its [Basalt](guides/basalt.md) tab. An instance is one Basalt server in its own container. It uses one whole GPU, which must be an NVIDIA Blackwell card, and serves one or more models. The model files are `.basalt` packs in the folder `basalt/` of the models folder; [`/api/basalt/models`](#basalt-models-api) downloads and deletes them.
 
 ```bash
 curl http://localhost:3000/api/basalt/instances -H 'Content-Type: application/json' -d '{
@@ -216,6 +216,26 @@ An instance has these fields. Only `id`, `gpu` and `models` are needed.
 A save first pulls the image when it is not there, which can take minutes. Then Basalt checks the settings, and a setting it refuses gives HTTP `400` with its own words and changes nothing. A running instance starts again when the change needs it, and `message` says so. That check does not find every mistake: a wrong `kv`, for example, shows only when the model loads.
 
 A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. A running instance loads each model at the first request for it, and that request waits for the load.
+
+### Basalt models { #basalt-models-api }
+
+These requests download the [model files](guides/basalt.md#files) and delete them. While Basalt is off they answer HTTP `409`.
+
+```bash
+curl http://localhost:3000/api/basalt/models/download -H 'Content-Type: application/json' \
+  -d '{"repo": "jesdga/Qwen4-35B-A3B-Basalt", "file": "Qwen4-35B-A3B-NVFP4.basalt"}'
+```
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/basalt/models` | Lists the packs in the folder `basalt/`: `path` (what `models[].file` of an instance takes), `repo`, `size_bytes`, `used_by` (the instances) and `state`. |
+| `GET /api/basalt/models/search?q=qwen4&sort=downloads` | Searches Hugging Face for repos tagged `basalt` that have packs. `sort` is `downloads`, `likes` or `lastModified`. |
+| `GET /api/basalt/models/repo?repo=Owner/name` | Lists the packs of a repo, with their size and their `state` on this machine. |
+| `POST /api/basalt/models/download` | Starts the download of a pack, or goes on with one that stopped. The body has `repo` and `file`. Answers `507` when the disk does not have enough free space. |
+| `GET /api/basalt/models/status?repo=…&file=…` | The `state` and `percent` of a pack. |
+| `DELETE /api/basalt/models?path=…` | Deletes the files of a pack and stops its download. Answers `409` while an instance uses the pack. |
+
+`state` is `missing`, `downloading`, `unfinished` (a part is on the disk, and nothing downloads the rest), `failed` (with an `error`) or `done`. A pack in [several files](guides/basalt.md#parts) has the name of its first file, and every request covers all its files.
 
 ## Radiance Converter API { #radiance-convert-api }
 

@@ -2,9 +2,9 @@
 
 [Basalt](https://github.com/jesdga95/basalt) is an inference server for NVIDIA Blackwell GPUs, such as the RTX 50 series. It reads its own model format, `.basalt`. It is made for large mixture-of-experts models on small cards: the experts a chat uses most stay on the GPU, and the others wait in RAM. On an RTX 5080 with 16 GB it ran Qwen4-35B-A3B at about 420 tokens per second in a chat, and read a prompt of 64K tokens at about 20,000 tokens per second.
 
-llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
+llama-toolchest can run Basalt for you, in containers of its own, next to the router and the generation backends. You manage these [instances](#instances) on the Server page, and [download their models](#files) from Hugging Face. You can also run Basalt yourself and send requests to it as an [external endpoint](endpoints.md#basalt).
 
-Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). Downloads, benchmarks and image updates from the app are not there yet.
+Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). Benchmarks and image updates from the app are not there yet.
 
 ## What you need { #needs }
 
@@ -18,11 +18,35 @@ Then turn on **Basalt (experimental)** in [Settings](settings.md#basalt). The sw
 
 ## Model files { #files }
 
-Put `.basalt` files in the folder `basalt/` of the models folder, or one folder deeper in `basalt/<Owner>--<repo>/`. Basalt's author publishes packs on Hugging Face, under [jesdga](https://huggingface.co/jesdga). This one is tested with toolchest, and the dialog fills in its settings when you choose it:
+A Basalt model is a *pack*: one `.basalt` file that holds everything, or a few files for a very large model (see [Packs in several files](#parts)).
+
+### Download a model { #download }
+
+With Basalt on, the [Download Models](download-models.md) page has a **Models** tab with a Basalt badge. It starts with the packs that are tested with toolchest. The instance dialog fills in the settings of a tested pack when you choose it:
 
 | Pack | Size | Tested settings |
 | --- | --- | --- |
 | `Qwen4-35B-A3B-NVFP4.basalt` from `jesdga/Qwen4-35B-A3B-Basalt` | 34.4 GB | Context 128K, KV cache `int8`, image input on the GPU |
+
+Below them is a search of Hugging Face for repos tagged `basalt`. It starts with the most downloaded ones. One search reads 100 repos, and Hugging Face has more, so type a name to find the others. These packs come from many publishers and are not tested with toolchest. Each result shows the repo's license. *Own license* means that the repo has terms of its own, so read them there. **Models** lists the packs of a repo with their sizes.
+
+The page also says how much VRAM and RAM this machine has, to compare a pack's size with. It does not say whether a pack fits. Basalt decides what goes where when it loads the model, and a pack that is [larger than both](#larger-than-memory) still runs. Such a pack has a note.
+
+A download goes to `basalt/<Owner>--<repo>/` in the models folder. It is refused when the disk does not have enough free space. You can pause it on the Models page. After a restart of toolchest it goes on by itself, if Basalt is still on.
+
+### Models on the disk { #on-disk }
+
+The **Basalt** tab of the [Models](models.md) page lists the packs, with their repo, their size and the instances that use them.
+
+- **Add to an instance** opens the dialog of a new or an existing instance, with the pack as one more model. Nothing changes until you save. A pack that an instance uses already does not have this menu; choose its file in the dialog instead.
+- **Resume** goes on with a download that stopped.
+- **Delete** removes the files of the pack, also of an unfinished one. A pack that an instance uses cannot be deleted: remove the model from the instance first.
+
+You can also copy `.basalt` files into the folder `basalt/` yourself, or into any folder in it. They show in the same list. Their repo is not known, unless the folder has the name `<Owner>--<repo>`.
+
+### Packs in several files { #parts }
+
+Hugging Face takes no file larger than 500 GB, so the largest models come in parts: `NAME-01.basalt`, `NAME-02.basalt` and so on. Toolchest shows and handles them as one pack, under the name of the first file. A download gets all parts, and *Delete* removes all of them. If you copy such a pack yourself, keep its parts together in one folder.
 
 ## Instances { #instances }
 
@@ -43,7 +67,7 @@ A row shows the state of each model and its context. While a model is loaded, th
 
 Each model has these fields:
 
-- **Model file**: one of the `.basalt` files on the disk.
+- **Model file**: one of the [packs on the disk](#on-disk).
 - **Name**: what clients send as `model`. No other model, instance or endpoint may use it.
 - **Context (K tokens)**: the longest prompt and reply together. A new row has 32, which is 32,768 tokens. An empty field means Basalt's default of 8,192 tokens, which is short for a chat with tools.
 - **KV cache format**: a smaller format such as `int8` leaves more of the GPU for the model. Empty means Basalt's default. A model may not have every format, and the check does not find that. It shows when the model loads: see [Troubleshooting](#troubleshooting).

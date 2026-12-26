@@ -9,6 +9,7 @@ The tabs are the same as on the [Server page](server.md#engine-tabs), and the op
 - **llama.cpp** is always there: the downloaded GGUFs, grouped by publisher and base model, then the embedding, reranking and helper models. The rest of this page describes this tab.
 - **Generation** holds the [generation model sets](generation.md), each with its *New instance* button.
 - **Radiance** holds the [Radiance models](radiance.md#models).
+- **Basalt** holds the [Basalt models](basalt.md#on-disk).
 - Each [fork](forks.md) with a model set on disk or an instance has a tab with its downloaded sets and their *Delete* buttons. A part-downloaded set is there too. To download a set, use *Get … models*: it opens the [fork model sets](download-models.md) on Download Models.
 - **Endpoints** lists the model names routed to each [external endpoint](endpoints.md).
 
@@ -54,7 +55,7 @@ One row per download: *Pause*, *Resume* or *Discard* (deletes the partial files)
 
 ### After a restart { #downloads-restart }
 
-A download that was running when toolchest stopped (an update, a container restart, a reboot) starts again by itself a few seconds after toolchest starts, from the data already on disk. This covers every kind of download: models from search and the curated tabs, projectors, model updates, generation sets, fork sets and Radiance models. A set checks which of its files are already in place and downloads only the rest. The log has a line for each download that starts again.
+A download that was running when toolchest stopped (an update, a container restart, a reboot) starts again by itself a few seconds after toolchest starts, from the data already on disk. This covers every kind of download: models from search and the curated tabs, projectors, model updates, generation sets, fork sets, Radiance models and Basalt models. A set checks which of its files are already in place and downloads only the rest. The log has a line for each download that starts again.
 
 A paused download stays paused. If a download fails when it starts again, for example because the repository is now gated or gone, it shows under *Incomplete downloads* with its error, and toolchest does not try it again. The same happens when the feature it belongs to is now off in Settings. Toolchest keeps the list of running downloads in `downloads-running.json` in the data folder.
 

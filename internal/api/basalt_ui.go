@@ -276,7 +276,10 @@ func (s *Server) basaltFormData(inst basalt.Instance, originalID string) basaltF
 		start, count := cfg.GenPorts(false)
 		v.HostInstall, v.PortStart, v.PortEnd = true, start, start+count-1
 	}
-	for _, f := range basalt.ListModelFiles(cfg.ModelsPath()) {
+	for _, f := range s.basaltFilesOnDisk() {
+		if f.Unfinished {
+			continue
+		}
 		c, _ := basalt.FindCurated(f.Path, f.SizeBytes)
 		v.Files = append(v.Files, basaltFileChoice{ModelFile: f, Curated: c})
 	}
@@ -350,7 +353,21 @@ func basaltSettingsURL(image string) string {
 	return "https://github.com/jesdga95/basalt/blob/" + ref + "/docs/configuration/index.md"
 }
 
-// handleBasaltForm is the Add dialog, or with ?id= the Edit dialog.
+// basaltNewEntry is a new model that loads file, with the tested settings
+// when it is a curated pack.
+func (s *Server) basaltNewEntry(file string) basalt.ModelEntry {
+	for _, f := range s.basaltFilesOnDisk() {
+		if c, ok := basalt.FindCurated(f.Path, f.SizeBytes); ok && f.Path == file {
+			m := c.Entry
+			m.File = file
+			return m
+		}
+	}
+	return basalt.ModelEntry{File: file, MaxContext: basaltNewContext, Vision: basalt.VisionOff}
+}
+
+// handleBasaltForm is the Add dialog, or with ?id= the Edit dialog. ?file=
+// adds one more model to it, which loads that file.
 func (s *Server) handleBasaltForm(w http.ResponseWriter, r *http.Request) {
 	if !s.basaltAPIReady(w, r) {
 		return
@@ -363,6 +380,9 @@ func (s *Server) handleBasaltForm(w http.ResponseWriter, r *http.Request) {
 			writeBasaltError(w, r, err)
 			return
 		}
+	}
+	if file := r.URL.Query().Get("file"); file != "" {
+		inst.Models = append(inst.Models, s.basaltNewEntry(file))
 	}
 	respondHTML(w)
 	s.renderPartial(w, "basalt_form", s.basaltFormData(inst, id))

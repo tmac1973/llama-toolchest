@@ -504,11 +504,7 @@ func writeBasaltError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, basalt.ErrNotFound):
 		code = http.StatusNotFound
 	}
-	if isHTMX(r) {
-		http.Error(w, capitalize(err.Error()), code)
-		return
-	}
-	respondJSONStatus(w, code, map[string]string{"error": err.Error()})
+	answerError(w, r, code, err)
 }
 
 // basaltAPIReady refuses the API while Basalt is off.

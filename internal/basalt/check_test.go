@@ -204,16 +204,20 @@ func TestCheckModelFiles(t *testing.T) {
 	os.Symlink(outside, filepath.Join(root, "link.basalt"))
 	os.Symlink("small.basalt", filepath.Join(root, "inside.basalt"))
 	os.Mkdir(filepath.Join(root, "folder.basalt"), 0o755)
-	os.WriteFile(filepath.Join(root, "partly.basalt.part"), []byte("x"), 0o644)
+	for _, f := range []string{"partly.basalt.part", "two-01.basalt", "two-02.basalt.part", "both-01.basalt", "both-02.basalt"} {
+		os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644)
+	}
 
 	r.eng.Images = map[string]bool{}
 	bad := r.inst
-	bad.Models = []ModelEntry{{Name: "a", File: "gone.basalt"}, {Name: "b", File: "link.basalt"}, {Name: "c", File: "folder.basalt"}, {Name: "d", File: "inside.basalt"}, {Name: "e", File: "partly.basalt"}}
+	bad.Models = []ModelEntry{{Name: "a", File: "gone.basalt"}, {Name: "b", File: "link.basalt"}, {Name: "c", File: "folder.basalt"}, {Name: "d", File: "inside.basalt"}, {Name: "e", File: "partly.basalt"},
+		{Name: "f", File: "two-01.basalt"}, {Name: "g", File: "both-01.basalt"}}
 	err := Check(context.Background(), r.eng, bad, r.place, nil)
 	want := `model a: the file gone.basalt is missing
 model b: link.basalt is a link to a file outside the basalt folder, which the container cannot see
 model c: folder.basalt is not a file
-model e: the file partly.basalt is not downloaded in full`
+model e: the file partly.basalt is not downloaded in full
+model f: the file two-02.basalt is not downloaded in full`
 	if err == nil || err.Error() != want {
 		t.Errorf("got:\n%v\nwant:\n%s", err, want)
 	}

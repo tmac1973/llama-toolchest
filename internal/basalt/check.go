@@ -97,38 +97,51 @@ func Check(ctx context.Context, eng containerrun.Engine, inst Instance, p Place,
 	return checkResult(code, lines, inst.Models)
 }
 
-// CheckModelFiles checks that each model's file is there in full, and
-// that the container will see it: only the basalt folder is mounted, so a
-// link to a file outside it leads nowhere.
+// CheckModelFiles checks that each model's files are there in full, and
+// that the container will see them: only the basalt folder is mounted, so
+// a link to a file outside it leads nowhere.
 func CheckModelFiles(inst Instance, modelsDir string) error {
 	root, err := filepath.EvalSymlinks(ModelsDir(modelsDir))
 	if err != nil {
 		return fmt.Errorf("the folder of the Basalt models cannot be read: %w", err)
 	}
+	there := func(file string) bool {
+		_, err := os.Lstat(filepath.Join(root, file))
+		return err == nil
+	}
 	var problems []string
 	for _, m := range inst.Models {
-		path := filepath.Join(root, m.File)
-		file, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			why := "is missing"
-			if _, err := os.Stat(path + atomicfile.PartSuffix); err == nil {
-				why = "is not downloaded in full"
+		pack := packOf(m.File, func(file string) bool { return there(file) || there(file+atomicfile.PartSuffix) })
+		for _, file := range pack {
+			if why := fileProblem(root, file); why != "" {
+				problems = append(problems, fmt.Sprintf("model %s: %s", m.Name, why))
 			}
-			problems = append(problems, fmt.Sprintf("model %s: the file %s %s", m.Name, m.File, why))
-			continue
-		}
-		if rel, err := filepath.Rel(root, file); err != nil || !filepath.IsLocal(rel) {
-			problems = append(problems, fmt.Sprintf("model %s: %s is a link to a file outside the basalt folder, which the container cannot see", m.Name, m.File))
-			continue
-		}
-		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
-			problems = append(problems, fmt.Sprintf("model %s: %s is not a file", m.Name, m.File))
 		}
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "\n"))
 	}
 	return nil
+}
+
+// fileProblem says why a container cannot read a model file, whose path is
+// relative to root; "" when it can.
+func fileProblem(root, file string) string {
+	path := filepath.Join(root, file)
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if _, err := os.Stat(path + atomicfile.PartSuffix); err == nil {
+			return fmt.Sprintf("the file %s is not downloaded in full", file)
+		}
+		return fmt.Sprintf("the file %s is missing", file)
+	}
+	if rel, err := filepath.Rel(root, target); err != nil || !filepath.IsLocal(rel) {
+		return fmt.Sprintf("%s is a link to a file outside the basalt folder, which the container cannot see", file)
+	}
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
+		return fmt.Sprintf("%s is not a file", file)
+	}
+	return ""
 }
 
 // runToEnd runs a container until its program ends, and removes it in

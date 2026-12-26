@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"path"
 	"regexp"
@@ -31,10 +30,6 @@ const radianceSearchLimit = 500
 // 1.x model files, and the Hub does not say which format a repo has, so
 // a repo last changed before this day gets a note.
 var radiance2Released = time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
-
-// radianceSearchTTL is how long one search's results are kept, so
-// opening the card again does not ask the Hub again.
-const radianceSearchTTL = 5 * time.Minute
 
 // radianceKinds are the kinds the search can narrow to, each with the
 // Hugging Face tasks it covers.
@@ -145,24 +140,6 @@ func (r radianceSearchRow) Updated() string {
 	return r.LastModified.Format("2006-01-02")
 }
 
-// radianceHubSearch runs a tag search, from the cache when it is recent.
-func (s *Server) radianceHubSearch(ctx context.Context, query, sort string) ([]huggingface.TaggedModel, error) {
-	key := sort + "\x00" + query
-	if list, ok := s.radianceSearches.Get(key, radianceSearchTTL); ok {
-		return list, nil
-	}
-	search := s.hfClient.SearchTag
-	if s.radianceSearchFake != nil {
-		search = s.radianceSearchFake
-	}
-	list, err := search(ctx, radianceHubTag, query, sort, radianceSearchLimit)
-	if err != nil {
-		return nil, err
-	}
-	s.radianceSearches.Set(key, list)
-	return list, nil
-}
-
 // radianceSearchRows narrows a search to a kind and to a stated
 // tensor-parallel size (tp 0 keeps all), and marks curated model repos and
 // repos older than Radiance 2.0. A repo that states no size is left out
@@ -208,7 +185,7 @@ func (s *Server) handleRadianceModelSearch(w http.ResponseWriter, r *http.Reques
 	sort := r.URL.Query().Get("sort")
 	kind := r.URL.Query().Get("kind")
 	tp, _ := strconv.Atoi(r.URL.Query().Get("tp"))
-	list, err := s.radianceHubSearch(r.Context(), query, sort)
+	list, err := s.hubTagSearch(r.Context(), radianceHubTag, query, sort, radianceSearchLimit)
 	if err != nil {
 		msg := "Hugging Face could not be searched: " + err.Error()
 		if isHTMX(r) {

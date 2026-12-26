@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -389,15 +389,45 @@ func TestListModelFiles(t *testing.T) {
 	write("o--repo/.hidden.basalt", 1)
 	write(".cache/d.basalt", 1)
 	write("a/b/deep.basalt", 1)
+	// A pack in two parts, one of which is not there in full, and a pack
+	// whose second download did not replace the file yet.
+	write("two/big-01.basalt", 7)
+	write("two/big-02.basalt.part", 3)
+	write("two/old.basalt", 4)
+	write("two/old.basalt.part", 2)
 	os.MkdirAll(filepath.Join(models, "basalt", "folder.basalt"), 0o755)
 	os.Symlink("b.basalt", filepath.Join(models, "basalt", "o--repo", "link.basalt"))
 	os.Symlink("missing", filepath.Join(models, "basalt", "o--repo", "broken.basalt"))
-	want := []ModelFile{{"loose.basalt", 5}, {"o--repo/b.basalt", 10}, {"o--repo/link.basalt", 10}}
-	if got := ListModelFiles(models); !slices.Equal(got, want) {
+	one := func(path string, size int64, unfinished bool) ModelFile {
+		return ModelFile{Path: path, Files: []string{path}, SizeBytes: size, Unfinished: unfinished}
+	}
+	want := []ModelFile{
+		one("a/b/deep.basalt", 1, false), one("loose.basalt", 5, false),
+		one("o--repo/b.basalt", 10, false), one("o--repo/c.basalt", 1, true), one("o--repo/link.basalt", 10, false),
+		{Path: "two/big-01.basalt", Files: []string{"two/big-01.basalt", "two/big-02.basalt"}, SizeBytes: 10, Unfinished: true},
+		one("two/old.basalt", 4, false),
+	}
+	if got := ListModelFiles(models); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 	if got := ListModelFiles(filepath.Join(models, "none")); len(got) != 0 {
 		t.Errorf("missing folder: %+v", got)
+	}
+}
+
+// The files of a pack in parts count once. A file that only looks like a
+// part stays a pack of its own.
+func TestPacks(t *testing.T) {
+	got := Packs([]string{
+		"x/A-02.basalt", "x/A-01.basalt", "x/A-03.basalt", "x/A-05.basalt", "x/A-UD-IQ1_M.basalt",
+		"y/A-02.basalt", "B-01.basalt", "C-02.basalt",
+	})
+	want := [][]string{
+		{"x/A-01.basalt", "x/A-02.basalt", "x/A-03.basalt"}, {"x/A-05.basalt"}, {"x/A-UD-IQ1_M.basalt"},
+		{"y/A-02.basalt"}, {"B-01.basalt"}, {"C-02.basalt"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
 

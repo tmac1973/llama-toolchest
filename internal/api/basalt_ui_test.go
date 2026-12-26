@@ -26,8 +26,14 @@ import (
 // and each text in the answer.
 func (r *basaltRig) page(t *testing.T, method, path string, form url.Values, code int, texts ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return r.htmx(t, method, "/api/basalt/instances"+path, form, code, texts...)
+}
+
+// htmx is page for any address.
+func (r *basaltRig) htmx(t *testing.T, method, path string, form url.Values, code int, texts ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	r.buildRouter().ServeHTTP(rec, htmxReq(method, "/api/basalt/instances"+path, form))
+	r.buildRouter().ServeHTTP(rec, htmxReq(method, path, form))
 	if rec.Code != code {
 		t.Fatalf("%s %s: %d %s\nwant %d", method, path, rec.Code, rec.Body, code)
 	}
@@ -353,9 +359,6 @@ func TestBasaltTab(t *testing.T) {
 		if !strings.Contains(page, part) {
 			t.Errorf("the Server page has no %s", part)
 		}
-	}
-	if slices.Contains(tabIDs(r.modelsTabBar().Tabs), tabBasalt) {
-		t.Error("the Models page has a Basalt tab, but no panel for it")
 	}
 
 	// Its models are in Available Models, with a load icon for the one

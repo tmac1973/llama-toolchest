@@ -30,6 +30,8 @@ const (
 	// ownerRadianceUpdate: a changed file of a Radiance model update
 	// (Target).
 	ownerRadianceUpdate = "radiance-update"
+	// ownerBasalt: a file of a Basalt model download (Basalt).
+	ownerBasalt = "basalt"
 )
 
 // downloadOwner is the note a download keeps of who gets its file.
@@ -39,6 +41,7 @@ type downloadOwner struct {
 	Fork   string          `json:"fork,omitempty"`
 	Model  string          `json:"model,omitempty"`
 	Target *radianceTarget `json:"target,omitempty"`
+	Basalt *basaltTarget   `json:"basalt,omitempty"`
 }
 
 func encodeDownloadOwner(o downloadOwner) string {
@@ -76,9 +79,9 @@ var resumeDelay = 5 * time.Second
 // resumeInterruptedDownloads starts again the downloads that were running
 // when toolchest stopped.
 //
-// A set's download (generation, fork, Radiance) starts again through the
-// set's own start, once per set: it checks what is already in place,
-// and the set's progress is tracked as for any start. A model download,
+// A set's download (generation, fork, Radiance, Basalt) starts again
+// through the set's own start, once per set: it checks what is already in
+// place, and the set's progress is tracked as for any start. A model download,
 // a projector and a Radiance update file start again from what the
 // downloader kept, with its size and SHA-256 checks.
 //
@@ -95,6 +98,7 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 	type forkKey struct{ fork, set string }
 	var forkSets []forkKey
 	var radTargets []radianceTarget
+	var basaltTargets []basaltTarget
 	radUpdates := map[string]*radianceDownload{}
 
 	for _, rec := range recs {
@@ -120,6 +124,10 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 			case ownerRadiance:
 				if o.Target != nil && !containsTarget(radTargets, *o.Target) {
 					radTargets = append(radTargets, *o.Target)
+				}
+			case ownerBasalt:
+				if o.Basalt != nil && !slices.Contains(basaltTargets, *o.Basalt) {
+					basaltTargets = append(basaltTargets, *o.Basalt)
 				}
 			case ownerProjector:
 				model := o.Model
@@ -180,6 +188,14 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 		}
 		if err := s.startRadianceDownload(context.Background(), t); err != nil {
 			slog.Warn("radiance model download could not start again", "repo", t.Repo, "file", t.File, "error", err)
+		}
+	}
+	for _, t := range basaltTargets {
+		if !s.basaltEnabled() {
+			break
+		}
+		if err := s.startBasaltDownload(context.Background(), t); err != nil {
+			slog.Warn("Basalt model download could not start again", "repo", t.Repo, "file", t.File, "error", err)
 		}
 	}
 }
