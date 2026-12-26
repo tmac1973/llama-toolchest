@@ -2,6 +2,7 @@ package builder
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -90,6 +91,28 @@ func covBuildLog(b *Builder, id string) []string {
 		return nil
 	}
 	return bc.History()
+}
+
+// A build keeps pnpm from fetching the version that the web UI's
+// package.json names, unless the service's own environment says otherwise.
+func TestBuildKeepsTheInstalledPnpm(t *testing.T) {
+	const name = "npm_config_manage_package_manager_versions"
+	for _, own := range []string{"", "true"} {
+		if own != "" {
+			t.Setenv(name, own)
+		}
+		seen := filepath.Join(t.TempDir(), "env")
+		dataDir, _, _ := covBuildSetup(t, "#!/bin/sh\nprintf %s \"$"+name+"\" > '"+seen+"'\nexit 1\n", "")
+		b := NewBuilder(dataDir)
+		res, err := b.Build(context.Background(), "cpu", "b2", "", false, nil, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		covWaitForBuild(t, b, res.ID)
+		if got, _ := os.ReadFile(seen); string(got) != cmp.Or(own, "false") {
+			t.Errorf("with %q in the service's environment, the build has %q", own, got)
+		}
+	}
 }
 
 // A successful build installs the server with its execute bit, the
