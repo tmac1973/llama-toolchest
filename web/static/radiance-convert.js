@@ -1426,6 +1426,21 @@
             }
         },
 
+        async resumeJob(jobID, btn) {
+            setBusy(btn, true);
+            try {
+                // The jobs table is drawn again every few seconds, so its
+                // section stands for the button.
+                await sendJSON('POST', jobURL(jobID, '/resume'), undefined, 'Could not resume the job', byId('convert-jobs-section'));
+            } catch (_) {
+                return; // the notice says why
+            } finally {
+                setBusy(btn, false);
+            }
+            jobsChanged();
+            api.watchLogs(jobID);
+        },
+
         async applyFixAndResume(jobID, patch, btn) {
             const from = btn || byId('cd-status');
             setBusy(btn, true);
@@ -1688,6 +1703,8 @@
                 const row = logBtn.closest('tr');
                 api.watchLogs(logBtn.getAttribute('data-convert-logs'), endedStatus(row && row.getAttribute('data-job-status')));
             }
+            const resumeBtn = ev.target.closest('[data-convert-resume]');
+            if (resumeBtn) api.resumeJob(resumeBtn.getAttribute('data-convert-resume'), resumeBtn);
             const diagBtn = ev.target.closest('[data-convert-diagnose]');
             if (diagBtn) api.openDiagnose(diagBtn.getAttribute('data-convert-diagnose'));
             const pubBtn = ev.target.closest('[data-convert-publish]');
