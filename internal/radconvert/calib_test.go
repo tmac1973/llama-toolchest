@@ -11,7 +11,7 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 	g := newRunnerRig(t)
 	g.Start()
 
-	// Job 1: combined calib + kld_record -> rad-convert -> promote -> kld_ref in ONE swap window.
+	// Job 1: calib -> kld_record -> rad-convert -> promote -> kld_ref in ONE swap window.
 	job := g.gpuJob()
 	job.UseGPUConvert = false
 	job.RunCalibration = true
@@ -19,15 +19,16 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 	job.RecipeText = calibRecipe
 	done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
 	specs, names := g.specs()
-	if !slices.Equal(names, []string{"cal0", "", "kldref"}) {
-		t.Fatalf("containers = %q, want [cal0, the convert one, kldref]", names)
+	if !slices.Equal(names, []string{"cal0", "kldrec", "", "kldref"}) {
+		t.Fatalf("containers = %q, want [cal0, kldrec, the convert one, kldref]", names)
 	}
-	if !slices.ContainsFunc(specs[1].Env, func(e string) bool { return strings.HasPrefix(e, "CALIB=") }) {
-		t.Errorf("rad-convert has no CALIB: %q", specs[1].Env)
+	convert := specs[2]
+	if !slices.ContainsFunc(convert.Env, func(e string) bool { return strings.HasPrefix(e, "CALIB=") }) {
+		t.Errorf("rad-convert has no CALIB: %q", convert.Env)
 	}
 	// It triggers the rejection of recording mode in the declare checks.
-	if slices.ContainsFunc(specs[1].Env, func(e string) bool { return strings.HasPrefix(e, "RADIANCE_CALIB_DIR=") }) {
-		t.Errorf("rad-convert must not receive RADIANCE_CALIB_DIR: %q", specs[1].Env)
+	if slices.ContainsFunc(convert.Env, func(e string) bool { return strings.HasPrefix(e, "RADIANCE_CALIB_DIR=") }) {
+		t.Errorf("rad-convert must not receive RADIANCE_CALIB_DIR: %q", convert.Env)
 	}
 	if g.coord.acquireCalls != 1 || g.coord.releaseCalls != 1 || !slices.Equal(g.coord.restored, []string{"main-tp4"}) {
 		t.Errorf("expected single swap window: acquire=%d release=%d restored=%v", g.coord.acquireCalls, g.coord.releaseCalls, g.coord.restored)

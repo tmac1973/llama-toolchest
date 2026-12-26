@@ -113,8 +113,10 @@ func TestEnqueueKeepsOnlyWhatAClientMayChoose(t *testing.T) {
 	if err := g.store.UpsertCalibration(CalibrationRecord{ID: "cal-1", Complete: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.store.AddCorpus(CorpusEntry{ID: "corpus-1"}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"corpus-1", "corpus-2"} {
+		if err := g.store.AddCorpus(CorpusEntry{ID: id}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	then := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	sent := Job{
@@ -126,7 +128,7 @@ func TestEnqueueKeepsOnlyWhatAClientMayChoose(t *testing.T) {
 		PlannedHostPoolMiB: 1, RecipeName: "r", RecipeText: "blk.*.w rtn codes=i4\n", StripCalib: true,
 		ReuseRADPath: "local--x/x.rad", OutputSlug: "demo", OutputFilename: "demo.rad",
 		OutputRelPath: "../secret", OutputSizeBytes: 1,
-		CalibrationID: "cal-1", CorpusID: "corpus-1", CalibLayersOverride: "chunk=1",
+		CalibrationID: "cal-1", CorpusID: "corpus-1", KLDCorpusID: "corpus-2", CalibLayersOverride: "chunk=1",
 		RunCalibration: true, RunKLD: true, UseGPUConvert: true, GPUs: []int{0},
 		PauseConflictingRadiance: true, KeepGPUsOnFailure: true, SuspendedRadianceIDs: []string{"main"},
 		Status: JobStatusCompleted, CurrentStage: "x", Stages: []JobStage{{Name: "x"}},
@@ -173,6 +175,7 @@ func TestEnqueueAndPatchRefuseBadInput(t *testing.T) {
 	}
 	refused("unknown calibration", `calibration "nope" does not exist`, func(j *Job) { j.CalibrationID = "nope" })
 	refused("unknown corpus", `corpus "nope" does not exist`, func(j *Job) { j.CorpusID = "nope" })
+	refused("unknown score text", `corpus "nope" does not exist`, func(j *Job) { j.KLDCorpusID = "nope" })
 	refused("layers out of range", "out of bounds (0..2)", func(j *Job) { j.RunCalibration, j.CalibLayersOverride = true, "0:99" })
 	refused("layers of a model that is not here", "chunk size", func(j *Job) {
 		j.Source, j.RunCalibration, j.CalibLayersOverride = hf(""), true, "chunk=x"
@@ -181,8 +184,8 @@ func TestEnqueueAndPatchRefuseBadInput(t *testing.T) {
 		t.Fatalf("%d jobs were saved", len(jobs))
 	}
 
-	// The starter corpus is not in the store, and a model that is not here
-	// yet can have any number of layers.
+	// A built-in corpus is not in the store, and a model that is not here yet
+	// can have any number of layers.
 	ok := g.gpuJob()
 	ok.CorpusID, ok.Source, ok.RunCalibration, ok.CalibLayersOverride = StarterCorpusID, hf(""), true, "0:99"
 	job := g.enqueue(ok)
@@ -469,11 +472,21 @@ func TestDeleteCalibrationAndCorpusInUse(t *testing.T) {
 	if !exists(rec.DirPath) || !exists(rec.KLDRefDir) || !exists(corpus.Path) {
 		t.Fatal("files in use were deleted")
 	}
-	if err := g.DeleteCorpus(StarterCorpusID); err == nil {
-		t.Error("the starter corpus was deleted")
+	for _, id := range []string{GeneralCorpusID, ScoreCorpusID, StarterCorpusID} {
+		if err := g.DeleteCorpus(id); err == nil {
+			t.Errorf("the built-in corpus %s was deleted", id)
+		}
+	}
+	job.CorpusID, job.KLDCorpusID = "", corpus.ID
+	scores := g.enqueue(job)
+	if err := g.Cancel(queued.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.DeleteCorpus(corpus.ID); err == nil || !strings.Contains(err.Error(), "in use by queued job "+scores.ID) {
+		t.Errorf("delete of a score text in use: %v", err)
 	}
 
-	if err := g.Cancel(queued.ID); err != nil {
+	if err := g.Cancel(scores.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(g.DeleteCalibration(rec.ID), g.DeleteCorpus(corpus.ID)); err != nil {

@@ -3,6 +3,10 @@
 
     // As enoughCorpusTokens in internal/radconvert/calib.go.
     const ENOUGH_CORPUS_TOKENS = 65536;
+    // The built-in corpora that a new job uses by default, as GeneralCorpusID
+    // and ScoreCorpusID in internal/radconvert/corpus.go.
+    const DEFAULT_CORPUS = 'general';
+    const DEFAULT_KLD_CORPUS = 'score';
 
     // Pure helper functions exported for unit testing in Node (make js-test).
     function sanitizeSlug(raw) {
@@ -69,7 +73,8 @@
             output_slug: slug,
             output_filename: filename,
             calibration_id: state.savedCalibID || '',
-            corpus_id: state.corpusID || 'starter',
+            corpus_id: state.corpusID || DEFAULT_CORPUS,
+            kld_corpus_id: state.kldCorpusID || DEFAULT_KLD_CORPUS,
             calib_layers_override: state.calibLayersOverride || '',
             run_calibration: willCalibrate(state),
             run_kld: Boolean(state.runKLD),
@@ -278,7 +283,8 @@
         runKLD: false,
         useGPUConvert: false,
         savedCalibID: '',
-        corpusID: 'starter',
+        corpusID: DEFAULT_CORPUS,
+        kldCorpusID: DEFAULT_KLD_CORPUS,
         corpora: null,
         calibLayersOverride: '',
         gpus: [],
@@ -426,9 +432,13 @@
             }),
             lookup('corpora', 'corpora', 'cw-corpus-select', res => {
                 state.corpora = res && (res.corpora || []);
-                fillSelect('cw-corpus-select', res && (res.corpora || []),
-                    c => ({ value: c.id, text: c.name + ' (' + c.lines + ' prompts)' }),
-                    res ? null : { value: 'starter', text: 'Built-in multi-domain starter corpus' });
+                [['cw-corpus-select', DEFAULT_CORPUS, 'Built-in general corpus'],
+                    ['cw-kld-corpus-select', DEFAULT_KLD_CORPUS, 'Built-in score text']].forEach(([id, value, text]) => {
+                    fillSelect(id, state.corpora,
+                        c => ({ value: c.id, text: c.name + ' (' + c.lines + ' prompts)' }),
+                        res ? null : { value, text });
+                    if (byId(id)) byId(id).value = value;
+                });
                 updateCorpusHint();
             }),
             loadAssistantModels('cw-assistant-model'),
@@ -831,7 +841,8 @@
         state.runKLD = Boolean(byId('cw-run-kld')?.checked);
         state.useGPUConvert = Boolean(byId('cw-use-gpu-convert')?.checked);
         state.savedCalibID = byId('cw-saved-calib')?.value || '';
-        state.corpusID = byId('cw-corpus-select')?.value || 'starter';
+        state.corpusID = byId('cw-corpus-select')?.value || DEFAULT_CORPUS;
+        state.kldCorpusID = byId('cw-kld-corpus-select')?.value || DEFAULT_KLD_CORPUS;
         state.calibLayersOverride = (byId('cw-calib-layers')?.value || '').trim();
         const advReuse = byId('cw-reuse-rad-adv')?.value;
         if (advReuse !== undefined) state.reuseRADPath = advReuse;
@@ -870,12 +881,12 @@
         if (state.draftKind !== 'local_checkpoint' && state.draftRepo) {
             stages.push('Download draft model ' + state.draftRepo + ' (no GPU swap)');
         }
-        if (calibrates && state.runKLD) {
+        // One pass runs one corpus.
+        if (calibrates && state.runKLD && state.corpusID === state.kldCorpusID) {
             stages.push('Hessian calibration + KLD reference in one pass' + fewest);
-        } else if (calibrates) {
-            stages.push('Hessian calibration' + fewest);
-        } else if (state.runKLD) {
-            stages.push('KLD reference recording' + fewest);
+        } else {
+            if (calibrates) stages.push('Hessian calibration' + fewest);
+            if (state.runKLD) stages.push('KLD reference recording' + fewest);
         }
         stages.push('Convert with rad-convert (' + (state.useGPUConvert ? ('GPU(s) ' + state.gpus.join(', ') + ', ') : 'CPU, ') + (state.selectedRecipeName || 'custom recipe') + (state.stripCalib ? ' without calibration' : '') + (draftLabel ? (', + draft ' + draftLabel) : '') + ')');
         stages.push('Promote atomically to <models>/rad/local--' + state.outputSlug + '/' + state.outputFilename);
@@ -1470,19 +1481,21 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        name: (mode === 'format' ? 'Formatted custom' : 'Starter + ' + (byId('cw-assistant-goal')?.value || 'domain')),
+                        name: (mode === 'format' ? 'Formatted custom' : 'General + ' + (byId('cw-assistant-goal')?.value || 'domain')),
                         jsonl: data.jsonl,
-                        blend_base_id: mode === 'format' ? '' : 'starter',
+                        blend_base_id: mode === 'format' ? '' : DEFAULT_CORPUS,
                     }),
                 });
                 const saved = await saveResp.json();
                 if (!saveResp.ok) throw new Error(saved.error || 'Could not save corpus');
-                const sel = byId('cw-corpus-select');
-                if (sel) {
+                ['cw-corpus-select', 'cw-kld-corpus-select'].map(byId).filter(Boolean).forEach(sel => {
                     const opt = document.createElement('option');
                     opt.value = saved.id;
                     opt.textContent = saved.name + ' (' + saved.lines + ' prompts)';
                     sel.appendChild(opt);
+                });
+                const sel = byId('cw-corpus-select');
+                if (sel) {
                     sel.value = saved.id;
                     state.corpora = (state.corpora || []).concat(saved);
                     updateCorpusHint();

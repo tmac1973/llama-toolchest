@@ -66,7 +66,7 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 		return err
 	}
 	// A saved reference can be of another corpus than the one this job asks for.
-	corpusID := corpusKey(cmp.Or(report.corpusID, job.CorpusID))
+	corpusID := cmp.Or(report.corpusID, cal.kldCorpus())
 	_, corpusName, _ := ResolveCorpusPath(r.dataDir, r.store, corpusID)
 	report.CorpusName = corpusName
 	report.CalibrationText = job.UsesCalibration() && corpusID == corpusKey(cal.CorpusID)
@@ -87,11 +87,6 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	logf("[llama-toolchest] KLD verification complete: " + summary)
 	r.markStage(job, StageKLDRef, StageCompleted, summary)
 	return nil
-}
-
-// corpusKey is the ID of a corpus; the built-in one is also the default.
-func corpusKey(id string) string {
-	return cmp.Or(id, StarterCorpusID)
 }
 
 // WriteKLDRefConfig builds the temporary Radiance YAML config for kld-ref + kld-out.
