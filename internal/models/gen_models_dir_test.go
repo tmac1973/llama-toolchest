@@ -34,17 +34,22 @@ func TestScanSkipsGenModelsDir(t *testing.T) {
 	write(filepath.Join(fork, "freriadoc--Qwen3.8-Flash-Next-Avalon-GGUF", "Qwen3.8-Flash-Next-Avalon-IQ3KS-00001-of-00033.gguf"), stub)
 	write(filepath.Join(fork, "freriadoc--Qwen3.8-Flash-Next-Avalon-GGUF", "MTP", "mtp.gguf.part"), []byte("x"))
 
+	// Basalt's packs, and a GGUF that a user put beside them.
+	basalt := filepath.Join(modelsDir, BasaltModelsDirName)
+	write(filepath.Join(basalt, "jesdga--Qwen4-35B-A3B-Basalt", "stray.gguf"), stub)
+	write(filepath.Join(basalt, "jesdga--Qwen4-35B-A3B-Basalt", "Qwen4-35B-A3B-NVFP4.basalt.part"), []byte("x"))
+
 	if n := r.ScanModels(); n != 1 {
 		t.Errorf("ScanModels found %d models (%v), want only the LLM", n, modelIDs(r.List()))
 	}
 	for _, m := range r.List() {
-		for _, dir := range []string{gen, fork} {
+		for _, dir := range []string{gen, fork, basalt} {
 			if rel, _ := filepath.Rel(dir, m.FilePath); !strings.HasPrefix(rel, "..") {
 				t.Errorf("registered %s from %s: %s", m.ID, filepath.Base(dir), m.FilePath)
 			}
 		}
 	}
 	if got := r.OrphanParts(); len(got) != 0 {
-		t.Errorf("OrphanParts = %+v, want none from gen-models or fork-models", got)
+		t.Errorf("OrphanParts = %+v, want none from gen-models, fork-models or basalt", got)
 	}
 }

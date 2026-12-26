@@ -1420,15 +1420,20 @@ const ForkModelsDirName = "fork-models"
 // Radiance loads.
 const RadModelsDirName = "rad"
 
+// BasaltModelsDirName is the folder under the models directory that holds
+// Basalt's models (#1010): .basalt files, which only Basalt loads.
+const BasaltModelsDirName = "basalt"
+
 // isAppModelsDir reports whether path is one of the folders directly
 // under the walk root that hold models the router does not run: the
-// generation, fork and Radiance model folders.
+// generation, fork, Radiance and Basalt model folders.
 func isAppModelsDir(walkRoot, path string, info os.FileInfo) bool {
 	if info == nil || !info.IsDir() {
 		return false
 	}
 	switch path {
-	case filepath.Join(walkRoot, GenModelsDirName), filepath.Join(walkRoot, ForkModelsDirName), filepath.Join(walkRoot, RadModelsDirName):
+	case filepath.Join(walkRoot, GenModelsDirName), filepath.Join(walkRoot, ForkModelsDirName),
+		filepath.Join(walkRoot, RadModelsDirName), filepath.Join(walkRoot, BasaltModelsDirName):
 		return true
 	}
 	return false
@@ -2065,9 +2070,9 @@ func ShardPart(filename string) (base string, part, total int, ok bool) {
 
 // IsAppModelsDirName reports whether name is one of the folders directly
 // under the models directory that belong to other parts of toolchest
-// (generation, fork and Radiance models), compared without case.
+// (generation, fork, Radiance and Basalt models), compared without case.
 func IsAppModelsDirName(name string) bool {
-	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName} {
+	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName, BasaltModelsDirName} {
 		if strings.EqualFold(name, d) {
 			return true
 		}

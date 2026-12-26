@@ -8,10 +8,10 @@ name: basalt-image
 # Basalt release (containers/basalt/README.md says what to check first). There
 # is no "latest" tag, because each instance pins a version.
 #
-# The engine is compiled for every model it knows, which took 8 minutes with
-# 16 threads. A standard runner has 4 cores, so expect about an hour. It also
-# has about 14 GB of free disk, and the build needs more: the first step after
-# the version check removes the runner's preinstalled toolchains.
+# The engine is compiled for every model it knows, so the run is long: 27
+# minutes for 0.11.0. The runner had 86 GB of free disk then, which is enough,
+# but GitHub promises only 14 GB. The step after the version check therefore
+# removes the runner's preinstalled toolchains.
 
 on:
   workflow_dispatch:
