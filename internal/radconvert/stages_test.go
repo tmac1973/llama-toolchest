@@ -295,15 +295,21 @@ func TestDeletedCalibrationIsNotIgnored(t *testing.T) {
 	job := g.job()
 	job.CalibrationID = "cal-1"
 	id := g.enqueue(job).ID
+	// This one would record a new calibration in its place.
+	withKLD := g.gpuJob()
+	withKLD.CalibrationID, withKLD.RunKLD = "cal-1", true
+	kldID := g.enqueue(withKLD).ID
 	if err := g.store.DeleteCalibration("cal-1"); err != nil {
 		t.Fatal(err)
 	}
 	g.Start()
-	if got := g.waitFor(id, JobStatusFailed); !strings.Contains(got.Error, "calibration") {
-		t.Errorf("error = %q", got.Error)
+	for _, id := range []string{id, kldID} {
+		if got := g.waitFor(id, JobStatusFailed); !strings.Contains(got.Error, "calibration") {
+			t.Errorf("error = %q", got.Error)
+		}
 	}
 	if specs, _ := g.specs(); len(specs) != 0 {
-		t.Error("the model was converted without the calibration that the user chose")
+		t.Error("a job went on without the calibration that the user chose")
 	}
 
 	// A recipe without calibration does not need it.
