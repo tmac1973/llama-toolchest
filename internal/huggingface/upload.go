@@ -30,10 +30,10 @@ var xetPercentRe = regexp.MustCompile(`(\d{1,3})%`)
 
 // AccountInfo holds the identity and write-access check returned by WhoAmI.
 type AccountInfo struct {
-	Username   string   `json:"username"`
-	Orgs       []string `json:"orgs,omitempty"`
-	CanWrite   bool     `json:"can_write"`
-	TokenRole  string   `json:"token_role,omitempty"`
+	Username  string   `json:"username"`
+	Orgs      []string `json:"orgs,omitempty"`
+	CanWrite  bool     `json:"can_write"`
+	TokenRole string   `json:"token_role,omitempty"`
 }
 
 // RepoInfo describes a created or existing Hugging Face model repository.
