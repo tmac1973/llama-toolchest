@@ -104,6 +104,9 @@ func fakeHub(t *testing.T, s *Server, files map[string][]modelsource.RepoFile) *
 		default:
 			close(fake.release)
 		}
+		// A download that goes on would write into the test's folder while
+		// that is deleted.
+		testutil.Eventually(t, s.downloader.Idle, "the downloads did not end")
 	})
 	cfg := s.cfgCopy()
 	s.downloader = huggingface.NewDownloader(s.cfg.DataDir, cfg.ModelsPath(), "")
