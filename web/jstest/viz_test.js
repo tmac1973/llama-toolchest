@@ -1,9 +1,9 @@
 // The data side of the visualization page (web/static/visualize.js):
-// which points a chart may draw, the heatmap grid, and the Pareto
-// frontier. Run by internal/api/js_visualize_test.go.
+// which points a chart may draw, the heatmap grid, the 3D surface, and
+// the Pareto frontier. Run by internal/api/js_visualize_test.go.
 const assert = require('assert');
 const path = require('path');
-const { pointsWith, buildGrid, paretoFront, CONFIG } = require(path.join(__dirname, 'visualize.js'));
+const { pointsWith, buildGrid, paretoFront, surfaceChart, scene3d, CONFIG } = require(path.join(__dirname, 'visualize.js'));
 
 // ---- pointsWith ----
 // Not every run carries every metric: a run measured before memory was
@@ -78,6 +78,58 @@ assert.strictEqual(g.z[0][0], 90, 'the first, better value stays');
 g = buildGrid([run('a', '512', '128', 0, 0), run('b', '512', '128', 0, 5)], ttft, x, y);
 assert.strictEqual(g.z[0][0], 0, 'zero is kept');
 assert.strictEqual(g.collisions, 1, 'a second run on a zero cell is a collision');
+
+// ---- surfaceChart ----
+// The surface is drawn on indices, for even and uneven steps and for
+// text values. The ticks and the hover text carry the real values.
+const speedM = { key: 'gen', label: 'Generation speed', unit: 'tok/s', higher_is_better: true };
+const uneven = { name: 'batch', values: ['1024', '2048', '4096'], numeric: true };
+const even = { name: 'micro-batch', values: ['256', '512', '768'], numeric: true };
+const quant = { name: 'quant', values: ['Q4_K_M', 'Q8_0'], numeric: false };
+[[uneven, even], [even, uneven], [quant, uneven]].forEach(([sx, sy]) => {
+    const names = sx.name + ' by ' + sy.name;
+    const z = sy.values.map((_, j) => sx.values.map((_, i) => 40 + i + j / 10));
+    z[0][1] = null;
+    const { trace, scene } = surfaceChart(z, speedM, sx, sy, '#ccc');
+    assert.deepStrictEqual(trace.x, sx.values.map((_, i) => i), names + ': x is the index of each value');
+    assert.deepStrictEqual(trace.y, sy.values.map((_, i) => i), names + ': y is the index of each value');
+    assert.strictEqual(trace.z, z, names + ': the measurements are not changed');
+    [[scene.xaxis, sx], [scene.yaxis, sy]].forEach(([axis, d]) => {
+        assert.strictEqual(axis.tickmode, 'array', names + ': the ticks are given, not chosen by Plotly');
+        assert.deepStrictEqual(axis.tickvals, d.values.map((_, i) => i), names + ': one tick for each value');
+        assert.deepStrictEqual(axis.ticktext, d.values, names + ': the tick labels are the real values');
+        assert.strictEqual(axis.title.text, d.name, names + ': the axis keeps its title');
+    });
+    assert.strictEqual(trace.text[1][0],
+        sx.name + ' ' + sx.values[0] + '<br>' + sy.name + ' ' + sy.values[1] + '<br>Generation speed 40.1 tok/s',
+        names + ': the hover text has the real values');
+    assert.ok(trace.text[0][1].endsWith('no run at this combination'), names + ': an empty cell says so');
+    assert.strictEqual(trace.hovertemplate, '%{text}<extra></extra>', names + ': the hover shows that text');
+});
+
+// ---- scene3d ----
+// A measurement that rises or falls steadily along both axes is a flat
+// plane through the middle of the box. A camera in that plane sees it
+// from the edge, and the chart looks empty; Plotly's default camera, at
+// 1.25 on every axis, is in all of the planes that rise on both. The
+// angle between the plane and the line of sight has to be more than a
+// few degrees for every share of the rise and every direction.
+const degreesOffPlane = (eye, a, b) =>
+    Math.asin(Math.abs(eye.z - a * eye.x - b * eye.y) /
+              (Math.hypot(eye.x, eye.y, eye.z) * Math.hypot(a, b, 1))) * 180 / Math.PI;
+assert.ok(degreesOffPlane({ x: 1.25, y: 1.25, z: 1.25 }, 0.3, 0.7) < 0.001, 'the check finds the camera that failed');
+const box = scene3d(uneven, even, speedM, '#ccc');
+assert.strictEqual(box.aspectmode, 'cube', 'the box is a cube, or the planes are tilted differently');
+for (let share = 0; share <= 10; share++) {
+    [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => {
+        const deg = degreesOffPlane(box.camera.eye, dx * share / 10, dy * (10 - share) / 10);
+        assert.ok(deg > 10, 'the camera sees a steady rise from ' + deg.toFixed(1) + ' degrees, share ' + share +
+            ', direction ' + dx + ',' + dy);
+    });
+}
+// The toolbar button that goes to Plotly's own camera would empty the
+// chart again.
+assert.ok(CONFIG.modeBarButtonsToRemove.includes('resetCameraDefault3d'), 'no button to the camera that fails');
 
 // ---- paretoFront ----
 const sp = (id, prompt, genSpeed) => ({ run_id: id, metrics: { prompt: prompt, gen: genSpeed } });
