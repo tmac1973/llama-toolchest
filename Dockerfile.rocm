@@ -65,6 +65,20 @@ RUN --mount=type=cache,target=/var/cache/dnf \
   curl ca-certificates openssl-devel openssl3-libs \
   ffmpeg-free
 
+# Put the ROCm libraries on the dynamic linker's search path. AMD's packages
+# do not do it: their scripts have a step for it that is switched off. Without
+# this, a program built here starts only if cmake wrote the path to ROCm into
+# it. cmake leaves the path out when ROCm's own compiler links the program, as
+# it does for sd-server. The build succeeds, but the program stops at once with:
+#
+#   error while loading shared libraries: libhipblas.so.3:
+#   cannot open shared object file
+#
+# The last command fails the image build if the libraries are not found.
+RUN printf '%s\n' /opt/rocm/lib > /etc/ld.so.conf.d/rocm.conf \
+    && ldconfig \
+    && ldconfig -p | grep -q libhipblas
+
 # ROCm environment
 ENV ROCM_PATH=/opt/rocm \
   HIP_PATH=/opt/rocm \
