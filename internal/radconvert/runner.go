@@ -16,7 +16,6 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/broadcast"
-	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
@@ -74,7 +73,6 @@ type Runner struct {
 	logs          map[string]*broadcast.Broadcaster[string]
 	activeJobID   string
 	activeCancel  context.CancelCauseFunc
-	activeCtrID   string
 	wakeCh        chan struct{}
 	stoppedCh     chan struct{}
 	started       bool
@@ -692,32 +690,27 @@ func (r *Runner) nextQueuedJob() (Job, bool) {
 
 func (r *Runner) makeLogger(jobID string) (func(string), func()) {
 	b := r.broadcaster(jobID)
-	_ = os.MkdirAll(LogsDir(r.dataDir), 0o755)
-	f, _ := os.OpenFile(JobLogPath(r.dataDir, jobID), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	var fmu sync.Mutex
+	err := privateDir(LogsDir(r.dataDir))
+	var f *os.File
+	if err == nil {
+		f, err = os.OpenFile(JobLogPath(r.dataDir, jobID), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	}
+	if err != nil {
+		slog.Warn("could not open the log file of a Radiance conversion", "job", jobID, "error", err)
+		b.Broadcast("[llama-toolchest] This log is not saved to a file: " + err.Error())
+		return b.Broadcast, func() {}
+	}
 	logf := func(line string) {
 		b.Broadcast(line)
-		if f != nil {
-			fmu.Lock()
-			_, _ = f.WriteString(line + "\n")
-			fmu.Unlock()
-		}
+		_, _ = f.WriteString(line + "\n")
 	}
-	closeFn := func() {
-		if f != nil {
-			fmu.Lock()
-			_ = f.Close()
-			f = nil
-			fmu.Unlock()
-		}
-	}
-	return logf, closeFn
+	return logf, func() { _ = f.Close() }
 }
 
 // setActive records which job the worker has; "" for none.
 func (r *Runner) setActive(id string, cancel context.CancelCauseFunc) {
 	r.mu.Lock()
-	r.activeJobID, r.activeCancel, r.activeCtrID = id, cancel, ""
+	r.activeJobID, r.activeCancel = id, cancel
 	r.mu.Unlock()
 }
 
@@ -1119,22 +1112,10 @@ func (r *Runner) ensureBF16RefContainer(ctx context.Context, job Job, p radiance
 	if err != nil {
 		return "", err
 	}
-	var secOpts []string
-	if p.LabelDisable {
-		secOpts = append(secOpts, "label=disable")
-	}
-	spec := containerapi.CreateSpec{
-		Name:        "llama-toolchest-radconv-" + job.ID + "-bf16ref",
-		Image:       job.Image,
-		Entrypoint:  []string{"rad-convert"},
-		Cmd:         []string{checkpointDir, "-o", outPath, "--cpu", "--max-ctx", "8192", "--max-seqs", "1", "--kv-cache-dtype", "i8"},
-		User:        ContainerUser(p),
-		Labels:      map[string]string{LabelJob: job.ID},
-		Init:        true,
-		NetworkMode: "none",
-		SecurityOpt: secOpts,
-		Mounts:      mounts,
-	}
+	spec := jobContainer(job, "-bf16ref", p, mounts)
+	spec.Entrypoint = []string{"rad-convert"}
+	spec.Cmd = []string{checkpointDir, "-o", outPath, "--cpu", "--max-ctx", "8192", "--max-seqs", "1", "--kv-cache-dtype", "i8"}
+	useCPU(&spec, p)
 	logf("[llama-toolchest] Model has a PLE/n-gram table: packing temporary BF16 .rad container on CPU before GPU swap...")
 	if err := r.runContainer(ctx, spec, logf); err != nil {
 		_ = os.Remove(outPath)
@@ -1159,15 +1140,15 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 		return err
 	}
 
-	calibDir := ""
-	if !job.StripCalib && job.CalibrationID != "" {
-		if cal, err := r.store.Calibration(job.CalibrationID); err == nil && cal.DirPath != "" {
-			calibDir = cal.DirPath
-		}
+	calibDir, err := r.calibrationDir(job)
+	if err != nil {
+		return err
 	}
 	reuseFile := ""
 	if job.ReuseRADPath != "" {
-		reuseFile = filepath.Join(r.modelsDir, "rad", job.ReuseRADPath)
+		if reuseFile, err = radPath(r.modelsDir, job.ReuseRADPath); err != nil {
+			return err
+		}
 	}
 	stagingDir := StagingDir(r.modelsDir, job.ID)
 	mounts, err := ConvertMounts(p, checkpointDir, draftDir, RecipesDir(r.dataDir), calibDir, reuseFile, stagingDir)
@@ -1186,41 +1167,27 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 			cmd = append(cmd, "--set", kv)
 		}
 	}
-	var env []string
+	spec := jobContainer(job, "", p, mounts)
+	spec.Entrypoint = []string{"rad-convert"}
 	if calibDir != "" {
 		// Recipes expand $CALIB; do NOT set RADIANCE_CALIB_DIR here, as Radiance's
 		// architecture declare checks treat RADIANCE_CALIB_DIR as active calibration
 		// recording mode and reject quantized/rotated expert formats.
-		env = append(env, "CALIB="+calibDir)
+		spec.Env = append(spec.Env, "CALIB="+calibDir)
 	}
-	var secOpts []string
 	if useGPU {
-		devs, derr := radiance.ROCrDevices(radiance.Instance{GPUs: job.GPUs}, hostGPUs)
-		if derr != nil {
-			if len(hostGPUs) == 0 {
-				parts := make([]string, len(job.GPUs))
-				for i, g := range job.GPUs {
-					parts[i] = fmt.Sprintf("%d", g)
-				}
-				devs = strings.Join(parts, ",")
-			} else {
-				return derr
-			}
+		// rad-convert numbers the GPUs that the container sees from 0.
+		seen := make([]int, len(job.GPUs))
+		for i := range seen {
+			seen[i] = i
 		}
-		hipIndices := make([]string, len(job.GPUs))
-		for i := range job.GPUs {
-			hipIndices[i] = fmt.Sprintf("%d", i)
-		}
-		cmd = append(cmd, "--gpus", strings.Join(hipIndices, ","))
-		env = append(env, "ROCR_VISIBLE_DEVICES="+devs)
-		if so, serr := p.SeccompOpt(); serr == nil && so != "" {
-			secOpts = append(secOpts, so)
+		cmd = append(cmd, "--gpus", joinInts(seen))
+		if err := useGPUs(&spec, p, job.GPUs, hostGPUs); err != nil {
+			return err
 		}
 	} else {
 		cmd = append(cmd, "--cpu")
-		if p.LabelDisable {
-			secOpts = append(secOpts, "label=disable")
-		}
+		useCPU(&spec, p)
 	}
 	if job.Target.TargetContextTokens > 0 {
 		cmd = append(cmd, "--max-ctx", fmt.Sprintf("%d", job.Target.TargetContextTokens))
@@ -1234,22 +1201,8 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 	if reuseFile != "" {
 		cmd = append(cmd, "--reuse", reuseFile)
 	}
-	spec := containerapi.CreateSpec{
-		Name:             "llama-toolchest-radconv-" + job.ID,
-		Image:            job.Image,
-		Entrypoint:       []string{"rad-convert"},
-		Cmd:              cmd,
-		Env:              env,
-		User:             ContainerUser(p),
-		Labels:           map[string]string{LabelJob: job.ID},
-		Init:             true,
-		NetworkMode:      "none",
-		SecurityOpt:      secOpts,
-		MemlockUnlimited: useGPU,
-		Mounts:           mounts,
-	}
+	spec.Cmd = cmd
 	if useGPU {
-		p.GPUAccess(&spec)
 		logf(fmt.Sprintf("[llama-toolchest] Running GPU-accelerated rad-convert on GPU(s) %v (%s) -> %s", job.GPUs, job.Image, job.OutputFilename))
 	} else {
 		logf(fmt.Sprintf("[llama-toolchest] Running rad-convert (%s) -> %s", job.Image, job.OutputFilename))
@@ -1257,89 +1210,23 @@ func (r *Runner) runConvertStage(ctx context.Context, job Job, p radiance.Placem
 	return r.runContainer(ctx, spec, logf)
 }
 
-// runContainer creates, starts, streams logs from, waits on, and removes one
-// throwaway container belonging to the active job.
-func (r *Runner) runContainer(ctx context.Context, spec containerapi.CreateSpec, logf func(string)) error {
-	_ = r.eng.Remove(ctx, spec.Name, true)
-	cid, err := r.eng.Create(ctx, spec)
-	if err != nil {
-		return fmt.Errorf("create container %s: %w", spec.Name, err)
+// calibrationDir returns the folder that $CALIB stands for in the job's
+// recipe; "" when the job has no calibration.
+func (r *Runner) calibrationDir(job Job) (string, error) {
+	if job.StripCalib || job.CalibrationID == "" {
+		return "", nil
 	}
-	r.mu.Lock()
-	r.activeCtrID = cid
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		if r.activeCtrID == cid {
-			r.activeCtrID = ""
-		}
-		r.mu.Unlock()
-		_ = r.eng.Remove(context.WithoutCancel(ctx), cid, true)
-	}()
-
-	if err := r.eng.Start(ctx, cid); err != nil {
-		return fmt.Errorf("start container %s: %w", spec.Name, err)
+	rec, err := r.store.Calibration(job.CalibrationID)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("the saved calibration of this job is gone: %w", err)
+	case rec.Complete || len(rec.LayersCompleted) > 0:
+		return rec.DirPath, nil
+	case rec.HasKLDRef:
+		// A job that only checks the quality records a KLD reference alone.
+		return "", nil
 	}
-
-	var tail []string
-	var important []string
-	didNotFitFollow := false
-	logsDone := make(chan struct{})
-	if ch, lerr := r.eng.Logs(ctx, cid, true, time.Time{}); lerr == nil {
-		go func() {
-			defer close(logsDone)
-			for line := range ch {
-				logf(line)
-				tail = append(tail, line)
-				if len(tail) > 15 {
-					tail = tail[len(tail)-15:]
-				}
-				tr := strings.TrimSpace(line)
-				tl := strings.ToLower(tr)
-				isDidNotFit := strings.Contains(tr, "DID NOT FIT")
-				if isDidNotFit || didNotFitFollow ||
-					strings.HasPrefix(tr, "E ") || strings.HasPrefix(tr, "W ") ||
-					strings.HasPrefix(tr, "radiance:") ||
-					strings.Contains(tl, "error") ||
-					strings.Contains(tl, "fatal") ||
-					strings.Contains(tl, "permission denied") ||
-					strings.Contains(tl, "convert it to a container") {
-					important = append(important, tr)
-					if len(important) > 12 {
-						important = important[len(important)-12:]
-					}
-					didNotFitFollow = isDidNotFit
-				} else {
-					didNotFitFollow = false
-				}
-			}
-		}()
-	} else {
-		close(logsDone)
-	}
-
-	code, err := r.eng.Wait(ctx, cid)
-	if ctx.Err() != nil {
-		_ = r.eng.Stop(context.WithoutCancel(ctx), cid, ctrStopTimeout)
-		return ctx.Err()
-	}
-	select {
-	case <-logsDone:
-	case <-time.After(2 * time.Second):
-	}
-	if err != nil {
-		return fmt.Errorf("wait for %s: %w", spec.Name, err)
-	}
-	if code != 0 {
-		msg := fmt.Sprintf("container %s exited with code %d", spec.Name, code)
-		if len(important) > 0 {
-			msg += ":\n" + strings.Join(important, "\n")
-		} else if len(tail) > 0 {
-			msg += ":\n" + strings.Join(tail, "\n")
-		}
-		return errors.New(msg)
-	}
-	return nil
+	return "", fmt.Errorf("the saved calibration %s has no data", rec.ID)
 }
 
 func stageDone(job *Job, name string) bool {

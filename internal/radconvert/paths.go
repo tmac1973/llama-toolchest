@@ -60,6 +60,18 @@ func JobLogPath(dataDir, jobID string) string {
 	return filepath.Join(LogsDir(dataDir), jobID+".log")
 }
 
+// privateDir makes a folder that only toolchest's user can enter, also when it
+// is there from an older version. The converter's containers run as that user
+// (ContainerUser), so they can read what is in it.
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// Best effort: not every filesystem has modes.
+	_ = os.Chmod(dir, 0o700)
+	return nil
+}
+
 // radDir returns <modelsDir>/rad, which holds the checkpoints and .rad files.
 func radDir(modelsDir string) string {
 	return filepath.Join(modelsDir, models.RadModelsDirName)

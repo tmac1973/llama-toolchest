@@ -91,12 +91,12 @@ func TestPlanDense27BAndInfeasible400BAndMoEOffload(t *testing.T) {
 func TestPlanCalibLayerChunks(t *testing.T) {
 	spec := ModelSpec{NumLayers: 48, HiddenSize: 5120, IntermediateSize: 20480}
 	// Plenty of RAM (512 GiB; 50% budget = 256 GiB > ~178 GiB Hessians) -> single pass.
-	chunks, est := PlanCalibLayerChunks(spec, 512*1024, "")
+	chunks, est := PlanCalibLayerChunks(spec, 512*1024)
 	if len(chunks) != 1 || chunks[0] != (LayerRange{0, 48}) || est <= 0 {
 		t.Errorf("abundant RAM chunks = %+v, est=%d", chunks, est)
 	}
 	// Tight RAM (64 GiB) -> multiple chunks covering 0..48 contiguously.
-	tight, _ := PlanCalibLayerChunks(spec, 64*1024, "")
+	tight, _ := PlanCalibLayerChunks(spec, 64*1024)
 	if len(tight) < 2 || tight[0].Start != 0 || tight[len(tight)-1].End != 48 {
 		t.Errorf("tight RAM chunks = %+v, want >=2 contiguous chunks", tight)
 	}

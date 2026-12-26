@@ -27,67 +27,43 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	if job.OutputRelPath == "" {
 		return errors.New("cannot run kld-ref before output .rad is promoted")
 	}
-	cal, err := r.store.Calibration(job.CalibrationID)
-	if err != nil || cal.KLDRefDir == "" {
-		err = errors.New("KLD reference directory is missing")
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
 	r.markStage(job, StageKLDRef, StageRunning, job.OutputRelPath)
+	cal, err := r.store.Calibration(job.CalibrationID)
+	if err != nil {
+		return fmt.Errorf("the KLD reference of this job is gone: %w", err)
+	}
+	if cal.KLDRefDir == "" {
+		return errors.New("KLD reference directory is missing")
+	}
 
-	promotedPath := filepath.Join(r.modelsDir, "rad", job.OutputRelPath)
+	promotedPath, err := radPath(r.modelsDir, job.OutputRelPath)
+	if err != nil {
+		return err
+	}
 	kldOutDir := KLDDir(r.dataDir, job.ID)
-	if err := os.MkdirAll(kldOutDir, 0o755); err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
 	kldOutPath := filepath.Join(kldOutDir, "kld.json")
-
-	cfgBytes, err := WriteKLDRefConfig(promotedPath, len(job.GPUs), cal.KLDRefDir, kldOutPath)
+	config, err := WriteKLDRefConfig(promotedPath, len(job.GPUs), cal.KLDRefDir, kldOutPath)
 	if err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
 		return err
 	}
-	cfgDir := ConfigsDir(r.dataDir, job.ID)
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
-	cfgPath := filepath.Join(cfgDir, "kld-ref.yaml")
-	if err := atomicfile.WriteMode(cfgPath, cfgBytes, 0o644); err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
-
-	mounts, err := CalibKLDMounts(p, promotedPath, cfgDir, "", cal.KLDRefDir, kldOutDir)
-	if err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
-	spec, err := buildGPUContainerSpec(
-		fmt.Sprintf("llama-toolchest-radconv-%s-kldref", job.ID),
-		job.Image, job.ID, cfgPath, job.GPUs, gpus, p, mounts,
-	)
-	if err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
-	}
-
 	logf(fmt.Sprintf("[llama-toolchest] Scoring %s against KLD reference", job.OutputRelPath))
-	if err := r.runContainer(ctx, spec, logf); err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
+	err = r.runGPUPass(ctx, *job, p, gpus, gpuPass{
+		name:   "kldref",
+		config: config,
+		model:  promotedPath,
+		ref:    cal.KLDRefDir,
+		out:    []string{kldOutDir},
+	}, logf)
+	if err != nil {
 		return err
 	}
 
 	raw, err := os.ReadFile(kldOutPath)
 	if err != nil {
-		err = fmt.Errorf("read KLD report %s: %w", kldOutPath, err)
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
-		return err
+		return fmt.Errorf("read KLD report %s: %w", kldOutPath, err)
 	}
 	report, err := ParseKLDReport(raw)
 	if err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
 		return err
 	}
 	_, corpusName, _ := ResolveCorpusPath(r.dataDir, r.store, job.CorpusID)
@@ -97,7 +73,6 @@ func postPromoteKLDStage(ctx context.Context, r *Runner, job *Job, p radiance.Pl
 	stem := strings.TrimSuffix(job.OutputFilename, ".rad")
 	siblingPath := filepath.Join(OutputDir(r.modelsDir, job.OutputSlug), stem+".kld.json")
 	if err := atomicfile.WriteMode(siblingPath, raw, 0o644); err != nil {
-		r.markStage(job, StageKLDRef, StageFailed, err.Error())
 		return err
 	}
 	report.ReportRelPath = path.Join("local--"+job.OutputSlug, stem+".kld.json")

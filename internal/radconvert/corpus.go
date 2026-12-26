@@ -38,14 +38,14 @@ func StarterCorpusEntry() CorpusEntry {
 // <dataDir>/radiance/convert/corpora/starter.jsonl so containers can mount it.
 func EnsureStarterCorpusFile(dataDir string) (string, error) {
 	dir := CorporaDir(dataDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := privateDir(dir); err != nil {
 		return "", err
 	}
 	p := filepath.Join(dir, "starter.jsonl")
 	if info, err := os.Stat(p); err == nil && info.Size() == int64(len(starterCorpusBytes)) {
 		return p, nil
 	}
-	if err := atomicfile.WriteMode(p, starterCorpusBytes, 0o644); err != nil {
+	if err := atomicfile.WriteMode(p, starterCorpusBytes, 0o600); err != nil {
 		return "", err
 	}
 	return p, nil
@@ -94,11 +94,11 @@ func SaveCustomCorpus(dataDir string, store *Store, id, name, kind string, rawJS
 		kind = CorpusCustom
 	}
 	dir := CorporaDir(dataDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := privateDir(dir); err != nil {
 		return CorpusEntry{}, err
 	}
 	p := filepath.Join(dir, id+".jsonl")
-	if err := atomicfile.WriteMode(p, rawJSONL, 0o644); err != nil {
+	if err := atomicfile.WriteMode(p, rawJSONL, 0o600); err != nil {
 		return CorpusEntry{}, err
 	}
 	entry := CorpusEntry{

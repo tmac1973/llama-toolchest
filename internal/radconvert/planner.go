@@ -287,7 +287,7 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		}
 	}
 
-	chunks, calibRAM := PlanCalibLayerChunks(spec, target.HostRAMBudgetMiB, "")
+	chunks, calibRAM := PlanCalibLayerChunks(spec, target.HostRAMBudgetMiB)
 	plan := FitPlan{
 		Target:               target,
 		ArchSupported:        archOK,
@@ -694,9 +694,8 @@ func fallbackReferenceRecipes() []StockRecipe {
 
 // PlanCalibLayerChunks estimates host RAM required to accumulate per-layer
 // calibration Gram/Hessian matrices and splits layers into contiguous LO:HI
-// chunks when RAM is tight (or parses an explicit Advanced-mode override such
-// as "0:16,16:32" or "chunk=8").
-func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string) ([]LayerRange, int64) {
+// chunks when RAM is tight.
+func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64) ([]LayerRange, int64) {
 	if spec.NumLayers <= 0 {
 		return nil, 0
 	}
@@ -715,13 +714,6 @@ func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string
 	perLayerMiB := math.Max(16, perLayerBytes/(1<<20))
 	totalRAMMiB := int64(math.Ceil(perLayerMiB * float64(spec.NumLayers)))
 
-	override = strings.TrimSpace(override)
-	if override != "" {
-		if chunks, err := ParseCalibLayersOverride(override, spec.NumLayers); err == nil && len(chunks) > 0 {
-			return chunks, totalRAMMiB
-		}
-	}
-
 	budgetMiB := float64(availHostRAMMiB) * 0.50
 	if budgetMiB <= 0 || float64(totalRAMMiB) <= budgetMiB {
 		return []LayerRange{{Start: 0, End: spec.NumLayers}}, totalRAMMiB
@@ -738,8 +730,9 @@ func PlanCalibLayerChunks(spec ModelSpec, availHostRAMMiB int64, override string
 	return chunks, totalRAMMiB
 }
 
-// ParseCalibLayersOverride parses either "chunk=N" or comma-separated "LO:HI"
-// layer ranges and validates them against numLayers.
+// ParseCalibLayersOverride parses an explicit Advanced-mode override of the
+// chunks, either "chunk=N" or comma-separated "LO:HI" layer ranges, and
+// validates it against numLayers.
 func ParseCalibLayersOverride(override string, numLayers int) ([]LayerRange, error) {
 	override = strings.TrimSpace(override)
 	if override == "" {
