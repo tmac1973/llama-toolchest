@@ -188,14 +188,15 @@ RUN --mount=type=bind,target=/build_context \
 
 RUN mkdir -p /data/config /data/builds /data/models
 
-RUN cat > /data/config/llama-toolchest.yaml <<'EOF'
-listen_addr: ":3000"
-data_dir: "/data"
-llama_port: 8080
-log_level: "info"
-gen_port_start: 8081
-gen_port_count: 8
-EOF
+# No heredoc here: Podman 4.9 (Ubuntu 24.04) and older cannot read one.
+RUN printf '%s\n' \
+        'listen_addr: ":3000"' \
+        'data_dir: "/data"' \
+        'llama_port: 8080' \
+        'log_level: "info"' \
+        'gen_port_start: 8081' \
+        'gen_port_count: 8' \
+    > /data/config/llama-toolchest.yaml
 
 VOLUME ["/data"]
 

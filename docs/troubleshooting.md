@@ -24,6 +24,10 @@ A WebM video with sound (LTX, Wan2.2 S2V) needs `ffmpeg` with `libvpx-vp9` and `
 
 Run Autoconfigure, or lower GPU Layers or Context Size, use KV Cache Quant, or lower Max loaded models. If a load that fits by the estimate still runs out of memory, raise the [GPU memory margin](gpu/memory-margin.md#oom) of that GPU.
 
+## No NVIDIA GPU in a Podman container { #podman-nvidia }
+
+"unresolvable CDI devices nvidia.com/gpu=all" means that Podman found no CDI file it can read. If the container starts but toolchest shows no GPU, an old Podman may have started it through Docker Compose. `./setup.sh deps` checks for both and prints the command that fixes them; then run `./setup.sh rebuild`. See [Podman with an NVIDIA GPU](getting-started.md#podman-nvidia).
+
 ## No sampling presets { #no-sampling-presets }
 
 None were found for this model. Try *↻ Refresh presets* later.

@@ -27,6 +27,32 @@ Other ways to install:
 
 The [README](https://github.com/tmac1973/llama-toolchest#installation) lists the other `setup.sh` options: SDK flags, switching between container and host, ROCm versions, and the full command list.
 
+### Podman with an NVIDIA GPU { #podman-nvidia }
+
+Podman finds an NVIDIA GPU through a CDI file, which the NVIDIA Container Toolkit writes. `setup.sh` installs the toolkit and writes the file if Podman has none that it can use.
+
+Podman 5.4 or newer needs nothing more. Older versions, such as Podman 4.9 on Ubuntu 24.04 and 4.3 on Debian 12, have two limits that `setup.sh` works around:
+
+- **The format of the CDI file.** Toolkit 1.19 and newer write a format that Podman before 5.1 cannot read. For such a Podman, `setup.sh` writes the older format to `/etc/cdi/nvidia.yaml`.
+- **Docker Compose.** `podman compose` uses Docker Compose when it is installed. Before Podman 5.4, a container started that way has no GPU, and there is no error message. `setup.sh` uses `podman-compose` instead, and offers to install it if it is missing.
+
+The CDI file names the libraries of the NVIDIA driver, so it has to be written again after a driver update. Toolkit 1.18 and newer do that by themselves, but from 1.19 on in the format that Podman before 5.1 cannot read. With such a Podman, run this after each driver update:
+
+```sh
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml --feature-flag=no-additional-gids-for-device-nodes
+```
+
+Or tell toolkit 1.19 or newer once to always use the older format:
+
+```sh
+echo NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes | sudo tee -a /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
+sudo systemctl restart nvidia-cdi-refresh.service
+```
+
+The toolkit then keeps `/var/run/cdi/nvidia.yaml` up to date, and Podman prefers that file to the one in `/etc/cdi`.
+
+Podman 3.4, the version in Ubuntu 22.04, cannot use these files at all. Use Docker there.
+
 ## First steps { #first-steps }
 
 Open `http://localhost:3000`, then:

@@ -27,6 +27,8 @@ llama-toolchest-backup-*.json
 # Rendered from Caddyfile.template by `setup.sh install --secure`; contains the
 # admin bcrypt hash, so it must never be committed. The template is tracked.
 /Caddyfile
+# Copy of a compose file that setup.sh writes for an old podman-compose.
+/docker-compose.compat.yml
 # Local dev config read by `make dev`. Holds this machine's data_dir plus
 # hf_token and api_key fields, so it must never be committed. The example
 # lives at packaging/config/llama-toolchest.yaml.example.
