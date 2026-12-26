@@ -389,11 +389,10 @@ detect_container_runtime() {
 }
 
 # podman_older_than reports whether the installed Podman is older than $1. An
-# unknown version counts as new.
+# unknown version counts as new. Sets PODMAN_VERSION.
 podman_older_than() {
-    local version
-    version="$(podman version --format '{{.Client.Version}}' 2>/dev/null)" || version=""
-    [[ -n "$version" ]] && ! host_version_ge "$version" "$1"
+    PODMAN_VERSION="$(podman version --format '{{.Client.Version}}' 2>/dev/null)" || PODMAN_VERSION=""
+    [[ -n "$PODMAN_VERSION" ]] && ! host_version_ge "$PODMAN_VERSION" "$1"
 }
 
 # podman_compose_version prints the version of podman-compose when the compose
@@ -414,7 +413,7 @@ podman_compose_version() {
 # podman-compose runs the podman command, which has no such limit.
 compose_loses_nvidia_gpu() {
     [[ "$GPU_VENDOR" == "cuda" && "$CONTAINER_CMD" == "podman" && -z "$PODMAN_COMPOSE_VERSION" ]] \
-        && podman_older_than 5.4
+        && ! podman_gives_nvidia_gpu
 }
 
 use_podman_compose() {
@@ -1137,8 +1136,7 @@ detect_engine_socket() {
 # 5.4 it leaves the GPU out without an error. An unknown version passes:
 # llama-toolchest checks it again. Sets PODMAN_VERSION.
 podman_gives_nvidia_gpu() {
-    PODMAN_VERSION="$(podman version --format '{{.Client.Version}}' 2>/dev/null)" || PODMAN_VERSION=""
-    [[ -z "$PODMAN_VERSION" ]] || host_version_ge "$PODMAN_VERSION" "5.4"
+    ! podman_older_than 5.4
 }
 
 # radiance_gpu_tier classifies an AMD gfx target for Radiance support:

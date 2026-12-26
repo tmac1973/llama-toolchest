@@ -35,17 +35,16 @@ ARG LLAMA_TOOLCHEST_VERSION="latest"
 ARG TARGETARCH=amd64
 
 # ROCm 7.2 repo
-RUN <<'EOF'
-tee /etc/yum.repos.d/rocm.repo <<REPO
-[ROCm-7.2]
-name=ROCm7.2
-baseurl=https://repo.radeon.com/rocm/el9/7.2.4/main
-enabled=1
-priority=50
-gpgcheck=1
-gpgkey=https://repo.radeon.com/rocm/rocm.gpg.key
-REPO
-EOF
+# No heredoc here: Podman 4.9 (Ubuntu 24.04) and older cannot read one.
+RUN printf '%s\n' \
+        '[ROCm-7.2]' \
+        'name=ROCm7.2' \
+        'baseurl=https://repo.radeon.com/rocm/el9/7.2.4/main' \
+        'enabled=1' \
+        'priority=50' \
+        'gpgcheck=1' \
+        'gpgkey=https://repo.radeon.com/rocm/rocm.gpg.key' \
+    > /etc/yum.repos.d/rocm.repo
 
 # ROCm SDK + curl/openssl for runtime. Build toolchain comes via the
 # llama-toolchest package's Requires.
@@ -127,14 +126,15 @@ RUN --mount=type=bind,target=/build_context \
 
 RUN mkdir -p /data/config /data/builds /data/models
 
-RUN cat > /data/config/llama-toolchest.yaml <<'EOF'
-listen_addr: ":3000"
-data_dir: "/data"
-llama_port: 8080
-log_level: "info"
-gen_port_start: 8081
-gen_port_count: 8
-EOF
+# No heredoc here: Podman 4.9 (Ubuntu 24.04) and older cannot read one.
+RUN printf '%s\n' \
+        'listen_addr: ":3000"' \
+        'data_dir: "/data"' \
+        'llama_port: 8080' \
+        'log_level: "info"' \
+        'gen_port_start: 8081' \
+        'gen_port_count: 8' \
+    > /data/config/llama-toolchest.yaml
 
 VOLUME ["/data"]
 

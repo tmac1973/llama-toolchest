@@ -1083,7 +1083,7 @@ LLAMA_TOOLCHEST_GEN_PUBLIC_PORT_START=8081" "$(grep GEN_ "$SCRIPT_DIR/.env")"
 # override and the Quadlet unit.
 test_radiance_socket() (
     load_setup_fns "${GEN_SETUP_FNS[@]}" radiance_gpu_tier install_host_podman detect_engine_socket \
-        podman_gives_nvidia_gpu prompt_radiance_socket
+        podman_older_than podman_gives_nvidia_gpu prompt_radiance_socket
     gen_setup_env
     export XDG_RUNTIME_DIR="${TMP_ROOT}/run"
     local sockets="" calls="${TMP_ROOT}/radiance-calls" BOLD="" NC=""
@@ -1704,7 +1704,7 @@ test_rocm_base_tags() (
 # Toolkit 1.19 and newer write. setup.sh must see such a file as missing, and
 # write one in the older format.
 test_podman_cdi() (
-    load_setup_fns podman_older_than podman_cdi_dirs podman_reads_cdi_file has_cdi_spec \
+    load_setup_fns podman_older_than podman_gives_nvidia_gpu podman_cdi_dirs podman_reads_cdi_file has_cdi_spec \
         cdi_generate_command generate_cdi_spec compose_loses_nvidia_gpu check_prerequisites
     local CDI_SYSTEM_DIR="${TMP_ROOT}/etc-cdi" CDI_RUN_DIR="${TMP_ROOT}/run-cdi"
     local podman_version podman_dirs="" ctk_flag=true calls="${TMP_ROOT}/cdi-calls"
@@ -1825,7 +1825,7 @@ test_podman_cdi() (
 # Before 5.4, Docker Compose starts the container without its NVIDIA GPU, so
 # podman-compose does the work there.
 test_podman_compose_choice() (
-    load_setup_fns podman_older_than podman_compose_version compose_loses_nvidia_gpu \
+    load_setup_fns podman_older_than podman_gives_nvidia_gpu podman_compose_version compose_loses_nvidia_gpu \
         use_podman_compose detect_container_runtime check_prerequisites install_podman_compose
     local podman_version provider="Docker Compose version 2.40.3" have="podman podman-compose"
     local GPU_VENDOR=cuda CONTAINER_CMD COMPOSE_CMD COMPOSE_VERSION PODMAN_COMPOSE_VERSION CONTAINER_VERSION
@@ -1910,6 +1910,39 @@ test_compat_compose_file() (
     check_false "compat: no .env, no env_file" grep -q 'env_file\|\.env$\|required:' "$copy"
 )
 
+# The builder in Podman 4.9 (Ubuntu 24.04) and older reads the lines of a
+# heredoc (RUN cat > file <<EOF) as instructions and stops. The Dockerfiles
+# write such files with printf. This test only reads them: it must never run
+# text from a Dockerfile, whose commands are for the inside of an image.
+test_dockerfiles_old_podman() {
+    local f want
+    for f in cuda rocm rocm-next cpu; do
+        check_false "Dockerfile.$f has no heredoc" grep -q '<<' "${REPO_DIR}/Dockerfile.$f"
+        want='listen_addr: ":3000"
+data_dir: "/data"
+llama_port: 8080
+log_level: "info"'
+        [[ "$f" == cpu ]] || want+='
+gen_port_start: 8081
+gen_port_count: 8'
+        check_eq "Dockerfile.$f writes the config" "$want" \
+            "$(printf_lines "${REPO_DIR}/Dockerfile.$f" /data/config/llama-toolchest.yaml)"
+    done
+    check_eq "Dockerfile.rocm writes the ROCm repository" "[ROCm-7.2]
+name=ROCm7.2" "$(printf_lines "${REPO_DIR}/Dockerfile.rocm" /etc/yum.repos.d/rocm.repo | head -2)"
+}
+
+# printf_lines <Dockerfile> <path> prints the quoted lines of the RUN printf
+# instruction that writes <path>. An instruction ends at the first line
+# without a backslash at its end.
+printf_lines() {
+    awk -v target="> $2" '
+        /^RUN printf / { inside = 1; text = "" }
+        inside && /^ *\047.*\047 \\$/ { line = $0; sub(/^ *\047/, "", line); sub(/\047 \\$/, "", line); text = text line "\n" }
+        inside && !/\\$/ { inside = 0; if (index($0, target)) printf "%s", text }
+    ' "$1"
+}
+
 # ─── Run ─────────────────────────────────────────────────────────────────────
 
 # A test that stops early, as setup.sh's fatal makes it, is a failure too.
@@ -1949,6 +1982,7 @@ for t in \
     test_podman_cdi \
     test_podman_compose_choice \
     test_compat_compose_file \
+    test_dockerfiles_old_podman \
     test_label_for_build_mount \
     test_quick_needs_rebuild \
     test_detect_install_mode \
