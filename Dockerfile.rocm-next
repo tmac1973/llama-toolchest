@@ -132,7 +132,7 @@ RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
 # newer, and Ubuntu 24.04 only has 18, so Node comes from nodejs.org, checked
 # against the release's published SHA-256 list. Both versions are pinned so
 # every image builds the web UI the same way.
-ARG NODE_VERSION=22.23.3
+ARG NODE_VERSION=22.24.0
 RUN set -eux; \
     case "${TARGETARCH}" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *) echo "no Node.js build for ${TARGETARCH}"; exit 1 ;; esac; \
     tarball="node-v${NODE_VERSION}-linux-${node_arch}.tar.gz"; \
