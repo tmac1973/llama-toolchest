@@ -18,6 +18,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 	"github.com/tmac1973/llama-toolchest/web"
 )
 
@@ -71,6 +72,13 @@ func newTestServer(t *testing.T) *Server {
 	// it before t.TempDir removes the directory (cleanups run last-in,
 	// first-out, so this runs first).
 	t.Cleanup(s.presetBackfills.Wait)
+	// The same for a download: it saves the file's hash after the file is in
+	// place, which is what most tests wait for.
+	t.Cleanup(func() {
+		if s.downloader != nil {
+			testutil.Eventually(t, s.downloader.Idle, "a download still runs at the end of the test")
+		}
+	})
 	return s
 }
 
