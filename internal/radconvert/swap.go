@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -81,7 +82,7 @@ func (w *SwapWindow) Open(ctx context.Context, job Job) error {
 		return fmt.Errorf("cannot pause locked Radiance instance(s) %s; unlock them on the Server page first", strings.Join(locked, ", "))
 	}
 	if report.HasActiveInFlight {
-		return fmt.Errorf("cannot pause Radiance instance while requests are actively in flight; try again when idle")
+		return errors.New("cannot pause Radiance instance while requests are actively in flight; try again when idle")
 	}
 
 	var toPause []string

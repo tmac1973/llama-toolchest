@@ -538,8 +538,8 @@ func (r *Runner) broadcaster(id string) *broadcast.Broadcaster[string] {
 	return b
 }
 
-func (r *Runner) SubscribeLogs(id string) chan string         { return r.broadcaster(id).Subscribe() }
-func (r *Runner) UnsubscribeLogs(id string, ch chan string)   { r.broadcaster(id).Unsubscribe(ch) }
+func (r *Runner) SubscribeLogs(id string) chan string       { return r.broadcaster(id).Subscribe() }
+func (r *Runner) UnsubscribeLogs(id string, ch chan string) { r.broadcaster(id).Unsubscribe(ch) }
 func (r *Runner) RecentLogs(id string) []string {
 	lines := r.broadcaster(id).History()
 	if len(lines) > 0 {

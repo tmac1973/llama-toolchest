@@ -2,9 +2,10 @@ package radconvert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,7 +88,7 @@ type ImageInfo struct {
 // container to inspect rad-convert --help, architectures, and stock recipes.
 func ProbeImage(ctx context.Context, eng radiance.Engine, p radiance.Placement, cacheDir, imageRef string, logf func(string)) (ImageInfo, error) {
 	if strings.TrimSpace(imageRef) == "" {
-		return ImageInfo{}, fmt.Errorf("image reference is required")
+		return ImageInfo{}, errors.New("image reference is required")
 	}
 	if err := radiance.EnsureImage(ctx, eng, imageRef, logf); err != nil {
 		return ImageInfo{}, err
@@ -254,9 +255,9 @@ func ParseProbeOutput(imageRef, digest string, lines []string) ImageInfo {
 			break
 		}
 	}
-	sort.Strings(info.Architectures)
-	sort.Strings(info.Quantizers)
-	sort.Slice(info.Recipes, func(i, j int) bool { return info.Recipes[i].Name < info.Recipes[j].Name })
+	slices.Sort(info.Architectures)
+	slices.Sort(info.Quantizers)
+	slices.SortFunc(info.Recipes, func(a, b StockRecipe) int { return strings.Compare(a.Name, b.Name) })
 	return info
 }
 

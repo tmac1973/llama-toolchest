@@ -5,6 +5,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -77,7 +78,7 @@ func ValidateCorpusJSONL(r io.Reader) (int, error) {
 		return 0, fmt.Errorf("read corpus: %w", err)
 	}
 	if count == 0 {
-		return 0, fmt.Errorf("corpus contains no prompts")
+		return 0, errors.New("corpus contains no prompts")
 	}
 	return count, nil
 }
