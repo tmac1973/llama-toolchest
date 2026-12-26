@@ -115,7 +115,6 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 					Scoped []struct {
 						Permissions []string `json:"permissions"`
 					} `json:"scoped"`
-					Global []string `json:"global"`
 				} `json:"fineGrained"`
 			} `json:"accessToken"`
 		} `json:"auth"`
@@ -137,19 +136,15 @@ func (c *Client) WhoAmI(ctx context.Context) (AccountInfo, error) {
 	case role == "write":
 		info.CanWrite = true
 	case role == "finegrained" && raw.Auth.AccessToken.FineGrained != nil:
-		for _, g := range raw.Auth.AccessToken.FineGrained.Global {
-			if strings.Contains(strings.ToLower(g), "write") || strings.Contains(strings.ToLower(g), "create") {
-				info.CanWrite = true
-				break
-			}
-		}
-		if !info.CanWrite {
-			for _, sc := range raw.Auth.AccessToken.FineGrained.Scoped {
-				for _, p := range sc.Permissions {
-					if strings.Contains(strings.ToLower(p), "write") {
-						info.CanWrite = true
-						break
-					}
+		// The repository permissions are "repo.content.read",
+		// "repo.access.read" and "repo.write". The others that end in
+		// ".write" are for inference, discussions and the like, and the
+		// global ones are never about repositories.
+		for _, sc := range raw.Auth.AccessToken.FineGrained.Scoped {
+			for _, p := range sc.Permissions {
+				p = strings.ToLower(p)
+				if strings.HasPrefix(p, "repo.") && strings.HasSuffix(p, "write") {
+					info.CanWrite = true
 				}
 			}
 		}
