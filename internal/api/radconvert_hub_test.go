@@ -32,6 +32,12 @@ func init() {
 
 type hubTransport struct{ next http.RoundTripper }
 
+// CloseIdleConnections is what httptest.Server.Close calls on the default
+// transport.
+func (t hubTransport) CloseIdleConnections() {
+	t.next.(interface{ CloseIdleConnections() }).CloseIdleConnections()
+}
+
 func (t hubTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != "huggingface.co" {
 		return t.next.RoundTrip(r)
