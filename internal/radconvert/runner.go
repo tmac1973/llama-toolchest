@@ -26,7 +26,25 @@ const (
 	LabelJob       = "llama-toolchest.radconvert-job"
 	logHistorySize = 1000
 	ctrStopTimeout = 30 * time.Second
+
+	// interruptedError and interruptedStage are the texts of a job, and of
+	// its stage, that ended because toolchest stopped.
+	interruptedError = "Interrupted by llama-toolchest restart. Click Resume to retry from this stage."
+	interruptedStage = "Interrupted by restart"
 )
+
+var (
+	// errShutdown is the cancel cause of the job that Stop interrupts.
+	errShutdown = errors.New("llama-toolchest is shutting down")
+	// errNotQueued says that a job left the queue in the meantime.
+	errNotQueued = errors.New("job is not queued")
+)
+
+// canceledError is the cancel cause of a job that Cancel stopped. Its text
+// becomes the job's error text.
+type canceledError string
+
+func (e canceledError) Error() string { return string(e) }
 
 // PlacementFunc resolves the current Radiance placement and GPU inventory.
 type PlacementFunc func(ctx context.Context) (radiance.Placement, []monitor.GPUInfo, error)
@@ -47,13 +65,17 @@ type Runner struct {
 	dataDir   string
 	modelsDir string
 
+	// ctx is the worker's life, and the parent of each job's context. stop
+	// ends it with a cause.
+	ctx  context.Context
+	stop context.CancelCauseFunc
+
 	mu            sync.Mutex
 	logs          map[string]*broadcast.Broadcaster[string]
 	activeJobID   string
-	activeCancel  context.CancelFunc
+	activeCancel  context.CancelCauseFunc
 	activeCtrID   string
 	wakeCh        chan struct{}
-	stopCh        chan struct{}
 	stoppedCh     chan struct{}
 	started       bool
 	preConvertFn  StageHook
@@ -63,7 +85,10 @@ type Runner struct {
 // NewRunner creates a Runner for store and eng. Call Start to begin processing
 // queued jobs.
 func NewRunner(store *Store, eng radiance.Engine, placement PlacementFunc, coord GPUCoordinator, fetcher CheckpointFetcher, dataDir, modelsDir string) *Runner {
+	ctx, stop := context.WithCancelCause(context.Background())
 	return &Runner{
+		ctx:           ctx,
+		stop:          stop,
 		store:         store,
 		eng:           eng,
 		placement:     placement,
@@ -73,7 +98,6 @@ func NewRunner(store *Store, eng radiance.Engine, placement PlacementFunc, coord
 		modelsDir:     modelsDir,
 		logs:          map[string]*broadcast.Broadcaster[string]{},
 		wakeCh:        make(chan struct{}, 1),
-		stopCh:        make(chan struct{}),
 		stoppedCh:     make(chan struct{}),
 		preConvertFn:  preConvertGPUStage,
 		postPromoteFn: postPromoteKLDStage,
@@ -89,37 +113,29 @@ func (r *Runner) SetStageHooks(preConvert, postPromote StageHook) {
 	r.mu.Unlock()
 }
 
-// Start launches the serialized background worker loop.
+// Start launches the serialized background worker loop. It does nothing
+// after Stop, so a shutdown that comes before Start is safe.
 func (r *Runner) Start() {
 	r.mu.Lock()
-	if r.started {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.started || r.ctx.Err() != nil {
 		return
 	}
 	r.started = true
-	r.mu.Unlock()
 	go r.loop()
-	r.wake()
 }
 
-// Stop cancels any active job and waits for the worker goroutine to exit.
+// Stop interrupts the active job and waits for the worker goroutine to exit.
+// The interrupted job can be resumed, and queued jobs stay queued for the
+// next start of toolchest.
 func (r *Runner) Stop() {
+	r.stop(errShutdown)
 	r.mu.Lock()
-	if !r.started {
-		r.mu.Unlock()
-		return
-	}
-	cancel := r.activeCancel
-	select {
-	case <-r.stopCh:
-	default:
-		close(r.stopCh)
-	}
+	started := r.started
 	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if started {
+		<-r.stoppedCh
 	}
-	<-r.stoppedCh
 }
 
 // NewJobID returns a short unique random identifier.
@@ -363,39 +379,38 @@ func (r *Runner) Resume(id string) (Job, error) {
 	return updated, nil
 }
 
-// Cancel stops a queued or currently running job cleanly.
+// Cancel stops a queued or currently running job cleanly, as asked by the
+// user.
 func (r *Runner) Cancel(id string) error {
-	job, err := r.store.Job(id)
-	if err != nil {
-		return err
-	}
-	if job.Status == JobStatusQueued {
-		_, err := r.store.UpdateJob(id, func(j *Job) error {
-			if j.Status != JobStatusQueued {
-				return nil
-			}
-			j.Status = JobStatusCanceled
-			j.FinishedAt = time.Now().UTC()
-			return nil
-		})
+	return r.CancelWithReason(id, "Canceled by user")
+}
+
+// CancelWithReason is Cancel with the text that the job then shows as the
+// reason.
+func (r *Runner) CancelWithReason(id, reason string) error {
+	_, err := r.store.UpdateJob(id, func(j *Job) error {
+		if j.Status != JobStatusQueued {
+			return errNotQueued
+		}
+		j.Status = JobStatusCanceled
+		j.Error = reason
+		j.FinishedAt = time.Now().UTC()
+		return nil
+	})
+	if !errors.Is(err, errNotQueued) {
 		return err
 	}
 	r.mu.Lock()
-	isActive := r.activeJobID == id
-	cancel := r.activeCancel
-	ctrID := r.activeCtrID
+	cancel, active := r.activeCancel, r.activeJobID == id
 	r.mu.Unlock()
-	if isActive && cancel != nil {
-		cancel()
-		if ctrID != "" && r.eng != nil {
-			go func() {
-				cctx, ccancel := context.WithTimeout(context.Background(), ctrStopTimeout+10*time.Second)
-				defer ccancel()
-				_ = r.eng.Stop(cctx, ctrID, ctrStopTimeout)
-				_ = r.eng.Remove(cctx, ctrID, true)
-			}()
-		}
+	if active {
+		// The worker stops and removes the job's container.
+		cancel(canceledError(reason))
 		return nil
+	}
+	job, err := r.store.Job(id)
+	if err != nil {
+		return err
 	}
 	return fmt.Errorf("job %s is not active or queued (status: %s)", id, job.Status)
 }
@@ -565,15 +580,15 @@ func (r *Runner) wake() {
 
 func (r *Runner) loop() {
 	defer close(r.stoppedCh)
-	for {
-		next, ok := r.nextQueuedJob()
-		if ok {
-			r.executeJob(next)
+	for r.ctx.Err() == nil {
+		// executeJob takes the job out of the queue in every case, so this
+		// does not spin.
+		if next, ok := r.nextQueuedJob(); ok {
+			r.executeJob(next.ID)
 			continue
 		}
 		select {
-		case <-r.stopCh:
-			return
+		case <-r.ctx.Done():
 		case <-r.wakeCh:
 		}
 	}
@@ -617,26 +632,31 @@ func (r *Runner) makeLogger(jobID string) (func(string), func()) {
 	return logf, closeFn
 }
 
-func (r *Runner) executeJob(job Job) {
-	ctx, cancel := context.WithCancel(context.Background())
+// setActive records which job the worker has; "" for none.
+func (r *Runner) setActive(id string, cancel context.CancelCauseFunc) {
 	r.mu.Lock()
-	r.activeJobID = job.ID
-	r.activeCancel = cancel
-	r.activeCtrID = ""
+	r.activeJobID, r.activeCancel, r.activeCtrID = id, cancel, ""
 	r.mu.Unlock()
+}
+
+// executeJob runs a queued job to its end.
+func (r *Runner) executeJob(id string) {
+	ctx, cancel := context.WithCancelCause(r.ctx)
+	// Before the job leaves the queue, so that a cancel finds it either
+	// queued or active.
+	r.setActive(id, cancel)
 	defer func() {
-		cancel()
-		r.mu.Lock()
-		r.activeJobID = ""
-		r.activeCancel = nil
-		r.activeCtrID = ""
-		r.mu.Unlock()
+		r.setActive("", nil)
+		cancel(nil)
 	}()
+	if ctx.Err() != nil {
+		return
+	}
 
-	logf, closeLog := r.makeLogger(job.ID)
-	defer closeLog()
-
-	job, err := r.store.UpdateJob(job.ID, func(j *Job) error {
+	job, err := r.store.UpdateJob(id, func(j *Job) error {
+		if j.Status != JobStatusQueued {
+			return errNotQueued
+		}
 		j.Status = JobStatusRunning
 		j.Error = ""
 		if j.StartedAt.IsZero() {
@@ -644,34 +664,74 @@ func (r *Runner) executeJob(job Job) {
 		}
 		return nil
 	})
+	if errors.Is(err, errNotQueued) || errors.Is(err, ErrNotFound) {
+		return
+	}
+	logf, closeLog := r.makeLogger(id)
+	defer closeLog()
 	if err != nil {
+		r.saveOutcome(id, func(j *Job) {
+			j.Status = JobStatusFailed
+			j.Error = "The job could not start, because its state could not be saved: " + err.Error()
+			j.FinishedAt = time.Now().UTC()
+		})
+		slog.Error("a Radiance conversion could not start", "job", id, "error", err)
 		return
 	}
 
 	runErr := r.runJobStages(ctx, &job, logf)
-
-	now := time.Now().UTC()
-	_, _ = r.store.UpdateJob(job.ID, func(j *Job) error {
-		j.FinishedAt = now
+	r.saveOutcome(id, func(j *Job) {
 		j.CurrentStage = ""
 		j.OutputRelPath = job.OutputRelPath
 		j.OutputSizeBytes = job.OutputSizeBytes
 		j.CalibrationID = job.CalibrationID
 		j.KLD = job.KLD
 		j.Stages = job.Stages
-		switch {
-		case runErr == nil:
-			j.Status = JobStatusCompleted
-			j.Error = ""
-		case errors.Is(runErr, context.Canceled):
-			j.Status = JobStatusCanceled
-			j.Error = "Canceled by user"
-		default:
-			j.Status = JobStatusFailed
-			j.Error = runErr.Error()
-		}
-		return nil
+		endJob(j, runErr, context.Cause(ctx))
+		job = *j
 	})
+	switch {
+	case job.Status == JobStatusCompleted:
+	case context.Cause(ctx) != nil:
+		slog.Info("Radiance conversion stopped", "job", id, "reason", context.Cause(ctx))
+	default:
+		slog.Warn("Radiance conversion failed", "job", id, "error", runErr)
+	}
+}
+
+// endJob sets the end state of a job whose stages returned runErr. cause is
+// why the job was stopped, nil when it was not. A stage that still runs is
+// where the job failed.
+func endJob(j *Job, runErr, cause error) {
+	j.FinishedAt = time.Now().UTC()
+	stage := ""
+	switch {
+	case runErr == nil:
+		j.Status, j.Error = JobStatusCompleted, ""
+		return
+	case errors.Is(cause, errShutdown):
+		j.Status, j.Error, stage = JobStatusFailed, interruptedError, interruptedStage
+	case cause != nil:
+		j.Status, j.Error, stage = JobStatusCanceled, cause.Error(), cause.Error()
+	default:
+		j.Status, j.Error, stage = JobStatusFailed, runErr.Error(), runErr.Error()
+	}
+	for i := range j.Stages {
+		if j.Stages[i].Status == StageRunning {
+			j.Stages[i].Status = StageFailed
+			j.Stages[i].Message = stage
+			j.Stages[i].FinishedAt = j.FinishedAt
+		}
+	}
+}
+
+// saveOutcome saves the end state of a job. When it cannot be saved, it
+// stays in memory: the page shows it, and the worker does not take the job
+// again.
+func (r *Runner) saveOutcome(id string, fn func(*Job)) {
+	if err := r.store.updateJobAlways(id, fn); err != nil {
+		slog.Error("could not save the state of a Radiance conversion", "job", id, "error", err)
+	}
 }
 
 func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) error {

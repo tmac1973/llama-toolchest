@@ -121,6 +121,20 @@ func (s *Store) UpdateJob(id string, fn func(*Job) error) (Job, error) {
 	return updated, err
 }
 
+// updateJobAlways is UpdateJob for a change that must show even when it
+// cannot be saved: it is then in memory only. It returns the save's error.
+func (s *Store) updateJobAlways(id string, fn func(*Job)) error {
+	_, err := s.UpdateJob(id, func(j *Job) error {
+		fn(j)
+		return nil
+	})
+	if errors.Is(err, jsonstore.ErrReadOnly) {
+		// A read-only file refuses before the change is made.
+		s.f.Fix(func(d *storeFile) { _ = jobList.Edit(&d.Jobs, id, fn) })
+	}
+	return err
+}
+
 // DeleteJob removes a job record by ID.
 func (s *Store) DeleteJob(id string) error {
 	return s.f.Update(func(d *storeFile) error { return jobList.Delete(&d.Jobs, id) })
