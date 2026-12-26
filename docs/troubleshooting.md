@@ -46,4 +46,4 @@ See [Radiance troubleshooting](guides/radiance.md#troubleshooting): engine socke
 
 ## Basalt instance does not start { #basalt }
 
-See [Basalt troubleshooting](guides/basalt.md#troubleshooting).
+See [Basalt troubleshooting](guides/basalt.md#troubleshooting): engine access, an engine that is too old, a missing CDI file, an old driver, refused settings, and models that are slow or do not fit.

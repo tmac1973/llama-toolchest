@@ -18,6 +18,11 @@ type Version struct {
 	// SupportsSubpath reports whether volume mounts can name a folder
 	// inside the volume: Docker 26 or newer, Podman 5 or newer.
 	SupportsSubpath bool
+	// SupportsCDI reports whether a container can get a GPU by its CDI
+	// name (CreateSpec.CDIDevices): Docker 25 or newer, Podman 5.4 or
+	// newer. An older Podman ignores the request without an error, and
+	// the container runs without a GPU.
+	SupportsCDI bool
 }
 
 // Version reads GET /version.
@@ -55,8 +60,10 @@ func (raw rawVersion) parse() Version {
 	switch v.Engine {
 	case "podman":
 		v.SupportsSubpath = versionAtLeast(v.Version, "5.0")
+		v.SupportsCDI = versionAtLeast(v.Version, "5.4")
 	default:
 		v.SupportsSubpath = versionAtLeast(v.Version, "26.0")
+		v.SupportsCDI = versionAtLeast(v.Version, "25.0")
 	}
 	return v
 }

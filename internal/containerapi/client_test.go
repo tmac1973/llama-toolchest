@@ -168,18 +168,22 @@ func TestVersionParse(t *testing.T) {
 		raw     rawVersion
 		engine  string
 		subpath bool
+		cdi     bool
 	}{
-		{rawVersion{Version: "25.0.5"}, "docker", false},
-		{rawVersion{Version: "26.1.4"}, "docker", true},
-		{rawVersion{Version: "27.3.1"}, "docker", true},
-		{podman("4.9.4"), "podman", false},
-		{podman("5.0.0"), "podman", true},
-		{podman("6.2.0"), "podman", true},
+		{rawVersion{Version: "24.0.7"}, "docker", false, false},
+		{rawVersion{Version: "25.0.5"}, "docker", false, true},
+		{rawVersion{Version: "26.1.4"}, "docker", true, true},
+		{rawVersion{Version: "29.10.2"}, "docker", true, true},
+		{podman("4.9.3"), "podman", false, false},
+		{podman("5.0.0"), "podman", true, false},
+		{podman("5.3.2"), "podman", true, false},
+		{podman("5.4.2"), "podman", true, true},
+		{podman("6.2.0"), "podman", true, true},
 	}
 	for _, c := range cases {
 		v := c.raw.parse()
-		if v.Engine != c.engine || v.SupportsSubpath != c.subpath {
-			t.Errorf("%+v: engine %q subpath %v; want %q %v", c.raw, v.Engine, v.SupportsSubpath, c.engine, c.subpath)
+		if v.Engine != c.engine || v.SupportsSubpath != c.subpath || v.SupportsCDI != c.cdi {
+			t.Errorf("%+v: engine %q subpath %v CDI %v; want %q %v %v", c.raw, v.Engine, v.SupportsSubpath, v.SupportsCDI, c.engine, c.subpath, c.cdi)
 		}
 	}
 }

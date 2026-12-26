@@ -65,7 +65,7 @@ On a machine with NVIDIA GPUs, the instance runs `ghcr.io/tmac1973/acemusic-cuda
     nvidia-ctk cdi list    # shows nvidia.com/gpu=0, nvidia.com/gpu=1, ...
     ```
 
-  Docker reads CDI files from version 25 on; Podman reads them too. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
+  Docker reads CDI files from version 25 on. Podman takes a GPU by its CDI name from toolchest from version 5.4 on, so on Ubuntu 24.04, which has Podman 4.9, use Docker. With an older engine the instance does not start, and the message says why. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
 
 Everything else works as on AMD: Measure, the reservation, taking turns, long songs, covers and retakes. On an RTX A4000 (16 GiB) the first start took 190 s after the image pull, the service held 5.8 GiB when idle, and a 30-second song took 26 s with a peak of 8.3 GiB. Docker with NVIDIA has been tested; Podman with NVIDIA has not.
 

@@ -15,7 +15,16 @@ func TestCDIHint(t *testing.T) {
 	if h := hint(errors.New(`could not select device driver "cdi" with capabilities: []`)); h == "" {
 		t.Error("no hint for Docker without CDI")
 	}
-	if h := hint(errors.New("port is already allocated")); h != "" || hint(nil) != "" {
-		t.Errorf("hint for another error: %q", h)
+	for _, other := range []string{
+		"port is already allocated",
+		// Podman 5.4 with crun, for a container with a read-only root.
+		"start container: container engine: crun: {\"msg\":\"error executing hook `/usr/bin/nvidia-cdi-hook` (exit code: 1)\"}: OCI runtime error (HTTP 500)",
+	} {
+		if h := hint(errors.New(other)); h != "" {
+			t.Errorf("hint for %q: %q", other, h)
+		}
+	}
+	if h := hint(nil); h != "" {
+		t.Errorf("hint for no error: %q", h)
 	}
 }

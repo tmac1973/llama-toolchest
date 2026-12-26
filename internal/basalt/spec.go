@@ -93,6 +93,12 @@ func Spec(inst Instance, p Place, device string) (containerapi.CreateSpec, error
 		return containerapi.CreateSpec{}, err
 	}
 	spec := p.limitedSpec(ContainerName(inst.ID), inst.Image)
+	if p.Engine.Engine == "podman" {
+		// The NVIDIA Container Toolkit's hooks write links to the driver's
+		// libraries into the container. Podman's usual runtime, crun, makes
+		// the root read-only before it runs them, and the start fails.
+		spec.ReadOnlyRootfs = false
+	}
 	// The image's entrypoint has the config's path and the address to
 	// listen on.
 	spec.Cmd = []string{"--api-key-file", containerData + "/" + KeyFile}
@@ -113,7 +119,7 @@ func Spec(inst Instance, p Place, device string) (containerapi.CreateSpec, error
 }
 
 // limitedSpec is a container of image as Basalt's user, with no rights
-// that Basalt does not need. It writes only to its mounts and /tmp.
+// that Basalt does not need. Basalt writes only to its mounts and /tmp.
 func (p Place) limitedSpec(name, image string) containerapi.CreateSpec {
 	return containerapi.CreateSpec{
 		Name: name, Image: image, User: p.User, Init: true,
