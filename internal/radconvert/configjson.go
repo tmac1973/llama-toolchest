@@ -197,12 +197,88 @@ func ReadLocalConfigJSON(checkpointDir string) (ModelSpec, error) {
 func (s *ModelSpec) ApplySafetensorsIndex(data []byte) {
 	var idx struct {
 		Metadata struct {
-			TotalSize int64 `json:"total_size"`
+			// Some tools write "113646523896.0".
+			TotalSize float64 `json:"total_size"`
 		} `json:"metadata"`
 	}
 	if json.Unmarshal(data, &idx) == nil && idx.Metadata.TotalSize > 0 {
-		s.IndexTotalBytes = idx.Metadata.TotalSize
+		s.IndexTotalBytes = int64(idx.Metadata.TotalSize)
 	}
+}
+
+// unknownBytesBF16 returns the size of the weights that the index of the
+// checkpoint counts and the config does not explain, such as an n-gram table.
+func (s ModelSpec) unknownBytesBF16() int64 {
+	known := s.EstimatedDenseBytesBF16 + s.EstimatedExpertBytesBF16
+	// A total far above the model's size is an error of the checkpoint. The
+	// total of a quantized checkpoint says nothing about its size in BF16.
+	if s.QuantMethod != "" || s.IndexTotalBytes > 3*known {
+		return 0
+	}
+	return max(0, s.IndexTotalBytes-known)
+}
+
+// weightClass is a part of a model's weights that the rules of a recipe treat
+// alike.
+type weightClass struct {
+	bytesBF16 int64
+	expert    bool
+	// names are Radiance's names for the weights, one per kind of
+	// architecture.
+	names []string
+}
+
+// weightClasses splits the estimated size of a model into parts. The parts
+// add up to the estimate.
+func (s ModelSpec) weightClasses() []weightClass {
+	var out []weightClass
+	left := s.EstimatedDenseBytesBF16
+	add := func(bytes int64, names ...string) {
+		if bytes = min(bytes, left); bytes > 0 {
+			left -= bytes
+			out = append(out, weightClass{bytesBF16: bytes, names: names})
+		}
+	}
+	h := int64(s.HiddenSize)
+	if embed := 2 * int64(s.VocabSize) * h; !s.TieWordEmbeddings {
+		add(embed, "token_embd.weight")
+		add(embed, "output.weight")
+	} else {
+		add(embed, "token_embd.weight")
+	}
+	qDim, kvDim := int64(s.NumAttentionHeads)*int64(s.HeadDim), int64(s.NumKVHeads)*int64(s.HeadDim)
+	attnIn, attnOut := 2*h*(qDim+2*kvDim), 2*qDim*h
+	if s.KVLoRARank > 0 {
+		attnIn = 2 * (h*qDim + int64(s.KVLoRARank)*(h+qDim))
+	}
+	layerExperts := int64(0)
+	if s.MoELayers > 0 {
+		layerExperts = s.EstimatedExpertBytesBF16 / int64(s.MoELayers)
+	}
+	shared := 2 * int64(s.NumSharedExperts) * 3 * h * int64(s.MoEIntermediateSize)
+	for l := range s.NumLayers {
+		blk := func(names ...string) []string {
+			for i := range names {
+				names[i] = fmt.Sprintf("blk.%d.%s.weight", l, names[i])
+			}
+			return names
+		}
+		add(attnIn, blk("attn_q", "attn_qg", "attn_qkv", "ssm_inz", "attn_q_b")...)
+		add(attnOut, blk("attn_output", "ssm_out")...)
+		if l < s.NumLayers-s.MoELayers {
+			add(2*2*h*int64(s.IntermediateSize), blk("ffn_gate_up", "ffn_up")...)
+			add(2*h*int64(s.IntermediateSize), blk("ffn_down")...)
+			continue
+		}
+		add(shared/3*2, blk("ffn_gate_up_shexp")...)
+		add(shared/3, blk("ffn_down_shexp")...)
+		out = append(out,
+			weightClass{bytesBF16: layerExperts / 3 * 2, expert: true, names: blk("ffn_gate_up_exps.0")},
+			weightClass{bytesBF16: layerExperts / 3, expert: true, names: blk("ffn_down_exps.0")})
+	}
+	// Vision and audio towers, MTP layers and embeddings per layer.
+	add(left, "v.blk.0.attn_q.weight")
+	return out
 }
 
 func (s *ModelSpec) computeParamEstimates(root map[string]any) {
@@ -236,7 +312,14 @@ func (s *ModelSpec) computeParamEstimates(root map[string]any) {
 		sharedMLP = 3 * h * int64(sharedInter)
 	}
 
-	denseParams := embedParams + headParams +
+	text := root
+	if tc, ok := root["text_config"].(map[string]any); ok {
+		text = tc
+	}
+	// Gemma has one more embedding for each layer.
+	embedPerLayer := int64(firstInt(text, root, "vocab_size_per_layer_input")) * int64(firstInt(text, root, "hidden_size_per_layer_input"))
+
+	denseParams := embedParams + headParams + int64(s.NumLayers)*embedPerLayer +
 		int64(s.NumLayers)*attnPerLayer +
 		denseLayers*denseMLPPerLayer +
 		moeLayers*sharedMLP

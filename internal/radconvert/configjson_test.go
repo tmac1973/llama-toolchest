@@ -80,4 +80,8 @@ func TestParseConfigJSONDenseAndMoEAndVLM(t *testing.T) {
 	if err != nil || local.IndexTotalBytes != 62000000000 {
 		t.Errorf("ReadLocalConfigJSON = %+v, %v", local, err)
 	}
+	local.ApplySafetensorsIndex([]byte(`{"metadata":{"total_size":113646523896.0}}`))
+	if local.IndexTotalBytes != 113646523896 {
+		t.Errorf("a total size with a decimal point = %d", local.IndexTotalBytes)
+	}
 }

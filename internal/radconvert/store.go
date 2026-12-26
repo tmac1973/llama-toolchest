@@ -3,6 +3,7 @@ package radconvert
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -38,7 +39,7 @@ func StorePath(dataDir string) string {
 
 // LoadStore opens or initializes the converter store under dataDir.
 func LoadStore(dataDir string) *Store {
-	return &Store{
+	s := &Store{
 		f: jsonstore.Open(
 			StorePath(dataDir),
 			"Radiance converter",
@@ -46,6 +47,26 @@ func LoadStore(dataDir string) *Store {
 			storeFile{SchemaVersion: SchemaVersion},
 		),
 	}
+	// Up to 2.79, toolchest also called a calibration complete when Radiance
+	// had saved nothing. Such a record is of no use to a conversion.
+	s.f.Fix(func(d *storeFile) {
+		for i := range d.Calibrations {
+			if c := &d.Calibrations[i]; !hasCalibrationFiles(c.DirPath) {
+				c.Complete, c.LayersCompleted, c.SizeBytes = false, nil, 0
+			}
+		}
+	})
+	return s
+}
+
+// hasCalibrationFiles reports whether a folder has a file at all, or cannot be
+// read, in which case nothing is known about it.
+func hasCalibrationFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	return len(entries) > 0
 }
 
 // ReadOnlyReason returns "" when writable, or the reason the store is read-only.

@@ -92,11 +92,11 @@
                 </label>
                 <label>
                     VRAM per GPU (GiB)
-                    <input type="number" id="cw-target-vram-gb" min="4" max="512" value="32">
+                    <input type="number" id="cw-target-vram-gb" min="4" max="512" value="{{.DefaultVRAMGiB}}">
                 </label>
                 <label>
                     Host RAM budget (GiB)
-                    <input type="number" id="cw-target-ram-gb" min="0" max="2048" value="64">
+                    <input type="number" id="cw-target-ram-gb" min="0" max="2048" value="{{.DefaultHostRAMGiB}}">
                 </label>
             </div>
 
@@ -186,7 +186,8 @@
                     </label>
                     <label>
                         Calibration / KLD corpus
-                        <select id="cw-corpus-select"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                        <select id="cw-corpus-select" onchange="radConvert.updateCorpusHint()"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                        <small id="cw-corpus-hint" style="color:#b86e00;" hidden></small>
                     </label>
                 </div>
                 <div id="cw-gpu-picker-box">

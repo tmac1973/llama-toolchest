@@ -5,7 +5,7 @@
 </article>
 {{else}}
 <div style="overflow-x:auto;">
-<table>
+<table class="convert-jobs">
     <thead>
         <tr>
             <th>Job / Output</th>
@@ -25,7 +25,7 @@
                 {{if .OutputSizeBytes}}<br><small class="convert-muted">{{sizeText .OutputSizeBytes}}{{if .OutputRelPath}} · <code>{{.OutputRelPath}}</code>{{end}}</small>{{end}}
             </td>
             <td>
-                <small>tp={{.Target.TP}} · {{if .RunCalibration}}Calibrated{{else}}RTN{{end}}{{if .DraftSource}} · +Draft{{end}}{{if .RunKLD}} · KLD{{end}}</small>
+                <small>tp={{.Target.TP}} · {{if .UsesCalibration}}Calibrated{{else}}No calibration{{end}}{{if .DraftSource}} · +Draft{{end}}{{if .RunKLD}} · KLD{{end}}</small>
                 <div class="convert-stage-list">
                 {{range .Stages}}
                     <span class="convert-stage-pill" data-status="{{.Status}}" title="{{.Message}}">{{.Name}}: {{.Status}}</span>
@@ -40,6 +40,7 @@
                 {{if .Error}}<br><small style="color:var(--pico-del-color);">{{.Error}}</small>{{end}}
                 {{if .KLD}}
                 <div class="convert-kld">mean KLD {{printf "%.4f" .KLD.MeanKLD}} · top-1 {{printf "%.1f" (mul100 .KLD.Top1Agreement)}}%</div>
+                {{if .KLD.CalibrationText}}<small class="convert-muted" title="The model was calibrated with the text that this measures. On other text the KLD is higher.">on the calibration text</small>{{end}}
                 {{end}}
                 {{if eq $pub.Status "uploading"}}
                 <div style="margin-top:0.35rem;font-size:0.8rem;color:var(--pico-primary);">

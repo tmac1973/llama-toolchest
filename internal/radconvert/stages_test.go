@@ -121,7 +121,7 @@ func TestNGramModelIsPackedBeforeTheGPUsAreTaken(t *testing.T) {
 	g := newRunnerRig(t)
 	dir := g.checkpoint("org--ple", ngramConfig)
 	job := g.gpuJob()
-	job.Source.LocalPath, job.RunCalibration = "org--ple", true
+	job.Source.LocalPath, job.RunCalibration, job.RecipeText = "org--ple", true, calibRecipe
 
 	var mu sync.Mutex
 	heldAt := map[string]string{} // container name: which job had the GPUs
@@ -164,7 +164,7 @@ func TestFailedNGramPackTakesNoGPU(t *testing.T) {
 	g.setOnStart(g.failing("-bf16ref", 1, "fatal: disk full"))
 	g.Start()
 	job := g.gpuJob()
-	job.Source.LocalPath, job.RunCalibration = "org--ple", true
+	job.Source.LocalPath, job.RunCalibration, job.RecipeText = "org--ple", true, calibRecipe
 	id := g.enqueue(job).ID
 	got := g.waitFor(id, JobStatusFailed)
 	g.waitIdle()
@@ -260,7 +260,7 @@ func TestCalibrationLayersAreCheckedAfterTheDownload(t *testing.T) {
 	g.Start()
 	job := g.gpuJob()
 	job.Source = SourceSpec{Kind: SourceHFRepo, Repo: "org/small"}
-	job.RunCalibration, job.CalibLayersOverride = true, "0:16"
+	job.RunCalibration, job.CalibLayersOverride, job.RecipeText = true, "0:16", calibRecipe
 	id := g.enqueue(job).ID
 	got := g.waitFor(id, JobStatusFailed)
 	if st := stage(t, got, StageCalibrate); st.Status != StageFailed || !strings.Contains(st.Message, "out of bounds (0..2)") {
@@ -293,11 +293,11 @@ func TestDeletedCalibrationIsNotIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := g.job()
-	job.CalibrationID = "cal-1"
+	job.CalibrationID, job.RecipeText = "cal-1", calibRecipe
 	id := g.enqueue(job).ID
 	// This one would record a new calibration in its place.
 	withKLD := g.gpuJob()
-	withKLD.CalibrationID, withKLD.RunKLD = "cal-1", true
+	withKLD.CalibrationID, withKLD.RunKLD, withKLD.RecipeText = "cal-1", true, calibRecipe
 	kldID := g.enqueue(withKLD).ID
 	if err := g.store.DeleteCalibration("cal-1"); err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestGPUStagesNeedTheirRecordsSaved(t *testing.T) {
 	} {
 		g := newRunnerRig(t)
 		job := g.gpuJob()
-		job.RunCalibration = true
+		job.RunCalibration, job.RecipeText = true, calibRecipe
 		if !conflict {
 			g.coord.report = GPUConflictReport{}
 		}

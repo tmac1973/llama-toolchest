@@ -408,6 +408,7 @@ func compactCandidates(c []RecipeFit, limit int) []map[string]any {
 			"needs_draft_model":    f.Recipe.NeedsDraftModel,
 			"suggested_draft_repo": f.Recipe.SuggestedDraftRepo,
 			"input_format":         f.Recipe.InputFormat,
+			"checkpoint_needs":     f.Recipe.PrepTool,
 			"exact_repo_match":     f.ExactRepoMatch,
 			"verdict":              f.Verdict,
 			"est_rad_gib":          float64(f.EstimatedRADBytes) / (1 << 30),

@@ -100,6 +100,8 @@ type runnerRig struct {
 	eng                *radiancetest.FakeEngine
 	coord              *fakeGPUCoord
 	dataDir, modelsDir string
+	// gpus are the readings of the host's GPUs, none by default.
+	gpus []monitor.GPUInfo
 
 	mu sync.Mutex
 	// onStart decides how a container of a job ends. handled false leaves
@@ -135,7 +137,7 @@ func newRunnerRig(t *testing.T) *runnerRig {
 // start of toolchest does.
 func (g *runnerRig) newRunner(eng radiance.Engine, fetcher CheckpointFetcher) {
 	place := func(context.Context) (radiance.Placement, []monitor.GPUInfo, error) {
-		return radiance.Placement{Mode: radiance.PlaceHost, DataDir: g.dataDir, ModelsDir: g.modelsDir}, nil, nil
+		return radiance.Placement{Mode: radiance.PlaceHost, DataDir: g.dataDir, ModelsDir: g.modelsDir}, g.gpus, nil
 	}
 	g.Runner = NewRunner(g.store, eng, place, g.coord, fetcher, g.dataDir, g.modelsDir)
 	g.t.Cleanup(g.Runner.Stop)
@@ -186,7 +188,7 @@ func (g *runnerRig) writeResults(spec containerapi.CreateSpec) (bool, int, []str
 			}
 			writeFile(g.t, filepath.Join(m.Target, "kld.json"), string(sample))
 		} else {
-			writeFile(g.t, filepath.Join(m.Target, "blk.0.gram"), "HESSIAN")
+			writeFile(g.t, gramPath(m.Target, "blk.0.attn_q"), "HESSIAN")
 		}
 	}
 	return true, 0, []string{"recorded"}
@@ -204,6 +206,9 @@ func (g *runnerRig) specs() (specs []containerapi.CreateSpec, names []string) {
 	}
 	return specs, names
 }
+
+// calibRecipe is a recipe that reads calibration data.
+const calibRecipe = "blk.*.attn_q.weight gptq codes=i4 calib=$CALIB\n"
 
 // job is a conversion of org--m that Enqueue accepts, on the CPU.
 func (g *runnerRig) job() Job {

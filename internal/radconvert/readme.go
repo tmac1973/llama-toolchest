@@ -9,6 +9,11 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/llmcall"
 )
 
+// radianceRepoURL is a read-only copy of Radiance's source code. The original
+// on codeberg.org needs a login since December 2026. Change this, and the links
+// in README.md and docs/guides, when Radiance has a new public address.
+const radianceRepoURL = "https://git.radiance.stilldeadco.de/radiance/radiance-ro"
+
 // GenerateModelCard produces a deterministic Hugging Face README.md for a
 // completed Radiance conversion job. Its YAML frontmatter tags the repo with
 // "radiance" and "tp<N>", and its Radiance serve YAML block is formatted so
@@ -35,9 +40,9 @@ func GenerateModelCard(job Job, repoID string) string {
 	}
 	fmt.Fprintf(&b, "# %s\n\n", title)
 	if job.Source.Repo != "" {
-		fmt.Fprintf(&b, "Converted to the [Radiance](https://codeberg.org/StillDeadcode/radiance) `.rad` format from `%s` using `llama-toolchest`.\n\n", job.Source.Repo)
+		fmt.Fprintf(&b, "Converted to the [Radiance](%s) `.rad` format from `%s` using `llama-toolchest`.\n\n", radianceRepoURL, job.Source.Repo)
 	} else {
-		b.WriteString("Converted to the [Radiance](https://codeberg.org/StillDeadcode/radiance) `.rad` format using `llama-toolchest`.\n\n")
+		fmt.Fprintf(&b, "Converted to the [Radiance](%s) `.rad` format using `llama-toolchest`.\n\n", radianceRepoURL)
 	}
 
 	b.WriteString("## Conversion details\n\n")
@@ -74,6 +79,9 @@ func GenerateModelCard(job Job, repoID string) string {
 			fmt.Fprintf(&b, "| Scored Positions | `%d` |\n", job.KLD.ScoredPositions)
 		}
 		b.WriteString("\n")
+		if job.KLD.CalibrationText {
+			b.WriteString("Measured on the text that the model was calibrated with. Expect higher values on other text.\n\n")
+		}
 	}
 
 	b.WriteString("## Serve with Radiance\n\n")

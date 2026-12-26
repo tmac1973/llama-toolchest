@@ -31,7 +31,7 @@ const (
 
 	// probeSchemaVersion increments when ProbeImage collects new fields so
 	// existing disk caches refresh once automatically.
-	probeSchemaVersion = 2
+	probeSchemaVersion = 3
 )
 
 // probeSlot holds the one probe that may run.

@@ -37,10 +37,11 @@ add(main, 'convert-log-job-label', 'span');
 add(main, 'convert-log-output', 'pre');
 const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-error', 'cw-image-select:select', 'cw-image-warning:small',
     'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
-    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-assistant-model:select', 'cw-inspect-btn:button',
+    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-corpus-hint:small', 'cw-assistant-model:select', 'cw-inspect-btn:button',
     'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
     'cw-recipe-cards', 'cw-advanced-toggle:input', 'cw-run-calib:input', 'cw-use-gpu-convert:input', 'cw-hf-repo:input',
     'cw-assistant-output', 'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
+    'cw-review-summary', 'cw-strip-calib:input',
     'cw-blocked-box', 'cw-blocked-list:ul', 'cw-start-btn:button']);
 const diagnose = addDialog('convert-diagnose-dialog', ['cd-job-id:span', 'cd-assistant-model:select', 'cd-status', 'cd-result']);
 const publish = addDialog('convert-publish-dialog', ['cp-job-label:span', 'cp-error', 'cp-progress-box', 'cp-progress-title:strong',
@@ -157,11 +158,21 @@ assert.equal(payload.keep_gpus_on_failure, false);
 
 // 3. Step 4 submit guard blocks locked Radiance conflicts and disk errors.
 const lockedRes = rc.canSubmitStep4(
-    { runCalibration: true, gpus: [0], recipeText: 'blk.*.w rtn codes=i4' },
+    { runCalibration: true, gpus: [0], recipeText: 'blk.*.w gptq codes=i4 calib=$CALIB' },
     { gpu_conflicts: { has_locked_radiance: true } }
 );
 assert.equal(lockedRes.ok, false);
 assert.match(lockedRes.reason, /locked/i);
+
+// A recipe without calib= records no calibration, so it needs no GPU for one.
+for (const [recipeText, runs] of [
+    ['blk.*.w gptq codes=i4 calib=$CALIB', true],
+    ['# gptq calib=$CALIB is not needed\nblk.*.w rtn codes=i4 # no calib=', false],
+]) {
+    const st = { runCalibration: true, gpus: [], recipeText, target: { tp: 1 } };
+    assert.equal(rc.canSubmitStep4(st, {}).ok, !runs, recipeText);
+    assert.equal(rc.buildJobPayload(st).run_calibration, runs, recipeText);
+}
 
 const diskErrRes = rc.canSubmitStep4(
     { runCalibration: false, recipeText: 'blk.*.w rtn codes=i4' },
@@ -288,13 +299,13 @@ assert.equal(cpuOK.ok, true, 'CPU-only job does not need GPUs even if Radiance i
     assert.equal(rc.recipeBenefitsFromGPUConvert('blk.*.w gptq codes=u4 tcq=16 calib=$CALIB', true), false);
     assert.equal(rc.recipeBenefitsFromGPUConvert('blk.*.w rtn codes=i8 group=128', false), false);
 
-    // 8. Draft model (--draft-model) payload and Step 4 validation.
+    // 8. A draft model is optional: rad-convert accepts a recipe with rules
+    // for one also without it.
     const dfMissing = rc.canSubmitStep4(
         { runCalibration: false, runKLD: false, recipeText: 'dflash.fc.weight rtn codes=i8', selectedCandidate: { recipe: { needs_draft_model: true } }, draftKind: 'hf_repo', draftRepo: '' },
         {}
     );
-    assert.equal(dfMissing.ok, false);
-    assert.match(dfMissing.reason, /--draft-model/);
+    assert.deepEqual(dfMissing, { ok: true, reason: '' });
 
     const dfPayload = rc.buildJobPayload({
         image: 'stilldeadcode/radiance:2.13.0',
@@ -353,7 +364,7 @@ async function testWizard() {
         ['GET ' + api + 'images']: reply(200, { images: null, warning: 'Docker Hub: timeout' }),
         ['GET ' + api + 'sources']: reply(200, { checkpoints: null, rad_files: [{ Path: 'local--a/a.rad' }] }),
         ['GET ' + api + 'calibrations']: reply(200, { calibrations: [{ id: 'c1', name: 'Cal', source_key: 'k', complete: true }, { id: 'c2', name: 'Part' }] }),
-        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48 }] }),
+        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48, bytes: 6000 }, { id: 'big', name: 'Big', lines: 90, bytes: 400000 }] }),
         ['GET ' + api + 'assistant/models']: reply(200, { models: [{ ref: 'default', engine: 'Helper', label: 'Default', readiness: 'loads on use' }] }),
     };
     await rc.openWizard();
@@ -365,6 +376,15 @@ async function testWizard() {
     assert.deepEqual(optionTexts('cw-reuse-rad'), ['None (full conversion)', 'local--a/a.rad']);
     assert.deepEqual(optionTexts('cw-saved-calib'), ['Record new calibration', 'Cal (k)']);
     assert.equal(noticeText(), '');
+
+    // The wizard says when a corpus has too little text to calibrate with.
+    $('cw-corpus-select').value = 'starter';
+    rc.updateCorpusHint();
+    assert.equal($('cw-corpus-hint').hidden, false);
+    assert.match($('cw-corpus-hint').textContent, /about 1,500 tokens/);
+    $('cw-corpus-select').value = 'big';
+    rc.updateCorpusHint();
+    assert.equal($('cw-corpus-hint').hidden, true);
 
     // A failed lookup shows the server's message in the dialog. Its list
     // says that it failed, and the other lists still load.
@@ -513,6 +533,33 @@ async function testRecipeChoice() {
     assert.equal(job.recipe_name, 'c.recipe');
     assert.equal(job.recipe_text, 'c.* gptq calib=$CALIB\n');
     assert.equal(job.run_calibration, false);
+
+    // Step 4 lists what will run. A recipe with rules for a drafter runs
+    // without one, and says so.
+    const stages = async (r, before) => {
+        listed = [r];
+        await open('org/stages');
+        if (before) before();
+        await rc.nextStep();
+        assert.equal(step(), 'Step 4 of 4');
+        const html = $('cw-review-summary').innerHTML;
+        wizard.close();
+        return html;
+    };
+    const all = listed;
+    assert.match(await stages(recipe('x.recipe', 'x.* gptq calib=$CALIB\n')), /<li>Hessian calibration on GPU/);
+    assert.match(await stages(recipe('x.recipe', 'x.* gptq calib=$CALIB\n'), () => { $('cw-strip-calib').checked = true; }), /x\.recipe without calibration/);
+    $('cw-strip-calib').checked = false;
+    assert.doesNotMatch(await stages(recipe('x.recipe', 'x.* rtn\n'), () => { $('cw-run-calib').checked = true; }), /calibration/);
+    assert.match(await stages(recipe('x.recipe', 'x.* rtn\n', { needs_draft_model: true })), /will have no drafter/);
+    assert.equal($('cw-start-btn').disabled, false);
+
+    // A card says in words how the recipe fits and what it needs first.
+    await stages(recipe('x.recipe', 'x.* rtn\n', { prep_tool: 'tools/<prep>.py' }));
+    const card = $('cw-recipe-cards').children[0].children[1].innerHTML;
+    assert.match(card, /fits in VRAM · no calibration/);
+    assert.match(card, /tools\/&lt;prep&gt;\.py/);
+    listed = all;
 
     // Back to step 2 and forward again keeps it too.
     await open('org/m');

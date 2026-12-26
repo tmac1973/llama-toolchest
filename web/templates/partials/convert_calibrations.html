@@ -12,7 +12,7 @@
         <tr>
             <td><strong>{{.Name}}</strong><br><small class="convert-muted"><code>{{.ID}}</code></small></td>
             <td><code>{{.SourceKey}}</code></td>
-            <td>{{if .Complete}}Complete{{else}}Partial ({{len .LayersCompleted}} chunks){{end}}{{if .HasKLDRef}} · KLD ref{{end}}</td>
+            <td>{{if .Complete}}Complete{{else if .LayersCompleted}}Partial (layer ranges done: {{len .LayersCompleted}}){{else if .HasKLDRef}}No calibration{{else}}No data{{end}}{{if .HasKLDRef}} · KLD reference{{end}}{{if .FewTokens}}<br><small style="color:#b86e00;" title="A calibration needs about 65,000 tokens or more. With less, the model gets better for this text, but hardly for any other.">little text: {{.CorpusTokens}} tokens</small>{{end}}</td>
             <td>{{sizeText .SizeBytes}}</td>
             <td>
                 <button type="button" class="outline secondary" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.8rem;"

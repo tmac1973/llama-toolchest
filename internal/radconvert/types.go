@@ -69,7 +69,12 @@ type KLDReport struct {
 	Top1Agreement   float64 `json:"top1_agreement"`
 	ScoredPositions int64   `json:"scored_positions"`
 	CorpusName      string  `json:"corpus_name,omitempty"`
-	ReportRelPath   string  `json:"report_rel_path,omitempty"`
+	// CalibrationText is set when the model was calibrated with the same text.
+	// The values are then lower than for any other text.
+	CalibrationText bool   `json:"calibration_text,omitempty"`
+	ReportRelPath   string `json:"report_rel_path,omitempty"`
+
+	corpusID string // the corpus of the reference, as the report names it
 }
 
 // ServeHints captures model-card hints carried forward into Radiance instance
@@ -164,6 +169,7 @@ type CalibrationRecord struct {
 	SourceKey       string       `json:"source_key"`
 	ModelType       string       `json:"model_type,omitempty"`
 	CorpusID        string       `json:"corpus_id,omitempty"`
+	CorpusTokens    int64        `json:"corpus_tokens,omitempty"`
 	LayersCompleted []LayerRange `json:"layers_completed,omitempty"`
 	TotalLayers     int          `json:"total_layers,omitempty"`
 	Complete        bool         `json:"complete,omitempty"`
