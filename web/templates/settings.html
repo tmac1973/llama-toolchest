@@ -265,8 +265,8 @@
         <article id="basalt">
             <header>Basalt</header>
             <p>Runs Basalt, an inference server for NVIDIA Blackwell GPUs (RTX 50
-               series), in its own container on one GPU. This version has only the
-               switch: you cannot add instances yet.
+               series), in its own container on one GPU. This version has no pages for
+               instances yet: you add them with the JSON API.
                <a href="{{docsURL "guides/settings#basalt"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
             {{with .Basalt.Note}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
             <form hx-put="/api/settings"

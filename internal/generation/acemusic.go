@@ -229,17 +229,6 @@ func aceMusicPlatform(image string) string {
 	return platform
 }
 
-// AceMusicCDIHint explains an engine error about a CDI device: the NVIDIA
-// GPU is given to the container by its CDI name, which needs the NVIDIA
-// Container Toolkit's CDI file on the engine's host. "" for other errors.
-func AceMusicCDIHint(err error) string {
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "cdi") {
-		return ""
-	}
-	return "the container engine has no CDI file for the NVIDIA GPUs: install the NVIDIA Container Toolkit, " +
-		"run sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml on the engine's host, and start the instance again"
-}
-
 // AceMusicLMShare is vLLM's --gpu-memory-utilization for a card of
 // cardMiB: aceMusicLMShareMiB of it, with three decimals.
 func AceMusicLMShare(cardMiB int) (string, error) {

@@ -75,7 +75,7 @@ Turns on Radiance, an inference server for AMD GPUs, run in its own containers o
 
 ## Basalt { #basalt }
 
-Turns on Basalt, an inference server for NVIDIA Blackwell GPUs, run in its own containers on one GPU each. Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). This version has only the switch, and you cannot add instances yet.
+Turns on Basalt, an inference server for NVIDIA Blackwell GPUs, run in its own containers on one GPU each. Support for Basalt is still being built ([#1010](https://github.com/tmac1973/llama-toolchest/issues/1010)). This version has no pages for instances yet: you add and start them with the [JSON API](../api.md#basalt-api).
 
 The switch shows on machines with at least one Blackwell GPU, such as a card of the RTX 50 series. Other GPUs in the same machine do not matter. With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
 

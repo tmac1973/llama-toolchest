@@ -233,11 +233,12 @@ func (s *Server) forkLaunchModel(f forks.Fork, inst forks.Instance) (forks.Model
 	return forks.SetModel(spec, set.Dir, s.forkModelsDir()), &spec, set.Dir, nil
 }
 
-// instancePorts maps each port a generation, fork or Radiance instance
-// holds to a label for messages, leaving out the instance being saved:
-// skipGen, skipFork or skipRadiance ("" for the other kinds). Callers
-// leave an instance out by its ID here, never by comparing labels.
-func (s *Server) instancePorts(skipGen, skipFork, skipRadiance string) map[int]string {
+// instancePorts maps each port a generation, fork, Radiance or Basalt
+// instance holds to a label for messages, leaving out the instance being
+// saved: skipGen, skipFork, skipRadiance or skipBasalt ("" for the other
+// kinds). Callers leave an instance out by its ID here, never by
+// comparing labels.
+func (s *Server) instancePorts(skipGen, skipFork, skipRadiance, skipBasalt string) map[int]string {
 	used := map[int]string{}
 	if s.gen != nil {
 		for _, inst := range s.gen.Instances() {
@@ -261,6 +262,14 @@ func (s *Server) instancePorts(skipGen, skipFork, skipRadiance string) map[int]s
 			}
 		}
 	}
+	// So does a Basalt instance.
+	if s.basalt != nil {
+		for _, inst := range s.basalt.Instances() {
+			if inst.Port != 0 && inst.ID != skipBasalt {
+				used[inst.Port] = inst.ID + " (Basalt)"
+			}
+		}
+	}
 	return used
 }
 
@@ -277,7 +286,7 @@ func (s *Server) forkPortFromForm(r *http.Request, inst *forks.Instance) (int, e
 // instance's own port is always kept, also when the range changed so that
 // it is now outside. On an error it returns the HTTP status to send.
 func (s *Server) portFromForm(r *http.Request, port *int, skipGen, skipFork string) (int, error) {
-	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork, ""))
+	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork, "", ""))
 }
 
 // pickPort is portFromForm with the asked-for port raw ("" for any) and
@@ -454,7 +463,7 @@ func (s *Server) handleForkInstanceAction(w http.ResponseWriter, r *http.Request
 		if !s.forkMgr.IsActive(inst.ID) {
 			var held []string
 			for _, gpu := range inst.GPUs() {
-				if busy := s.gpuOccupants(gpu, inst.ID, "", false); len(busy) > 0 {
+				if busy := s.gpuOccupants(gpu, inst.ID, "", "", false); len(busy) > 0 {
 					held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 				}
 			}
@@ -507,13 +516,14 @@ type forkGPUBusyError struct{ msg string }
 
 func (e *forkGPUBusyError) Error() string { return e.msg }
 
-// gpuOccupants names what holds memory on a GPU, for a fork or Radiance
-// start: the router's loaded models planned there, generation instances
-// that run or reserve memory there, and fork and Radiance instances
-// starting or running there. skipFork or skipRadiance is the instance
-// being started. With skipIdleLLMs, loaded router models that no request
-// uses are left out: a Radiance start unloads them.
-func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string, skipIdleLLMs bool) []string {
+// gpuOccupants names what holds memory on a GPU, for a fork, Radiance or
+// Basalt start: the router's loaded models planned there, generation
+// instances that run or reserve memory there, and fork, Radiance and
+// Basalt instances starting or running there. skipFork, skipRadiance or
+// skipBasalt is the instance being started. With skipIdleLLMs, loaded
+// router models that no request uses are left out: a Radiance or Basalt
+// start unloads them.
+func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance, skipBasalt string, skipIdleLLMs bool) []string {
 	var out []string
 	if s.process != nil && s.process.IsRunning() {
 		room := models.RoomOf(s.idleHardware())
@@ -543,7 +553,8 @@ func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance string, skipIdleLL
 			}
 		}
 	}
-	return append(out, s.radianceGPUOccupants(gpu, skipRadiance)...)
+	out = append(out, s.radianceGPUOccupants(gpu, skipRadiance)...)
+	return append(out, s.basaltGPUOccupants(gpu, skipBasalt)...)
 }
 
 // genOccupants names the generation instances that hold gpu. A stopped
@@ -642,7 +653,7 @@ func (s *Server) startForkInstance(id string) ([]string, error) {
 	}
 	var held []string
 	for _, gpu := range inst.GPUs() {
-		if busy := s.gpuOccupants(gpu, id, "", false); len(busy) > 0 {
+		if busy := s.gpuOccupants(gpu, id, "", "", false); len(busy) > 0 {
 			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 		}
 	}

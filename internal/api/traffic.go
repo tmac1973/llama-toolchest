@@ -71,9 +71,9 @@ type trafficEvent struct {
 	Path   string `json:"path,omitempty"`
 
 	// request: where the request goes ("router", "fork:<instance>",
-	// "radiance:<instance>" or "endpoint:<id>") and its name for people,
-	// the model it names and its body as sent on. Note says what the body
-	// leaves out.
+	// "radiance:<instance>", "basalt:<instance>" or "endpoint:<id>") and its
+	// name for people, the model it names and its body as sent on. Note says
+	// what the body leaves out.
 	Target string `json:"target,omitempty"`
 	Label  string `json:"label,omitempty"`
 	Model  string `json:"model,omitempty"`

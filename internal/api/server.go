@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/tmac1973/llama-toolchest/internal/autotune"
+	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/config"
@@ -202,6 +203,27 @@ type Server struct {
 	radConvertCoord  *radConvertGPUCoord
 	radConvertRunner *radconvert.Runner
 	radConvertPubs   convertPublishTracker
+	// basalt holds the Basalt instances (#1010), and basaltMgr runs their
+	// containers through engine.
+	basalt    *basalt.Store
+	basaltMgr *process.Instances
+	// basaltMu makes changes to Basalt instances one at a time: a start's
+	// checks and the last part of a save, for example. So no two instances
+	// take the same GPU, and nothing starts an instance that is being
+	// renamed. An image pull is outside it.
+	basaltMu sync.Mutex
+	// basaltSwitchMu runs the Basalt switch's stops and starts one at a
+	// time.
+	basaltSwitchMu sync.Mutex
+	// testBasalt changes how tests run Basalt instances: url is the address
+	// of every one, poll is the time between two health checks, and
+	// keepOwner leaves the owner of an instance's folder as it is, which
+	// only root can change.
+	testBasalt struct {
+		url       string
+		poll      time.Duration
+		keepOwner bool
+	}
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).
 	upstreamVideos upstreamVideoJobs
@@ -541,6 +563,7 @@ func (s *Server) Shutdown() {
 	s.genVUpscaleJobs.close()
 	s.genMgr.StopAll()
 	s.forkMgr.StopAll()
+	s.basaltMgr.StopAll()
 	if s.radConvertRunner != nil {
 		s.radConvertRunner.Stop()
 	}
@@ -599,7 +622,8 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.endpointProber.Path = filepath.Join(cfg.DataDir, "cache", "endpoint-models.json")
 	s.initRadiance(cfg.DataDir)
 	s.initRadConvert(cfg.DataDir)
-	s.removeAceMusicLeftovers()
+	s.removeLeftoverContainers("ACE Music", generation.LabelGenInstance)
+	s.initBasalt(cfg.DataDir)
 	for _, reason := range s.storeNotices(true) {
 		slog.Warn("settings store is read-only", "reason", reason)
 	}
@@ -711,12 +735,14 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 			s.autoStartGenInstances(true)
 			s.autoStartForkInstances(true)
 			s.startRadiance(true)
+			s.startBasalt(true)
 		}()
 	} else {
 		go func() {
 			s.autoStartGenInstances(false)
 			s.autoStartForkInstances(false)
 			s.startRadiance(false)
+			s.startBasalt(false)
 		}()
 	}
 
@@ -1189,6 +1215,14 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/{id}", s.handleRadianceDeleteInstance)
 			r.Post("/{id}/update", s.handleRadianceUpdateImage)
 			r.Post("/{id}/{action}", s.handleRadianceInstanceAction)
+		})
+		r.Route("/basalt/instances", func(r chi.Router) {
+			r.Get("/", s.handleBasaltInstances)
+			r.Post("/", s.handleBasaltAddInstance)
+			r.Put("/{id}", s.handleBasaltEditInstance)
+			r.Delete("/{id}", s.handleBasaltDeleteInstance)
+			r.Get("/{id}/logs", s.handleBasaltInstanceLogs)
+			r.Post("/{id}/{action}", s.handleBasaltInstanceAction)
 		})
 		r.Route("/radiance/models", func(r chi.Router) {
 			r.Get("/", s.handleRadianceModels)

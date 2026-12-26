@@ -250,8 +250,8 @@ func (s *Server) makeRoomForLLM(ctx context.Context, m *models.Model) (release f
 	err = s.reservationFitError(hw, need, !replacing)
 	if !s.genEvictOn() || s.genQueue == nil {
 		// No taking turns: generation backends stay, but in toolchest
-		// memory mode idle Radiance and fork instances with idle stop may
-		// still go (stopWholeUntil).
+		// memory mode idle Radiance, Basalt and fork instances with idle
+		// stop may still go (stopWholeUntil).
 		if err != nil && s.toolchestMemory() && s.stopWholeForLLM(m, short) > 0 {
 			err = s.checkLLMFitsReservations(m)
 		}
@@ -285,7 +285,7 @@ func (s *Server) makeRoomForLLM(ctx context.Context, m *models.Model) (release f
 	return release, nil
 }
 
-// stopWholeForLLM stops idle Radiance and fork instances on gpus while m
+// stopWholeForLLM stops idle Radiance, Basalt and fork instances on gpus while m
 // is still short of room there (stopWholeUntil), and returns how many it
 // stopped.
 func (s *Server) stopWholeForLLM(m *models.Model, gpus []int) int {

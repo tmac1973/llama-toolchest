@@ -6,7 +6,8 @@ package api
 // with the same reason. All are logged at startup; the Server and Models
 // pages show the generation and fork ones at the top, as the Builds page
 // does for its own files, while the endpoints card and the Radiance
-// section show their own.
+// section show their own. A refused change of a Basalt instance gives its
+// reason.
 func (s *Server) storeNotices(all bool) []string {
 	cfg := s.cfgCopy()
 	var out []string
@@ -22,6 +23,7 @@ func (s *Server) storeNotices(all bool) []string {
 	if all {
 		add(s.endpoints != nil, s.endpoints)
 		add(s.radianceEnabled() && s.radiance != nil, s.radiance)
+		add(s.basaltEnabled(), s.basalt)
 	}
 	return out
 }

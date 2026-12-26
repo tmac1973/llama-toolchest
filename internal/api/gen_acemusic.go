@@ -89,7 +89,7 @@ func (s *Server) launchAceMusic(inst generation.Instance, set generation.ModelSe
 		HealthReady:   generation.AceMusicReady,
 		HealthTimeout: generation.AceMusicHealthTimeout,
 		StopTimeout:   generation.AceMusicStopTimeout,
-		ErrorHint:     generation.AceMusicCDIHint,
+		ErrorHint:     containerrun.CDIHint("ACE Music"),
 	}
 	cfg.OnReady, cfg.OnExit = s.genNotesHooks(inst, set.Kind, imageShortName(spec.Image))
 	eng := s.engine
@@ -108,26 +108,27 @@ func (s *Server) gpuInfo(index int) (monitor.GPUInfo, bool) {
 	return monitor.GPUInfo{}, false
 }
 
-// removeAceMusicLeftovers removes the ACE Music containers an earlier
-// run of toolchest left, for example after a crash: none of this run's
-// instances has started yet, so every one is a leftover.
-func (s *Server) removeAceMusicLeftovers() {
+// removeLeftoverContainers removes the containers of what ("ACE Music")
+// with the given label that an earlier run of toolchest left, for example
+// after a crash. It runs before any of this run's instances has started,
+// so every one is a leftover.
+func (s *Server) removeLeftoverContainers(what, label string) {
 	if s.engine == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	list, err := s.engine.List(ctx, generation.LabelGenInstance)
+	list, err := s.engine.List(ctx, label)
 	if err != nil {
-		slog.Warn("failed to list leftover ACE Music containers", "error", err)
+		slog.Warn("failed to list leftover "+what+" containers", "error", err)
 		return
 	}
 	for _, c := range list {
 		if err := s.engine.Remove(ctx, c.ID, true); err != nil && !errors.Is(err, context.Canceled) {
-			slog.Warn("failed to remove a leftover ACE Music container", "name", c.Name, "error", err)
+			slog.Warn("failed to remove a leftover "+what+" container", "name", c.Name, "error", err)
 			continue
 		}
-		slog.Info("removed a leftover ACE Music container", "name", c.Name)
+		slog.Info("removed a leftover "+what+" container", "name", c.Name)
 	}
 }
 

@@ -68,8 +68,15 @@ func (s *Server) radianceEnabled() bool {
 // toolchest's own container on a container install, or on the host
 // network on a host install.
 func (s *Server) radiancePlacement(ctx context.Context) (radiance.Placement, error) {
+	return s.enginePlacement(ctx, "Radiance", radianceEngineNeeded)
+}
+
+// enginePlacement is radiancePlacement for the containers of any engine,
+// which its messages name: noEngine is the refusal when no container
+// engine answered.
+func (s *Server) enginePlacement(ctx context.Context, name, noEngine string) (radiance.Placement, error) {
 	if s.engine == nil {
-		return radiance.Placement{}, conflictf("%s", radianceEngineNeeded)
+		return radiance.Placement{}, conflictf("%s", noEngine)
 	}
 	self, ok, err := s.engine.Self(ctx)
 	if err != nil {
@@ -80,7 +87,7 @@ func (s *Server) radiancePlacement(ctx context.Context) (radiance.Placement, err
 		return radiance.NewHostPlacement(ctx, s.engine, cfg.DataDir, cfg.ModelsPath())
 	}
 	if self.NetworkMode == "host" {
-		return radiance.Placement{}, conflictf("Radiance instances need the llama-toolchest container on a bridge network, not the host network.")
+		return radiance.Placement{}, conflictf("%s instances need the llama-toolchest container on a bridge network, not the host network.", name)
 	}
 	return radiance.NewContainerPlacement(ctx, s.engine, cfg.DataDir, cfg.ModelsPath())
 }
@@ -162,7 +169,7 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 }
 
 // checkRadianceGPUs checks that an instance's GPUs exist and are free:
-// no router model, generation instance, fork instance or other Radiance
+// no router model, and no generation, fork, Basalt or other Radiance
 // instance on any of them. With idleOK, router models that no request
 // uses do not count: the start unloads them (unloadIdleRouterLLMsOn).
 func (s *Server) checkRadianceGPUs(inst radiance.Instance, idleOK bool) error {
@@ -172,7 +179,7 @@ func (s *Server) checkRadianceGPUs(inst radiance.Instance, idleOK bool) error {
 		if !slices.ContainsFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == gpu }) {
 			return fmt.Errorf("GPU %d does not exist on this host", gpu)
 		}
-		if busy := s.gpuOccupants(gpu, "", inst.ID, idleOK); len(busy) > 0 {
+		if busy := s.gpuOccupants(gpu, "", inst.ID, "", idleOK); len(busy) > 0 {
 			held = append(held, fmt.Sprintf("GPU %d holds %s.", gpu, strings.Join(busy, ", ")))
 		}
 	}
@@ -198,7 +205,7 @@ func (s *Server) radianceIdleLLMs(gpus []int) []idleLLM {
 // waits until the cards show their memory free. who names what needs the
 // room ("Radiance instance main"). A model that a request starts to use
 // meanwhile stays; the GPU check after the unloads then refuses the
-// start. Radiance and fork instances take their GPUs whole.
+// start. Radiance, Basalt and fork instances take their GPUs whole.
 func (s *Server) unloadIdleRouterLLMsOn(ctx context.Context, gpus []int, who string) error {
 	for _, idle := range s.radianceIdleLLMs(gpus) {
 		m, err := s.registry.Get(idle.id)
@@ -363,9 +370,9 @@ func (s *Server) radianceSwitched(was, now bool) {
 // --- routing ---
 
 // upstream is where a request for a model name goes past the router: an
-// external endpoint or a Radiance instance.
+// external endpoint, a Radiance instance or a Basalt instance.
 type upstream struct {
-	// Kind is upstreamEndpoint or upstreamRadiance.
+	// Kind is upstreamEndpoint, upstreamRadiance or upstreamBasalt.
 	Kind string
 	// ID is the endpoint's or the instance's.
 	ID      string
@@ -378,38 +385,53 @@ type upstream struct {
 }
 
 // Target is the upstream's name in the traffic viewer and messages:
-// "endpoint:<id>" or "radiance:<id>".
+// "endpoint:<id>", "radiance:<id>" or "basalt:<id>".
 func (u upstream) Target() string {
-	if u.Kind == upstreamRadiance {
+	switch u.Kind {
+	case upstreamRadiance:
 		return radianceKey(u.ID)
+	case upstreamBasalt:
+		return basaltKey(u.ID)
 	}
 	return endpointKey(u.ID)
 }
 
 // routeTarget returns where a model name goes past the router: an
-// enabled endpoint first, then a Radiance instance while Radiance is on.
+// enabled endpoint first, then a Radiance instance while Radiance is on,
+// then a Basalt instance while Basalt is on.
 func (s *Server) routeTarget(model string) (upstream, bool) {
 	if ep, ok := s.endpointForModel(model); ok {
 		return upstream{Kind: upstreamEndpoint, ID: ep.ID, BaseURL: ep.BaseURL, APIKey: ep.APIKey}, true
 	}
-	if !s.radianceEnabled() {
-		return upstream{}, false
+	if s.radianceEnabled() {
+		if inst, ok := s.radiance.ModelOwner(model); ok {
+			u := upstream{Kind: upstreamRadiance, ID: inst.ID, APIKey: inst.APIKey}
+			u.setState(s.radianceStatus(inst.ID).State, func() string { return s.radianceBaseURL(inst) })
+			return u, true
+		}
 	}
-	inst, ok := s.radiance.ModelOwner(model)
-	if !ok {
-		return upstream{}, false
+	if s.basaltEnabled() {
+		if inst, ok := s.basalt.ModelOwner(model); ok {
+			u := upstream{Kind: upstreamBasalt, ID: inst.ID, APIKey: inst.APIKey}
+			u.setState(s.basaltStatus(inst.ID).State, func() string { return s.basaltBaseURL(inst) })
+			return u, true
+		}
 	}
-	u := upstream{Kind: upstreamRadiance, ID: inst.ID, APIKey: inst.APIKey}
-	switch s.radianceStatus(inst.ID).State {
+	return upstream{}, false
+}
+
+// setState fills in the address of an instance that runs, or the 503
+// answer of one that does not.
+func (u *upstream) setState(state string, baseURL func() string) {
+	switch state {
 	case process.StateRunning:
-		u.BaseURL = s.radianceBaseURL(inst)
+		u.BaseURL = baseURL()
 	case process.StateStarting:
 		u.Loading = true
-		u.NotReady = fmt.Sprintf("Radiance instance %s is loading. Try again in a few minutes.", inst.ID)
+		u.NotReady = u.what() + " is loading. Try again in a few minutes."
 	default:
-		u.NotReady = fmt.Sprintf("Radiance instance %s is not running. Start it on the Server page.", inst.ID)
+		u.NotReady = u.what() + " is not running. Start it on the Server page."
 	}
-	return u, true
 }
 
 // radianceBaseURL is where toolchest reaches a running instance: the
@@ -446,7 +468,7 @@ func (s *Server) radiancePort(inst *radiance.Instance, raw, skipID string) error
 	if skipID == "" {
 		skipID = inst.ID
 	}
-	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", skipID)); err != nil {
+	if _, err := s.pickPort(raw, &inst.Port, s.instancePorts("", "", skipID, "")); err != nil {
 		return conflictf("%s", capitalize(err.Error()))
 	}
 	return nil
@@ -613,7 +635,7 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance, skipID string) er
 		}
 	}
 	if inst.Port != 0 {
-		if who, ok := s.instancePorts("", "", skipID)[inst.Port]; ok {
+		if who, ok := s.instancePorts("", "", skipID, "")[inst.Port]; ok {
 			return conflictf("Port %d is already used by %s.", inst.Port, who)
 		}
 	}

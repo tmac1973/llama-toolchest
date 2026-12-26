@@ -45,9 +45,9 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 		meta["context_per_request"] = layout.PerConversation
 	}
 
-	// Only while generation backends, forks or external endpoints are
-	// on, so the list is unchanged for everyone else.
-	if s.generationOn() || s.forksOn() || s.hasEndpoints() || s.hasRadianceInstances() {
+	// Only while generation backends, forks, Radiance, Basalt or external
+	// endpoints are on, so the list is unchanged for everyone else.
+	if s.generationOn() || s.forksOn() || s.hasEndpoints() || s.hasRadianceInstances() || s.hasBasaltInstances() {
 		meta["kind"] = "text"
 	}
 

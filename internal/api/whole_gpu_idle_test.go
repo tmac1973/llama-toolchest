@@ -77,7 +77,7 @@ func TestRadianceIdleStopAndWake(t *testing.T) {
 	if st := s.radianceStatus("main").State; st != process.StateStopped {
 		t.Fatalf("after 6 idle minutes the instance is %s", st)
 	}
-	if got := s.gpuOccupants(0, "", "", false); len(got) != 0 {
+	if got := s.gpuOccupants(0, "", "", "", false); len(got) != 0 {
 		t.Errorf("GPU 0 still held after the idle stop: %v", got)
 	}
 
@@ -164,7 +164,7 @@ func TestLockedRadianceHoldsItsGPUs(t *testing.T) {
 	}
 
 	radianceAPI(s, "POST", "/api/radiance/instances/main/stop", "")
-	if got := strings.Join(s.gpuOccupants(0, "", "", false), ", "); got != "main (Radiance)" {
+	if got := strings.Join(s.gpuOccupants(0, "", "", "", false), ", "); got != "main (Radiance)" {
 		t.Errorf("occupants of stopped, locked GPU 0: %q", got)
 	}
 	if v := s.genVRAMByGPU("")[0]; v == nil || v.Reserved < 32624 || v.Using != 0 {
@@ -180,7 +180,7 @@ func TestLockedRadianceHoldsItsGPUs(t *testing.T) {
 	if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/unlock", ""); rec.Code != http.StatusOK {
 		t.Fatalf("unlock: %d %s", rec.Code, rec.Body)
 	}
-	if got := s.gpuOccupants(0, "", "", false); len(got) != 0 {
+	if got := s.gpuOccupants(0, "", "", "", false); len(got) != 0 {
 		t.Errorf("GPU 0 held after unlock: %v", got)
 	}
 
@@ -255,7 +255,7 @@ func TestForkIdleStopAndWake(t *testing.T) {
 	if s.forkMgr.IsActive("qwen-next") {
 		t.Fatal("the idle fork instance still runs")
 	}
-	if got := s.gpuOccupants(1, "", "", false); len(got) != 0 {
+	if got := s.gpuOccupants(1, "", "", "", false); len(got) != 0 {
 		t.Errorf("GPU 1 held after the idle stop: %v", got)
 	}
 
@@ -271,7 +271,7 @@ func TestForkIdleStopAndWake(t *testing.T) {
 	inst.Locked = true
 	s.forks.UpdateInstance(inst)
 	s.forkMgr.Stop("qwen-next")
-	if got := strings.Join(s.gpuOccupants(1, "", "", false), ", "); got != "qwen-next (fork)" {
+	if got := strings.Join(s.gpuOccupants(1, "", "", "", false), ", "); got != "qwen-next (fork)" {
 		t.Errorf("occupants of a stopped, locked fork's GPU: %q", got)
 	}
 }
