@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,14 +118,14 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 	// Job 2: reuse saved calibration -> skips calibration pass entirely!
 	stagesRan = nil
 	j2, err := runner.Enqueue(Job{
-		Image:                    "stilldeadcode/radiance:2.4.1",
-		Source:                   SourceSpec{Kind: SourceLocalCheckpoint, LocalPath: "org--m"},
-		RecipeText:               "blk.*.attn_q.weight gptq codes=i6 calib=$CALIB\n",
-		OutputSlug:               "gemma4",
-		OutputFilename:           "gemma4-iq6r.rad",
-		CalibrationID:            done1.CalibrationID,
-		RunCalibration:           false,
-		RunKLD:                   false,
+		Image:          "stilldeadcode/radiance:2.4.1",
+		Source:         SourceSpec{Kind: SourceLocalCheckpoint, LocalPath: "org--m"},
+		RecipeText:     "blk.*.attn_q.weight gptq codes=i6 calib=$CALIB\n",
+		OutputSlug:     "gemma4",
+		OutputFilename: "gemma4-iq6r.rad",
+		CalibrationID:  done1.CalibrationID,
+		RunCalibration: false,
+		RunKLD:         false,
 	})
 	if err != nil {
 		t.Fatalf("Enqueue j2: %v", err)
@@ -138,7 +139,7 @@ func TestFullCalibAndKLDSingleSwapWindowAndReuse(t *testing.T) {
 	if err := runner.DeleteCalibration(done1.CalibrationID); err != nil {
 		t.Fatalf("DeleteCalibration: %v", err)
 	}
-	if _, err := store.Calibration(done1.CalibrationID); err != ErrNotFound {
+	if _, err := store.Calibration(done1.CalibrationID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("calibration still in store after delete")
 	}
 }
