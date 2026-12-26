@@ -406,6 +406,7 @@ make dev          # go run with hot reload
 make build        # compile bin/llama-toolchest + bin/agent
 make run          # build and run
 make agent        # compile just the agent CLI
+make api-test     # run the Go tests of internal/api in parallel parts
 ```
 
 ### Agent CLI

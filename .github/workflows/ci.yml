@@ -97,9 +97,14 @@ jobs:
 
       # With the race detector: several tests check concurrent code and only
       # prove something under -race. It needs cgo, which the runner's gcc
-      # provides.
+      # provides. internal/api runs in the next step.
       - name: Test
-        run: go test -race ./...
+        run: go test -race $(go list ./... | grep -v '/internal/api$')
+
+      # In parts that run at the same time: one after the other, these tests
+      # take about 10 minutes, and go test stops a package at 10 minutes.
+      - name: API tests
+        run: make api-test RACE=1
 
       # Fails loudly if node is missing, instead of skipping the JS tests.
       - name: JavaScript tests

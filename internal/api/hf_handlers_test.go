@@ -493,6 +493,9 @@ func TestHFDownloadDuplicateAndCancel(t *testing.T) {
 		t.Fatalf("first start: status %d, want the progress row:\n%s", rec.Code, rec.Body.String())
 	}
 	testutil.Eventually(t, func() bool { return host.gets.Load() == 1 }, "the download never reached the host")
+	// The host counts the request before the downloader has made the file.
+	part := filepath.Join(s.cfg.DataDir, "org--Model-GGUF", "m.gguf.part")
+	testutil.Eventually(t, func() bool { _, err := os.Stat(part); return err == nil }, "the download made no partial file")
 
 	rec = hfhPost(s, form, true)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "already in progress") {
@@ -510,7 +513,7 @@ func TestHFDownloadDuplicateAndCancel(t *testing.T) {
 	if st, ok := s.downloader.Status("org--Model-GGUF--m"); !ok || st.Status != "cancelled" {
 		t.Errorf("after pause: status %+v (held %v), want cancelled", st, ok)
 	}
-	if _, err := os.Stat(filepath.Join(s.cfg.DataDir, "org--Model-GGUF", "m.gguf.part")); err != nil {
+	if _, err := os.Stat(part); err != nil {
 		t.Errorf("pause must keep the partial file for a resume: %v", err)
 	}
 
