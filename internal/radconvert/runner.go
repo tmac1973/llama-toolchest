@@ -151,60 +151,60 @@ func NeedsGPUWindow(job Job) bool {
 	return job.RunCalibration || job.RunKLD || job.UseGPUConvert
 }
 
-// RecoverOnStartup removes orphaned llama-toolchest-radconv-* containers,
-// marks any previously running job's active stage failed/resumable, and
-// restores any Radiance instances suspended before the restart.
+// RecoverOnStartup cleans up after a toolchest that ended while it converted:
+// it removes the containers left behind, marks the interrupted job failed (it
+// can be resumed) and starts the paused Radiance instances again. It goes on
+// after an error and returns all of them. Call it before Start. It leaves the
+// job alone that the worker runs, so a later call does no harm.
 func (r *Runner) RecoverOnStartup(ctx context.Context) error {
+	var errs []error
 	if r.eng != nil {
-		if list, err := r.eng.List(ctx, LabelJob); err == nil {
-			for _, c := range list {
-				slog.Info("removing orphaned Radiance converter container", "container", c.Name)
-				_ = r.eng.Stop(ctx, c.ID, ctrStopTimeout)
-				_ = r.eng.Remove(ctx, c.ID, true)
+		for _, label := range []string{LabelJob, LabelProbe} {
+			list, err := r.eng.List(ctx, label)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("look for old converter containers: %w", err))
+				continue
 			}
-		}
-		if list, err := r.eng.List(ctx, LabelProbe); err == nil {
 			for _, c := range list {
-				_ = r.eng.Remove(ctx, c.ID, true)
+				if r.isActive(c.Labels[LabelJob]) {
+					continue
+				}
+				slog.Info("removing orphaned Radiance converter container", "container", c.Name)
+				if err := removeContainer(ctx, r.eng, c.ID); err != nil {
+					errs = append(errs, fmt.Errorf("remove the old container %s, which can still hold a GPU: %w", c.Name, err))
+				}
 			}
 		}
 	}
 	if r.store == nil {
-		return nil
+		return errors.Join(errs...)
 	}
 	for _, job := range r.store.Jobs() {
-		if job.Status != JobStatusRunning && len(job.SuspendedRadianceIDs) == 0 {
+		if r.isActive(job.ID) {
 			continue
 		}
-		restoreIDs := slices.Clone(job.SuspendedRadianceIDs)
 		if job.Status == JobStatusRunning {
-			_, _ = r.store.UpdateJob(job.ID, func(j *Job) error {
-				j.Status = JobStatusFailed
-				j.Error = "Interrupted by llama-toolchest restart. Click Resume to retry from this stage."
-				j.FinishedAt = time.Now().UTC()
-				for i := range j.Stages {
-					if j.Stages[i].Status == StageRunning {
-						j.Stages[i].Status = StageFailed
-						j.Stages[i].Message = "Interrupted by restart"
-						j.Stages[i].FinishedAt = j.FinishedAt
-					}
+			err := r.store.updateJobAlways(job.ID, func(j *Job) {
+				if j.Status == JobStatusRunning {
+					endJob(j, errShutdown, errShutdown)
 				}
-				j.SuspendedRadianceIDs = nil
-				return nil
 			})
-		} else if len(restoreIDs) > 0 {
-			_, _ = r.store.UpdateJob(job.ID, func(j *Job) error {
-				j.SuspendedRadianceIDs = nil
-				return nil
-			})
-		}
-		if len(restoreIDs) > 0 && r.coord != nil {
-			if err := r.coord.ReleaseGPUs(ctx, job.ID, restoreIDs); err != nil {
-				slog.Warn("failed to restore suspended Radiance instances on startup", "job", job.ID, "instances", restoreIDs, "error", err)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("mark job %s as interrupted: %w", job.ID, err))
 			}
 		}
+		if err := r.RestoreJobGPUs(ctx, job.ID); err != nil {
+			errs = append(errs, fmt.Errorf("start the Radiance instances again that job %s paused: %w", job.ID, err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// isActive reports whether the worker runs the job with this ID.
+func (r *Runner) isActive(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return id != "" && r.activeJobID == id
 }
 
 // Enqueue validates and persists a new conversion job and wakes the worker.
@@ -424,8 +424,10 @@ func (r *Runner) Delete(id string) error {
 	if job.Status == JobStatusRunning || job.Status == JobStatusQueued {
 		return fmt.Errorf("cannot delete %s job %s; cancel it first", job.Status, id)
 	}
-	if len(job.SuspendedRadianceIDs) > 0 {
-		_ = r.RestoreJobGPUs(context.Background(), id)
+	// The job is the only record of the instances it paused.
+	if err := r.RestoreJobGPUs(context.Background(), id); err != nil {
+		return fmt.Errorf("cannot delete job %s: could not start its paused Radiance instance(s) %s again: %w",
+			id, strings.Join(job.SuspendedRadianceIDs, ", "), err)
 	}
 	_ = os.Remove(JobLogPath(r.dataDir, id))
 	_ = os.RemoveAll(StagingDir(r.modelsDir, id))
@@ -480,26 +482,14 @@ func (r *Runner) DeleteCorpus(id string) error {
 	return r.store.DeleteCorpus(id)
 }
 
-// RestoreJobGPUs restores all Radiance instances still suspended by jobID.
+// RestoreJobGPUs starts all Radiance instances again that jobID paused. The
+// job keeps them on record until that worked.
 func (r *Runner) RestoreJobGPUs(ctx context.Context, jobID string) error {
 	job, err := r.store.Job(jobID)
 	if err != nil {
 		return err
 	}
-	if len(job.SuspendedRadianceIDs) == 0 {
-		return nil
-	}
-	restoreIDs := slices.Clone(job.SuspendedRadianceIDs)
-	if r.coord != nil {
-		if err := r.coord.ReleaseGPUs(ctx, jobID, restoreIDs); err != nil {
-			return err
-		}
-	}
-	_, err = r.store.UpdateJob(jobID, func(j *Job) error {
-		j.SuspendedRadianceIDs = nil
-		return nil
-	})
-	return err
+	return r.restore(ctx, job.ID, job.SuspendedRadianceIDs)
 }
 
 // RestoreInstance finds any job holding instID in SuspendedRadianceIDs and
@@ -509,21 +499,23 @@ func (r *Runner) RestoreInstance(ctx context.Context, instID string) error {
 		return nil
 	}
 	for _, job := range r.store.Jobs() {
-		if !slices.Contains(job.SuspendedRadianceIDs, instID) {
-			continue
+		if slices.Contains(job.SuspendedRadianceIDs, instID) {
+			return r.restore(ctx, job.ID, []string{instID})
 		}
-		if r.coord != nil {
-			if err := r.coord.ReleaseGPUs(ctx, job.ID, []string{instID}); err != nil {
-				return err
-			}
-		}
-		_, _ = r.store.UpdateJob(job.ID, func(j *Job) error {
-			j.SuspendedRadianceIDs = slices.DeleteFunc(j.SuspendedRadianceIDs, func(s string) bool { return s == instID })
-			return nil
-		})
-		return nil
 	}
 	return nil
+}
+
+func (r *Runner) restore(ctx context.Context, jobID string, instIDs []string) error {
+	if len(instIDs) == 0 {
+		return nil
+	}
+	if r.coord != nil {
+		if err := r.coord.ReleaseGPUs(ctx, jobID, instIDs); err != nil {
+			return err
+		}
+	}
+	return r.store.forgetPaused(jobID, instIDs)
 }
 
 // Status returns the current active job ID (or "") and total queued jobs.
@@ -782,14 +774,24 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		swap = w
 		return nil
 	}
+	closeSwap := func(failed bool) {
+		if cerr := swap.Close(context.WithoutCancel(ctx), failed, job.KeepGPUsOnFailure); cerr != nil {
+			slog.Warn("could not start the Radiance instances again after a conversion", "job", job.ID, "error", cerr)
+			logf("[llama-toolchest] Could not start the paused Radiance instance(s) again: " + cerr.Error() + ". Click Restore GPUs to try again.")
+		}
+		swap = nil
+	}
 	defer func() {
 		if swap == nil {
 			return
 		}
-		failed := err != nil && !errors.Is(err, context.Canceled)
-		if cerr := swap.Close(context.WithoutCancel(ctx), failed, job.KeepGPUsOnFailure); cerr != nil {
-			logf("[llama-toolchest] Warning restoring GPUs: " + cerr.Error())
+		if errors.Is(context.Cause(ctx), errShutdown) {
+			// A start would not end before toolchest does. The next start of
+			// toolchest finds the instances on record and starts them.
+			swap.hold(context.WithoutCancel(ctx), "Leaving Radiance paused until llama-toolchest starts again")
+			return
 		}
+		closeSwap(err != nil && ctx.Err() == nil)
 	}()
 
 	r.mu.Lock()
@@ -813,10 +815,7 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		// If neither convert nor post-promote KLD uses GPUs, restore Radiance right
 		// away so serving stays hot during CPU-only rad-convert.
 		if !needConvertGPU && !needPostGPU && swap != nil {
-			if cerr := swap.Close(context.WithoutCancel(ctx), false, false); cerr != nil {
-				logf("[llama-toolchest] Warning restoring GPUs: " + cerr.Error())
-			}
-			swap = nil
+			closeSwap(false)
 		}
 	}
 

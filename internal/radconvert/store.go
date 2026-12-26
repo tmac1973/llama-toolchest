@@ -135,6 +135,32 @@ func (s *Store) updateJobAlways(id string, fn func(*Job)) error {
 	return err
 }
 
+// addPaused adds ids to the Radiance instances that a job has paused, and
+// returns all of them: an earlier run that kept its GPUs can have left some.
+func (s *Store) addPaused(jobID string, ids []string) ([]string, error) {
+	job, err := s.UpdateJob(jobID, func(j *Job) error {
+		for _, id := range ids {
+			if !slices.Contains(j.SuspendedRadianceIDs, id) {
+				j.SuspendedRadianceIDs = append(j.SuspendedRadianceIDs, id)
+			}
+		}
+		return nil
+	})
+	return job.SuspendedRadianceIDs, err
+}
+
+// forgetPaused removes ids from the Radiance instances that a job has
+// paused, once they were started again.
+func (s *Store) forgetPaused(jobID string, ids []string) error {
+	_, err := s.UpdateJob(jobID, func(j *Job) error {
+		j.SuspendedRadianceIDs = slices.DeleteFunc(j.SuspendedRadianceIDs, func(id string) bool {
+			return slices.Contains(ids, id)
+		})
+		return nil
+	})
+	return err
+}
+
 // DeleteJob removes a job record by ID.
 func (s *Store) DeleteJob(id string) error {
 	return s.f.Update(func(d *storeFile) error { return jobList.Delete(&d.Jobs, id) })
