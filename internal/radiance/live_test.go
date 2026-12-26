@@ -47,7 +47,7 @@ func TestLiveStartAdoptStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("placement: engine %s %s, self %s, keep-groups %v, groups %v", p.Engine.Engine, p.Engine.Version, p.SelfName, p.KeepGroups, p.GroupAdd)
-	inst := Instance{ID: "livetest", GPUs: []int{0}, Image: image, APIKey: newAPIKey(),
+	inst := Instance{ID: "livetest", GPUs: []int{0}, Image: image, APIKey: "live-test-key",
 		Models: []ModelEntry{{Name: "livetest-model", File: file, TP: 1, MaxModelLen: 8192, ExtraYAML: "kv-cache-dtype: i8\n"}}}
 	gpus := []monitor.GPUInfo{{Index: 0, UniqueID: uid}}
 	t.Cleanup(func() {
@@ -156,7 +156,7 @@ func TestLiveNoGPU(t *testing.T) {
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	inst := Instance{ID: "livenogpu", GPUs: []int{0}, Image: image, APIKey: newAPIKey(),
+	inst := Instance{ID: "livenogpu", GPUs: []int{0}, Image: image, APIKey: "live-test-key",
 		Models: []ModelEntry{{Name: "livenogpu-model", File: "o--r/none.rad", TP: 1, MaxModelLen: 8192}}}
 	t.Cleanup(func() {
 		eng.Remove(context.Background(), ContainerName(inst.ID), true)

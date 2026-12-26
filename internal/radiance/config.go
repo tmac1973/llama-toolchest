@@ -65,7 +65,7 @@ func ConfigPath(dataDir, id string) string {
 //   - the InstanceYAML of each curated model the instance serves, and
 //     its Kernels as server.kernels (see curatedNeeds);
 //   - the instance YAML merged in at the top level (it wins over the
-//     defaults; it may not set server or cards, see validateInstance);
+//     defaults; it may not set server or cards, see Validate);
 //   - one entry per model under models: its file under
 //     <modelsDir>/rad/, tp and max-model-len, then the entry's YAML
 //     merged in. The model path is always toolchest's.
