@@ -151,8 +151,8 @@
             const match = candidates.find(c => c.recipe && c.recipe.name === advice.recommended_recipe);
             if (match) {
                 st.selectedCandidate = match;
-                st.selectedRecipeName = st.pickedRecipe = match.recipe.name;
-                st.customRecipe = '';
+                st.selectedRecipeName = match.recipe.name;
+                chooseRecipe(st, match);
                 st.recipeText = match.recipe.content || '';
                 applied.push('recipe ' + match.recipe.name);
             }
@@ -678,11 +678,17 @@
         });
     }
 
+    // chooseRecipe notes a recipe of the list as the choice to keep. The
+    // user's own text is in the list too.
+    function chooseRecipe(st, cand) {
+        const custom = isCustomRecipe(cand);
+        st.customRecipe = custom ? cand.recipe.content : '';
+        if (!custom) st.pickedRecipe = cand.recipe.name;
+    }
+
     // pickRecipe is the user's choice of a card.
     function pickRecipe(cand) {
-        const custom = isCustomRecipe(cand);
-        state.customRecipe = custom ? cand.recipe.content : '';
-        if (!custom) state.pickedRecipe = cand.recipe.name;
+        chooseRecipe(state, cand);
         selectCandidate(cand);
     }
 
@@ -1215,21 +1221,24 @@
             byId('convert-wizard-dialog')?.close();
         },
 
-        toggleAdvanced() {
+        async toggleAdvanced() {
             const on = Boolean(byId('cw-advanced-toggle')?.checked);
             const panel = byId('cw-advanced-panel');
             if (panel) panel.hidden = !on;
+            const advSel = byId('cw-reuse-rad-adv');
+            if (advSel) advSel.value = byId('cw-reuse-rad')?.value || '';
             // Without Advanced, a recipe of the list is in use.
             if (!on && state.customRecipe && state.inspectData) {
                 const text = state.customRecipe;
                 state.customRecipe = state.checkedRecipe = '';
-                renderInspectResults(state.inspectData);
+                // When the image has no recipe for the model, the last check
+                // had only the user's text, so the list needs a new check.
+                if ((state.inspectData.fit_plan?.candidates || []).every(isCustomRecipe)) await inspectSource();
+                else renderInspectResults(state.inspectData);
                 // The text is there again when the user switches back.
                 const ta = byId('cw-recipe-text');
                 if (ta) ta.value = text;
             }
-            const advSel = byId('cw-reuse-rad-adv');
-            if (advSel) advSel.value = byId('cw-reuse-rad')?.value || '';
         },
 
         inspectSource,
