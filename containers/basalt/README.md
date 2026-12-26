@@ -20,14 +20,16 @@ Dockerfile.
 1. Read upstream's release notes for every version since the last one we
    published. Look for settings that were removed or renamed: 0.8.0 removed
    some without a transition.
-2. Run the `basalt-image` workflow from the Actions tab with the new version.
+2. Build the image by hand on a machine with a Blackwell GPU (see below).
+   Load a model and send a chat request. The workflow cannot test this,
+   because GitHub's runners have no GPU. Do it before you publish: every
+   toolchest offers a new version to its users within minutes.
+3. Run the `basalt-image` workflow from the Actions tab with the new version.
    It builds the image, checks that it reports that version, checks that it
    accepts a good config and refuses an unknown key, and pushes it. It
    took 27 minutes for 0.11.0. To build without publishing, turn `push` off.
-3. Start the image once on a machine with a Blackwell GPU, load a model and
-   send a chat request. The workflow cannot test this, because GitHub's
-   runners have no GPU.
-4. Only then change the default version in toolchest.
+4. Change the version of new instances in toolchest: `DefaultImage` in
+   `internal/basalt/image.go`.
 
 The first time, open the new package's settings on GitHub and set its
 visibility to public. Without that, nobody else can pull it.

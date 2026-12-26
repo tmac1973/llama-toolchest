@@ -220,14 +220,17 @@ type Server struct {
 	// basaltSwitchMu runs the Basalt switch's stops and starts one at a
 	// time.
 	basaltSwitchMu sync.Mutex
+	// basaltTags keeps the published versions of the Basalt image.
+	basaltTags basaltTagCache
 	// testBasalt changes how tests run Basalt instances: url is the address
-	// of every one, poll is the time between two health checks, and
-	// keepOwner leaves the owner of an instance's folder as it is, which
-	// only root can change.
+	// of every one, poll is the time between two health checks, keepOwner
+	// leaves the owner of an instance's folder as it is, which only root
+	// can change, and tags replaces the tag list of GHCR.
 	testBasalt struct {
 		url       string
 		poll      time.Duration
 		keepOwner bool
+		tags      func(ctx context.Context, repo string) ([]string, error)
 	}
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).

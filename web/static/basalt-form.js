@@ -4,12 +4,18 @@
 window.basaltForm = (function () {
     function byId(id) { return document.getElementById(id); }
 
-    // open shows the dialog after htmx loaded its form. ev is the
-    // htmx:afterRequest event of the button that asked for the form.
+    function show() {
+        var dialog = byId('basalt-form-dialog');
+        if (!dialog.open) dialog.showModal();
+    }
+
+    // open shows the dialog after htmx loaded its form, or the progress of
+    // an update. ev is the htmx:afterRequest event of the button that asked
+    // for it.
     function open(ev, title) {
         if (!ev.detail.successful) return;
         byId('basalt-form-title').textContent = title;
-        byId('basalt-form-dialog').showModal();
+        show();
     }
 
     // openFromAddress opens the dialog for a link from the Models page:
@@ -35,6 +41,15 @@ window.basaltForm = (function () {
             if (names.length) names[names.length - 1].focus();
         }, { once: true });
         htmx.ajax('GET', '/api/basalt/instances/form?' + query, { source: form, target: form, swap: 'innerHTML' });
+    }
+
+    // imageChanged shows the field for another image while the select says
+    // so.
+    function imageChanged(select) {
+        var other = select.parentElement.querySelector('[name="image_other"]');
+        other.hidden = select.value !== 'other';
+        other.required = !other.hidden;
+        if (!other.hidden) other.focus();
     }
 
     function addEntry() {
@@ -66,10 +81,7 @@ window.basaltForm = (function () {
     // done closes the dialog after a save. A save that failed shows it
     // again, for a user who closed it while the save ran.
     function done() { byId('basalt-form-dialog').close(); }
-    function failed() {
-        var dialog = byId('basalt-form-dialog');
-        if (!dialog.open) dialog.showModal();
-    }
+    function failed() { show(); }
 
-    return { open: open, openFromAddress: openFromAddress, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged, done: done, failed: failed };
+    return { open: open, openFromAddress: openFromAddress, imageChanged: imageChanged, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged, done: done, failed: failed };
 })();
