@@ -2,12 +2,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
@@ -19,76 +16,23 @@ import (
 // config with it, before anything stops.
 
 const (
-	// basaltTagsTTL is how long the list of published versions is kept, and
-	// basaltTagsRetry how long a failed read of it is.
-	basaltTagsTTL   = 10 * time.Minute
-	basaltTagsRetry = time.Minute
-	// basaltTagsWait is how long the dialog waits for the list, and
-	// basaltUpdateWait how long an update does.
+	// basaltTagsWait is how long the dialog waits for the list of the
+	// published versions, and basaltUpdateWait how long an update does.
 	basaltTagsWait   = 3 * time.Second
 	basaltUpdateWait = 15 * time.Second
 )
 
-var errBasaltTagsUnread = errors.New("no answer yet")
-
-// basaltTagCache keeps the published versions of toolchest's Basalt image.
-type basaltTagCache struct {
-	mu sync.Mutex
-	// list is newest first; err is why the last read failed, and at when it
-	// ended.
-	list []string
-	err  error
-	at   time.Time
-	// reading is closed when the read in progress ends; nil while none is.
-	reading chan struct{}
-}
-
-// basaltVersions lists the published versions, newest first. An old list
-// is read again in the background, and the call waits at most wait for
-// that: with 0 it returns what is known. So a machine that is offline does
-// not wait at each refresh of the page.
+// basaltVersions lists the published versions, newest first. It waits at
+// most wait for a new list, when the one it has is old.
 func (s *Server) basaltVersions(wait time.Duration) ([]string, error) {
-	c := &s.basaltTags
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	keep := basaltTagsTTL
-	if c.err != nil {
-		keep = basaltTagsRetry
-	}
-	if c.at.IsZero() || time.Since(c.at) >= keep {
-		if c.reading == nil {
-			c.reading = make(chan struct{})
-			go s.readBasaltVersions()
+	return s.basaltTags.get(context.Background(), wait, func(ctx context.Context) ([]string, error) {
+		read := s.testBasalt.tags
+		if read == nil {
+			read = containerapi.GHCRTags
 		}
-		reading := c.reading
-		c.mu.Unlock()
-		if wait > 0 {
-			select {
-			case <-reading:
-			case <-time.After(wait):
-			}
-		}
-		c.mu.Lock()
-	}
-	if c.at.IsZero() {
-		return nil, errBasaltTagsUnread
-	}
-	return slices.Clone(c.list), c.err
-}
-
-func (s *Server) readBasaltVersions() {
-	read := s.testBasalt.tags
-	if read == nil {
-		read = containerapi.GHCRTags
-	}
-	repo := strings.TrimPrefix(basalt.ImageRepo, "ghcr.io/")
-	tags, err := read(context.Background(), repo)
-	c := &s.basaltTags
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.list, c.err, c.at = basalt.Versions(tags), err, time.Now()
-	close(c.reading)
-	c.reading = nil
+		tags, err := read(ctx, strings.TrimPrefix(basalt.ImageRepo, "ghcr.io/"))
+		return basalt.Versions(tags), err
+	})
 }
 
 // changeBasaltImage moves an instance to the newest version of toolchest's

@@ -577,9 +577,7 @@ func TestNetworks(t *testing.T) {
 }
 
 func TestHubTags(t *testing.T) {
-	calls := 0
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
 		if r.URL.Path != "/v2/repositories/stilldeadcode/radiance/tags" {
 			http.NotFound(w, r)
 			return
@@ -605,10 +603,7 @@ func TestHubTags(t *testing.T) {
 	if !slices.Equal(names, []string{"2.4.1", "2.4.0", "2.3.0"}) || tags[0].SizeBytes != 339612051 {
 		t.Errorf("tags = %+v", tags)
 	}
-	if _, err := HubTags(context.Background(), "stilldeadcode/radiance"); err != nil || calls != 1 {
-		t.Errorf("second call: %v, %d Hub requests; want one, from the cache", err, calls)
-	}
-	if _, err := HubTags(context.Background(), "nobody/none"); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+	if _, err := HubTags(context.Background(), "nobody/none"); err == nil || !strings.Contains(err.Error(), "nobody/none: HTTP 404") {
 		t.Errorf("unknown repo: %v", err)
 	}
 }

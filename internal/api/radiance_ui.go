@@ -147,7 +147,7 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 	for _, g := range s.gpuReadings() {
 		gpuNames[g.Index] = g.Name
 	}
-	tags, _ := s.radianceTags(ctx)
+	tags, _ := s.radianceTagsWithin(ctx, 0)
 	for _, inst := range s.radiance.Instances() {
 		row := radianceRow{Instance: inst, Status: s.radianceStatus(inst.ID)}
 		row.APIKey = ""
@@ -200,34 +200,24 @@ func radianceSplitImage(image string) (repo, tag string) {
 	return ref, "latest"
 }
 
-// radianceTagCache remembers a failed Hub lookup for a while, so an
-// offline machine does not wait on the Hub at every refresh.
-type radianceTagCache struct {
-	mu       sync.Mutex
-	failedAt time.Time
-	err      error
-}
+// radianceTagsWait is how long a dialog or an update waits for the list of
+// the published images.
+const radianceTagsWait = 4 * time.Second
 
 // radianceTags lists Radiance's Hub tags, newest first.
 func (s *Server) radianceTags(ctx context.Context) ([]containerapi.Tag, error) {
+	return s.radianceTagsWithin(ctx, radianceTagsWait)
+}
+
+// radianceTagsWithin is radianceTags with the time that it waits at most
+// for a new list, when the one it has is old.
+func (s *Server) radianceTagsWithin(ctx context.Context, wait time.Duration) ([]containerapi.Tag, error) {
 	if s.radianceTagsFn != nil {
 		return s.radianceTagsFn(ctx)
 	}
-	c := &s.radianceTagState
-	c.mu.Lock()
-	if c.err != nil && time.Since(c.failedAt) < 10*time.Minute {
-		err := c.err
-		c.mu.Unlock()
-		return nil, err
-	}
-	c.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	tags, err := containerapi.HubTags(ctx, radianceRepo)
-	c.mu.Lock()
-	c.err, c.failedAt = err, time.Now()
-	c.mu.Unlock()
-	return tags, err
+	return s.radianceTagState.get(ctx, wait, func(ctx context.Context) ([]containerapi.Tag, error) {
+		return containerapi.HubTags(ctx, radianceRepo)
+	})
 }
 
 // radianceFleet reads a running instance's models from /admin/fleet.
