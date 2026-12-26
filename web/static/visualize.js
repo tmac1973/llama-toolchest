@@ -7,14 +7,21 @@
     // Plotly 4: it puts a "Share chart" button in the toolbar that uploads
     // the chart's data to Plotly's own server. The runs stay on this
     // machine, so the button is off, and there is no server to send to.
+    //
+    // "Reset camera to default" is removed: it goes to Plotly's camera,
+    // not to the one scene3d sets, and from there a surface can be
+    // invisible. "Reset camera to last save" stays and does what the
+    // reader expects.
     var CONFIG = { displaylogo: false, responsive: true,
                    showSendToCloud: false, plotlyServerURL: '',
+                   modeBarButtonsToRemove: ['resetCameraDefault3d'],
                    toImageButtonOptions: { filename: 'llama-toolchest-benchmark' } };
 
     // Under node (web/jstest) the module exports its pure helpers and
     // touches no page. The function declarations below are hoisted, so
     // they exist here already.
-    var api = { pointsWith: pointsWith, buildGrid: buildGrid, paretoFront: paretoFront, CONFIG: CONFIG };
+    var api = { pointsWith: pointsWith, buildGrid: buildGrid, paretoFront: paretoFront,
+                surfaceChart: surfaceChart, scene3d: scene3d, CONFIG: CONFIG };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
         return;
@@ -216,9 +223,6 @@
         var grid = buildGrid(POINTS, m, x, y);
         var z = grid.z;
         if (chart !== 'scatter3d') collisionNote(grid.collisions);
-        var xs = x.values.map(function (v) { return coord(x, v); });
-        var ys = y.values.map(function (v) { return coord(y, v); });
-        var scale = m.higher_is_better ? 'Viridis' : 'Viridis';
 
         if (chart === 'heatmap') {
             // Cells are placed at INDICES, not at the parameter's own
@@ -233,17 +237,9 @@
             // which put every tile outside the visible area and left a
             // chart showing nothing but its labels. Indices are
             // unambiguous.
-            var xi = x.values.map(function (_, i) { return i; });
-            var yi = y.values.map(function (_, i) { return i; });
-            var hover = y.values.map(function (yv, j) {
-                return x.values.map(function (xv, i) {
-                    return x.name + ' ' + xv + '<br>' + y.name + ' ' + yv + '<br>' +
-                        (z[j][i] === null ? 'no run at this combination'
-                                          : m.label + ' ' + fmt(m, z[j][i]) + ' ' + m.unit);
-                });
-            });
+            var xi = indices(x), yi = indices(y);
             var trace = {
-                type: 'heatmap', x: xi, y: yi, z: z, text: hover,
+                type: 'heatmap', x: xi, y: yi, z: z, text: gridHover(z, m, x, y),
                 colorscale: 'Viridis', reversescale: !m.higher_is_better,
                 hoverongaps: false, hovertemplate: '%{text}<extra></extra>',
                 xgap: 2, ygap: 2,
@@ -261,20 +257,16 @@
             });
             var lay = layout(title, x.name, y.name);
             lay.annotations = ann;
-            lay.xaxis.tickmode = 'array'; lay.xaxis.tickvals = xi; lay.xaxis.ticktext = x.values;
-            lay.yaxis.tickmode = 'array'; lay.yaxis.tickvals = yi; lay.yaxis.ticktext = y.values;
+            Object.assign(lay.xaxis, indexTicks(x));
+            Object.assign(lay.yaxis, indexTicks(y));
             lay.xaxis.showgrid = false; lay.yaxis.showgrid = false;
             Plotly.newPlot('viz-plot', [trace], lay, CONFIG);
             return;
         }
 
         if (chart === 'surface3d') {
-            var t = { type: 'surface', x: xs, y: ys, z: z,
-                      colorscale: scale, reversescale: !m.higher_is_better,
-                      colorbar: { title: { text: m.unit } },
-                      hovertemplate: x.name + ' %{x}<br>' + y.name + ' %{y}<br>' +
-                                     m.label + ' %{z:.1f} ' + m.unit + '<extra></extra>' };
-            Plotly.newPlot('viz-plot', [t], layout3d(title, x, y, m), CONFIG);
+            var chart3 = surfaceChart(z, m, x, y, themed().grid);
+            Plotly.newPlot('viz-plot', [chart3.trace], layout3d(title, chart3.scene), CONFIG);
             return;
         }
 
@@ -289,10 +281,72 @@
             text: pts.map(hoverDetail),
             hovertemplate: '%{text}<extra></extra>',
             marker: { size: 6, color: pts.map(function (p) { return p.metrics[m.key]; }),
-                      colorscale: scale, reversescale: !m.higher_is_better,
+                      colorscale: 'Viridis', reversescale: !m.higher_is_better,
                       colorbar: { title: { text: m.unit } } }
         };
-        Plotly.newPlot('viz-plot', [t3], layout3d(title, x, y, m), CONFIG);
+        Plotly.newPlot('viz-plot', [t3], layout3d(title, scene3d(x, y, m, themed().grid)), CONFIG);
+    }
+
+    // indices and indexTicks put a parameter on an axis by position: each
+    // value sits at its index and is named by its tick label.
+    function indices(d) { return d.values.map(function (_, i) { return i; }); }
+    function indexTicks(d) {
+        return { tickmode: 'array', tickvals: indices(d), ticktext: d.values };
+    }
+
+    // gridHover is the hover text of every cell of a grid. It names the
+    // parameters' real values, because the axes only know the indices.
+    function gridHover(z, m, x, y) {
+        return y.values.map(function (yv, j) {
+            return x.values.map(function (xv, i) {
+                return x.name + ' ' + xv + '<br>' + y.name + ' ' + yv + '<br>' +
+                    (z[j][i] === null ? 'no run at this combination'
+                                      : m.label + ' ' + fmt(m, z[j][i]) + ' ' + m.unit);
+            });
+        });
+    }
+
+    // surfaceChart is the trace and the scene of the 3D surface. Like the
+    // heatmap it is drawn on indices, so a sweep of 1024/2048/4096 gets
+    // equal steps and its ticks are the values that were measured.
+    function surfaceChart(z, m, x, y, gridcolor) {
+        var scene = scene3d(x, y, m, gridcolor);
+        Object.assign(scene.xaxis, indexTicks(x));
+        Object.assign(scene.yaxis, indexTicks(y));
+        return {
+            trace: { type: 'surface', x: indices(x), y: indices(y), z: z,
+                     text: gridHover(z, m, x, y),
+                     colorscale: 'Viridis', reversescale: !m.higher_is_better,
+                     colorbar: { title: { text: m.unit } },
+                     hovertemplate: '%{text}<extra></extra>' },
+            scene: scene
+        };
+    }
+
+    // scene3d is the box that both 3D charts are drawn in.
+    //
+    // The camera is higher than Plotly's own, which is at 1.25 on all
+    // three axes. A measurement that rises steadily along both parameters
+    // is a flat plane that climbs towards the camera, and Plotly's camera
+    // lies exactly in that plane: it saw the surface from its edge, which
+    // has no thickness, and the chart came up empty. While the camera's
+    // height (z) is more than its x and its y, no such plane can contain
+    // it, however the rise is shared between the two parameters.
+    //
+    // That holds for a cube only. By default Plotly makes the box follow
+    // the ranges of the data when they are of a similar size, which tilts
+    // the plane, so the cube is asked for.
+    //
+    // The camera looks at a point a little below the middle of the box.
+    // This leaves room for the tick labels at the near corner.
+    function scene3d(x, y, m, gridcolor) {
+        var ax = function (name) { return { title: { text: name }, gridcolor: gridcolor }; };
+        return {
+            xaxis: ax(x.name), yaxis: ax(y.name),
+            zaxis: ax(m.label + ' (' + m.unit + ')'),
+            aspectmode: 'cube',
+            camera: { eye: { x: 1.1, y: 1.1, z: 1.85 }, center: { x: 0, y: 0, z: -0.15 } }
+        };
     }
 
     // The categorical palette, in fixed assignment order. Validated for
@@ -562,15 +616,13 @@
             yaxis: { title: { text: yt }, gridcolor: t.grid, zeroline: false }
         };
     }
-    function layout3d(title, x, y, m) {
+    function layout3d(title, scene) {
         var t = themed();
-        var ax = function (name) { return { title: { text: name }, gridcolor: t.grid }; };
         return {
             title: { text: title }, margin: { l: 0, r: 0, t: 50, b: 0 },
             hoverlabel: { align: 'left' },
             paper_bgcolor: t.paper, font: { color: t.font },
-            scene: { xaxis: ax(x.name), yaxis: ax(y.name),
-                     zaxis: ax(m.label + ' (' + m.unit + ')') }
+            scene: scene
         };
     }
 
