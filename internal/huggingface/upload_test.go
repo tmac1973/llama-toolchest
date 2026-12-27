@@ -55,8 +55,8 @@ func TestWhoAmIAndEnsureRepoAndMultipartUpload(t *testing.T) {
 							"href": srv.URL + "/s3/complete",
 							"header": map[string]string{
 								"chunk_size": "8",
-								"1":          srv.URL + "/s3/part1",
-								"2":          srv.URL + "/s3/part2",
+								"00001":      srv.URL + "/s3/part1",
+								"00002":      srv.URL + "/s3/part2",
 							},
 						},
 					},

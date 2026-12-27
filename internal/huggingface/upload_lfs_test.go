@@ -194,7 +194,7 @@ func TestLFSActionAuth(t *testing.T) {
 			other, _ := newFakeHub(t, steps)
 			target := other
 			steps[batchRoute] = batchReply("multipart", func() map[string]any {
-				header := map[string]string{"chunk_size": "16", "1": target.URL + "/x/part1"}
+				header := map[string]string{"chunk_size": "16", "00001": target.URL + "/x/part1"}
 				for k, v := range tc.header {
 					header[k] = v
 				}
@@ -261,7 +261,7 @@ func TestUploadLFSFailures(t *testing.T) {
 		return batchReply("multipart", func() map[string]any {
 			return map[string]any{"actions": map[string]any{
 				"upload": action((*hub).URL+"/x/complete"+sig, map[string]string{
-					"chunk_size": "8", "1": (*hub).URL + "/x/part1" + sig, "2": (*hub).URL + "/x/part2" + sig,
+					"chunk_size": "8", "00001": (*hub).URL + "/x/part1" + sig, "00002": (*hub).URL + "/x/part2" + sig,
 				}),
 			}}
 		})
@@ -295,7 +295,7 @@ func TestUploadLFSFailures(t *testing.T) {
 		{name: "verify drops the connection", batch: basic, steps: map[string]http.HandlerFunc{storeRoute: ok, verifyRoute: drop}, want: "verify LFS demo.rad: "},
 		{name: "second part refused", batch: multipart, steps: map[string]http.HandlerFunc{"PUT /x/part1": ok, "PUT /x/part2": reply(503, "")}, want: "upload demo.rad part 2 failed (HTTP 503)"},
 		{name: "second part drops the connection", batch: multipart, steps: map[string]http.HandlerFunc{"PUT /x/part1": ok, "PUT /x/part2": drop}, want: "upload demo.rad part 2: "},
-		{name: "part address not valid", batch: badURL("multipart", map[string]string{"chunk_size": "16", "1": "https://s3.example.com/%zz" + sig}), want: "upload address that is not valid"},
+		{name: "part address not valid", batch: badURL("multipart", map[string]string{"chunk_size": "16", "00001": "https://s3.example.com/%zz" + sig}), want: "upload address that is not valid"},
 		{name: "part address missing", batch: badURL("multipart", map[string]string{"chunk_size": "16"}), want: "missing multipart upload URL for part 1"},
 		{name: "complete refused", batch: multipart, steps: map[string]http.HandlerFunc{"PUT /x/part1": ok, "PUT /x/part2": ok, "POST /x/complete": reply(400, "")}, want: "complete multipart upload demo.rad failed (HTTP 400)"},
 		{name: "complete drops the connection", batch: multipart, steps: map[string]http.HandlerFunc{"PUT /x/part1": ok, "PUT /x/part2": ok, "POST /x/complete": drop}, want: "complete multipart upload demo.rad: "},

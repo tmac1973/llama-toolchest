@@ -967,11 +967,24 @@ func (c *Client) uploadBasicLFS(ctx context.Context, client *http.Client, pf pre
 	return nil
 }
 
+// multipartURLs returns the upload address of each part. Hugging Face names the
+// parts in the header by number, with zeros in front ("00001").
+func multipartURLs(headers map[string]string) map[int]string {
+	urls := map[int]string{}
+	for k, v := range headers {
+		if n, err := strconv.ParseUint(k, 10, 31); err == nil {
+			urls[int(n)] = v
+		}
+	}
+	return urls
+}
+
 func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf preparedUploadFile, completeHref string, headers map[string]string, totalBytes int64, bytesSent *int64, emit func(UploadProgress)) error {
 	chunkSize, err := strconv.ParseInt(headers["chunk_size"], 10, 64)
 	if err != nil || chunkSize <= 0 {
 		return fmt.Errorf("invalid multipart chunk_size %q", headers["chunk_size"])
 	}
+	partURLs := multipartURLs(headers)
 	var ra io.ReaderAt
 	if pf.LocalPath != "" {
 		fh, err := os.Open(pf.LocalPath)
@@ -991,7 +1004,7 @@ func (c *Client) uploadMultipartLFS(ctx context.Context, client *http.Client, pf
 	var parts []completedPart
 	partNum := 1
 	for offset := int64(0); offset < pf.size; offset += chunkSize {
-		partURL := headers[strconv.Itoa(partNum)]
+		partURL := partURLs[partNum]
 		if partURL == "" {
 			return fmt.Errorf("missing multipart upload URL for part %d", partNum)
 		}
