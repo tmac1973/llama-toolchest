@@ -984,6 +984,17 @@ async function testPublish() {
     assert.equal($('cp-repo-id').value, 'alice/demo-rad');
     assert.equal(noticeText(), 'Could not write the model card draft: no recipe');
 
+    // A new repository name goes into the title of the card, but a title that
+    // the user wrote stays.
+    $('cp-readme').value = '---\ntags:\n---\n\n# alice/demo-rad\n\ntext';
+    $('cp-repo-id').value = 'alice/other';
+    rc.renameCard();
+    assert.equal($('cp-readme').value, '---\ntags:\n---\n\n# alice/other\n\ntext');
+    $('cp-readme').value = '# My model';
+    $('cp-repo-id').value = 'alice/demo-rad';
+    rc.renameCard();
+    assert.equal($('cp-readme').value, '# My model');
+
     // The private flag goes out as the box says, on by default. A refused
     // upload says why and gives the button back.
     assert.equal($('cp-private').checked, true);

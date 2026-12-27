@@ -298,6 +298,7 @@
         serveHints: null,
         diagnoseJobID: '',
         publishJobID: '',
+        cardRepo: '',
         publishTimer: null,
         logStream: null,
         logJobID: '',
@@ -1693,11 +1694,23 @@
                 if (!current()) return;
             }
             byId('cp-repo-id').value = defaultRepo;
+            state.cardRepo = defaultRepo;
 
             try {
                 const rm = await sendJSON('POST', jobURL(jobID, '/readme'), { repo_id: defaultRepo }, 'Could not write the model card draft', byId('cp-readme'));
                 if (current()) byId('cp-readme').value = rm.markdown || '';
             } catch (_) { /* the notice says why */ }
+        },
+
+        // renameCard puts a new repository name in the title of the model
+        // card. A title that the user wrote stays.
+        renameCard() {
+            const ta = byId('cp-readme');
+            const repo = byId('cp-repo-id').value.trim();
+            if (!repo) return;
+            const old = '# ' + state.cardRepo;
+            ta.value = ta.value.split('\n').map(l => l === old ? '# ' + repo : l).join('\n');
+            state.cardRepo = repo;
         },
 
         async polishReadme() {
