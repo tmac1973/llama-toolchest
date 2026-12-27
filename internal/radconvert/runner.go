@@ -1,6 +1,7 @@
 package radconvert
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -239,9 +240,15 @@ func (r *Runner) Enqueue(job Job) (Job, error) {
 			return Job{}, fmt.Errorf("the saved calibration %q does not exist", job.CalibrationID)
 		}
 	}
-	if job.CorpusID != "" && job.CorpusID != StarterCorpusID {
-		if _, err := r.store.Corpus(job.CorpusID); err != nil {
-			return Job{}, fmt.Errorf("the corpus %q does not exist", job.CorpusID)
+	// Only a new job gets the defaults: see corpusKey and Job.kldCorpus.
+	job.CorpusID = cmp.Or(job.CorpusID, GeneralCorpusID)
+	job.KLDCorpusID = cmp.Or(job.KLDCorpusID, ScoreCorpusID)
+	for _, id := range []string{job.CorpusID, job.KLDCorpusID} {
+		if _, _, ok := builtinCorpus(id); ok {
+			continue
+		}
+		if _, err := r.store.Corpus(id); err != nil {
+			return Job{}, fmt.Errorf("the corpus %q does not exist", id)
 		}
 	}
 	if job.RunCalibration {
@@ -573,8 +580,8 @@ func (r *Runner) DeleteCalibration(id string) error {
 // DeleteCorpus removes a custom or blended corpus file after checking no queued
 // or running job uses it.
 func (r *Runner) DeleteCorpus(id string) error {
-	if id == StarterCorpusID {
-		return errors.New("the built-in starter corpus cannot be deleted")
+	if _, _, ok := builtinCorpus(id); ok {
+		return errors.New("a built-in corpus cannot be deleted")
 	}
 	if r.store == nil {
 		return errors.New("converter store is unavailable")
@@ -584,7 +591,7 @@ func (r *Runner) DeleteCorpus(id string) error {
 		return err
 	}
 	for _, j := range r.store.Jobs() {
-		if j.CorpusID == id && (j.Status == JobStatusQueued || j.Status == JobStatusRunning) {
+		if (j.CorpusID == id || j.KLDCorpusID == id) && (j.Status == JobStatusQueued || j.Status == JobStatusRunning) {
 			return fmt.Errorf("corpus %s is in use by %s job %s", id, j.Status, j.ID)
 		}
 	}
@@ -933,6 +940,8 @@ func (r *Runner) runJobStages(ctx context.Context, job *Job, logf func(string)) 
 		if !needConvertGPU && !needPostGPU && swap != nil {
 			closeSwap(false)
 		}
+	} else if rec, err := r.store.Calibration(job.CalibrationID); err == nil {
+		r.markReused(job, rec, logf)
 	}
 
 	if !stageDone(job, StageConvert) && job.UsesCalibration() {

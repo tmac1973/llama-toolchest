@@ -136,7 +136,7 @@ func TestLogsAndCorporaArePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	starter, err := EnsureStarterCorpusFile(g.dataDir)
+	builtin, _, err := ResolveCorpusPath(g.dataDir, g.store, GeneralCorpusID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestLogsAndCorporaArePrivate(t *testing.T) {
 	g.waitFor(id, JobStatusCompleted)
 	for path, want := range map[string]os.FileMode{
 		LogsDir(g.dataDir): 0o700, JobLogPath(g.dataDir, id): 0o600,
-		CorporaDir(g.dataDir): 0o700, corpus.Path: 0o600, starter: 0o600,
+		CorporaDir(g.dataDir): 0o700, corpus.Path: 0o600, builtin: 0o600,
 	} {
 		info, err := os.Stat(path)
 		if err != nil {

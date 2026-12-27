@@ -589,7 +589,7 @@ func (s *Server) handleConvertCalibrationsList(w http.ResponseWriter, r *http.Re
 		return
 	}
 	cals := s.radConvert.Calibrations()
-	corpora := append([]radconvert.CorpusEntry{radconvert.StarterCorpusEntry()}, s.radConvert.Corpora()...)
+	corpora := append(radconvert.BuiltinCorpora(), s.radConvert.Corpora()...)
 	if isHTMX(r) {
 		respondHTML(w)
 		s.renderPartial(w, "convert_calibrations", map[string]any{
@@ -620,7 +620,7 @@ func (s *Server) handleConvertCorporaList(w http.ResponseWriter, r *http.Request
 	if !s.requireRadianceConvert(w, r, false) {
 		return
 	}
-	corpora := append([]radconvert.CorpusEntry{radconvert.StarterCorpusEntry()}, s.radConvert.Corpora()...)
+	corpora := append(radconvert.BuiltinCorpora(), s.radConvert.Corpora()...)
 	respondJSON(w, map[string]any{"corpora": corpora})
 }
 

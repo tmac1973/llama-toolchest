@@ -325,7 +325,7 @@ Rules:
 }
 
 // GenerateCorpus asks the assistant for diverse domain-specific prompts and
-// returns validated JSONL lines ready to blend with the starter corpus.
+// returns validated JSONL lines ready to blend with a built-in corpus.
 func GenerateCorpus(ctx context.Context, llm *llmcall.Client, modelRef, domainDescription string, count int) ([]string, error) {
 	if count <= 0 {
 		count = 12

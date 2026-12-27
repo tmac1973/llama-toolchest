@@ -179,15 +179,19 @@
                     <input type="checkbox" id="cw-use-gpu-convert">
                     Accelerate quantization on AMD GPUs (<code>rad-convert --gpus</code> — much faster for trellis GPTQ recipes; uncheck for zero-swap CPU conversion)
                 </label>
+                <label>
+                    Reuse saved calibration (optional)
+                    <select id="cw-saved-calib"><option value="">Record new calibration</option></select>
+                </label>
                 <div class="grid">
-                    <label>
-                        Reuse saved calibration (optional)
-                        <select id="cw-saved-calib"><option value="">Record new calibration</option></select>
-                    </label>
-                    <label>
-                        Calibration / KLD corpus
-                        <select id="cw-corpus-select" onchange="radConvert.updateCorpusHint()"><option value="starter">Built-in multi-domain starter corpus</option></select>
+                    <label title="The text that Radiance records the calibration data on. Use at least 65,000 tokens of the kind of text that the model is for.">
+                        Calibration corpus
+                        <select id="cw-corpus-select" onchange="radConvert.updateCorpusHint()"><option value="general">Built-in general corpus</option></select>
                         <small id="cw-corpus-hint" style="color:#b86e00;" hidden></small>
+                    </label>
+                    <label title="The text that KLD is measured on. A model does best on the text it was calibrated with, so use a different one. The original model then loads one more time.">
+                        KLD score text
+                        <select id="cw-kld-corpus-select"><option value="score">Built-in score text</option></select>
                     </label>
                 </div>
                 <div id="cw-gpu-picker-box">

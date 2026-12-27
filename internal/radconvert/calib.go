@@ -2,6 +2,7 @@ package radconvert
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -28,7 +29,9 @@ const defaultKLDTop = 64
 // preConvertGPUStage runs calibration (calib-corpus/calib-dir with optional
 // calib-layers chunking) and/or kld-record inside the active SwapWindow.
 // When both RunCalibration and RunKLD are enabled and no reusable record
-// already covers them, they combine into a single pass over the source model.
+// already covers them, they combine into a single pass over the source model if
+// they use the same corpus. Radiance runs one corpus per pass, so two corpora
+// take two passes.
 func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Placement, gpus []monitor.GPUInfo, checkpointDir string, logf func(string)) error {
 	if !job.RunCalibration && !job.RunKLD {
 		return nil
@@ -52,29 +55,39 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 	needCalib := job.RunCalibration && job.UsesCalibration() && (!hasRec || !rec.Complete)
 	needKLDRec := job.RunKLD && (!hasRec || !rec.HasKLDRef || rec.KLDRefDir == "")
 
-	if job.RunCalibration && job.UsesCalibration() && !needCalib && !stageDone(job, StageCalibrate) {
-		r.markStage(job, StageCalibrate, StageCompleted, "Reused saved calibration "+rec.ID)
-	}
-	if job.RunKLD && !needKLDRec && !stageDone(job, StageKLDRecord) {
-		r.markStage(job, StageKLDRecord, StageCompleted, "Reused saved KLD reference "+rec.ID)
-	}
+	r.markReused(job, rec, logf)
 	if !needCalib && !needKLDRec {
 		return nil
 	}
-	// From here on, an error belongs to these stages.
+	// A calibration that has begun goes on with its own text: its passes must
+	// all see the same tokens.
+	if needCalib && rec.CorpusTokens == 0 && len(rec.LayersCompleted) == 0 {
+		rec.CorpusID = job.CorpusID
+	}
+	onePass := needCalib && needKLDRec && corpusKey(rec.CorpusID) == job.kldCorpus()
+	// From here on, an error belongs to these stages. A KLD reference with a
+	// pass of its own comes after the calibration.
 	if needCalib {
 		r.markStage(job, StageCalibrate, StageRunning, "")
 	}
-	if needKLDRec {
+	if needKLDRec && (onePass || !needCalib) {
 		r.markStage(job, StageKLDRecord, StageRunning, "")
 	}
 
 	if err := radiance.EnsureImage(ctx, r.eng, job.Image, logf); err != nil {
 		return err
 	}
-	corpusPath, corpusName, err := ResolveCorpusPath(r.dataDir, r.store, job.CorpusID)
-	if err != nil {
-		return fmt.Errorf("resolve calibration corpus: %w", err)
+	var corpusPath, corpusName, kldCorpusPath, kldCorpusName string
+	var err error
+	if needCalib {
+		if corpusPath, corpusName, err = ResolveCorpusPath(r.dataDir, r.store, rec.CorpusID); err != nil {
+			return fmt.Errorf("resolve calibration corpus: %w", err)
+		}
+	}
+	if needKLDRec {
+		if kldCorpusPath, kldCorpusName, err = ResolveCorpusPath(r.dataDir, r.store, job.kldCorpus()); err != nil {
+			return fmt.Errorf("resolve KLD corpus: %w", err)
+		}
 	}
 
 	if !hasRec {
@@ -85,7 +98,7 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 		}
 		rec = CalibrationRecord{
 			ID:        calID,
-			Name:      fmt.Sprintf("%s (%s)", job.OutputSlug, corpusName),
+			Name:      fmt.Sprintf("%s (%s)", job.OutputSlug, cmp.Or(corpusName, kldCorpusName)),
 			SourceKey: srcKey,
 			CorpusID:  job.CorpusID,
 			DirPath:   CalibDir(r.dataDir, calID),
@@ -126,12 +139,19 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 		}
 	}
 
-	if needKLDRec {
-		r.markStage(job, StageKLDRecord, StageRunning, corpusName)
+	kldRecorded := func(message string) {
+		rec.HasKLDRef, rec.KLDCorpusID = true, job.kldCorpus()
+		needKLDRec = false
+		saveRec()
+		r.markStage(job, StageKLDRecord, StageCompleted, message)
 	}
 
-	// Case 1: Run calibration (with KLD reference piggybacked onto the first pass if also requested).
+	// Case 1: Run calibration (with the KLD reference piggybacked onto the first
+	// pass, if it uses the same corpus).
 	if needCalib {
+		if onePass {
+			r.markStage(job, StageKLDRecord, StageRunning, kldCorpusName)
+		}
 		r.markStage(job, StageCalibrate, StageRunning, fmt.Sprintf("%d pass(es)", len(chunks)))
 		weights := 0
 		for idx, ch := range chunks {
@@ -144,7 +164,7 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 				layerRange = ch.Format()
 				label = "layers " + layerRange
 			}
-			recordKLDNow := needKLDRec
+			recordKLDNow := onePass && needKLDRec
 			pass := gpuPass{
 				name:   fmt.Sprintf("cal%d", idx),
 				model:  serveModelPath,
@@ -166,10 +186,7 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 				return err
 			}
 			if recordKLDNow {
-				rec.HasKLDRef = true
-				needKLDRec = false
-				saveRec()
-				r.markStage(job, StageKLDRecord, StageCompleted, "Recorded alongside calibration")
+				kldRecorded("Recorded alongside calibration")
 			}
 			before := weights
 			if weights, err = finishCalibrationDir(ctx, rec.DirPath); err != nil {
@@ -201,27 +218,49 @@ func preConvertGPUStage(ctx context.Context, r *Runner, job *Job, p radiance.Pla
 		r.markStage(job, StageCalibrate, StageCompleted, done)
 	}
 
-	// Case 2: Standalone kld-record (when calibration was skipped or reused without KLD ref).
+	// Case 2: Standalone kld-record (when calibration was skipped, reused without
+	// KLD ref, or used another corpus).
 	if needKLDRec {
-		logf("[llama-toolchest] Recording KLD reference log-probabilities")
+		r.markStage(job, StageKLDRecord, StageRunning, kldCorpusName)
+		logf("[llama-toolchest] Recording KLD reference log-probabilities: " + kldCorpusName)
 		err = r.runGPUPass(ctx, *job, p, gpus, gpuPass{
 			name: "kldrec",
 			config: func(tp int) ([]byte, error) {
-				return WriteCalibConfig(serveModelPath, tp, corpusPath, "", "", true, rec.KLDRefDir)
+				return WriteCalibConfig(serveModelPath, tp, kldCorpusPath, "", "", true, rec.KLDRefDir)
 			},
 			model:  serveModelPath,
-			corpus: corpusPath,
+			corpus: kldCorpusPath,
 			out:    []string{rec.KLDRefDir},
 			fresh:  rec.KLDRefDir,
 		}, logf)
 		if err != nil {
 			return err
 		}
-		rec.HasKLDRef = true
-		saveRec()
-		r.markStage(job, StageKLDRecord, StageCompleted, rec.ID)
+		kldRecorded(rec.ID)
 	}
 	return nil
+}
+
+// markReused completes the stages of a job whose results the saved record rec
+// has. A saved KLD reference can use another corpus than the job asks for, so
+// the message names it.
+func (r *Runner) markReused(job *Job, rec CalibrationRecord, logf func(string)) {
+	reused := func(stage, msg string) {
+		if !stageDone(job, stage) {
+			logf("[llama-toolchest] " + msg)
+			r.markStage(job, stage, StageCompleted, msg)
+		}
+	}
+	if job.RunCalibration && job.UsesCalibration() && rec.Complete {
+		reused(StageCalibrate, "Reused saved calibration "+rec.ID)
+	}
+	if job.RunKLD && rec.HasKLDRef && rec.KLDRefDir != "" {
+		msg := "Reused saved KLD reference " + rec.ID
+		if _, name, err := ResolveCorpusPath(r.dataDir, r.store, rec.kldCorpus()); err == nil {
+			msg += " (" + name + ")"
+		}
+		reused(StageKLDRecord, msg)
+	}
 }
 
 // UsesCalibration reports whether the conversion of a job reads calibration

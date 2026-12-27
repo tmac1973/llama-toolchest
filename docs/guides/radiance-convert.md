@@ -55,18 +55,29 @@ Quantizers such as `gptq` and `m2xfp4` use Hessian statistics (`calib=$CALIB`) r
 - **What a calibration run does:** Radiance first loads only the tokenizer and counts the tokens of the corpus. Toolchest stops it there and starts it again with that number, because several architectures save their statistics only once they have seen exactly that many tokens. The log shows both starts. When the pass is over, the stage reports how many weights have data and how large it is.
 - **As few GPUs as possible:** Calibration and KLD passes load the original, unquantized model. They start on the smallest number of the selected GPUs that has room for it. If the memory runs out all the same, the pass starts again with twice as many.
 - **Models that cannot be calibrated:** Radiance cannot record statistics for every architecture. If a pass saves nothing, the job fails and says so, instead of making a file that only looks calibrated. Turn on **Strip `calib=$CALIB`** and resume, or pick a recipe that needs no calibration. If some weights have no data, the conversion still finishes, and the stage tells you how many were quantized without it.
-- **Bundled and custom corpora:** Calibration runs against a JSONL prompt corpus (`calib-corpus`). Toolchest ships a built-in diverse starter corpus covering reasoning, code, prose, math, and structured output; you can also upload custom JSONL, format pasted text, or blend domain prompts with the starter corpus.
-- **How much text a calibration needs:** Plan for 65,000 tokens or more (roughly 260 KB), taken from the kind of text you will use the model for. The built-in corpus has only about 1,200 tokens. That is enough to see a conversion work, but a calibration with it improves the model on that text and hardly anywhere else. In a test with Qwen3.5-0.8B and a 4-bit recipe, the mean KLD on other text was 0.123 without calibration, 0.110 with the built-in corpus, and 0.035 with 85,000 tokens. The wizard, the job log and the list of saved calibrations warn you when a corpus is too small.
+- **Bundled and custom corpora:** Calibration runs against a JSONL prompt corpus (`calib-corpus`). Toolchest has three [built-in ones](#corpora). You can also upload custom JSONL, format pasted text, or blend domain prompts with the general corpus.
+- **How much text a calibration needs:** Plan for 65,000 tokens or more (roughly 260 KB), taken from the kind of text you will use the model for. The built-in general corpus has that much, and is the default. With much less, the model gets better on that text and hardly anywhere else. In a test with Qwen3.5-0.8B and a 4-bit recipe, the mean KLD on other text was 0.123 without calibration, 0.110 with the 1,200 tokens of the starter corpus, and 0.035 with 85,000 tokens. The wizard, the job log and the list of saved calibrations warn you when a corpus is too small.
 - **Auto-chunked `calib-layers`:** Hessian buffers can exceed host RAM on large MoE or wide dense models. Toolchest estimates per-layer Hessian memory against half of free host RAM and automatically splits calibration into sequential `calib-layers` ranges (such as `0-15`, `16-31`, …) unless you supply an explicit override in Advanced mode. An override that is not a valid list of layers is refused.
 - **Reusable Hessians:** Completed calibration folders are saved under `<data>/radiance/convert/calib/` keyed by source checkpoint, corpus, and image digest. Converting the same model again with a different recipe lets you pick the saved calibration and skip the GPU pass altogether.
-- **KLD verification:** Enabling **KLD quality verification** records FP16/BF16 reference logits (`kld-record` with `kld-top: 64`) in the same GPU pass as calibration, then loads the promoted `.rad` file right afterward with `kld-ref` to measure mean/max KL divergence, top-1 agreement, and top-k overlap. The score depends on the corpus. A model does best on the text it was calibrated with, so the job and the model card say when the two are the same. The built-in corpus is also short enough for a few words to move the mean, so compare two files only on the same corpus, and look at the median as well.
+- **KLD verification:** Enabling **KLD quality verification** records FP16/BF16 reference logits (`kld-record` with `kld-top: 64`), then loads the promoted `.rad` file right afterward with `kld-ref` to measure mean/max KL divergence, top-1 agreement, and top-k overlap. The score depends on the text, so compare two files only on the same one, and look at the median as well.
+- **The KLD score text:** A model does best on the text it was calibrated with. The wizard therefore has a second choice, **KLD score text**, and its default is a built-in text that shares nothing with the general corpus. Radiance runs one text per pass, so the original model loads one more time when calibration and KLD are both on. To save that load, choose the same corpus for both: toolchest then records both in one pass, and the job and the model card say that the score is on the calibration text. A saved calibration that already has a KLD reference keeps the text it was recorded with, and the job log names it.
+
+### Built-in corpora { #corpora }
+
+| Corpus | ID | Size | Use |
+|---|---|---|---|
+| **Built-in general corpus** | `general` | about 130,000 tokens | The default for calibration. Chat, code, JSON and tool calls, shell, prose, and 17 languages besides English. |
+| **Built-in score text** | `score` | about 20,000 tokens | The default for the KLD score. The same kinds of text and some maths, on other subjects. |
+| **Built-in multi-domain starter corpus** | `starter` | about 1,200 tokens | A quick test that a conversion works. It is too small to calibrate with. |
+
+Most of the text was written with an LLM for this purpose, and about a quarter of the general corpus comes from toolchest's own documentation and code. It has the license of toolchest and contains no personal data. Jobs and calibrations from an older toolchest that used the starter corpus still use it.
 
 ## Single-swap GPU coordination { #gpu-swap }
 
 If you run a multi-GPU Radiance server (for example a `tp=4` server across four R9700 cards), reloading it takes minutes. The converter minimizes swaps so your main server stays up for as long as possible:
 
 - **Zero swaps** during wizard inspection, LLM advisor calls, Hugging Face downloads, and CPU-only RTN conversions.
-- **At most one batched swap window** when calibration and/or KLD are enabled on GPUs held by an unlocked Radiance instance: the download finishes while Radiance is still running, then toolchest pauses the conflicting instance **once**, runs all GPU stages (`calib-dir` + `kld-record`, conversion, atomic promote, and `kld-ref`) back-to-back, and restores the instance **once** automatically.
+- **At most one batched swap window** when calibration and/or KLD are enabled on GPUs held by an unlocked Radiance instance: the download finishes while Radiance is still running, then toolchest pauses the conflicting instance **once**, runs all GPU stages (`calib-dir`, `kld-record`, conversion, atomic promote, and `kld-ref`) back-to-back, and restores the instance **once** automatically.
 - **Locked instances are never paused.** Unlock a locked Radiance instance on the [Server](radiance.md#idle-stop) page first, or pick non-overlapping GPUs.
 - **Safe failure recovery:** A failed or cancelled job immediately restores every paused Radiance instance so your chat server comes right back online. If an instance does not start again, it stays on record and the job card shows a **Restore GPUs** button, so that you can try again. With **Keep GPUs free on failure for quick retry** checked, a failed job leaves the instances paused until you press the same button; a cancelled job always restores them. Deleting the job tries to start the instance as well, and is refused while that fails.
 - **Restarts:** When toolchest stops, the running job is interrupted and queued jobs stay in the queue. At the next start, leftover converter containers are removed, paused instances are started again, and the queue goes on. Press **Resume** on the interrupted job to continue from the stage it was in.
@@ -89,8 +100,10 @@ sequenceDiagram
 
     Note over TC,R: Single batched GPU swap window begins
     TC->>R: Pause unlocked conflicting instance (once)
-    TC->>C: calib-dir + kld-record (single GPU pass)
-    C-->>TC: Hessians + kld-ref.bin
+    TC->>C: calib-dir (GPU pass on the calibration corpus)
+    C-->>TC: Hessians
+    TC->>C: kld-record (GPU pass on the score text)
+    C-->>TC: kld-ref.bin
     TC->>C: rad-convert --cpu -> staging .rad
     TC->>TC: Atomic rename to <models>/rad/local--<slug>/
     TC->>C: kld-ref score promoted .rad
@@ -105,7 +118,7 @@ Every assistant action in the converter is strictly on-demand and can target **a
 
 - **Explain trade-offs / Draft custom recipe** (Wizard Step 3): Explains the deterministic fit table in plain language or drafts a custom `.recipe` block, which toolchest immediately re-checks with the deterministic planner before applying. Includes a one-click **Apply recommended settings** button that populates the recommended recipe, calibration/KLD toggles, context length, KV cache dtype, and calibration GPU count.
 - **Read HF model card** (Wizard Step 2/3): Extracts Radiance serve hints (`kv-cache-dtype`, `max-model-len`, `extra_env`, sampling notes) from the source repo's `README.md`.
-- **Generate / Format calibration corpus** (Wizard Step 3): Generates domain-specific JSONL prompts (blended with the starter corpus) or formats pasted prose into valid JSONL.
+- **Generate / Format calibration corpus** (Wizard Step 3): Generates domain-specific JSONL prompts (blended with the general corpus) or formats pasted prose into valid JSONL.
 - **Diagnose failure** (Job card on failed jobs): Reads the failing stage's log tail and recipe, explains the root cause, and offers one-click **Apply fix & Resume** patches (`PATCH` + `Resume`) for common issues such as `calib-layers` OOM or invalid recipe lines. Each fix lists what it changes in the job, including the full recipe text and the full container image name. Read the image name before you apply a fix that changes it: the assistant wrote it from log text, and toolchest runs that image on your server.
 
 If you ask a Radiance model that was just paused for a conversion job to diagnose a failure or polish a README while its instance is still warming back up, the API returns HTTP `202` (`status: "restoring"`). The UI polls `/api/radiance/convert/assistant/readiness` and retries automatically as soon as the instance is ready. If the instance cannot start, the status is `failed` and the page shows the reason. While a conversion job holds the GPUs that the model needs, the request answers `409`.
@@ -149,7 +162,7 @@ The server makes the job ID. An `id` in the request is ignored.
 | `POST /api/radiance/convert/probe` | Probes `rad-convert --help`, `rad-info --plugins`, stock recipes, and architecture plugins in an image (cached by image digest). |
 | `POST /api/radiance/convert/inspect` | Reads `config.json` (and `README.md`), runs the deterministic TP/VRAM planner, checks disk headroom, and reports GPU conflicts. |
 | `GET /api/radiance/convert/jobs` | Lists conversion jobs (returns HTML partial for HTMX or JSON with `Accept: application/json`). |
-| `POST /api/radiance/convert/jobs` | Creates and starts a conversion job (`409` on locked GPU conflict, unconfirmed Radiance pause, insufficient disk space, or active job holding the same GPUs). |
+| `POST /api/radiance/convert/jobs` | Creates and starts a conversion job (`409` on locked GPU conflict, unconfirmed Radiance pause, insufficient disk space, or active job holding the same GPUs). `corpus_id` is the calibration corpus (default `general`) and `kld_corpus_id` the KLD score text (default `score`). |
 | `GET /api/radiance/convert/jobs/{id}` | Returns one job's full state, stages, KLD metrics, and artifacts. |
 | `PATCH /api/radiance/convert/jobs/{id}` | Updates recipe, `calib_layers_override`, GPUs, or options on a failed/paused job before resuming. |
 | `POST /api/radiance/convert/jobs/{id}/cancel` | Cancels a running job and restores any paused Radiance instances. |
@@ -161,8 +174,8 @@ The server makes the job ID. An `id` in the request is ignored.
 | `GET /api/radiance/convert/calibrations` | Lists saved reusable Hessian calibrations and corpora. |
 | `DELETE /api/radiance/convert/calibrations/{id}` | Deletes a saved calibration (refused with `409` while referenced by an active job). |
 | `GET /api/radiance/convert/corpora` | Lists built-in and custom calibration corpora. |
-| `POST /api/radiance/convert/corpora` | Creates a custom JSONL corpus (optionally blended with `starter`). |
-| `DELETE /api/radiance/convert/corpora/{id}` | Deletes a custom corpus (the built-in `starter` corpus cannot be deleted). |
+| `POST /api/radiance/convert/corpora` | Creates a custom JSONL corpus (optionally blended with the corpus in `blend_base_id`, such as `general`). |
+| `DELETE /api/radiance/convert/corpora/{id}` | Deletes a custom corpus (the built-in ones cannot be deleted). |
 | `GET /api/radiance/convert/assistant/models` | Lists available chat models across helper, llama.cpp, Radiance, and external endpoints. |
 | `GET /api/radiance/convert/assistant/readiness?model=<ref>` | Reports `ready`, `restoring`, `busy`, `missing_helper`, or `failed` for a model reference, with the reason. |
 | `POST /api/radiance/convert/assistant/advise` | Runs the recipe/hardware advisor (`explain` or `draft_recipe`, returning `202` if the chosen Radiance instance is restoring). |

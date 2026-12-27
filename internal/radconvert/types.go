@@ -1,6 +1,9 @@
 package radconvert
 
-import "time"
+import (
+	"cmp"
+	"time"
+)
 
 // Job status values.
 const (
@@ -142,6 +145,7 @@ type Job struct {
 	OutputSizeBytes          int64          `json:"output_size_bytes,omitempty"`
 	CalibrationID            string         `json:"calibration_id,omitempty"`
 	CorpusID                 string         `json:"corpus_id,omitempty"`
+	KLDCorpusID              string         `json:"kld_corpus_id,omitempty"`
 	CalibLayersOverride      string         `json:"calib_layers_override,omitempty"`
 	RunCalibration           bool           `json:"run_calibration,omitempty"`
 	RunKLD                   bool           `json:"run_kld,omitempty"`
@@ -177,7 +181,21 @@ type CalibrationRecord struct {
 	SizeBytes       int64        `json:"size_bytes,omitempty"`
 	HasKLDRef       bool         `json:"has_kld_ref,omitempty"`
 	KLDRefDir       string       `json:"kld_ref_dir,omitempty"`
-	CreatedAt       time.Time    `json:"created_at"`
+	// KLDCorpusID is the corpus of the KLD reference. An older toolchest did
+	// not save it: its references use the text of the calibration.
+	KLDCorpusID string    `json:"kld_corpus_id,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// kldCorpus returns the ID of the corpus of the KLD reference.
+func (c CalibrationRecord) kldCorpus() string {
+	return corpusKey(cmp.Or(c.KLDCorpusID, c.CorpusID))
+}
+
+// kldCorpus returns the ID of the corpus that a new KLD reference of the job
+// uses. Jobs that an older toolchest saved have one corpus for both.
+func (j *Job) kldCorpus() string {
+	return corpusKey(cmp.Or(j.KLDCorpusID, j.CorpusID))
 }
 
 // CorpusEntry describes one calibration / KLD JSONL corpus.

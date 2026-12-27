@@ -37,7 +37,7 @@ add(main, 'convert-log-job-label', 'span');
 add(main, 'convert-log-output', 'pre');
 const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-error', 'cw-image-select:select', 'cw-image-warning:small',
     'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
-    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-corpus-hint:small', 'cw-assistant-model:select', 'cw-inspect-btn:button',
+    'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-kld-corpus-select:select', 'cw-corpus-hint:small', 'cw-assistant-model:select', 'cw-inspect-btn:button',
     'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
     'cw-recipe-cards', 'cw-advanced-toggle:input', 'cw-run-calib:input', 'cw-use-gpu-convert:input', 'cw-hf-repo:input',
     'cw-assistant-output', 'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
@@ -140,7 +140,8 @@ const payload = rc.buildJobPayload({
     runCalibration: true,
     runKLD: true,
     savedCalibID: '',
-    corpusID: 'starter',
+    corpusID: 'corpus-1',
+    kldCorpusID: 'corpus-2',
     calibLayersOverride: 'chunk=12',
     gpus: [0, 1],
     pauseRadiance: true,
@@ -153,6 +154,7 @@ assert.equal(payload.target.tp, 2);
 assert.equal(payload.target.vram_per_gpu_mib, 32 * 1024);
 assert.equal(payload.planned_host_pool_mib, 16384);
 assert.equal(payload.run_calibration, true);
+assert.deepEqual([payload.corpus_id, payload.kld_corpus_id], ['corpus-1', 'corpus-2']);
 assert.equal(payload.pause_conflicting_radiance, true);
 assert.equal(payload.keep_gpus_on_failure, false);
 
@@ -172,6 +174,7 @@ for (const [recipeText, runs] of [
     const st = { runCalibration: true, gpus: [], recipeText, target: { tp: 1 } };
     assert.equal(rc.canSubmitStep4(st, {}).ok, !runs, recipeText);
     assert.equal(rc.buildJobPayload(st).run_calibration, runs, recipeText);
+    assert.deepEqual([rc.buildJobPayload(st).corpus_id, rc.buildJobPayload(st).kld_corpus_id], ['general', 'score']);
 }
 
 const diskErrRes = rc.canSubmitStep4(
@@ -364,7 +367,7 @@ async function testWizard() {
         ['GET ' + api + 'images']: reply(200, { images: null, warning: 'Docker Hub: timeout' }),
         ['GET ' + api + 'sources']: reply(200, { checkpoints: null, rad_files: [{ Path: 'local--a/a.rad' }] }),
         ['GET ' + api + 'calibrations']: reply(200, { calibrations: [{ id: 'c1', name: 'Cal', source_key: 'k', complete: true }, { id: 'c2', name: 'Part' }] }),
-        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48, bytes: 6000 }, { id: 'big', name: 'Big', lines: 90, bytes: 400000 }] }),
+        ['GET ' + api + 'corpora']: reply(200, { corpora: [{ id: 'starter', name: 'Starter', lines: 48, bytes: 6000 }, { id: 'score', name: 'Score', lines: 30, bytes: 60000 }, { id: 'general', name: 'General', lines: 90, bytes: 400000 }] }),
         ['GET ' + api + 'assistant/models']: reply(200, { models: [{ ref: 'default', engine: 'Helper', label: 'Default', readiness: 'loads on use' }] }),
     };
     await rc.openWizard();
@@ -377,12 +380,17 @@ async function testWizard() {
     assert.deepEqual(optionTexts('cw-saved-calib'), ['Record new calibration', 'Cal (k)']);
     assert.equal(noticeText(), '');
 
+    // Each text has its own default, wherever it is in the list.
+    assert.equal($('cw-corpus-select').value, 'general');
+    assert.equal($('cw-kld-corpus-select').value, 'score');
+    assert.equal($('cw-corpus-hint').hidden, true);
+
     // The wizard says when a corpus has too little text to calibrate with.
     $('cw-corpus-select').value = 'starter';
     rc.updateCorpusHint();
     assert.equal($('cw-corpus-hint').hidden, false);
     assert.match($('cw-corpus-hint').textContent, /about 1,500 tokens/);
-    $('cw-corpus-select').value = 'big';
+    $('cw-corpus-select').value = 'general';
     rc.updateCorpusHint();
     assert.equal($('cw-corpus-hint').hidden, true);
 
@@ -397,13 +405,14 @@ async function testWizard() {
     assert.deepEqual($('cw-reuse-rad').children.map(o => o.disabled), [false, true]);
     assert.equal($('cw-saved-calib').children.length, 2);
 
-    // Without a server, the corpus list keeps the built-in corpus, and the
-    // next time the wizard opens the old message is gone.
+    // Without a server, the lists keep the built-in defaults, and the next
+    // time the wizard opens the old message is gone.
     const working = routes;
     routes = {};
     await rc.openWizard();
     assert.match(noticeText(), /the server could not be reached/);
-    assert.equal($('cw-corpus-select').children[0].value, 'starter');
+    assert.equal($('cw-corpus-select').children[0].value, 'general');
+    assert.equal($('cw-kld-corpus-select').children[0].value, 'score');
     assert.deepEqual(optionTexts('cw-assistant-model'), ['(Could not load this list)']);
     routes = Object.assign(working, { ['GET ' + api + 'sources']: reply(200, {}) });
     await rc.openWizard();
@@ -548,6 +557,17 @@ async function testRecipeChoice() {
     };
     const all = listed;
     assert.match(await stages(recipe('x.recipe', 'x.* gptq calib=$CALIB\n')), /<li>Hessian calibration on GPU/);
+    // Radiance runs one text per pass, so two texts take two passes.
+    const withKLD = async corpus => {
+        const html = await stages(recipe('x.recipe', 'x.* gptq calib=$CALIB\n'), () => {
+            $('cw-run-kld').checked = true;
+            $('cw-kld-corpus-select').value = corpus;
+        });
+        $('cw-run-kld').checked = false;
+        return html;
+    };
+    assert.match(await withKLD('score'), /<li>Hessian calibration on GPU.*<li>KLD reference recording on GPU/);
+    assert.match(await withKLD('general'), /<li>Hessian calibration \+ KLD reference in one pass/);
     assert.match(await stages(recipe('x.recipe', 'x.* gptq calib=$CALIB\n'), () => { $('cw-strip-calib').checked = true; }), /x\.recipe without calibration/);
     $('cw-strip-calib').checked = false;
     assert.doesNotMatch(await stages(recipe('x.recipe', 'x.* rtn\n'), () => { $('cw-run-calib').checked = true; }), /calibration/);

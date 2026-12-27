@@ -3,49 +3,85 @@ package radconvert
 import (
 	"bufio"
 	"bytes"
-	_ "embed"
+	"cmp"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 )
 
-// StarterCorpusID is the stable identifier of the bundled multi-domain corpus.
-const StarterCorpusID = "starter"
+// The IDs of the built-in corpora. They are stable: saved jobs and calibrations
+// name them. An ID is also the name of the corpus file, and a KLD report names
+// its corpus by that file.
+const (
+	// GeneralCorpusID is large enough to calibrate with, and the default.
+	GeneralCorpusID = "general"
+	// ScoreCorpusID is the default text of a KLD score. It shares no text with
+	// the general corpus, because a model does best on the text it was
+	// calibrated with.
+	ScoreCorpusID = "score"
+	// StarterCorpusID is a short one for a quick test. Saved jobs and
+	// calibrations without an ID mean this one, so its text must not change.
+	StarterCorpusID = "starter"
+)
 
-//go:embed corpora/starter.jsonl
-var starterCorpusBytes []byte
+//go:embed corpora/*.jsonl
+var builtinCorpusFiles embed.FS
 
-// StarterCorpusEntry returns metadata for the embedded starter corpus.
-func StarterCorpusEntry() CorpusEntry {
-	lines, _ := ValidateCorpusJSONL(bytes.NewReader(starterCorpusBytes))
-	return CorpusEntry{
-		ID:    StarterCorpusID,
-		Name:  "Built-in multi-domain starter corpus",
-		Kind:  CorpusBundled,
-		Lines: lines,
-		Bytes: int64(len(starterCorpusBytes)),
-	}
+// builtinCorpora are the built-in corpora, the default first.
+var builtinCorpora = []struct{ id, name string }{
+	{GeneralCorpusID, "Built-in general corpus"},
+	{ScoreCorpusID, "Built-in score text"},
+	{StarterCorpusID, "Built-in multi-domain starter corpus"},
 }
 
-// EnsureStarterCorpusFile materializes the embedded starter corpus to
-// <dataDir>/radiance/convert/corpora/starter.jsonl so containers can mount it.
-func EnsureStarterCorpusFile(dataDir string) (string, error) {
+// builtinCorpus returns the name and the text of a built-in corpus.
+func builtinCorpus(id string) (name string, text []byte, ok bool) {
+	for _, c := range builtinCorpora {
+		if c.id == id {
+			text, err := builtinCorpusFiles.ReadFile("corpora/" + id + ".jsonl")
+			return c.name, text, err == nil
+		}
+	}
+	return "", nil, false
+}
+
+// BuiltinCorpora returns the metadata of the built-in corpora, the default
+// first.
+func BuiltinCorpora() []CorpusEntry { return slices.Clone(builtinCorpusEntries()) }
+
+var builtinCorpusEntries = sync.OnceValue(func() []CorpusEntry {
+	var out []CorpusEntry
+	for _, c := range builtinCorpora {
+		_, text, _ := builtinCorpus(c.id)
+		lines, _ := ValidateCorpusJSONL(bytes.NewReader(text))
+		out = append(out, CorpusEntry{ID: c.id, Name: c.name, Kind: CorpusBundled, Lines: lines, Bytes: int64(len(text))})
+	}
+	return out
+})
+
+// writeBuiltinCorpus writes a built-in corpus to
+// <dataDir>/radiance/convert/corpora/<id>.jsonl, so that containers can mount
+// it. A file that is already there stays when it has the same text.
+func writeBuiltinCorpus(dataDir, id string, text []byte) (string, error) {
 	dir := CorporaDir(dataDir)
 	if err := privateDir(dir); err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, "starter.jsonl")
-	if info, err := os.Stat(p); err == nil && info.Size() == int64(len(starterCorpusBytes)) {
+	p := filepath.Join(dir, id+".jsonl")
+	if onDisk, err := os.ReadFile(p); err == nil && bytes.Equal(onDisk, text) {
 		return p, nil
 	}
-	if err := atomicfile.WriteMode(p, starterCorpusBytes, 0o600); err != nil {
+	if err := atomicfile.WriteMode(p, text, 0o600); err != nil {
 		return "", err
 	}
 	return p, nil
@@ -122,16 +158,15 @@ func SaveCustomCorpus(dataDir string, store *Store, id, name, kind string, rawJS
 	return entry, nil
 }
 
-// BlendCorpora combines a base corpus (StarterCorpusID or a stored corpus ID)
-// with extra validated JSONL lines and saves the result as a blended corpus.
+// BlendCorpora combines a base corpus (a built-in or a stored one, "" for the
+// default) with extra validated JSONL lines and saves the result as a blended corpus.
 func BlendCorpora(dataDir string, store *Store, baseID string, extraJSONL []byte, newID, name string) (CorpusEntry, error) {
 	if _, err := ValidateCorpusJSONL(bytes.NewReader(extraJSONL)); err != nil {
 		return CorpusEntry{}, fmt.Errorf("extra prompts: %w", err)
 	}
-	var baseBytes []byte
-	if baseID == "" || baseID == StarterCorpusID {
-		baseBytes = starterCorpusBytes
-	} else {
+	baseID = cmp.Or(baseID, GeneralCorpusID)
+	_, baseBytes, builtin := builtinCorpus(baseID)
+	if !builtin {
 		if store == nil {
 			return CorpusEntry{}, fmt.Errorf("base corpus %q not found", baseID)
 		}
@@ -153,11 +188,13 @@ func BlendCorpora(dataDir string, store *Store, baseID string, extraJSONL []byte
 	return SaveCustomCorpus(dataDir, store, newID, name, CorpusBlended, combined.Bytes())
 }
 
-// ResolveCorpusPath returns the on-disk path for StarterCorpusID or a stored corpus ID.
+// ResolveCorpusPath returns the path on disk and the name of a built-in or a
+// stored corpus.
 func ResolveCorpusPath(dataDir string, store *Store, id string) (string, string, error) {
-	if id == "" || id == StarterCorpusID {
-		p, err := EnsureStarterCorpusFile(dataDir)
-		return p, StarterCorpusEntry().Name, err
+	id = corpusKey(id)
+	if name, text, ok := builtinCorpus(id); ok {
+		p, err := writeBuiltinCorpus(dataDir, id, text)
+		return p, name, err
 	}
 	if store == nil {
 		return "", "", ErrNotFound
@@ -167,4 +204,10 @@ func ResolveCorpusPath(dataDir string, store *Store, id string) (string, string,
 		return "", "", err
 	}
 	return c.Path, c.Name, nil
+}
+
+// corpusKey is the ID of a corpus. Jobs and calibrations that an older
+// toolchest saved without one used the starter corpus.
+func corpusKey(id string) string {
+	return cmp.Or(id, StarterCorpusID)
 }

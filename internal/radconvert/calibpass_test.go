@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -86,13 +87,15 @@ func TestFewTokens(t *testing.T) {
 // says when it was measured on that text.
 func TestKLDSaysWhenItUsesTheCalibrationText(t *testing.T) {
 	for _, tt := range []struct {
-		name, reportCorpus string
-		calibrate, want    bool
+		name, kldCorpus, reportCorpus string
+		calibrate, want               bool
 	}{
-		{"same corpus", "/data/corpora/starter.jsonl", true, true},
-		{"a report without a corpus", "", true, true},
-		{"a reference of another corpus", "/data/corpora/corp-1.jsonl", true, false},
-		{"no calibration", "/data/corpora/starter.jsonl", false, false},
+		{"same corpus", GeneralCorpusID, "/data/corpora/general.jsonl", true, true},
+		{"a report without a corpus", GeneralCorpusID, "", true, true},
+		{"the default score text", "", "/data/corpora/score.jsonl", true, false},
+		{"the default score text and a report without a corpus", "", "", true, false},
+		{"a reference of another corpus", GeneralCorpusID, "/data/corpora/corp-1.jsonl", true, false},
+		{"no calibration", GeneralCorpusID, "/data/corpora/general.jsonl", false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newRunnerRig(t)
@@ -109,7 +112,7 @@ func TestKLDSaysWhenItUsesTheCalibrationText(t *testing.T) {
 			})
 			g.Start()
 			job := g.calibJob()
-			job.RunKLD, job.RunCalibration = true, tt.calibrate
+			job.RunKLD, job.RunCalibration, job.KLDCorpusID = true, tt.calibrate, tt.kldCorpus
 			done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
 			if done.KLD == nil || done.KLD.CalibrationText != tt.want {
 				t.Fatalf("KLD = %+v, want calibration text = %v", done.KLD, tt.want)
@@ -119,6 +122,142 @@ func TestKLDSaysWhenItUsesTheCalibrationText(t *testing.T) {
 				t.Errorf("the model card says so = %v, %v", got, err)
 			}
 		})
+	}
+}
+
+// corpusOf returns the ID of the corpus in the config of a pass, and whether
+// the pass records calibration data and a KLD reference.
+func corpusOf(t *testing.T, spec containerapi.CreateSpec) (id string, calibrates, recordsKLD bool) {
+	t.Helper()
+	raw, err := os.ReadFile(spec.Cmd[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?:calib|kld)-corpus: .*/(.+)\.jsonl`).FindStringSubmatch(string(raw))
+	if m == nil {
+		t.Fatalf("no corpus in %s", raw)
+	}
+	return m[1], strings.Contains(string(raw), "calib-dir:"), strings.Contains(string(raw), "kld-record:")
+}
+
+// Radiance runs one corpus per pass, so the KLD reference has a pass of its
+// own unless it uses the corpus of the calibration.
+func TestKLDReferenceOnItsOwnText(t *testing.T) {
+	type pass struct {
+		name, corpus      string
+		calibrates, kldRe bool
+	}
+	for _, tt := range []struct {
+		name, corpus, kldCorpus string
+		want                    []pass
+		wantKLD                 string
+	}{
+		{"the defaults", "", "", []pass{{"cal0", GeneralCorpusID, true, false}, {"kldrec", ScoreCorpusID, false, true}}, ScoreCorpusID},
+		{"one corpus for both", StarterCorpusID, StarterCorpusID, []pass{{"cal0", StarterCorpusID, true, true}}, StarterCorpusID},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRunnerRig(t)
+			g.Start()
+			job := g.calibJob()
+			job.RunKLD, job.CorpusID, job.KLDCorpusID = true, tt.corpus, tt.kldCorpus
+			done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
+			specs, names := g.specs()
+			var got []pass
+			for i, name := range names {
+				if name == "" || name == "kldref" {
+					continue
+				}
+				p := pass{name: name}
+				p.corpus, p.calibrates, p.kldRe = corpusOf(t, specs[i])
+				got = append(got, p)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("passes = %+v, want %+v", got, tt.want)
+			}
+			rec, err := g.store.Calibration(done.CalibrationID)
+			if err != nil || !rec.Complete || !rec.HasKLDRef || rec.CorpusID != tt.want[0].corpus || rec.KLDCorpusID != tt.wantKLD {
+				t.Errorf("record = %+v, %v", rec, err)
+			}
+			for _, name := range []string{StageCalibrate, StageKLDRecord, StageKLDRef} {
+				if st := stage(t, done, name); st.Status != StageCompleted {
+					t.Errorf("stage = %+v", st)
+				}
+			}
+		})
+	}
+}
+
+// When the pass of the KLD reference fails, a resumed job keeps the
+// calibration.
+func TestResumeAfterTheKLDReferenceFailed(t *testing.T) {
+	g := newRunnerRig(t)
+	g.setOnStart(func(spec containerapi.CreateSpec) (bool, int, []string) {
+		if strings.HasSuffix(spec.Name, "-kldrec") {
+			return true, 1, []string{"E kld: no"}
+		}
+		return g.writeResults(spec)
+	})
+	g.Start()
+	job := g.calibJob()
+	job.RunKLD = true
+	id := g.enqueue(job).ID
+	failed := g.waitFor(id, JobStatusFailed)
+	if cal, kld := stage(t, failed, StageCalibrate), stage(t, failed, StageKLDRecord); cal.Status != StageCompleted || kld.Status != StageFailed {
+		t.Errorf("stages = %+v, %+v", cal, kld)
+	}
+	g.waitIdle()
+	g.specs()
+	g.setOnStart(g.writeResults)
+	if _, err := g.Resume(id); err != nil {
+		t.Fatal(err)
+	}
+	g.waitFor(id, JobStatusCompleted)
+	if _, names := g.specs(); !slices.Equal(names, []string{"kldrec", "", "kldref"}) {
+		t.Errorf("containers = %q", names)
+	}
+}
+
+// Jobs and calibrations of an older toolchest have one corpus for both, and
+// no ID means the starter corpus.
+func TestOldJobsKeepTheirCorpus(t *testing.T) {
+	for _, tt := range []struct {
+		job  Job
+		rec  CalibrationRecord
+		want string
+	}{
+		{Job{}, CalibrationRecord{}, StarterCorpusID},
+		{Job{CorpusID: "corpus-1"}, CalibrationRecord{CorpusID: "corpus-1"}, "corpus-1"},
+		{Job{CorpusID: GeneralCorpusID, KLDCorpusID: ScoreCorpusID}, CalibrationRecord{CorpusID: GeneralCorpusID, KLDCorpusID: ScoreCorpusID}, ScoreCorpusID},
+	} {
+		if got := tt.job.kldCorpus(); got != tt.want {
+			t.Errorf("job %+v scores on %q, want %q", tt.job, got, tt.want)
+		}
+		if got := tt.rec.kldCorpus(); got != tt.want {
+			t.Errorf("record %+v has a reference on %q, want %q", tt.rec, got, tt.want)
+		}
+	}
+
+	// A saved reference is used as it is, and the job says what text it has.
+	g := newRunnerRig(t)
+	rec := CalibrationRecord{
+		ID: "cal-old", Complete: true, LayersCompleted: []LayerRange{{0, 2}}, HasKLDRef: true,
+		DirPath: CalibDir(g.dataDir, "cal-old"), KLDRefDir: KLDDir(g.dataDir, "cal-old-ref"),
+	}
+	writeFile(t, gramPath(rec.DirPath, "blk.0.attn_q"), "HESSIAN")
+	writeFile(t, filepath.Join(rec.KLDRefDir, "kld.json"), "{}")
+	if err := g.store.UpsertCalibration(rec); err != nil {
+		t.Fatal(err)
+	}
+	g.Start()
+	job := g.job()
+	job.RecipeText, job.CalibrationID, job.RunKLD, job.GPUs = calibRecipe, rec.ID, true, []int{0}
+	done := g.waitFor(g.enqueue(job).ID, JobStatusCompleted)
+	if _, names := g.specs(); !slices.Equal(names, []string{"", "kldref"}) {
+		t.Errorf("containers = %q", names)
+	}
+	starter, _, _ := builtinCorpus(StarterCorpusID)
+	if st := stage(t, done, StageKLDRecord); !strings.Contains(st.Message, starter) {
+		t.Errorf("stage = %+v, want the name %q", st, starter)
 	}
 }
 
