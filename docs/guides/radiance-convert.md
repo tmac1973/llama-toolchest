@@ -66,8 +66,8 @@ Quantizers such as `gptq` and `m2xfp4` use Hessian statistics (`calib=$CALIB`) r
 
 | Corpus | ID | Size | Use |
 |---|---|---|---|
-| **Built-in general corpus** | `general` | about 130,000 tokens | The default for calibration. Chat, code, JSON and tool calls, shell, prose, and 17 languages besides English. |
-| **Built-in score text** | `score` | about 20,000 tokens | The default for the KLD score. The same kinds of text and some maths, on other subjects. |
+| **Built-in general corpus** | `general` | about 140,000 tokens | The default for calibration. Chat, code, maths, JSON and tool calls, shell, prose, and 17 languages besides English. |
+| **Built-in score text** | `score` | about 20,000 tokens | The default for the KLD score. The same kinds of text, on other subjects. |
 | **Built-in multi-domain starter corpus** | `starter` | about 1,200 tokens | A quick test that a conversion works. It is too small to calibrate with. |
 
 Most of the text was written with an LLM for this purpose, and about a quarter of the general corpus comes from toolchest's own documentation and code. It has the license of toolchest and contains no personal data. Jobs and calibrations from an older toolchest that used the starter corpus still use it.
