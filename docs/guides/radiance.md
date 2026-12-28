@@ -206,7 +206,7 @@ On the **Download Models** page, the **Models** tab (Radiance badge) opens a car
 
 Downloads use the same downloader as GGUF files: they resume after an interruption and show in the downloads list. When part of a model is on the disk and nothing downloads the rest, the page shows how much is there, and **Resume** goes on from it. A gated repo needs a Hugging Face token in Settings, as for other models.
 
-The **Models** page has a **Radiance models** section. It lists each `.rad` file and checkpoint folder with its size and the instances that use it. **Delete** removes the file or folder, and the repo folder once it is empty. It is refused while an instance that uses the model is running or starting.
+The **Models** page has a **Radiance models** section. It lists each `.rad` file and checkpoint folder with its size and the instances that use it. A downloaded model also has a link to its model card on Hugging Face. A model you [converted yourself](radiance-convert.md) has no such link, and no **Update** button, because it is not in a repo. **Delete** removes the file or folder, and the repo folder once it is empty. It is refused while an instance that uses the model is running or starting.
 
 ### Update a downloaded model { #model-update }
 

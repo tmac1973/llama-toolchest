@@ -44,14 +44,15 @@ func radianceUpdateKey(rel string) string { return "rad:" + rel }
 // radianceUpdateTargetOf reads the target of a model row: rel is its
 // path in the rad folder, "<Owner>--<repo>" for a checkpoint folder or
 // "<Owner>--<repo>/<file>" for one file. ok is false for a path that
-// is not in a repo's folder.
+// is not in a repo's folder, such as a model converted here: those are
+// in local--<name>, which names no repo.
 func radianceUpdateTargetOf(rel string) (radianceTarget, bool) {
 	if rel == "" || !filepath.IsLocal(filepath.FromSlash(rel)) || path.Clean(rel) != rel {
 		return radianceTarget{}, false
 	}
 	dir, file, _ := strings.Cut(rel, "/")
 	repo := models.ModelIDFromSafe(dir)
-	if !validHubRepo(repo) || models.SafeModelID(repo) != dir {
+	if strings.HasPrefix(dir, "local--") || !validHubRepo(repo) || models.SafeModelID(repo) != dir {
 		return radianceTarget{}, false
 	}
 	return radianceTarget{Repo: repo, File: file}, true
