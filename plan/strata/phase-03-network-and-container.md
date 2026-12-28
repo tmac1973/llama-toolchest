@@ -1,0 +1,50 @@
+# Phase 03 — A network without internet, and missing container options
+
+**Depends on:** 01 (the decision to continue) · **Enables:** Phase 04 (scan container), Phase 05 (prepare and serve)
+
+## Goal
+
+Toolchest can put a container on a network that has no internet, and still reach it. The container API gets the few options that Strata's containers need. No existing engine changes.
+
+## Files touched
+
+- `internal/containerapi/networks.go` — `EnsureInternalNetwork`.
+- `internal/containerapi/containers.go` — `ShmSizeBytes` and `WorkingDir` in `CreateSpec`.
+- `internal/containerapi/images.go` — `ListImages`.
+- `internal/containerapi/client_test.go`, `internal/containerapi/live_test.go`.
+- `internal/containerrun/oneshot.go`, `oneshot_test.go` — `RunToEndLines`.
+- `docs/manual-install.md` — the second network.
+
+## Steps
+
+1. `EnsureInternalNetwork(ctx, name)` creates a bridge network with `"Internal": true` and the label `llama-toolchest=isolated`. When a network of that name exists, it reads the network's `Internal` value. A network that is not internal is an error, with the text: "The network <name> exists and has internet access. Remove it, and llama-toolchest makes it again." It never changes or removes a network.
+2. The name is `llama-toolchest-isolated`. Phase 07 connects toolchest's own container to it with `ConnectNetwork`. That call keeps toolchest's default route already.
+3. `ShmSizeBytes` sets `HostConfig.ShmSize`. `WorkingDir` sets the working folder. Zero values send nothing, so the containers of the other engines stay the same.
+4. `RunToEndLines(ctx, eng, spec, onLine)` runs a throwaway container as `RunToEnd` does, and calls `onLine` for each line while the container runs. `RunToEnd` calls it without a function. The prepare step can take minutes, and its lines are the progress.
+5. `ListImages(ctx, repo)` returns the installed images of a repository, each with its tags, its ID and its size. Phase 04 uses it to find the installed versions, and Phase 11 for the sizes.
+6. **What stays reachable.** On Docker, a container on an internal network can still open the host's own address on that network. Programs that listen on every address of the host answer there. The live test shows this for Docker and for Podman, and the docs say it.
+
+## Build gate
+
+- `go build ./... && go vet ./...`
+- `go test ./internal/containerapi/ ./internal/containerrun/`
+- `make docs`
+
+## Test plan
+
+- Fake engine: the network is created with `Internal`. An existing internal one is used. One with internet is refused.
+- `ListImages` with the answers of Docker and of Podman, an image with two tags, and none.
+- The request body of a container without the new options is the same as before.
+- `onLine` gets the lines before the container ends. A cancelled run still removes the container.
+- Live test (build tag `live`) on Docker and on rootless Podman, with a small public image and no GPU:
+  - The isolated container cannot connect to `1.1.1.1` and cannot look up a public name.
+  - A second container, on a normal network and connected to the isolated one, reaches it by name and still reaches the internet.
+  - What the isolated container gets from the host's address on the network. Record it.
+
+## Commit
+
+`feat(containers): add a container network without internet (#1046)`
+
+## Rollback
+
+Revert the commit. Nothing uses it yet. A network that a live test left can be removed with `docker network rm llama-toolchest-isolated`.
