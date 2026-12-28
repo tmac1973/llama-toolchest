@@ -219,6 +219,37 @@ func TestRadianceUpdateOneFile(t *testing.T) {
 	}
 }
 
+// A downloaded model's row links to its model card. A model with no repo,
+// such as one converted here, has no link and no Update button.
+func TestRadianceModelCardLink(t *testing.T) {
+	f := newRadUpdateFixture(t, nil, nil)
+	for _, tc := range []struct{ file, row, repo string }{
+		{"acme--rads/a.rad", "acme--rads/a.rad", "acme/rads"},
+		{"acme--ckpt/config.json", "acme--ckpt", "acme/ckpt"},
+		{"local--demo/demo-iq4r.rad", "local--demo/demo-iq4r.rad", ""},
+		{"by-hand/b.rad", "by-hand/b.rad", ""},
+		{"loose.rad", "loose.rad", ""},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			f.put(t, tc.file, "x")
+			defer os.Remove(filepath.Join(f.s.radModelsDir(), filepath.FromSlash(tc.file)))
+			body := radianceHTMX(f.s, "GET", "/api/radiance/models", nil).Body.String()
+			if !strings.Contains(body, "<code>"+tc.row+"</code>") {
+				t.Fatalf("no row:\n%s", body)
+			}
+			if tc.repo == "" {
+				if strings.Contains(body, "huggingface.co") || strings.Contains(body, "update/check") {
+					t.Errorf("a model with no repo has a link or an Update button:\n%s", body)
+				}
+				return
+			}
+			if !strings.Contains(body, `href="https://huggingface.co/`+tc.repo+`"`) {
+				t.Errorf("no link to %s:\n%s", tc.repo, body)
+			}
+		})
+	}
+}
+
 // The row offers Update for a model from a repo, and the panel lists
 // what the check found, in the Models page section.
 func TestRadianceUpdateRow(t *testing.T) {
