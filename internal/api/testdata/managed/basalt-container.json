@@ -1,0 +1,57 @@
+{
+  "Name": "llama-toolchest-basalt-main",
+  "Image": "basalt:1",
+  "Entrypoint": null,
+  "Cmd": [
+    "--api-key-file",
+    "/data/api_key"
+  ],
+  "Env": [
+    "LD_LIBRARY_PATH=/lib/x86_64-linux-gnu:/usr/lib64:/usr/lib"
+  ],
+  "Labels": {
+    "llama-toolchest.basalt-instance": "main",
+    "llama-toolchest.image": "basalt:1"
+  },
+  "User": "1000:1000",
+  "Init": true,
+  "NetworkMode": "llama-toolchest-radiance",
+  "Devices": null,
+  "CDIDevices": [
+    "nvidia.com/gpu=0"
+  ],
+  "GroupAdd": null,
+  "SecurityOpt": [
+    "no-new-privileges"
+  ],
+  "Annotations": null,
+  "MemlockUnlimited": true,
+  "ReadOnlyRootfs": false,
+  "Tmpfs": {
+    "/tmp": ""
+  },
+  "CapDrop": [
+    "ALL"
+  ],
+  "PidsLimit": 2048,
+  "Mounts": [
+    {
+      "Type": "bind",
+      "Source": "/host/volumes/llama-toolchest-data/_data/models/basalt",
+      "Target": "/models",
+      "ReadOnly": true,
+      "Subpath": "",
+      "HostPath": ""
+    },
+    {
+      "Type": "bind",
+      "Source": "/host/volumes/llama-toolchest-data/_data/basalt/main",
+      "Target": "/data",
+      "ReadOnly": false,
+      "Subpath": "",
+      "HostPath": ""
+    }
+  ],
+  "Ports": null,
+  "StopTimeout": 30
+}
