@@ -78,10 +78,16 @@ Colab has no Docker. `colab.py` unpacks the two images into folders instead and 
    colab upload -s strata colab.py /content/check/colab.py
    ```
 
-5. Run the test. The output is also in `run.log`, for when the connection is lost.
+5. Start the test as a process of its own, so that a lost connection does not stop it:
 
    ```bash
-   echo '!python3 -u /content/check/colab.py 2>&1 | tee /content/strata-check/run.log' | colab exec -s strata --timeout 0
+   echo '!nohup python3 -u /content/check/colab.py > /content/strata-check/run.log 2>&1 &' | colab exec -s strata
+   ```
+
+   Then keep the machine busy until the test ends, because Colab takes back a machine that does nothing. Repeat this command when the connection is lost. It ends with the test.
+
+   ```bash
+   echo '!while pgrep -f check/colab.py >/dev/null; do sleep 20; done; tail -30 /content/strata-check/run.log' | colab exec -s strata --timeout 0
    ```
 
 6. Copy the results, and then delete the machine:

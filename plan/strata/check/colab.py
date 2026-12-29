@@ -32,7 +32,6 @@ sys.path.insert(0, HERE)
 import inside
 
 LLAMA_ROOT = "/opt/llama-image"
-LLAMA_PORT = 8081
 NCCL = "usr/lib/x86_64-linux-gnu/libnccl.so"
 MANIFESTS = ", ".join(("application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
                        "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"))
@@ -163,6 +162,13 @@ def loopback(command):
     os.execvp(command[0], command)
 
 
+def free_port():
+    """Colab's own programs use some ports, 8080 too."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def machine():
     with open("/proc/meminfo") as f:
         ram = int(f.readline().split()[1]) >> 20
@@ -266,24 +272,25 @@ def main():
             print(f"== {build}: files", flush=True)
             subprocess.run([*python, "files", "--build", build, *common], env=env, check=True)
             print(f"== {build}: Strata", flush=True)
-            subprocess.run([*offline, *python, "strata", "--build", build, "--long-prompt", str(a.long_prompt), "--runs", str(a.runs),
+            subprocess.run([*offline, *python, "strata", "--build", build, "--port", str(free_port()), "--long-prompt", str(a.long_prompt), "--runs", str(a.runs),
                             *(["--offline"] if offline else []), *common], env=env)
             if not llama or not inside.BUILDS[build]["gguf"]:
                 continue
             links = os.path.join(a.work, "links", build)
             before = inside.wait_vram(0)
             for kv in ("q8_0", "f16"):
+                port = str(free_port())
                 print(f"== {build}: llama.cpp, KV cache {kv}", flush=True)
                 with open(f"{logs}/llama-{build}-{kv}.txt", "w") as f:
                     # The same options as in run.sh.
                     server = subprocess.Popen(
-                        [LLAMA_ROOT + "/app/llama-server", "--host", "127.0.0.1", "--port", str(LLAMA_PORT),
+                        [LLAMA_ROOT + "/app/llama-server", "--host", "127.0.0.1", "--port", port,
                          "-m", os.path.join(links, inside.BUILDS[build]["gguf"]), "--mmproj", links + "/" + inside.BUILDS[build]["mmproj"],
                          "-c", str(a.context), "-np", "1", "-b", "2048", "-ub", "1024", "-fa", "on", "-ctk", kv, "-ctv", kv, "--jinja",
                          "--spec-type", "draft-mtp,ngram-map-k", "--spec-draft-n-max", "3", "--spec-ngram-map-k-size-n", "6",
                          "--spec-ngram-map-k-size-m", "48", "--spec-ngram-map-k-min-hits", "1"],
                         stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=lenv, cwd=LLAMA_ROOT + "/app")
-                client = inside.Client(f"http://127.0.0.1:{LLAMA_PORT}")
+                client = inside.Client(f"http://127.0.0.1:{port}")
                 if client.wait_ready(900, lambda: server.poll() is None) is None:
                     print("llama.cpp did not start:", flush=True)
                     subprocess.run(["tail", "-5", f"{logs}/llama-{build}-{kv}.txt"])

@@ -385,10 +385,10 @@ class Strata:
         self.log = os.path.join(self.logs, f"serve-{self.a.build}-{name}.txt")
         with open(self.log, "w") as f:
             self.proc = subprocess.Popen(
-                [STRATA, "serve", "--profile", config, "--host", "127.0.0.1", "--port", str(PORT), "--offline",
+                [STRATA, "serve", "--profile", config, "--host", "127.0.0.1", "--port", str(self.a.port), "--offline",
                  "--parallel", str(parallel)], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 env=self.env(data, STRATA_NO_ACQUIRE="1", STRATA_API_KEY=self.key))
-        client = Client(f"http://127.0.0.1:{PORT}", self.key)
+        client = Client(f"http://127.0.0.1:{self.a.port}", self.key)
         return client, client.wait_ready(900, lambda: self.proc.poll() is None)
 
     def stop(self):
@@ -784,6 +784,7 @@ def main():
     p.add_argument("--have", help="files: a folder with models that are already here")
     p.add_argument("--gpu", type=int, default=0, help="the number of the card for prepare")
     p.add_argument("--context", type=int, default=131072)
+    p.add_argument("--port", type=int, default=PORT, help="strata: the server's port")
     p.add_argument("--long-prompt", type=int, default=0, help="tokens; default 100000, or 75%% of the context when that is less")
     p.add_argument("--runs", type=int, default=3, help="runs for each speed; 0 leaves the speed out")
     p.add_argument("--seed", type=int, default=int(time.time()), help="the same number gives two servers the same prompts")
