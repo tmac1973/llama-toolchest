@@ -108,11 +108,23 @@ Compare Strata and llama.cpp only when both ran on the same machine. Since 9 Dec
 
 ## Rent an RTX 4090
 
-1. Choose a **virtual machine** with one RTX 4090 (24 GB), at least 64 GB of RAM, 150 GB of disk, driver 580 or newer, and Docker.
-2. Copy this folder to it. Do not copy a key, a token or a private file. The models need no login.
-3. Start `./run.sh` in `tmux` or `screen`, so that a lost connection does not stop it.
-4. Copy `~/strata-check/result.json` and `~/strata-check/logs` to your own computer.
-5. Delete the machine. A machine that is only stopped can still cost money.
+1. Choose a **virtual machine** with one RTX 4090 (24 GB), 150 GB of disk, driver 580 or newer, and Docker. It needs at least 64 GB of RAM inside. A list can show more than the machine really has: one that was listed with 32 GB had 25 GB.
+2. Check it before you start. This must print the name of the card:
+
+   ```bash
+   docker run --rm --gpus device=0 ubuntu nvidia-smi -L
+   ```
+
+   The answer "could not select device driver" means that the NVIDIA Container Toolkit is missing, as on the machine that we rented from Vast.ai. NVIDIA's package source was there already, so this was enough:
+
+   ```bash
+   apt-get update && apt-get install -y nvidia-container-toolkit && systemctl restart docker
+   ```
+
+3. Copy this folder to it. Do not copy a key, a token or a private file. The models need no login.
+4. Start `./run.sh` in `tmux` or `screen`, so that a lost connection does not stop it.
+5. Copy `~/strata-check/result.json` and `~/strata-check/logs` to your own computer.
+6. Delete the machine. A machine that is only stopped can still cost money.
 
 ### When only containers are for rent
 

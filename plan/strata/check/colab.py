@@ -278,24 +278,31 @@ def main():
                 continue
             links = os.path.join(a.work, "links", build)
             before = inside.wait_vram(0)
-            for kv in ("q8_0", "f16"):
-                port = str(free_port())
-                print(f"== {build}: llama.cpp, KV cache {kv}", flush=True)
-                with open(f"{logs}/llama-{build}-{kv}.txt", "w") as f:
+            # llama.cpp's own fit keeps 1 GiB of the card free, and moves experts to the
+            # CPU for it. So the first try has the whole model on the card.
+            loaded = False
+            for kv, place in ((k, p) for k in ("q8_0", "f16") for p in ("--fit off -ngl all", "--fit on")):
+                label = f"llama.cpp-{kv}" + ("-fit" if place == "--fit on" else "")
+                if place == "--fit on" and loaded:
+                    continue
+                port, log = str(free_port()), f"{logs}/{label.replace('llama.cpp', 'llama-' + build)}.txt"
+                print(f"== {build}: llama.cpp, KV cache {kv}, {place}", flush=True)
+                with open(log, "w") as f:
                     # The same options as in run.sh.
                     server = subprocess.Popen(
                         [LLAMA_ROOT + "/app/llama-server", "--host", "127.0.0.1", "--port", port,
                          "-m", os.path.join(links, inside.BUILDS[build]["gguf"]), "--mmproj", links + "/" + inside.BUILDS[build]["mmproj"],
-                         "-c", str(a.context), "-np", "1", "-b", "2048", "-ub", "1024", "-fa", "on", "-ctk", kv, "-ctv", kv, "--jinja",
+                         "-c", str(a.context), "-np", "1", "-b", "2048", "-ub", "1024", "-fa", "on", "-ctk", kv, "-ctv", kv, *place.split(), "--jinja",
                          "--spec-type", "draft-mtp,ngram-map-k", "--spec-draft-n-max", "3", "--spec-ngram-map-k-size-n", "6",
                          "--spec-ngram-map-k-size-m", "48", "--spec-ngram-map-k-min-hits", "1"],
                         stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=lenv, cwd=LLAMA_ROOT + "/app")
                 client = inside.Client(f"http://127.0.0.1:{port}")
-                if client.wait_ready(900, lambda: server.poll() is None) is None:
+                loaded = client.wait_ready(900, lambda: server.poll() is None) is not None
+                if not loaded:
                     print("llama.cpp did not start:", flush=True)
-                    subprocess.run(["tail", "-5", f"{logs}/llama-{build}-{kv}.txt"])
+                    subprocess.run(["tail", "-5", log])
                 elif res.check(f"llama.cpp uses the card, KV cache {kv}", inside.vram_mib() - before > 4096, f"{inside.vram_mib()} MiB in use"):
-                    subprocess.run([*python, "speed", "--build", build, "--url", client.base, "--label", f"llama.cpp-{kv}",
+                    subprocess.run([*python, "speed", "--build", build, "--url", client.base, "--label", label,
                                     "--runs", str(a.runs), *common], env=env)
                 stop(server)
                 inside.wait_vram(before)

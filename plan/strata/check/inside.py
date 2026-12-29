@@ -419,7 +419,12 @@ def same_config(a, b):
         with open(path) as f:
             return json.loads(f.read().replace(data, "DATA"))
     x, y = read(a), read(b)
-    return [k for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)]
+    differ = [k for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)]
+    if "args" in differ:
+        # Each option with the values after it, as one text.
+        p, q = ([o.strip() for o in " ".join(map(str, c["args"])).replace(" --", "\n--").split("\n")] for c in (x, y))
+        differ += [f"{' '.join(sorted(set(p) - set(q)))} -> {' '.join(sorted(set(q) - set(p)))}"]
+    return differ
 
 
 def engine_sums():

@@ -142,6 +142,16 @@ no_gpu=(--read-only --network none)
 server=("${readonly_root[@]}" "${card[@]}" "${strata_env[@]}" --network "$network" --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 60)
 
 echo "image: $image, engine: $engine, card: $gpu, GPU option: ${card[*]:0:2}, builds: ${builds[*]}, settings: ${strata_env[*]:-none}"
+# Before the large downloads: can a container use the card?
+case $image in
+*rocm*) ;;
+*)
+	"$engine" run --rm "${card[@]}" --entrypoint nvidia-smi "$image" -L >/dev/null || {
+		echo "a container cannot use the card: is the NVIDIA Container Toolkit installed?" >&2
+		exit 1
+	}
+	;;
+esac
 "$engine" network create --internal --label "$label" "$network" >/dev/null
 rm -f "$dir/result.json"
 
@@ -159,27 +169,35 @@ for build in "${builds[@]}"; do
 	case $build in ud-*) ;; *) continue ;; esac
 	[ "$compare" = 1 ] && [ "$runs" -gt 0 ] || continue
 	model=$(cd "$dir/links/$build" && printf '%s\n' *-00001-of-*.gguf)
+	# NVIDIA_DISABLE_REQUIRE: the image asks for a driver with CUDA 13.5, but it runs with driver 580 too.
 	for kv in q8_0 f16; do
-		echo "== $build: llama.cpp, KV cache $kv"
-		"$engine" run -d --name strata-check-llama "${common[@]}" "${card[@]}" --network "$network" --ulimit memlock=-1:-1 \
-			--entrypoint /app/llama-server "$llama" --host 0.0.0.0 --port 8080 -m "/work/links/$build/$model" \
-			--mmproj "/work/links/$build/mmproj-BF16.gguf" -c "$context" -np 1 -b 2048 -ub 1024 -fa on -ctk "$kv" -ctv "$kv" \
-			--jinja --spec-type draft-mtp,ngram-map-k --spec-draft-n-max 3 --spec-ngram-map-k-size-n 6 --spec-ngram-map-k-size-m 48 \
-			--spec-ngram-map-k-min-hits 1 >/dev/null
-		for _ in $(seq 300); do
-			[ "$("$engine" inspect -f '{{.State.Running}}' strata-check-llama)" = true ] || break
-			! grep -q 'model loaded' < <("$engine" logs strata-check-llama 2>&1) || break
-			sleep 2
-		done
-		"$engine" logs strata-check-llama >"$dir/logs/llama-$build-$kv.txt" 2>&1
-		if [ "$("$engine" inspect -f '{{.State.Running}}' strata-check-llama)" = true ]; then
-			inside server speed --build "$build" --url http://strata-check-llama:8080 --label "llama.cpp-$kv" --runs "$runs" || true
-			"$engine" logs strata-check-llama >"$dir/logs/llama-$build-$kv.txt" 2>&1
-		else
+		# llama.cpp's own fit keeps 1 GiB of the card free, and moves experts to the
+		# CPU for it. So the first try has the whole model on the card.
+		for place in "--fit off -ngl all" "--fit on"; do
+			echo "== $build: llama.cpp, KV cache $kv, $place"
+			label_of=llama.cpp-$kv log=$dir/logs/llama-$build-$kv.txt
+			[ "$place" != "--fit on" ] || label_of+=-fit log=${log%.txt}-fit.txt
+			# shellcheck disable=SC2086 # the place is several options
+			"$engine" run -d --name strata-check-llama "${common[@]}" "${card[@]}" -e NVIDIA_DISABLE_REQUIRE=1 --network "$network" --ulimit memlock=-1:-1 \
+				--entrypoint /app/llama-server "$llama" --host 0.0.0.0 --port 8080 -m "/work/links/$build/$model" \
+				--mmproj "/work/links/$build/mmproj-BF16.gguf" -c "$context" -np 1 -b 2048 -ub 1024 -fa on -ctk "$kv" -ctv "$kv" $place \
+				--jinja --spec-type draft-mtp,ngram-map-k --spec-draft-n-max 3 --spec-ngram-map-k-size-n 6 --spec-ngram-map-k-size-m 48 \
+				--spec-ngram-map-k-min-hits 1 >/dev/null
+			for _ in $(seq 300); do
+				[ "$("$engine" inspect -f '{{.State.Running}}' strata-check-llama)" = true ] || break
+				! grep -q 'model loaded' < <("$engine" logs strata-check-llama 2>&1) || break
+				sleep 2
+			done
+			loaded=$("$engine" inspect -f '{{.State.Running}}' strata-check-llama)
+			if [ "$loaded" = true ]; then
+				inside server speed --build "$build" --url http://strata-check-llama:8080 --label "$label_of" --runs "$runs" || true
+			fi
+			"$engine" logs strata-check-llama >"$log" 2>&1
+			"$engine" rm -f strata-check-llama >/dev/null
+			[ "$loaded" != true ] || break
 			echo "llama.cpp ended while it loaded the model:"
-			tail -5 "$dir/logs/llama-$build-$kv.txt"
-		fi
-		"$engine" rm -f strata-check-llama >/dev/null
+			tail -5 "$log"
+		done
 	done
 done
 

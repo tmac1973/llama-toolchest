@@ -7,7 +7,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 | asmodean | Radeon AI PRO R9700, 32 GB | UD-Q4_K_XL passes all checks. Compact crashes with long prompts |
 | compute2 | RTX A4000, 16 GB | Not run yet |
 | baphomet | RTX 5080, 16 GB | Not run yet |
-| Google Colab | L4, 24 GB, the generation of the RTX 40 | Not run yet |
+| Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
 | Rented | RTX 4090, 24 GB | Not run yet |
 
 ## asmodean, 2026-12-27
@@ -43,6 +43,34 @@ With the same file, Strata is 1.5 times as fast for prose, 1.3 times for code, a
 ### The crash
 
 It is a known problem of the R9700 in this version, and not of NVIDIA cards: [Strata issue 11524](https://github.com/Niko1221/Strata/issues/11524). The people there found that `STRATA_R9700_Q4_PF_SEL_H16=0` prevents it, with 30 of 30 long prompts. The [correction](https://github.com/Niko1221/Strata/pull/11448) is not in a release yet. We have not tested the setting. The option for it is `--env STRATA_R9700_Q4_PF_SEL_H16=0`.
+
+## Google Colab G4, 2026-12-29
+
+RTX PRO 6000 Blackwell Server Edition (97,887 MiB, driver 580.82.07), Ubuntu 24.04, 176 GB of RAM. Image `0.2.44-cuda13`, context 131,072. llama.cpp is the official image `server-cuda13` (b13741). This was the first run on an NVIDIA card. We wanted an L4, which is of the same generation as the RTX 40, but none was free for some hours, and neither was an A100.
+
+```
+colab.py --build ud-iq3_xxs --build balanced --build ud-iq4_xs
+```
+
+### Speed
+
+Tokens per second, the median of three runs, with one request at a time.
+
+| | Prose | Code | Read 9K | Read 38K | Read 120K | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strata, UD-IQ3_XXS | 341 | 481 | 22,060 | 23,890 | 21,730 | 18.9 GiB |
+| llama.cpp, same file, KV `q8_0` | 208 | 327 | 10,130 | 10,420 | 9,480 | 20.2 GiB |
+| llama.cpp, same file, KV `f16` | 209 | 346 | 10,100 | 10,400 | 9,500 | 21.4 GiB |
+| Strata, UD-IQ4_XS | 350 | 487 | 21,500 | 23,530 | 21,560 | 21.9 GiB |
+| llama.cpp, same file, KV `q8_0` | 212 | 336 | 10,760 | 11,040 | 9,990 | 23.2 GiB |
+| llama.cpp, same file, KV `f16` | 224 | 340 | 10,690 | 11,020 | 10,030 | 24.4 GiB |
+| Strata, Balanced | 250 | 366 | 16,280 | 17,660 | 17,090 | 27.4 GiB |
+
+With the same file, Strata is about 1.6 times as fast for prose, 1.4 times for code, and 2.1 to 2.3 times for the 38K prompt.
+
+### Checks
+
+All 65 pass, 20 for each build and 5 for the machine. A stop during an answer took about 5 s. Colab does not allow a process without a network, so the check for internet access did not run there. What prepare does without a GPU was not tested either.
 
 ## What this changes in the plan
 
