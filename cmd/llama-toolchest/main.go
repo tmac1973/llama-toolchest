@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,6 +32,14 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 
+	// A word such as "version" is not a command. Without this check it
+	// would start a second server beside the one that runs.
+	if flag.NArg() > 0 {
+		fmt.Fprintf(flag.CommandLine.Output(), "unknown argument %q; llama-toolchest has options only\n", flag.Arg(0))
+		flag.Usage()
+		os.Exit(2)
+	}
+
 	if *showVersion {
 		fmt.Printf("llama-toolchest %s (commit %s, built %s)\n", version, commit, date)
 		return
@@ -47,6 +56,15 @@ func main() {
 	// unreachable.
 	configureLogging(cfg.LogLevel)
 
+	// The port comes before anything that changes files or containers.
+	// NewServer removes the containers of an earlier run, and when another
+	// llama-toolchest has the port, they are not leftovers: they are in use.
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		slog.Error("failed to open the port; llama-toolchest may be running already", "addr", cfg.ListenAddr, "error", err)
+		os.Exit(1)
+	}
+
 	if err := initDataDir(cfg); err != nil {
 		slog.Warn("failed to init data dir (expected in local dev)", "error", err)
 	}
@@ -54,10 +72,7 @@ func main() {
 	srv := api.NewServer(cfg, *configPath)
 	srv.SetVersion(version)
 
-	httpSrv := &http.Server{
-		Addr:    cfg.ListenAddr,
-		Handler: srv.Router(),
-	}
+	httpSrv := &http.Server{Handler: srv.Router()}
 
 	// Graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -65,7 +80,7 @@ func main() {
 
 	go func() {
 		slog.Info("listening", "addr", cfg.ListenAddr)
-		if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("failed to serve HTTP", "error", err)
 			os.Exit(1)
 		}
