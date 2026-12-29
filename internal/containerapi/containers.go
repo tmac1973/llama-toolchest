@@ -52,7 +52,10 @@ type CreateSpec struct {
 	Labels     map[string]string
 	// User is "uid:gid", or "" for the image's own user.
 	User string
-	Init bool
+	// WorkingDir is the folder the program starts in, or "" for the
+	// image's own.
+	WorkingDir string
+	Init       bool
 	// NetworkMode is a network name, "host", "none" or "container:<name>".
 	NetworkMode string
 	// Devices are host device paths, given the same path inside.
@@ -85,7 +88,10 @@ type CreateSpec struct {
 	// PidsLimit is the most processes and threads the container may have;
 	// 0 leaves the engine's default.
 	PidsLimit int64
-	Mounts    []Mount
+	// ShmSizeBytes is the size of /dev/shm; 0 leaves the engine's default,
+	// which is 64 MB.
+	ShmSizeBytes int64
+	Mounts       []Mount
 	// Ports publishes container ports on the engine's host.
 	Ports []PortBinding
 	// StopTimeout is the seconds the engine waits after SIGTERM before
@@ -136,6 +142,9 @@ func (s CreateSpec) createBody() map[string]any {
 	if s.PidsLimit > 0 {
 		host["PidsLimit"] = s.PidsLimit
 	}
+	if s.ShmSizeBytes > 0 {
+		host["ShmSize"] = s.ShmSizeBytes
+	}
 	if len(s.Mounts) > 0 {
 		var mounts []map[string]any
 		for _, m := range s.Mounts {
@@ -178,6 +187,9 @@ func (s CreateSpec) createBody() map[string]any {
 	}
 	if s.User != "" {
 		body["User"] = s.User
+	}
+	if s.WorkingDir != "" {
+		body["WorkingDir"] = s.WorkingDir
 	}
 	if s.StopTimeout > 0 {
 		body["StopTimeout"] = s.StopTimeout

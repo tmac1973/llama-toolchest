@@ -9,12 +9,16 @@ package containerapi
 //	  LIVE_SECCOMP=seccomp-radiance.json ./containerapi.live -test.run Live -test.v
 //
 // TestLiveLimits needs only LIVE_LIMITS_IMAGE, a local image with a shell.
+// TestLiveIsolatedNetwork needs only LIVE_BUSYBOX_IMAGE, a local BusyBox.
 //
 // The image must be local already; the volume must hold a "config"
 // folder (as toolchest's data volume does).
 
 import (
 	"context"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -198,5 +202,163 @@ echo pids: $(cat /sys/fs/cgroup/pids.max)`
 		if !strings.Contains(got, l) {
 			t.Errorf("limits: %q is missing", l)
 		}
+	}
+}
+
+// A container on an internal network has no internet and no name lookup of
+// public names. A container that is on a normal network too reaches it by
+// name and keeps its own internet, as toolchest does; it also shows that the
+// probes can succeed. What the containers get from the host is logged: it
+// depends on the engine and its firewall.
+func TestLiveIsolatedNetwork(t *testing.T) {
+	image := os.Getenv("LIVE_BUSYBOX_IMAGE")
+	if image == "" {
+		t.Skip("LIVE_BUSYBOX_IMAGE not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	c, err := Discover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, _ := c.Version(ctx)
+	info, _ := c.Info(ctx)
+	t.Logf("engine %s %s, rootless %v", ver.Engine, ver.Version, info.Rootless)
+
+	const isolated, normal = "llama-toolchest-live-isolated", "llama-toolchest-live-normal"
+	const server, client = "llama-toolchest-live-server", "llama-toolchest-live-client"
+	cleanup := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for _, name := range []string{server, client} {
+			c.Remove(ctx, name, true)
+		}
+		for _, name := range []string{isolated, normal} {
+			if err := c.doJSON(ctx, http.MethodDelete, "/networks/"+name, nil, nil, nil); err != nil && !IsNotFound(err) {
+				t.Errorf("remove network %s: %v", name, err)
+			}
+		}
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+	for range 2 {
+		if err := c.EnsureInternalNetwork(ctx, isolated); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.EnsureNetwork(ctx, normal); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureInternalNetwork(ctx, normal); err == nil || !strings.Contains(err.Error(), "has internet access") {
+		t.Errorf("a network with internet: %v", err)
+	}
+	var netInfo struct {
+		IPAM struct{ Config []struct{ Gateway string } }
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/networks/"+isolated, nil, nil, &netInfo); err != nil {
+		t.Fatal(err)
+	}
+
+	// A program of the host that listens on every address.
+	host, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	go func() {
+		for {
+			conn, err := host.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(host.Addr().String())
+
+	// probe prints "<name>: yes" when the command works.
+	probe := func(name, command string) string {
+		return fmt.Sprintf("if %s >/dev/null 2>&1; then echo '%s: yes'; else echo '%s: no'; fi\n", command, name, name)
+	}
+	// Port 80: some home networks refuse 443 of public name servers.
+	internet := probe("connects to 1.1.1.1", "nc -w 4 1.1.1.1 80 </dev/null") + probe("finds example.com", "timeout 6 nslookup example.com")
+	hostProbes := ""
+	for _, cfg := range netInfo.IPAM.Config {
+		if cfg.Gateway != "" {
+			hostProbes += probe("reaches the host at "+cfg.Gateway, "nc -w 3 "+cfg.Gateway+" "+port+" </dev/null")
+		}
+	}
+	if out, err := net.Dial("udp", "1.1.1.1:53"); err == nil { // sends nothing; it only picks the address
+		lan := out.LocalAddr().(*net.UDPAddr).IP.String()
+		out.Close()
+		hostProbes += probe("reaches the host at its LAN address", "nc -w 3 "+lan+" "+port+" </dev/null")
+	}
+	run := func(spec CreateSpec) {
+		t.Helper()
+		spec.Image, spec.Init, spec.StopTimeout = image, true, 1
+		spec.Labels = map[string]string{"llama-toolchest.livetest": "1"}
+		id, err := c.Create(ctx, spec)
+		if err == nil {
+			err = c.Start(ctx, id)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// output waits for the line "ready" of a container.
+	output := func(name string) string {
+		t.Helper()
+		logs, err := c.Logs(ctx, name, true, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for l := range logs {
+			if l == "ready" {
+				break
+			}
+			out = append(out, l)
+		}
+		return strings.Join(out, "\n")
+	}
+	run(CreateSpec{Name: server, NetworkMode: isolated, WorkingDir: "/etc", ShmSizeBytes: 128 << 20,
+		Entrypoint: []string{"sh", "-c", "mkdir /www && echo hello >/www/index.html && httpd -p 8080 -h /www\n" +
+			"echo folder $(pwd), shm $(df -k /dev/shm | awk 'NR==2 {print $2}')\n" + internet + hostProbes + "echo ready; sleep 60"}})
+	got := output(server)
+	t.Logf("isolated container:\n%s", got)
+	for _, want := range []string{"folder /etc, shm 131072", "connects to 1.1.1.1: no", "finds example.com: no"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("isolated container: %q is missing", want)
+		}
+	}
+
+	// The client joins the isolated network while it runs, as toolchest does.
+	run(CreateSpec{Name: client, NetworkMode: normal, Entrypoint: []string{"sh", "-c",
+		"i=0; until wget -q -T 2 -O- http://" + server + ":8080/ 2>/dev/null || [ $i -ge 20 ]; do i=$((i+1)); sleep 0.5; done\n" +
+			internet + hostProbes + "echo ready; sleep 60"}})
+	for range 2 {
+		if err := c.ConnectNetwork(ctx, isolated, client); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = output(client)
+	t.Logf("container on both networks:\n%s", got)
+	for _, want := range []string{"hello", "connects to 1.1.1.1: yes", "finds example.com: yes"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("container on both networks: %q is missing", want)
+		}
+	}
+
+	name, tag := splitRef(image)
+	images, err := c.ListImages(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("images of %s: %+v", name, images)
+	inspect, err := c.InspectImage(ctx, image)
+	if err != nil || !slices.ContainsFunc(images, func(i LocalImage) bool {
+		return i.ID == inspect.ID && i.Size > 0 && slices.Contains(i.Tags, tag)
+	}) {
+		t.Errorf("ListImages does not have %s with ID %s (%v)", image, inspect.ID, err)
 	}
 }

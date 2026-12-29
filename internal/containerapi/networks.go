@@ -2,6 +2,8 @@ package containerapi
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,16 +17,54 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
 	if err == nil || !IsNotFound(err) {
 		return err
 	}
-	body := map[string]any{
-		"Name":   name,
-		"Driver": "bridge",
-		"Labels": map[string]string{"llama-toolchest": "radiance"},
-	}
-	err = c.doJSON(ctx, http.MethodPost, "/networks/create", nil, body, nil)
+	return c.createNetwork(ctx, name, map[string]any{"Labels": map[string]string{"llama-toolchest": "radiance"}})
+}
+
+// createNetwork creates a bridge network with options. One that somebody
+// else made in the meantime is not an error.
+func (c *Client) createNetwork(ctx context.Context, name string, options map[string]any) error {
+	body := map[string]any{"Name": name, "Driver": "bridge"}
+	maps.Copy(body, options)
+	err := c.doJSON(ctx, http.MethodPost, "/networks/create", nil, body, nil)
 	if isAlreadyErr(err) {
-		return nil // made by someone else in the meantime
+		return nil
 	}
 	return err
+}
+
+// EnsureInternalNetwork is EnsureNetwork for a network without internet.
+// Containers on it reach each other by name, and nothing outside, except
+// that on Docker the host answers on its own address of the network. An
+// existing network of that name is used only when it has no internet
+// either; it is never changed or removed.
+func (c *Client) EnsureInternalNetwork(ctx context.Context, name string) error {
+	internal, err := c.networkInternal(ctx, name)
+	if IsNotFound(err) {
+		err = c.createNetwork(ctx, name, map[string]any{
+			"Internal": true,
+			"Labels":   map[string]string{"llama-toolchest": "isolated"},
+		})
+		if err != nil {
+			return err
+		}
+		// Read back what the engine made, or what somebody else did.
+		internal, err = c.networkInternal(ctx, name)
+	}
+	if err != nil {
+		return err
+	}
+	if !internal {
+		return fmt.Errorf("The network %s exists and has internet access. Remove it, and llama-toolchest makes it again.", name)
+	}
+	return nil
+}
+
+func (c *Client) networkInternal(ctx context.Context, name string) (bool, error) {
+	var out struct {
+		Internal bool `json:"Internal"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/networks/"+url.PathEscape(name), nil, nil, &out)
+	return out.Internal, err
 }
 
 // ConnectNetwork attaches a container to a network. A container that is

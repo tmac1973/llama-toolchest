@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -230,6 +231,7 @@ func (f *FakeEngine) ExitCtr(id string, code int) {
 func (f *FakeEngine) Emit(id, line string) {
 	f.Mu.Lock()
 	c := f.find(id)
+	c.history = append(c.history, line)
 	f.Mu.Unlock()
 	c.logs <- line
 }
@@ -310,13 +312,17 @@ func (f *FakeEngine) List(_ context.Context, key string) ([]containerapi.Contain
 func (f *FakeEngine) Logs(ctx context.Context, id string, follow bool, _ time.Time) (<-chan string, error) {
 	f.Mu.Lock()
 	c := f.find(id)
+	var history []string
+	if c != nil {
+		history = slices.Clone(c.history)
+	}
 	f.Mu.Unlock()
 	if c == nil {
 		return nil, notFound()
 	}
 	if !follow {
-		out := make(chan string, len(c.history))
-		for _, l := range c.history {
+		out := make(chan string, len(history))
+		for _, l := range history {
 			out <- l
 		}
 		close(out)

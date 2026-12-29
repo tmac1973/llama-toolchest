@@ -35,6 +35,7 @@ With the same file, Strata is 1.5 times as fast for prose, 1.3 times for code, a
 ### Checks
 
 - **UD-Q4_K_XL: 21 of 21 pass.** This includes no internet access, a chat with and without thinking, a tool call, an image, two requests at the same time, a fact in a prompt of 102K tokens, and a second prepare while the server runs.
+- **The check "no connection to 1.1.1.1" proved nothing on this machine.** It used port 443, and this home network refuses that port of public name servers for every program. The script uses port 80 now. "No address for huggingface.co" is not affected. The live test of Phase 03 shows the same with Podman, with a second container that does reach the internet.
 - **Compact: 20 of 22 pass.** The prompt of about 98K tokens and the one of 120K end with "Memory access fault by GPU", in two different starts of the server. The 38K prompt passes. Strata answers with status 503, and starts the engine again at the next request.
 - A stop during an answer took 15 to 20 s, because Strata finishes the answer. The exit status was 0.
 - After `kill -9` of the script, its container and network were left, and the next run removed them. After a normal stop, nothing was left.
