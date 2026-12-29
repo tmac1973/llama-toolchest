@@ -22,15 +22,18 @@ The user downloads tested builds on the Download Models page, gets missing files
 
    | Build | Model file | Other files |
    | --- | ---: | --- |
-   | Qwen4-35B-A3B Ultra, for 32 GB | 28.1 GB | PLE-Q4 11.5 GB, Vision 0.9 GB, MTP 0.4 GB |
+   | Qwen4-35B-A3B Ultra, for 32 GB | 28.1 GB | PLE-Q4 11.5 GB, Vision 0.9 GB, MTP 0.4 GB, four tokenizer files 13 MB |
    | Qwen4-35B-A3B UD-Q4_K_XL (GGUF), for 32 GB | 36.2 GB | Image file 0.9 GB |
+   | Qwen4-35B-A3B UD-IQ4_XS (GGUF), for 24 GB | 32.0 GB | Image file 0.9 GB |
    | Qwen4-35B-A3B Balanced, for 24 GB | 24.9 GB | The same as Ultra |
    | Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S (GGUF), for 24 GB | 13.4 GB | Draft model 1.6 GB, image file 2.1 GB |
    | Qwen4-35B-A3B Compact, for 16 GB | 15.3 GB | The same as Ultra |
 
+   UD-IQ4_XS is before Balanced, because it fits completely on a 24 GB card with a context of 128K and Balanced does not. On the RTX 4090, it wrote 255 tokens per second for prose and 375 for code, and Balanced 174 and 136. The quality of the answers was not compared.
+
    The repos are `strata-engine/Qwen4-35B-A3B-Strata`, `unsloth/Qwen4-35B-A3B-GGUF` and `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF`. The revision of each file is the one that Strata 0.2.44 names in `terminal/strata_control/qwen4_family.py` and `glimmer_family.py`, and so are its size and SHA-256.
 
-2. **Where files go.** `<models>/strata/<owner>--<repo>/<path>`. The three Qwen4 builds share their other files, so a second build does not download them again.
+2. **Where files go.** `<models>/strata/<owner>--<repo>/<path>`. Strata's three Qwen4 builds share their other files, so a second build does not download them again. The tokenizer files keep their folder `tokenizer`, where Phase 04 looks for them.
 3. **Files that are there already.** Before a download, toolchest looks for each file in the library, by name and exact size. A file that is there is not downloaded, and the scan of Phase 04 finds it where it is. So the UD-Q4_K_XL build needs no download on a machine that has it for llama.cpp.
 4. **Check.** Each finished file is compared with its SHA-256. A wrong file is deleted, and the download shows the error.
 5. **Missing files in the dialog.** Next to each missing file is "Download (<size>)". The repo comes from the tested list when a file there has the same SHA-256, else from the scan's source when it names a Hugging Face repo. Toolchest reads that repo's list of files and takes the one with the same SHA-256. When it finds none, the dialog has no button, and shows the file's name and source as text. After the download, the dialog scans again.
@@ -52,7 +55,7 @@ The user downloads tested builds on the Download Models page, gets missing files
 ## Test plan
 
 - With a fake Hub: a build with files from two repos, one file there already, a wrong SHA-256, too little space, and a restart in the middle.
-- A second Qwen4 build downloads only its model file.
+- A second one of Strata's Qwen4 builds downloads only its model file. The first one downloads the tokenizer files too.
 - The mark for cards of 12, 16, 23.9, 24 and 32 GB. A card of 12 GB has no mark.
 - A tested build in the dialog sets the context, and another model sets 64K.
 - A missing file: found in the tested list, found in the repo that the scan names, and not found.

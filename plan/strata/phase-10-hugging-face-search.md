@@ -17,7 +17,7 @@ The user finds community builds for Strata on Hugging Face and downloads them. S
 
 1. The search uses `hubTagSearch` with the tag `strata`, most downloads first, with the cache that Basalt's search uses.
 2. Opening a repo lists its `.strata` and `.gguf` files with their sizes. Parts `-00001-of-0000N` are one entry. Files whose name starts with `mmproj`, or contains `MTP`, `dflash`, `Vision` or `PLE`, are listed as companion files.
-3. The user chooses one model file. The companion files of the same repo are chosen too, and the user can clear each one. When there is more than one of a kind, only the smallest is chosen.
+3. The user chooses one model file. The companion files of the same repo are chosen too, and the user can clear each one. The files of a folder `tokenizer` in the repo always come with a `.strata` file, because Strata cannot prepare it without them. When there is more than one of a kind, only the smallest is chosen.
 4. After the download, toolchest scans the folder and shows one of these:
    - "Ready", with "Add an instance".
    - "Files missing", with the Download buttons of Phase 09.
@@ -36,7 +36,7 @@ The user finds community builds for Strata on Hugging Face and downloads them. S
 
 ## Test plan
 
-- With a fake Hub: search, an empty result, a repo with parts, one with two image files, one with `.safetensors` only, and one that needs access.
+- With a fake Hub: search, an empty result, a repo with parts, a `.strata` repo with a `tokenizer` folder, one with two image files, one with `.safetensors` only, and one that needs access.
 - The three results of the scan after a download, and a download without an image.
 - In a browser on asmodean: find a community build, download it, add an instance, chat, and delete all of it.
 

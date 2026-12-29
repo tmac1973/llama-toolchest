@@ -19,7 +19,7 @@
 1. **`Instance`** has: `id`, `gpus` (a list; `Validate` accepts exactly one entry until Phase 15), `image`, `prev_image`, `api_key`, `port`, `auto_start`, `idle_stop_min`, `locked`, `model`, `setup_args` and `env`.
 2. **`Model`** has:
    - `name`: the name that clients use.
-   - `files`: a list of path, size and role (`model`, `draft`, `image` or `table`). A path is below the models folder. The first is the model, or the first shard. The others are the other shards and the companion files.
+   - `files`: a list of path, size and role (`model`, `draft`, `image`, `table` or `tokenizer`). A path is below the models folder. The first is the model, or the first shard. The others are the other shards and the companion files.
    - `prepared`: the name of its folder with prepared files, which Phase 05 sets.
    - `family`, `build` and `custom`: what the scan said.
    - `context`, `parallel` (1 to 16, default 1), `vision` (`gpu`, `cpu` or `no`), `kv` ("" for Strata's default) and `draft` (default true).
@@ -41,12 +41,13 @@
 
    `Driver` comes from `nvidia-smi --query-gpu=driver_version`, in the query that the monitor makes already. An unknown driver version is accepted, and the start then shows the engine's own message.
    The image is `ghcr.io/niko1221/strata:<version>-<flavor>`. `TestedVersion` is `0.2.44`.
-6. **Links.** `WriteLinks(dir, files)` makes a folder with one link for each file. A link has the file's own name and points to `/models/<path>`, which is where the container sees the library. The host does not need to reach that target. Two files with the same name are an error. Every file must be below the models folder after links are resolved, because the container cannot see any other place.
+6. **Links.** `WriteLinks(dir, files)` makes a folder with one link for each file. A link has the file's own name and points to `/models/<path>`, which is where the container sees the library. The host does not need to reach that target. Files with the role `tokenizer` get their links in a folder `tokenizer` below `dir`, because Strata looks for them there. Two files with the same name in one folder are an error. Every file must be below the models folder after links are resolved, because the container cannot see any other place.
    This is needed because the library keeps the image file of an Unsloth repo one folder above the shards, and Strata looks in one folder.
 7. **Scan.** `Scan(ctx, eng, image, place, groups)` takes groups of files, writes one link folder for each, and runs one container for all of them, with no network and no GPU. The command is a shell loop that runs `strata scan` six at a time, and prints each result on one line with the number of its group. The limit is 5 minutes.
    `Build` has the fields of `hand-test.md`. A group that Strata cannot start keeps the text of the reason, or "Strata does not know this model."
 8. **Which files are scanned.** Every complete GGUF of the router's registry whose architecture is known, with its shards, image file and draft file as the registry knows them. Every model file in `<models>/strata/`, with the companion files of its folder. Generation, fork, Radiance and Basalt folders are left out.
    **Files from another place.** When a result has entries in `missing[]`, toolchest looks for each one in the registry and in `<models>/strata/`, by exact name and size. It adds the files that it finds to the group, and scans that group one more time. So a companion file can come from either place, and a downloaded one completes a model of the library.
+   **Tokenizer files.** A `.strata` build of Qwen4 has no tokenizer in its model file. It needs `tokenizer.json`, `tokenizer_config.json`, `chat_template.jinja` and `generation_config.json`, which its repository has in the folder `tokenizer`. Strata's scan does not say when they are missing, and only the prepare step fails. So toolchest looks for them itself, in the folder `tokenizer` beside the model file. It adds each missing one to `missing[]` as a required file, and the build then counts as one with missing files.
 9. **Cache.** Results are in `<data>/strata/scan.json`, by image version and by the whole group: the path, size and modification time of each of its files. A group that has not changed is not scanned again. A group with an entry in `missing[]` is looked at again when a file is added.
    **Which image scans the library.** The newest installed version of our image, with the flavor of the first supported GPU. When there is none, there is no scan, and the callers get "image missing". A scan never pulls an image.
 10. `<models>/strata/` holds downloads in `<owner>--<repo>/`, and the prepared files in `prepared/`. `isAppModelsDir` skips it.
@@ -61,8 +62,8 @@
 
 - `FlavorFor` for each row of the table, for an RTX 4090 (`sm_89`), and for a machine with both vendors.
 - Validation: each refused option, its abbreviation, `--kv=int8` written with an equals sign, quotes, and a variable that is not Strata's.
-- Links: shards and an image file from two folders, two files with one name, and a file that is a link to a place outside the models folder.
-- Scan with a fake engine: saved answers from asmodean for Qwen4, Glimmer with a missing draft model, Qwen3.6, a custom build and an unknown model. Also text that is not JSON, and a timeout.
+- Links: shards and an image file from two folders, tokenizer files in their own folder, two files with one name, and a file that is a link to a place outside the models folder.
+- Scan with a fake engine: saved answers from asmodean for Qwen4, Glimmer with a missing draft model, Qwen3.6, a custom build and an unknown model. A `.strata` build with its tokenizer files, and one without them. Also text that is not JSON, and a timeout.
 - The cache: no second container for unchanged files, and a new one for one new file.
 - The registry does not list a GGUF below `<models>/strata/`.
 
