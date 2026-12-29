@@ -7,15 +7,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
-	"github.com/tmac1973/llama-toolchest/internal/instancestore"
+	"github.com/tmac1973/llama-toolchest/internal/managed"
 )
 
 // ContainerPort is the port Basalt listens on in its container.
@@ -200,38 +198,19 @@ func parseObject(text string) (map[string]any, error) {
 	return m, nil
 }
 
-// Dir is an instance's folder, <data>/basalt/<id>. Its container mounts
-// it writable as /data: Basalt keeps its logs and totals there.
-func Dir(dataDir, id string) string {
-	return filepath.Join(dataDir, "basalt", id)
-}
+// Folders are the instances' folders, <data>/basalt/<id>. A container
+// mounts its own writable as /data: Basalt keeps its logs and totals there.
+const Folders = managed.Folders("basalt")
 
-// RemoveDir deletes an instance's folder. A store file that was edited by
-// hand can have an instance "..", whose folder would be the data folder,
-// so it refuses a name that Validate refuses.
-func RemoveDir(dataDir, id string) error {
-	if err := instancestore.ValidateID(id); err != nil {
-		return err
-	}
-	return os.RemoveAll(Dir(dataDir, id))
-}
+// Dir is an instance's folder.
+func Dir(dataDir, id string) string { return Folders.Dir(dataDir, id) }
 
-// MoveDir gives an instance's folder to its new name; an instance that
-// never ran has none. It does not replace a folder that is there already.
-// The container must not run.
-func MoveDir(dataDir, oldID, newID string) error {
-	if err := errors.Join(instancestore.ValidateID(oldID), instancestore.ValidateID(newID)); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(Dir(dataDir, newID)); err == nil {
-		return fmt.Errorf("the folder %s exists already", Dir(dataDir, newID))
-	}
-	err := os.Rename(Dir(dataDir, oldID), Dir(dataDir, newID))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
-}
+// RemoveDir deletes an instance's folder.
+func RemoveDir(dataDir, id string) error { return Folders.RemoveDir(dataDir, id) }
+
+// MoveDir gives an instance's folder to its new name. The container must
+// not run.
+func MoveDir(dataDir, oldID, newID string) error { return Folders.MoveDir(dataDir, oldID, newID) }
 
 // maxRunning is Basalt's setting for how many requests a model answers at
 // once. It is a model's setting or an engine setting for all models.
@@ -287,34 +266,5 @@ func Prepare(dir string, inst Instance, uid, gid int) error {
 	if err != nil {
 		return err
 	}
-	return writeFolder(dir, map[string][]byte{ConfigFile: config, KeyFile: []byte(inst.APIKey + "\n")}, uid, gid)
-}
-
-// writeFolder writes files into the folder dir, all for the user uid and
-// gid only.
-func writeFolder(dir string, files map[string][]byte, uid, gid int) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// The folder may be an old one with another mode.
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
-	owned := []string{dir}
-	for name, data := range files {
-		p := filepath.Join(dir, name)
-		if err := atomicfile.WriteMode(p, data, 0o600); err != nil {
-			return err
-		}
-		owned = append(owned, p)
-	}
-	if uid == -1 {
-		return nil
-	}
-	for _, p := range owned {
-		if err := os.Lchown(p, uid, gid); err != nil {
-			return err
-		}
-	}
-	return nil
+	return managed.WriteFolder(dir, map[string][]byte{ConfigFile: config, KeyFile: []byte(inst.APIKey + "\n")}, uid, gid)
 }

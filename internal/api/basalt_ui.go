@@ -13,12 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
-	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/models"
-	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
 // The Server page's Basalt tab (#1010): the instance table, and the add
@@ -29,53 +25,22 @@ import (
 
 // basaltSectionView is the Basalt tab's list.
 type basaltSectionView struct {
-	// Problem says why instances cannot run here: no container engine, or
-	// one that does not do what Basalt needs.
-	Problem string
-	// ReadOnly says why basalt.json is not saved; changes are refused
-	// then, and the instances it read are still shown and run.
-	ReadOnly string
-	Rows     []basaltRow
+	managedSection
+	Rows []basaltRow
 }
 
 // basaltRow is one instance in the table.
 type basaltRow struct {
 	basalt.Instance
-	GPUName string
-	// ImageLabel is the tag of toolchest's own image, else the whole
-	// reference, and PrevLabel that of the image before, "" when there is
-	// none.
-	ImageLabel, PrevLabel string
-	// Update is a newer version of toolchest's own image, "" when there is
-	// none.
-	Update string
-	Status process.Status
-	// Wakes is set while the instance is stopped and a request would start
-	// it (idle stop on, not stopped with the Stop button).
-	Wakes bool
-	// NoAnswer is set when the instance runs and its server does not
-	// answer.
-	NoAnswer bool
-	Models   []basaltModelRow
+	managedRow
+	Models []basaltModelRow
 	// Memory is what the loaded model uses; nil while none is loaded.
 	Memory *basaltMemory
-}
-
-// Active reports whether the instance is starting or running.
-func (r basaltRow) Active() bool {
-	return activeState(r.Status)
+	shared instanceRow
 }
 
 // Shared is what the row has in common with the other engines' rows.
-func (r basaltRow) Shared() instanceRow {
-	return instanceRow{Engine: "basalt", Kind: "Basalt", ID: r.ID,
-		URL: "/api/basalt/instances/" + r.ID, Target: "#basalt-instances",
-		AutoStart: r.AutoStart, Locked: r.Locked, IdleStopMin: r.IdleStopMin,
-		Status: r.Status, Wakes: r.Wakes, OneGPU: true, OneModel: true,
-		StartTip:    "Start Basalt. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload.",
-		StartingTip: "Getting the image and starting Basalt. The first pull of an image can take several minutes.",
-	}
-}
+func (r basaltRow) Shared() instanceRow { return r.shared }
 
 // basaltModelRow is one model of an instance.
 type basaltModelRow struct {
@@ -111,32 +76,13 @@ func (m basaltMemory) RAMGiB() float64  { return float64(m.RAMMiB) / 1024 }
 func (m basaltMemory) DiskGiB() float64 { return models.BytesToGiB(m.DiskBytes) }
 
 func (s *Server) basaltSection(ctx context.Context) basaltSectionView {
-	var v basaltSectionView
-	if s.basalt == nil {
-		return v
-	}
-	v.ReadOnly = s.basalt.ReadOnlyReason()
-	if _, err := s.basaltPlacement(ctx); err != nil {
-		v.Problem = err.Error()
-	}
-	names := map[int]string{}
-	for _, g := range s.gpuReadings() {
-		names[g.Index] = g.Name
-	}
-	instances := s.basalt.Instances()
-	var versions []string
-	if slices.ContainsFunc(instances, func(inst basalt.Instance) bool { return basalt.ImageVersion(inst.Image) != "" }) {
-		versions, _ = s.basaltVersions(0)
-	}
-	for _, inst := range instances {
-		row := basaltRow{Instance: inst, GPUName: names[inst.GPU], Status: s.basaltStatus(inst.ID),
-			ImageLabel: basaltImageLabel(inst.Image), PrevLabel: basaltImageLabel(inst.PrevImage), Update: basalt.NewerVersion(inst.Image, versions)}
-		row.Wakes = !row.Active() && s.wakeable(s.basaltWhole(inst))
-		var listed map[string]endpoints.RemoteModel
-		if row.Status.State == process.StateRunning {
-			st := s.endpointProber.Status(ctx, endpoints.Endpoint{ID: basaltKey(inst.ID), BaseURL: s.basaltBaseURL(inst), APIKey: inst.APIKey})
-			listed, row.NoAnswer = st.Models, !st.Reachable()
-		}
+	e := s.basaltEngine
+	v := basaltSectionView{managedSection: e.section(ctx)}
+	for _, inst := range s.basalt.Instances() {
+		shared, listed := e.row(ctx, inst)
+		row := basaltRow{Instance: inst, managedRow: shared, shared: shared.instanceRow(basaltInfo, e.kind.View(inst))}
+		row.shared.StartTip = "Start Basalt. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload."
+		row.shared.StartingTip = "Getting the image and starting Basalt. The first pull of an image can take several minutes."
 		for _, m := range inst.Models {
 			mr := basaltModelRow{Name: m.Name, Context: m.MaxContext}
 			if rm, ok := listed[m.Name]; ok {
@@ -169,7 +115,7 @@ func (s *Server) basaltModelMemory(ctx context.Context, inst basalt.Instance, mo
 	mem := basaltMemory{VRAMMiB: s.gpuUsedMiB(inst.GPU)}
 	ctx, cancel := context.WithTimeout(ctx, basaltMetricsTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.basaltBaseURL(inst)+"/metrics?model="+url.QueryEscape(model), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.basaltEngine.baseURLOf(inst)+"/metrics?model="+url.QueryEscape(model), nil)
 	if err != nil {
 		return mem
 	}
@@ -195,89 +141,17 @@ func (s *Server) basaltModelMemory(ctx context.Context, inst basalt.Instance, mo
 	return mem
 }
 
-// basaltImageLabel is an image's tag when it is toolchest's own image.
-func basaltImageLabel(image string) string {
-	return strings.TrimPrefix(image, basalt.ImageRepo+":")
-}
-
-func (s *Server) renderBasaltSection(w http.ResponseWriter, r *http.Request) {
-	respondHTML(w)
-	s.renderPartial(w, "basalt_section", s.basaltSection(r.Context()))
-}
-
-// basaltChanged answers an htmx change with the section, and tells the
-// page that something changed.
-func (s *Server) basaltChanged(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("HX-Trigger", "basaltInstancesChanged")
-	s.renderBasaltSection(w, r)
-}
-
 // --- the dialog ---
 
 // basaltFormView feeds the basalt_form partial.
 type basaltFormView struct {
-	Editing    bool
-	OriginalID string
-	// Active is set while the instance runs: the dialog then asks before
-	// it saves.
-	Active bool
-	Inst   basalt.Instance
-	// Port and IdleStop are the texts of the number fields.
-	Port, IdleStop string
-	GPUs           []basaltGPUChoice
-	Files          []basaltFileChoice
-	Entries        []basaltEntryView
-	// Error is a refusal or a failed check, shown at the top, one problem
-	// per line.
-	Error string
-	// HostInstall shows the Port field: on a host install each instance
-	// has its own port, from PortStart to PortEnd.
-	HostInstall        bool
-	PortStart, PortEnd int
-	// Images are the versions of toolchest's own image. OtherImage is any
-	// other image the instance has, and ImagesErr says why the published
-	// versions are not in the list.
-	Images     []basaltImageChoice
-	OtherImage string
-	ImagesErr  string
+	managedForm
+	Inst    basalt.Instance
+	Files   []basaltFileChoice
+	Entries []basaltEntryView
 	// SettingsURL is Basalt's page on its settings, for the version of the
 	// instance's image.
 	SettingsURL string
-}
-
-// basaltImageChoice is one version of the image select. Default marks the
-// one of a new instance.
-type basaltImageChoice struct {
-	Image, Version   string
-	Checked, Default bool
-}
-
-// basaltOtherImage is the value of the image select that stands for the
-// name in the field beside it.
-const basaltOtherImage = "other"
-
-// basaltImageChoices lists the published versions, and also the default
-// one and the one of image, which are known when the list cannot be read.
-func (s *Server) basaltImageChoices(image string) ([]basaltImageChoice, error) {
-	versions, err := s.basaltVersions(basaltTagsWait)
-	var out []basaltImageChoice
-	for _, v := range basalt.Versions(append(versions, basalt.ImageVersion(basalt.DefaultImage), basalt.ImageVersion(image))) {
-		ref := basalt.ImageRepo + ":" + v
-		out = append(out, basaltImageChoice{Image: ref, Version: v, Checked: ref == image, Default: ref == basalt.DefaultImage})
-	}
-	return out, err
-}
-
-// basaltGPUChoice is one GPU of the select. Holds names what holds it now;
-// Idle names the idle router models that a start unloads.
-type basaltGPUChoice struct {
-	Index       int
-	Name        string
-	Checked     bool
-	Holds, Idle string
-	// Gone marks the GPU of an instance that this host does not have, or
-	// that cannot run Basalt.
-	Gone bool
 }
 
 // basaltFileChoice is a model file on disk, with the tested values when it
@@ -303,29 +177,9 @@ type basaltEntryView struct {
 const basaltNewContext = 32768
 
 func (s *Server) basaltFormData(inst basalt.Instance, originalID string) basaltFormView {
-	v := basaltFormView{
-		Editing: originalID != "", OriginalID: originalID, Active: originalID != "" && s.basaltActive(originalID),
-		Inst: inst, SettingsURL: basaltSettingsURL(cmp.Or(inst.Image, basalt.DefaultImage)),
-	}
+	inst.Image = cmp.Or(inst.Image, basalt.DefaultImage)
+	v := basaltFormView{managedForm: s.basaltEngine.form(inst, originalID), Inst: inst, SettingsURL: basaltSettingsURL(inst.Image)}
 	v.Inst.APIKey = ""
-	v.Inst.Image = cmp.Or(inst.Image, basalt.DefaultImage)
-	var err error
-	if v.Images, err = s.basaltImageChoices(v.Inst.Image); err != nil {
-		v.ImagesErr = err.Error()
-	}
-	if basalt.ImageVersion(v.Inst.Image) == "" {
-		v.OtherImage = v.Inst.Image
-	}
-	if inst.IdleStopMin != 0 {
-		v.IdleStop = strconv.Itoa(inst.IdleStopMin)
-	}
-	v.Port = portText(inst.Port)
-	v.GPUs = s.basaltGPUChoices(inst.GPU, originalID)
-	cfg := s.cfgCopy()
-	if !s.inContainer() {
-		start, count := cfg.GenPorts(false)
-		v.HostInstall, v.PortStart, v.PortEnd = true, start, start+count-1
-	}
 	for _, f := range s.basaltFilesOnDisk() {
 		if f.Unfinished {
 			continue
@@ -341,28 +195,6 @@ func (s *Server) basaltFormData(inst basalt.Instance, originalID string) basaltF
 		v.Entries = []basaltEntryView{v.blankEntry()}
 	}
 	return v
-}
-
-// basaltGPUChoices lists the GPUs that can run Basalt, with what holds
-// each one now. A GPU in use can be chosen, since an instance only needs
-// it at a start. chosen is the instance's GPU and skipID its name.
-func (s *Server) basaltGPUChoices(chosen int, skipID string) []basaltGPUChoice {
-	var out []basaltGPUChoice
-	for _, g := range s.gpuReadings() {
-		if g.Arch != basaltArch {
-			continue
-		}
-		c := basaltGPUChoice{Index: g.Index, Name: g.Name, Checked: g.Index == chosen,
-			Holds: strings.Join(s.gpuOccupants(g.Index, "", "", skipID, true), ", ")}
-		if c.Holds == "" {
-			c.Idle = strings.Join(s.idleModelNames(g.Index), ", ")
-		}
-		out = append(out, c)
-	}
-	if skipID != "" && !slices.ContainsFunc(out, func(c basaltGPUChoice) bool { return c.Checked }) {
-		out = append(out, basaltGPUChoice{Index: chosen, Checked: true, Gone: true})
-	}
-	return out
 }
 
 func (v basaltFormView) blankEntry() basaltEntryView {
@@ -468,7 +300,7 @@ func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, e
 		}
 		return n
 	}
-	if inst.Image == basaltOtherImage {
+	if inst.Image == managedOtherImage {
 		if inst.Image = text(r.FormValue("image_other")); inst.Image == "" {
 			keep(errors.New("type the name of the other image"))
 		}
@@ -514,7 +346,7 @@ func (s *Server) saveBasaltFromForm(w http.ResponseWriter, r *http.Request, old 
 	if err == nil {
 		// The save does this again. Here it refuses at once, without a
 		// view of the progress first.
-		_, err = s.completeBasalt(inst, old)
+		_, err = s.basaltEngine.complete(inst, old)
 	}
 	if err != nil {
 		v := s.basaltFormData(inst, old.ID)
@@ -527,41 +359,5 @@ func (s *Server) saveBasaltFromForm(w http.ResponseWriter, r *http.Request, old 
 		s.renderPartial(w, "basalt_form", v)
 		return
 	}
-	s.followBasaltSave(w, &basaltSaveJob{Phase: basaltSaveImage, Asked: inst, OriginalID: old.ID}, old)
-}
-
-// handleBasaltSaveStatus answers a save's progress. A failed one shows the
-// dialog again, with what was typed and the reason.
-func (s *Server) handleBasaltSaveStatus(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	job, ok := s.basaltSaves.get(token)
-	if !ok {
-		http.Error(w, "This save is no longer known. Open the dialog again.", http.StatusNotFound)
-		return
-	}
-	s.renderBasaltSave(w, token, job)
-}
-
-func (s *Server) renderBasaltSave(w http.ResponseWriter, token string, job *basaltSaveJob) {
-	job.mu.Lock()
-	v := instanceSaveView{Engine: "basalt", Token: token, Phase: job.Phase, Line: job.Line,
-		Image: cmp.Or(job.Asked.Image, basalt.DefaultImage), CheckText: "Basalt checks the settings…",
-		ID: job.Asked.ID, Message: job.Saved.Message}
-	err, notStarted := job.Err, job.Saved.NotStarted
-	job.mu.Unlock()
-	respondHTML(w)
-	switch {
-	case err != nil:
-		form := s.basaltFormData(job.Asked, job.OriginalID)
-		form.Error = capitalize(err.Error())
-		w.Header().Set("HX-Trigger", "basaltSaveFailed")
-		s.renderPartial(w, "basalt_form", form)
-		return
-	case v.Phase == basaltSaveDone && notStarted:
-		// The dialog stays open, with the reason.
-		w.Header().Set("HX-Trigger", "basaltInstancesChanged")
-	case v.Phase == basaltSaveDone:
-		w.Header().Set("HX-Trigger", "basaltInstancesChanged, basaltFormDone")
-	}
-	s.renderPartial(w, "basalt_save", v)
+	s.basaltEngine.followSave(w, &managedSave[basalt.Instance]{Phase: managedSaveImage, Asked: inst, OriginalID: old.ID}, old)
 }

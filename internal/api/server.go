@@ -203,35 +203,20 @@ type Server struct {
 	radConvertCoord  *radConvertGPUCoord
 	radConvertRunner *radconvert.Runner
 	radConvertPubs   convertPublishTracker
-	// basalt holds the Basalt instances (#1010), and basaltMgr runs their
-	// containers through engine.
-	basalt    *basalt.Store
-	basaltMgr *process.Instances
-	// basaltMu makes changes to Basalt instances one at a time: a start's
-	// checks and the last part of a save, for example. So no two instances
-	// take the same GPU, and nothing starts an instance that is being
-	// renamed. An image pull is outside it.
-	basaltMu sync.Mutex
-	// basaltSaves are the Basalt dialog's saves in progress.
-	basaltSaves saveJobs[*basaltSaveJob]
+	// basalt holds the Basalt instances (#1010). basaltEngine runs them,
+	// with the containers in basaltMgr.
+	basalt       *basalt.Store
+	basaltEngine *managedEngine[basalt.Instance]
+	basaltMgr    *process.Instances
 	// basaltDLs are the Basalt model downloads started since start, by the
 	// pack's path.
 	basaltDLs syncmap.Map[string, basaltDownload]
-	// basaltSwitchMu runs the Basalt switch's stops and starts one at a
-	// time.
-	basaltSwitchMu sync.Mutex
-	// basaltTags keeps the published versions of the Basalt image.
-	basaltTags basaltTagCache
-	// testBasalt changes how tests run Basalt instances: url is the address
-	// of every one, poll is the time between two health checks, keepOwner
-	// leaves the owner of an instance's folder as it is, which only root
-	// can change, and tags replaces the tag list of GHCR.
-	testBasalt struct {
-		url       string
-		poll      time.Duration
-		keepOwner bool
-		tags      func(ctx context.Context, repo string) ([]string, error)
-	}
+	// basaltTags keeps the published tags of the Basalt image.
+	basaltTags *imageTags[string]
+	// testBasalt changes how tests run Basalt instances, and testManaged
+	// adds engines to the managed ones.
+	testBasalt  managedTest
+	testManaged []anyManagedEngine
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).
 	upstreamVideos upstreamVideoJobs
@@ -571,7 +556,9 @@ func (s *Server) Shutdown() {
 	s.genVUpscaleJobs.close()
 	s.genMgr.StopAll()
 	s.forkMgr.StopAll()
-	s.basaltMgr.StopAll()
+	for _, e := range s.managedEngines() {
+		e.stopAll()
+	}
 	if s.radConvertRunner != nil {
 		s.radConvertRunner.Stop()
 	}
@@ -743,14 +730,18 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 			s.autoStartGenInstances(true)
 			s.autoStartForkInstances(true)
 			s.startRadiance(true)
-			s.startBasalt(true)
+			for _, e := range s.managedEngines() {
+				e.autoStart(true)
+			}
 		}()
 	} else {
 		go func() {
 			s.autoStartGenInstances(false)
 			s.autoStartForkInstances(false)
 			s.startRadiance(false)
-			s.startBasalt(false)
+			for _, e := range s.managedEngines() {
+				e.autoStart(false)
+			}
 		}()
 	}
 
@@ -1227,12 +1218,12 @@ func (s *Server) buildRouter() chi.Router {
 		r.Route("/basalt/instances", func(r chi.Router) {
 			r.Get("/", s.handleBasaltInstances)
 			r.Get("/form", s.handleBasaltForm)
-			r.Get("/save/{token}", s.handleBasaltSaveStatus)
-			r.Post("/", s.handleBasaltAddInstance)
-			r.Put("/{id}", s.handleBasaltEditInstance)
-			r.Delete("/{id}", s.handleBasaltDeleteInstance)
-			r.Get("/{id}/logs", s.handleBasaltInstanceLogs)
-			r.Post("/{id}/{action}", s.handleBasaltInstanceAction)
+			r.Get("/save/{token}", s.basaltEngine.handleSaveStatus)
+			r.Post("/", s.basaltEngine.handleAdd)
+			r.Put("/{id}", s.basaltEngine.handleEdit)
+			r.Delete("/{id}", s.basaltEngine.handleDelete)
+			r.Get("/{id}/logs", s.basaltEngine.handleLogs)
+			r.Post("/{id}/{action}", s.basaltEngine.handleAction)
 		})
 		r.Route("/basalt/models", func(r chi.Router) {
 			r.Get("/", s.handleBasaltModels)

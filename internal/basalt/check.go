@@ -16,6 +16,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
+	"github.com/tmac1973/llama-toolchest/internal/managed"
 )
 
 // LabelCheck marks a throwaway container of Check.
@@ -64,14 +65,14 @@ func Check(ctx context.Context, eng containerrun.Engine, inst Instance, p Place,
 		return err
 	}
 	// The API key is not part of the check, so it is not written.
-	if err := writeFolder(dir, map[string][]byte{ConfigFile: config}, p.OwnerUID, p.OwnerGID); err != nil {
+	if err := managed.WriteFolder(dir, map[string][]byte{ConfigFile: config}, p.OwnerUID, p.OwnerGID); err != nil {
 		return err
 	}
 	data, err := p.MountAt(dir, containerData, true)
 	if err != nil {
 		return err
 	}
-	spec := p.limitedSpec(checkContainerName(inst.ID), inst.Image)
+	spec := p.LimitedSpec(checkContainerName(inst.ID), inst.Image)
 	spec.Entrypoint = []string{"basalt"}
 	spec.Cmd = []string{"config", "check", containerData + "/" + ConfigFile, "--json"}
 	spec.Labels = map[string]string{LabelCheck: inst.ID}

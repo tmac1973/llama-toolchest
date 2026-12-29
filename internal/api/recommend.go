@@ -201,10 +201,13 @@ func (s *Server) recommendEnginesNote() string {
 			}
 		}
 	}
-	if s.basaltEnabled() {
-		for _, inst := range s.basalt.Instances() {
-			if s.basaltActive(inst.ID) {
-				parts = append(parts, "Basalt "+inst.ID+" on "+gpuListText([]int{inst.GPU}))
+	for _, e := range s.managedEngines() {
+		if !e.enabled() {
+			continue
+		}
+		for _, v := range e.views() {
+			if e.active(v.ID) {
+				parts = append(parts, e.info().Name+" "+v.ID+" on "+gpuListText(v.GPUs))
 			}
 		}
 	}
@@ -242,8 +245,5 @@ func gpuListText(gpus []int) string {
 	for i, g := range gpus {
 		names[i] = strconv.Itoa(g)
 	}
-	if len(names) == 2 {
-		return "GPUs " + names[0] + " and " + names[1]
-	}
-	return "GPUs " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return "GPUs " + joinAnd(names)
 }

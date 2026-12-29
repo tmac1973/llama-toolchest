@@ -25,12 +25,10 @@ func genTarget(id string) string { return enginekey.Gen + id }
 // radianceOff is the answer to a Radiance request while Radiance is off.
 const radianceOff = "Radiance is switched off; switch it on in Settings"
 
-// basaltOff is the answer to a Basalt request while Basalt is off.
-const basaltOff = "Basalt is switched off; switch it on in Settings"
-
-// Kinds of upstream (an endpoint, a Radiance or a Basalt instance) a
+// Kinds of upstream (an endpoint, a Radiance or a managed instance) a
 // model name can go to past the router: upstream.Kind and
-// endpointModel.Kind.
+// endpointModel.Kind. A managed engine's is its managedInfo.kind. Each one
+// is the word of the upstream's key.
 const (
 	upstreamEndpoint = "endpoint"
 	upstreamRadiance = "radiance"

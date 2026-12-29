@@ -514,8 +514,8 @@ func (s *Server) handleBasaltModelDelete(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) deleteBasaltModel(file string) error {
 	// No instance is saved or started in the meantime.
-	s.basaltMu.Lock()
-	defer s.basaltMu.Unlock()
+	s.basaltEngine.mu.Lock()
+	defer s.basaltEngine.mu.Unlock()
 	if users := s.basaltFileUsers(file); len(users) > 0 {
 		return conflictf("%s is used by the Basalt instance %s. Remove the model there first.", file, strings.Join(users, ", "))
 	}

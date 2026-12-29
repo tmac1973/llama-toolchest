@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
@@ -46,7 +45,7 @@ func (s *Server) hasEndpoints() bool {
 }
 
 // serveUpstream sends a request to an external endpoint, a Radiance
-// instance or a Basalt instance. The client's key for toolchest is never
+// instance or a managed instance. The client's key for toolchest is never
 // passed on: the upstream gets its own key, or none. Nothing is checked first,
 // so a model the upstream keeps unloaded is loaded by it while the request
 // waits. An instance that is not running answers 503, as a fork instance does.
@@ -70,16 +69,17 @@ func (s *Server) serveUpstreamStream(w http.ResponseWriter, r *http.Request, u u
 }
 
 // proxyUpstream forwards r to u with u's key in place of the client's,
-// after a Radiance or Basalt instance is ready (readyRadiance and
-// readyBasalt, which may wake it), and passes each answer through modify (when
+// after a Radiance or managed instance is ready (readyRadiance and
+// readyManaged, which may wake it), and passes each answer through modify (when
 // not nil). A WebSocket upgrade passes through too: the reverse proxy joins
 // the two connections once the upstream answers 101.
 func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstream, modify func(*http.Response) error) {
 	switch u.Kind {
+	case upstreamEndpoint:
 	case upstreamRadiance:
 		defer s.readyRadiance(r.Context(), &u)()
-	case upstreamBasalt:
-		defer s.readyBasalt(r.Context(), &u)()
+	default:
+		defer s.readyManaged(r.Context(), &u)()
 	}
 	if u.NotReady != "" {
 		if u.Loading {
@@ -122,11 +122,11 @@ func (s *Server) proxyUpstream(w http.ResponseWriter, r *http.Request, u upstrea
 
 // what names the upstream in messages.
 func (u upstream) what() string {
-	switch u.Kind {
-	case upstreamRadiance:
+	if u.Kind == upstreamRadiance {
 		return "Radiance instance " + u.ID
-	case upstreamBasalt:
-		return "Basalt instance " + u.ID
+	}
+	if info, _, ok := managedInfoOf(u.Target()); ok {
+		return info.Name + " instance " + u.ID
 	}
 	return "External endpoint " + u.ID
 }
@@ -183,28 +183,36 @@ func endpointModelState(remote string) string {
 
 // endpointModel is one routed model name with what its upstream says
 // about it: an endpoint (Kind "endpoint", Endpoint set), a Radiance
-// instance (Kind "radiance", Radiance set) or a Basalt instance (Kind
-// "basalt", Basalt set). Listed is false when the upstream answered but
+// instance (Kind "radiance", Radiance set) or an instance of a managed
+// engine (Kind managedInfo.kind, Managed set). Listed is false when the upstream answered but
 // does not list the name.
 type endpointModel struct {
 	Name     string
 	Kind     string
 	Endpoint endpoints.Endpoint
 	Radiance radiance.Instance
-	Basalt   basalt.Instance
+	Managed  managedModel
 	Remote   endpoints.RemoteModel
 	Listed   bool
+}
+
+// managedModel is the managed instance that serves a model.
+type managedModel struct {
+	ID   string
+	GPUs []int
+	// Parallel is managedServed.Parallel.
+	Parallel int
 }
 
 // upstreamID is the endpoint's or instance's ID.
 func (m endpointModel) upstreamID() string {
 	switch m.Kind {
+	case upstreamEndpoint:
+		return m.Endpoint.ID
 	case upstreamRadiance:
 		return m.Radiance.ID
-	case upstreamBasalt:
-		return m.Basalt.ID
 	}
-	return m.Endpoint.ID
+	return m.Managed.ID
 }
 
 // parallel is how many requests the model serves at once, and whether
@@ -216,25 +224,25 @@ func (m endpointModel) upstreamID() string {
 // client then queues its requests, which is safe on any server.
 func (m endpointModel) parallel() (int, bool) {
 	switch m.Kind {
-	case upstreamBasalt:
-		return m.Basalt.Parallel(m.Name), false
 	case upstreamEndpoint:
 		return 1, false
-	}
-	for _, e := range m.Radiance.Models {
-		if e.Name == m.Name {
-			return radianceSeqs(e), true
+	case upstreamRadiance:
+		for _, e := range m.Radiance.Models {
+			if e.Name == m.Name {
+				return radianceSeqs(e), true
+			}
 		}
+		return radianceDefaultSeqs, true
 	}
-	return radianceDefaultSeqs, true
+	return m.Managed.Parallel, false
 }
 
 // upstreamModels lists the routed model names of every enabled endpoint
 // that answers, then those of the Radiance instances (radianceModels) and
-// of the Basalt instances (basaltModels). An upstream that does not answer is
+// of the managed instances (managedModels). An upstream that does not answer is
 // left out, so clients do not offer a model that cannot take requests.
 func (s *Server) upstreamModels(ctx context.Context) []endpointModel {
-	return slices.Concat(s.endpointModels(ctx), s.radianceModels(ctx), s.basaltModels(ctx))
+	return slices.Concat(s.endpointModels(ctx), s.radianceModels(ctx), s.managedModels(ctx))
 }
 
 // endpointModels lists the routed model names of every enabled endpoint
@@ -273,11 +281,11 @@ func endpointV1Model(m endpointModel) map[string]any {
 	case upstreamRadiance:
 		meta["radiance"] = m.Radiance.ID
 		meta["gpus"] = m.Radiance.GPUs
-	case upstreamBasalt:
-		meta["basalt"] = m.Basalt.ID
-		meta["gpus"] = []int{m.Basalt.GPU}
-	default:
+	case upstreamEndpoint:
 		meta["endpoint"] = m.Endpoint.ID
+	default:
+		meta[m.Kind] = m.Managed.ID
+		meta["gpus"] = m.Managed.GPUs
 	}
 	if m.Remote.MaxModelLen > 0 {
 		meta["context_size"] = m.Remote.MaxModelLen
@@ -370,9 +378,9 @@ func (s *Server) endpointNameClash(name string) string {
 
 // modelNameOwner says what a model name already belongs to: a router
 // model, the virtual default model, a fork instance, a generation
-// instance, an endpoint, a Radiance instance or a Basalt instance. "" when
+// instance, an endpoint, a Radiance instance or a managed instance. "" when
 // it is free. self is what is being saved and is not counted: "endpoint"
-// (all endpoints), "radiance:<id>" or "basalt:<id>" (that instance) or ""
+// (all endpoints), an instance's key such as "radiance:<id>", or ""
 // (nothing, for a new fork instance).
 func (s *Server) modelNameOwner(name, self string) string {
 	cfg := s.cfgCopy()
@@ -404,10 +412,8 @@ func (s *Server) modelNameOwner(name, self string) string {
 			return "a model of the Radiance instance " + inst.ID
 		}
 	}
-	if s.basalt != nil {
-		if inst, ok := s.basalt.ModelOwner(name); ok && self != basaltKey(inst.ID) {
-			return "a model of the Basalt instance " + inst.ID
-		}
+	if owner := s.managedNameOwner(name, self); owner != "" {
+		return "a model of the " + owner
 	}
 	return ""
 }

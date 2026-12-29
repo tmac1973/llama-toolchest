@@ -10,13 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-// Idle stop and wake (#895). A Radiance, Basalt or fork instance with idle stop
+// Idle stop and wake (#895). A Radiance, managed or fork instance with idle stop
 // set (IdleStopMin) is stopped once no request has reached it for that
 // many minutes, so its GPUs are free for LLMs and generation backends. A
 // request for it then starts it again: the wake makes room the way a
@@ -38,8 +37,8 @@ const idleStopTick = 30 * time.Second
 // Server.testWakeHold replaces it in tests.
 const wakeHold = 2 * time.Minute
 
-// wholeUse counts the requests in flight to each Radiance, Basalt and fork
-// instance (by radianceKey, basaltKey or forkKey), keeps when each was last used,
+// wholeUse counts the requests in flight to each Radiance, managed and fork
+// instance (by wholeInst.key), keeps when each was last used,
 // and which ones the user stopped. Its zero value is ready to use.
 type wholeUse struct {
 	mu   sync.Mutex
@@ -153,11 +152,11 @@ func (u *wholeUse) stoppedByUser(key string) bool {
 	return u.userStopped[key]
 }
 
-// wholeInst is a Radiance, Basalt or fork instance as idle stop and wake
+// wholeInst is a Radiance, managed or fork instance as idle stop and wake
 // see it.
 type wholeInst struct {
-	key  string // radianceKey, basaltKey or forkKey
-	kind string // "Radiance", "Basalt" or "fork"
+	key  string // radianceKey, managedInfo.key or forkKey
+	kind string // "Radiance", the managed engine's name or "fork"
 	id   string
 	gpus []int
 	// idleStopMin and locked are the instance's settings.
@@ -189,19 +188,6 @@ func (s *Server) radianceWhole(inst radiance.Instance) wholeInst {
 	}
 }
 
-func (s *Server) basaltWhole(inst basalt.Instance) wholeInst {
-	return wholeInst{
-		key: basaltKey(inst.ID), kind: "Basalt", id: inst.ID, gpus: []int{inst.GPU},
-		idleStopMin: inst.IdleStopMin, locked: inst.Locked,
-		status: func() process.Status { return s.basaltStatus(inst.ID) },
-		start:  func(ctx context.Context) error { return s.startBasaltInstance(ctx, inst.ID) },
-		stop:   func() error { return s.basaltMgr.Stop(inst.ID) },
-		waitRunning: func(ctx context.Context) error {
-			return s.basaltMgr.WaitRunning(ctx, inst.ID)
-		},
-	}
-}
-
 func (s *Server) forkWhole(inst forks.Instance) wholeInst {
 	return wholeInst{
 		key: forkKey(inst.ID), kind: "fork", id: inst.ID, gpus: inst.GPUs(),
@@ -221,7 +207,8 @@ func (s *Server) forkWhole(inst forks.Instance) wholeInst {
 	}
 }
 
-// wholeInstances lists the Radiance, Basalt and fork instances that are on.
+// wholeInstances lists the Radiance, managed and fork instances that are
+// on.
 func (s *Server) wholeInstances() []wholeInst {
 	var out []wholeInst
 	if s.radianceEnabled() && s.radianceMgr != nil {
@@ -229,9 +216,11 @@ func (s *Server) wholeInstances() []wholeInst {
 			out = append(out, s.radianceWhole(inst))
 		}
 	}
-	if s.basaltEnabled() {
-		for _, inst := range s.basalt.Instances() {
-			out = append(out, s.basaltWhole(inst))
+	for _, e := range s.managedEngines() {
+		if e.enabled() {
+			for _, v := range e.views() {
+				out = append(out, managedWhole(e, v))
+			}
 		}
 	}
 	if s.forksEnabled() && s.forkMgr != nil {
@@ -379,23 +368,6 @@ func (s *Server) readyRadiance(ctx context.Context, u *upstream) (end func()) {
 	return end
 }
 
-// readyBasalt is readyRadiance for the Basalt upstream u.
-func (s *Server) readyBasalt(ctx context.Context, u *upstream) (end func()) {
-	if !s.basaltEnabled() {
-		return func() {}
-	}
-	inst, err := s.basalt.Instance(u.ID)
-	if err != nil {
-		return func() {}
-	}
-	end, notReady, loading := s.enterWhole(ctx, s.basaltWhole(inst))
-	u.NotReady, u.Loading = notReady, loading
-	if notReady == "" {
-		u.BaseURL = s.basaltBaseURL(inst)
-	}
-	return end
-}
-
 // idleStopFromForm reads the idle stop field: minutes, "" or 0 for off.
 func idleStopFromForm(raw string) (int, error) {
 	raw = strings.TrimSpace(raw)
@@ -427,7 +399,7 @@ func (s *Server) contentionStoppable(wi wholeInst) bool {
 	return s.wholeUse.idleFor(wi.key, st.StartedAt) >= contentionMinIdle
 }
 
-// contentionStoppableOn reports whether gpu has a Radiance, Basalt or fork
+// contentionStoppableOn reports whether gpu has a Radiance, managed or fork
 // instance that contention may stop (contentionStoppable).
 func (s *Server) contentionStoppableOn(gpu int) bool {
 	for _, wi := range s.wholeInstances() {
@@ -438,7 +410,7 @@ func (s *Server) contentionStoppableOn(gpu int) bool {
 	return false
 }
 
-// stopWholeUntil stops the Radiance, Basalt and fork instances on gpu that
+// stopWholeUntil stops the Radiance, managed and fork instances on gpu that
 // contention may stop (contentionStoppable), the longest idle first,
 // until fits() reports there is room, waiting after each for the card to
 // show its memory free. Whole-GPU instances go last: callers try idle

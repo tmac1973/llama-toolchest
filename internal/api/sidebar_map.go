@@ -94,7 +94,7 @@ func (s *Server) sidebarMapData(m monitor.Metrics) sidebarMap {
 	return buildSidebarMap(m.GPU, allocs, loaded, running)
 }
 
-// markWholeGPURunning marks the fork, Radiance and Basalt instances in
+// markWholeGPURunning marks the fork, Radiance and managed instances in
 // allocs as running. gpuMapAllocations lists those only while they are active, so
 // each one there runs; without the mark the map took them for stopped
 // backends and, with eviction on, left them out.
@@ -106,10 +106,11 @@ func markWholeGPURunning(allocs []models.GPUAllocation, running map[string]bool)
 	}
 }
 
-// isWholeGPUKey reports whether id names a fork, Radiance or Basalt
+// isWholeGPUKey reports whether id names a fork, Radiance or managed
 // instance, which holds each of its GPUs whole.
 func isWholeGPUKey(id string) bool {
-	return strings.HasPrefix(id, enginekey.Fork) || strings.HasPrefix(id, enginekey.Radiance) || strings.HasPrefix(id, enginekey.Basalt)
+	_, _, ok := managedInfoOf(id)
+	return ok || strings.HasPrefix(id, enginekey.Fork) || strings.HasPrefix(id, enginekey.Radiance)
 }
 
 // buildSidebarMap keeps the allocations that are on the GPUs now: LLMs
@@ -180,11 +181,12 @@ func sidebarKind(a models.GPUAllocation, loaded map[string]string, running map[s
 
 // sidebarKindText is the tooltip's word for what an entry is.
 func sidebarKindText(a models.GPUAllocation, kind, routerStatus string) string {
+	info, _, isManaged := managedInfoOf(a.ModelID)
 	switch {
 	case kind == sidebarGen && strings.HasPrefix(a.ModelID, enginekey.Radiance):
 		return "Radiance instance, running"
-	case kind == sidebarGen && strings.HasPrefix(a.ModelID, enginekey.Basalt):
-		return "Basalt instance, running"
+	case kind == sidebarGen && isManaged:
+		return info.Name + " instance, running"
 	case kind == sidebarGen && strings.HasPrefix(a.ModelID, enginekey.Fork):
 		return "fork instance, running"
 	}

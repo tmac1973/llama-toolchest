@@ -23,7 +23,7 @@ type Store = instancestore.Store[Instance]
 var storeKind = instancestore.Kind[Instance]{
 	Engine: "Basalt",
 	Of: func(inst *Instance) instancestore.Parts {
-		return instancestore.Parts{ID: inst.ID, APIKey: &inst.APIKey, Models: inst.modelNames()}
+		return instancestore.Parts{ID: inst.ID, APIKey: &inst.APIKey, Models: inst.ModelNames()}
 	},
 	Clone:    Instance.clone,
 	Validate: Validate,
@@ -36,7 +36,8 @@ func StorePath(dataDir string) string { return storeKind.Path(dataDir) }
 // a file it cannot use gives a read-only store (ReadOnlyReason).
 func Load(dataDir string) *Store { return instancestore.Load(storeKind, dataDir) }
 
-func (inst Instance) modelNames() []string {
+// ModelNames are the names that clients send.
+func (inst Instance) ModelNames() []string {
 	var names []string
 	for _, m := range inst.Models {
 		names = append(names, m.Name)
@@ -46,7 +47,7 @@ func (inst Instance) modelNames() []string {
 
 // Serves reports whether one of the instance's models has the name.
 func (inst Instance) Serves(name string) bool {
-	return slices.Contains(inst.modelNames(), name)
+	return slices.Contains(inst.ModelNames(), name)
 }
 
 // Validate checks what the store can check alone. A GPU that exists and

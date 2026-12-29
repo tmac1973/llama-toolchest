@@ -122,5 +122,5 @@ func (s *Server) gpuMapAllocations(numGPUs int, overrides map[string]*models.Mod
 	allocations = append(allocations, s.genReservationAllocations(len(allocations))...)
 	allocations = append(allocations, s.forkReservationAllocations(len(allocations))...)
 	allocations = append(allocations, s.radianceReservationAllocations(len(allocations))...)
-	return append(allocations, s.basaltReservationAllocations(len(allocations))...)
+	return append(allocations, s.managedReservationAllocations(len(allocations))...)
 }
