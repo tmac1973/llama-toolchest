@@ -15,10 +15,12 @@ package containerapi
 // folder (as toolchest's data volume does).
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,6 +213,11 @@ echo pids: $(cat /sys/fs/cgroup/pids.max)`
 // probes can succeed. What the containers get from the host is logged: it
 // depends on the engine and its firewall.
 func TestLiveIsolatedNetwork(t *testing.T) {
+	t.Run("closed to the host", func(t *testing.T) { liveIsolatedNetwork(t, false) })
+	t.Run("with host access", func(t *testing.T) { liveIsolatedNetwork(t, true) })
+}
+
+func liveIsolatedNetwork(t *testing.T, hostAccess bool) {
 	image := os.Getenv("LIVE_BUSYBOX_IMAGE")
 	if image == "" {
 		t.Skip("LIVE_BUSYBOX_IMAGE not set")
@@ -242,18 +249,20 @@ func TestLiveIsolatedNetwork(t *testing.T) {
 	cleanup()
 	t.Cleanup(cleanup)
 	for range 2 {
-		if err := c.EnsureInternalNetwork(ctx, isolated); err != nil {
+		if err := c.EnsureInternalNetwork(ctx, isolated, hostAccess); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := c.EnsureNetwork(ctx, normal); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureInternalNetwork(ctx, normal); err == nil || !strings.Contains(err.Error(), "has internet access") {
+	if err := c.EnsureInternalNetwork(ctx, normal, hostAccess); err == nil || !strings.Contains(err.Error(), "has internet access") {
 		t.Errorf("a network with internet: %v", err)
 	}
 	var netInfo struct {
-		IPAM struct{ Config []struct{ Gateway string } }
+		IPAM struct {
+			Config []struct{ Subnet, Gateway string }
+		}
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/networks/"+isolated, nil, nil, &netInfo); err != nil {
 		t.Fatal(err)
@@ -283,11 +292,18 @@ func TestLiveIsolatedNetwork(t *testing.T) {
 	// Port 80: some home networks refuse 443 of public name servers.
 	internet := probe("connects to 1.1.1.1", "nc -w 4 1.1.1.1 80 </dev/null") + probe("finds example.com", "timeout 6 nslookup example.com")
 	hostProbes := ""
+	gateway := ""
 	for _, cfg := range netInfo.IPAM.Config {
-		if cfg.Gateway != "" {
-			hostProbes += probe("reaches the host at "+cfg.Gateway, "nc -w 3 "+cfg.Gateway+" "+port+" </dev/null")
+		prefix, err := netip.ParsePrefix(cfg.Subnet)
+		if err != nil || !prefix.Addr().Is4() {
+			continue
 		}
+		// A network without an address of the host names none; it would be
+		// the first one.
+		gateway = cmp.Or(cfg.Gateway, prefix.Masked().Addr().Next().String())
+		hostProbes += probe("reaches the host at its address on the network", "nc -w 3 "+gateway+" "+port+" </dev/null")
 	}
+	t.Logf("network %+v, address of the host there %s", netInfo.IPAM.Config, gateway)
 	if out, err := net.Dial("udp", "1.1.1.1:53"); err == nil { // sends nothing; it only picks the address
 		lan := out.LocalAddr().(*net.UDPAddr).IP.String()
 		out.Close()
@@ -326,7 +342,11 @@ func TestLiveIsolatedNetwork(t *testing.T) {
 			"echo folder $(pwd), shm $(df -k /dev/shm | awk 'NR==2 {print $2}')\n" + internet + hostProbes + "echo ready; sleep 60"}})
 	got := output(server)
 	t.Logf("isolated container:\n%s", got)
-	for _, want := range []string{"folder /etc, shm 131072", "connects to 1.1.1.1: no", "finds example.com: no"} {
+	wants := []string{"folder /etc, shm 131072", "connects to 1.1.1.1: no", "finds example.com: no", "reaches the host at its LAN address: no"}
+	if !hostAccess && ver.SupportsIsolatedGateway {
+		wants = append(wants, "reaches the host at its address on the network: no")
+	}
+	for _, want := range wants {
 		if !strings.Contains(got, want) {
 			t.Errorf("isolated container: %q is missing", want)
 		}

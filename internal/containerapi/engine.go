@@ -23,6 +23,9 @@ type Version struct {
 	// newer. An older Podman ignores the request without an error, and
 	// the container runs without a GPU.
 	SupportsCDI bool
+	// SupportsIsolatedGateway reports whether an internal network can be
+	// made without an address of the host on it: Docker 28 or newer.
+	SupportsIsolatedGateway bool
 }
 
 // Version reads GET /version.
@@ -64,6 +67,7 @@ func (raw rawVersion) parse() Version {
 	default:
 		v.SupportsSubpath = versionAtLeast(v.Version, "26.0")
 		v.SupportsCDI = versionAtLeast(v.Version, "25.0")
+		v.SupportsIsolatedGateway = versionAtLeast(v.Version, "28.0")
 	}
 	return v
 }

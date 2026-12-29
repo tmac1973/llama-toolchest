@@ -19,7 +19,7 @@ Strata instances work through the JSON API. They start and stop, hold their GPU,
 ## Steps
 
 1. **The engine.** Strata is a `managedKind` in the list of Phase 02. So the holds, the reservations, the GPU map, the ports, auto-start, lock, idle stop, wake and the messages of the other engines include it.
-2. **Network.** On a container install, a start makes sure that `llama-toolchest-isolated` exists and that toolchest's container is on it. On a host install with Podman, it only makes the network. A host install with Docker is refused until Phase 14: "Strata does not run with Docker on a host install yet. Use Podman, or run llama-toolchest in a container."
+2. **Network.** On a container install, a start makes sure that `llama-toolchest-isolated` exists, without access to the host, and that toolchest's container is on it. On a host install with Podman, it only makes the network. A host install with Docker is refused until Phase 14: "Strata does not run with Docker on a host install yet. Use Podman, or run llama-toolchest in a container."
 3. **GPU check.** `CheckGPU` uses `FlavorFor`. It also refuses an image of ours whose flavor is not the GPU's: "This image is for <…>. GPU <n> needs <flavor>." An image that is not ours is accepted.
 4. **Save.** The phases are `image`, `check`, `prepare`, `apply`, then `done` or `failed`:
    - `check` scans the chosen files with the instance's image. A model that cannot start is refused with Strata's reason. Missing required files are refused, with their names and sizes. Missing optional files do not refuse the save.

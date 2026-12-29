@@ -1,11 +1,14 @@
 package containerapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -170,21 +173,24 @@ func TestVersionParse(t *testing.T) {
 		engine  string
 		subpath bool
 		cdi     bool
+		gateway bool
 	}{
-		{rawVersion{Version: "24.0.7"}, "docker", false, false},
-		{rawVersion{Version: "25.0.5"}, "docker", false, true},
-		{rawVersion{Version: "26.1.4"}, "docker", true, true},
-		{rawVersion{Version: "29.10.2"}, "docker", true, true},
-		{podman("4.9.3"), "podman", false, false},
-		{podman("5.0.0"), "podman", true, false},
-		{podman("5.3.2"), "podman", true, false},
-		{podman("5.4.2"), "podman", true, true},
-		{podman("6.2.0"), "podman", true, true},
+		{rawVersion{Version: "24.0.7"}, "docker", false, false, false},
+		{rawVersion{Version: "25.0.5"}, "docker", false, true, false},
+		{rawVersion{Version: "26.1.4"}, "docker", true, true, false},
+		{rawVersion{Version: "27.5.1"}, "docker", true, true, false},
+		{rawVersion{Version: "29.10.2"}, "docker", true, true, true},
+		{podman("4.9.3"), "podman", false, false, false},
+		{podman("5.0.0"), "podman", true, false, false},
+		{podman("5.3.2"), "podman", true, false, false},
+		{podman("5.4.2"), "podman", true, true, false},
+		{podman("6.2.0"), "podman", true, true, false},
 	}
 	for _, c := range cases {
 		v := c.raw.parse()
-		if v.Engine != c.engine || v.SupportsSubpath != c.subpath || v.SupportsCDI != c.cdi {
-			t.Errorf("%+v: engine %q subpath %v CDI %v; want %q %v %v", c.raw, v.Engine, v.SupportsSubpath, v.SupportsCDI, c.engine, c.subpath, c.cdi)
+		if v.Engine != c.engine || v.SupportsSubpath != c.subpath || v.SupportsCDI != c.cdi || v.SupportsIsolatedGateway != c.gateway {
+			t.Errorf("%+v: engine %q subpath %v CDI %v isolated gateway %v; want %q %v %v %v",
+				c.raw, v.Engine, v.SupportsSubpath, v.SupportsCDI, v.SupportsIsolatedGateway, c.engine, c.subpath, c.cdi, c.gateway)
 		}
 	}
 }
@@ -592,6 +598,7 @@ func TestNetworks(t *testing.T) {
 // says about it, "" when it has none; made is what it says after a create.
 func networkFake(t *testing.T, answer, made string, create func(w http.ResponseWriter)) (*fakeEngine, *Client) {
 	f := newFakeEngine(t)
+	f.mux.HandleFunc("GET /v1.44/version", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, f.version) })
 	f.mux.HandleFunc("GET /v1.44/networks/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if answer == "" {
 			w.WriteHeader(http.StatusNotFound)
@@ -609,47 +616,66 @@ func networkFake(t *testing.T, answer, made string, create func(w http.ResponseW
 
 func TestEnsureInternalNetwork(t *testing.T) {
 	const name = "llama-toolchest-isolated"
-	const internal, open = `{"Name":"llama-toolchest-isolated","Internal":true}`, `{"Name":"llama-toolchest-isolated","Internal":false}`
 	const refusal = "The network llama-toolchest-isolated exists and has internet access. Remove it, and llama-toolchest makes it again."
+	const podman = `{"Version":"6.2.0","ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"6.2.0"}]}`
+	const docker27, docker28 = `{"Version":"27.5.1","ApiVersion":"1.44"}`, `{"Version":"28.0.0","ApiVersion":"1.44"}`
+	const internal, open = `{"Internal":true,"Options":{}}`, `{"Internal":false}`
+	const closed = `{"Internal":true,"Options":{"com.docker.network.bridge.gateway_mode_ipv4":"isolated"}}`
 	created := func(w http.ResponseWriter) { w.WriteHeader(http.StatusCreated); io.WriteString(w, `{"Id":"n1"}`) }
 	refused := func(code int, msg string) func(http.ResponseWriter) {
 		return func(w http.ResponseWriter) { w.WriteHeader(code); fmt.Fprintf(w, `{"message":%q}`, msg) }
 	}
+	body := map[string]any{"Name": name, "Driver": "bridge", "Internal": true, "Labels": map[string]any{"llama-toolchest": "isolated"}}
+	closedBody := maps.Clone(body)
+	closedBody["Options"] = map[string]any{
+		"com.docker.network.bridge.gateway_mode_ipv4": "isolated", "com.docker.network.bridge.gateway_mode_ipv6": "isolated"}
 	for _, tc := range []struct {
-		name, before, after string
-		create              func(http.ResponseWriter)
-		creates             int
-		err                 string
+		name, version, before, after string
+		hostAccess                   bool
+		create                       func(http.ResponseWriter)
+		body                         map[string]any // of the create; nil for none
+		err                          string
+		warn                         bool
 	}{
-		{name: "none yet", after: internal, create: created, creates: 1},
-		{name: "there already", before: internal},
-		{name: "one with internet", before: open, err: refusal},
-		{name: "made with internet by somebody else in the meantime", after: open, create: refused(409, "network with name llama-toolchest-isolated already exists"), creates: 1, err: refusal},
-		{name: "an engine that ignores the option", after: open, create: created, creates: 1, err: refusal},
-		{name: "a refused create", create: refused(500, "no free subnet"), creates: 1, err: "no free subnet"},
+		{name: "none yet, Podman", version: podman, after: internal, create: created, body: body},
+		{name: "none yet, Docker 27", version: docker27, after: internal, create: created, body: body},
+		{name: "none yet, Docker 28", version: docker28, after: closed, create: created, body: closedBody},
+		{name: "none yet, Docker 28, for the host", version: docker28, hostAccess: true, after: internal, create: created, body: body},
+		{name: "there already, Podman", version: podman, before: internal},
+		{name: "there already, Docker 28", version: docker28, before: closed},
+		{name: "made by Docker 27 before an upgrade", version: docker28, before: internal, warn: true},
+		{name: "one with internet", version: podman, before: open, err: refusal},
+		{name: "made with internet by somebody else in the meantime", version: docker28, after: open, body: closedBody,
+			create: refused(409, "network with name llama-toolchest-isolated already exists"), err: refusal},
+		{name: "an engine that ignores the option", version: podman, after: open, create: created, body: body, err: refusal},
+		{name: "a refused create", version: podman, create: refused(500, "no free subnet"), body: body, err: "no free subnet"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			defer slog.SetDefault(old)
 			f, c := networkFake(t, tc.before, tc.after, tc.create)
-			err := c.EnsureInternalNetwork(context.Background(), name)
+			f.version = tc.version
+			err := c.EnsureInternalNetwork(context.Background(), name, tc.hostAccess)
 			if (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("err = %v, want %q", err, tc.err)
 			}
-			creates := 0
+			if warned := strings.Contains(log.String(), "can reach programs of the host"); warned != tc.warn {
+				t.Errorf("warning %v, want %v: %s", warned, tc.warn, log.String())
+			}
+			var bodies []map[string]any
 			for _, r := range f.requests() {
-				if r.Method != http.MethodGet && r.Path != "/v1.44/networks/create" {
-					t.Errorf("%s %s: an existing network must not change", r.Method, r.Path)
-				}
-				if r.Method != http.MethodPost {
+				if r.Method == http.MethodGet {
 					continue
 				}
-				creates++
-				want := map[string]any{"Name": name, "Driver": "bridge", "Internal": true, "Labels": map[string]any{"llama-toolchest": "isolated"}}
-				if !reflect.DeepEqual(r.Body, want) {
-					t.Errorf("create body = %v, want %v", r.Body, want)
+				if r.Path != "/v1.44/networks/create" {
+					t.Errorf("%s %s: an existing network must not change", r.Method, r.Path)
 				}
+				bodies = append(bodies, r.Body)
 			}
-			if creates != tc.creates {
-				t.Errorf("created %d times, want %d", creates, tc.creates)
+			if tc.body == nil && len(bodies) != 0 || tc.body != nil && (len(bodies) != 1 || !reflect.DeepEqual(bodies[0], tc.body)) {
+				t.Errorf("creates %v, want %v", bodies, tc.body)
 			}
 		})
 	}
