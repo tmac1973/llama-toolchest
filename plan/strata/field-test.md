@@ -7,6 +7,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 | asmodean | Radeon AI PRO R9700, 32 GB | UD-Q4_K_XL passes all checks. Compact crashes with long prompts |
 | compute2 | RTX A4000, 16 GB | Not run yet |
 | baphomet | RTX 5080, 16 GB | Not run yet |
+| Google Colab | L4, 24 GB, the generation of the RTX 40 | Not run yet |
 | Rented | RTX 4090, 24 GB | Not run yet |
 
 ## asmodean, 2026-12-27

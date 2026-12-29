@@ -170,7 +170,7 @@ def download(url, dest, size):
             try:
                 # A small file comes whole: Hugging Face gives no parts of those.
                 headers = {"Range": f"bytes={first}-{last}"} if size > chunk else {}
-                req = urllib.request.Request("https://huggingface.co/" + url, headers=headers)
+                req = urllib.request.Request(url if url.startswith("https://") else "https://huggingface.co/" + url, headers=headers)
                 with urllib.request.urlopen(req, timeout=60) as r, open(part, "r+b") as f:
                     if headers and r.status != 206:
                         raise OSError(f"status {r.status} for a part of the file")

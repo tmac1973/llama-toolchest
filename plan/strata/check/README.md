@@ -39,6 +39,65 @@ On an R9700, Strata 0.2.44 can crash with prompts near 100K tokens. This setting
 
 Each check is one line with `PASS` or `FAIL`. The end shows a table of the speeds, and whether the three numbers of the plan are good enough: prose, code, and reading the prompt of 38K tokens. `result.json` has all results. `logs/` has the full output of Strata and llama.cpp. Neither has a key, because each start makes a new one that is not printed.
 
+## Use a Google Colab L4
+
+Google AI Pro includes 200 Colab compute units a month. Colab has no RTX 40 card, but its L4 (24 GB) is of the same generation (Ada), so it shows whether Strata works on these cards. It does not show the speed of an RTX 4090: the L4 has about 30% of its memory bandwidth, and a limit of 72 W.
+
+Colab has no Docker. `colab.py` unpacks the two images into folders instead and runs the same checks. It needs root and changes the machine, so use it only on a Colab machine, which is deleted at the end.
+
+1. Open <https://colab.research.google.com> once with the account that has the subscription, and accept the terms. **Runtime > View resources** shows the compute units.
+2. Install Google's [command-line tool](https://github.com/googlecolab/google-colab-cli), and sign in with the address that it prints:
+
+   ```bash
+   uv tool install google-colab-cli
+   ```
+
+   ```bash
+   colab usage
+   ```
+
+3. Start an L4 machine. From here it uses compute units, also when it does nothing.
+
+   ```bash
+   colab new -s strata --gpu L4
+   ```
+
+4. Copy the two scripts to it:
+
+   ```bash
+   echo '!mkdir -p /content/check /content/strata-check' | colab exec -s strata
+   ```
+
+   ```bash
+   colab upload -s strata inside.py /content/check/inside.py
+   ```
+
+   ```bash
+   colab upload -s strata colab.py /content/check/colab.py
+   ```
+
+5. Run the test. The output is also in `run.log`, for when the connection is lost.
+
+   ```bash
+   echo '!python3 -u /content/check/colab.py 2>&1 | tee /content/strata-check/run.log' | colab exec -s strata --timeout 0
+   ```
+
+6. Copy the results, and then delete the machine:
+
+   ```bash
+   colab download -s strata /content/strata-check/results.tar.gz strata-l4.tar.gz
+   ```
+
+   ```bash
+   colab stop -s strata
+   ```
+
+The default builds are UD-IQ3_XXS and Balanced. UD-IQ4_XS, the choice for the RTX 4090, needs about 23.3 GiB in llama.cpp with this context, and an L4 has 22.5 GiB. A part of the model would run on the CPU, and the comparison would not be fair.
+
+Two things are different from `run.sh`. The server runs without a network only when the machine allows that, and the output says so. What prepare does without a GPU is not tested.
+
+Compare Strata and llama.cpp only when both ran on the same machine. Since 9 December 2026, [some Colab L4 machines are reported to be 2 to 4 times slower than normal](https://github.com/googlecolab/colabtools/issues/6429). `logs/gpu.csv` has the clock and the power of the card during the run.
+
 ## Rent an RTX 4090
 
 1. Choose a **virtual machine** with one RTX 4090 (24 GB), at least 64 GB of RAM, 150 GB of disk, driver 580 or newer, and Docker.
