@@ -15,7 +15,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-// Idle stop and wake (#895). A Radiance, Basalt or fork instance with idle stop
+// Idle stop and wake (#895). A Radiance, managed or fork instance with idle stop
 // set (IdleStopMin) is stopped once no request has reached it for that
 // many minutes, so its GPUs are free for LLMs and generation backends. A
 // request for it then starts it again: the wake makes room the way a
@@ -37,7 +37,7 @@ const idleStopTick = 30 * time.Second
 // Server.testWakeHold replaces it in tests.
 const wakeHold = 2 * time.Minute
 
-// wholeUse counts the requests in flight to each Radiance, Basalt and fork
+// wholeUse counts the requests in flight to each Radiance, managed and fork
 // instance (by wholeInst.key), keeps when each was last used,
 // and which ones the user stopped. Its zero value is ready to use.
 type wholeUse struct {
@@ -399,7 +399,7 @@ func (s *Server) contentionStoppable(wi wholeInst) bool {
 	return s.wholeUse.idleFor(wi.key, st.StartedAt) >= contentionMinIdle
 }
 
-// contentionStoppableOn reports whether gpu has a Radiance, Basalt or fork
+// contentionStoppableOn reports whether gpu has a Radiance, managed or fork
 // instance that contention may stop (contentionStoppable).
 func (s *Server) contentionStoppableOn(gpu int) bool {
 	for _, wi := range s.wholeInstances() {
@@ -410,7 +410,7 @@ func (s *Server) contentionStoppableOn(gpu int) bool {
 	return false
 }
 
-// stopWholeUntil stops the Radiance, Basalt and fork instances on gpu that
+// stopWholeUntil stops the Radiance, managed and fork instances on gpu that
 // contention may stop (contentionStoppable), the longest idle first,
 // until fits() reports there is room, waiting after each for the card to
 // show its memory free. Whole-GPU instances go last: callers try idle

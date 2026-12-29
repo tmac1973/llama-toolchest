@@ -10,11 +10,13 @@ The parts of Basalt that a second engine also needs are in shared code. Basalt u
 
 - `internal/managed/` (new) — `place.go`, `folder.go`, `version.go` and their tests.
 - `internal/basalt/spec.go`, `config.go`, `image.go` — call `internal/managed`.
-- `internal/api/managed_engine.go` (new) — the engine type, holds, start, stop, auto-start and switch.
-- `internal/api/managed_save.go` (new) — the save job and its steps.
+- `internal/api/managed_list.go` (new) — the list of the engines, and the holds, ports and routes that it gives to the other files.
+- `internal/api/managed_engine.go` (new) — the engine type, start, stop, auto-start and switch.
+- `internal/api/managed_save.go` (new) — the save job and its steps, the update, and the requests of the API.
 - `internal/api/managed_ui.go` (new) — the parts of the page data that do not depend on the engine.
 - `internal/api/managed_engine_test.go` (new) — the shared code with a small fake engine.
-- `internal/api/basalt_instances.go`, `basalt_save.go`, `basalt_ui.go`, `basalt_update.go`, `basalt_settings.go` — keep only what is Basalt's.
+- `internal/api/managed_spec_test.go`, `testdata/managed/` (new) — the container specifications from before this phase.
+- `internal/api/basalt_instances.go`, `basalt_ui.go`, `basalt_settings.go` — keep only what is Basalt's. Nothing is left in `basalt_save.go` and `basalt_update.go`, so they are removed.
 - `internal/api/whole_gpu_idle.go`, `gen_vram.go`, `gpu_map.go`, `sidebar_map.go`, `recommend.go`, `store_notices.go`, `v1models.go`, `llm_room.go`, `eviction.go`, `engine_label.go`, `endpoints.go`, `fork_instances.go`, `radiance_instances.go`, `server.go` — ask the list of managed engines where they name Basalt.
 
 ## Steps
@@ -22,8 +24,8 @@ The parts of Basalt that a second engine also needs are in shared code. Basalt u
 1. **`internal/managed`** gets, from `internal/basalt`:
    - `Place`, `NewPlace` and `ContainerUser`: where a container runs, its user, and the owner of its folder.
    - `LimitedSpec`: the container limits.
-   - `Dir`, `RemoveDir`, `MoveDir` and `WriteFolder`: the folder of an instance, for a named engine.
-   - `Versions` and `NewerVersion`: version tags, with an optional suffix such as `-cuda13`. Basalt passes no suffix.
+   - `Folders`, with `Dir`, `RemoveDir` and `MoveDir`: the folders of the instances of a named engine. `WriteFolder` writes one.
+   - `Releases`, with `Versions`, `NewerVersion` and `ImageVersion`: version tags of an image, with an optional suffix such as `-cuda13`. Basalt has no suffix.
 
    `internal/basalt` keeps its exported names, and they call the new functions.
 2. **The engine type.** `managedEngine[I]` in `internal/api` holds the store, the `process.Instances`, the locks, the save jobs and the version cache of one engine. A `managedKind[I]` tells it what differs:

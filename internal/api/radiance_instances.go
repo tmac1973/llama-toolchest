@@ -159,7 +159,7 @@ func (s *Server) radianceVRAM(out map[int]*genVRAM, exclude string) {
 }
 
 // checkRadianceGPUs checks that an instance's GPUs exist and are free:
-// no router model, and no generation, fork, Basalt or other Radiance
+// no router model, and no generation, fork, managed or other Radiance
 // instance on any of them. With idleOK, router models that no request
 // uses do not count: the start unloads them (unloadIdleRouterLLMsOn).
 func (s *Server) checkRadianceGPUs(inst radiance.Instance, idleOK bool) error {
@@ -195,7 +195,7 @@ func (s *Server) radianceIdleLLMs(gpus []int) []idleLLM {
 // waits until the cards show their memory free. who names what needs the
 // room ("Radiance instance main"). A model that a request starts to use
 // meanwhile stays; the GPU check after the unloads then refuses the
-// start. Radiance, Basalt and fork instances take their GPUs whole.
+// start. Radiance, managed and fork instances take their GPUs whole.
 func (s *Server) unloadIdleRouterLLMsOn(ctx context.Context, gpus []int, who string) error {
 	for _, idle := range s.radianceIdleLLMs(gpus) {
 		m, err := s.registry.Get(idle.id)

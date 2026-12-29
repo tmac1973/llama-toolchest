@@ -1,6 +1,6 @@
 package api
 
-// What the Radiance and Basalt instances share: the answer to a refused
+// What the Radiance and managed instances share: the answer to a refused
 // request, the port of a host install, and loading one model now.
 
 import (

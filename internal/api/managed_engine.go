@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,6 +72,38 @@ type managedKind[I any] struct {
 	StartTimeout, StopTimeout time.Duration
 	// ErrorHint may add what to do to an engine error, nil for no hint.
 	ErrorHint func(error) string
+
+	// Releases are the releases of the usual image for an instance, and
+	// DefaultImage is the image of a new one.
+	Releases     func(I) managed.Releases
+	DefaultImage func(I) string
+	// Folders are the folders of the instances.
+	Folders managed.Folders
+	// Prepare is the work of a save between the image pull and the store,
+	// such as the engine's own check of the settings. It runs with the
+	// engine's lock, and an error ends the save.
+	Prepare func(context.Context, I, managed.Place) error
+	// NeedsRestart reports whether a running instance must start again for
+	// a change from old to now.
+	NeedsRestart func(old, now I) bool
+	// ChangedModels are the models of old whose details from the server are
+	// no longer true with now.
+	ChangedModels func(old, now I) []string
+	// Load loads a model of a running instance now; nil when the engine has
+	// one model, which loads with the start.
+	Load func(id, model string) error
+
+	// SaveForm saves the dialog's form. old is the zero value for a new
+	// instance.
+	SaveForm func(w http.ResponseWriter, r *http.Request, old I)
+	// JSON is an instance as the API shows it, without its key.
+	JSON func(I, managedJSON) any
+	// Section and Form are the data of the tab and of the dialog. problem
+	// is what the dialog shows at the top.
+	Section func(context.Context) any
+	Form    func(inst I, originalID, problem string) any
+	// CheckText is what a save shows during Prepare.
+	CheckText string
 }
 
 // managedServed is a model of an instance, as the instance's settings
@@ -103,12 +136,17 @@ type managedEngine[I any] struct {
 	kind  managedKind[I]
 	test  *managedTest
 	procs *process.Instances
-	// mu makes changes to the instances one at a time: a start's check
-	// that its GPUs are free would not see another start that is between
-	// its check and its launch.
+	// mu makes changes to the instances one at a time: a start's checks and
+	// the last part of a save, for example. So no two instances take the
+	// same GPU, and nothing starts an instance that is being renamed. An
+	// image pull is outside it.
 	mu sync.Mutex
 	// switchMu runs the switch's stops and starts one at a time.
 	switchMu sync.Mutex
+	// saves are the dialog's saves in progress.
+	saves saveJobs[*managedSave[I]]
+	// tags keeps the published tags of the engine's image.
+	tags imageTags[string]
 }
 
 func newManagedEngine[I any](s *Server, kind managedKind[I], test *managedTest) *managedEngine[I] {

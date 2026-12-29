@@ -208,13 +208,11 @@ type Server struct {
 	basalt       *basalt.Store
 	basaltEngine *managedEngine[basalt.Instance]
 	basaltMgr    *process.Instances
-	// basaltSaves are the Basalt dialog's saves in progress.
-	basaltSaves saveJobs[*basaltSaveJob]
 	// basaltDLs are the Basalt model downloads started since start, by the
 	// pack's path.
 	basaltDLs syncmap.Map[string, basaltDownload]
-	// basaltTags keeps the published versions of the Basalt image.
-	basaltTags basaltTagCache
+	// basaltTags keeps the published tags of the Basalt image.
+	basaltTags *imageTags[string]
 	// testBasalt changes how tests run Basalt instances, and testManaged
 	// adds engines to the managed ones.
 	testBasalt  managedTest
@@ -1220,12 +1218,12 @@ func (s *Server) buildRouter() chi.Router {
 		r.Route("/basalt/instances", func(r chi.Router) {
 			r.Get("/", s.handleBasaltInstances)
 			r.Get("/form", s.handleBasaltForm)
-			r.Get("/save/{token}", s.handleBasaltSaveStatus)
-			r.Post("/", s.handleBasaltAddInstance)
-			r.Put("/{id}", s.handleBasaltEditInstance)
-			r.Delete("/{id}", s.handleBasaltDeleteInstance)
-			r.Get("/{id}/logs", s.handleBasaltInstanceLogs)
-			r.Post("/{id}/{action}", s.handleBasaltInstanceAction)
+			r.Get("/save/{token}", s.basaltEngine.handleSaveStatus)
+			r.Post("/", s.basaltEngine.handleAdd)
+			r.Put("/{id}", s.basaltEngine.handleEdit)
+			r.Delete("/{id}", s.basaltEngine.handleDelete)
+			r.Get("/{id}/logs", s.basaltEngine.handleLogs)
+			r.Post("/{id}/{action}", s.basaltEngine.handleAction)
 		})
 		r.Route("/basalt/models", func(r chi.Router) {
 			r.Get("/", s.handleBasaltModels)

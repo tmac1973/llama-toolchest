@@ -37,11 +37,9 @@ type imageTagsRead[T any] struct {
 	err  error
 }
 
-// The lists of the two engines, as the Server has them.
-type (
-	basaltTagCache   = imageTags[string]
-	radianceTagCache = imageTags[containerapi.Tag]
-)
+// radianceTagCache is Radiance's list, as the Server has it. Those of the
+// managed engines are in managedEngine.
+type radianceTagCache = imageTags[containerapi.Tag]
 
 // get gives the list. An old one is read again in the background with
 // read, and the call waits at most wait for that: with 0 it gives what is

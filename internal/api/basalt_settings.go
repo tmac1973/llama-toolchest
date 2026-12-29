@@ -40,25 +40,10 @@ func (s *Server) basaltOn() bool {
 	return on && s.basaltSupported()
 }
 
-// basaltCard is the Basalt card on the Settings page. It shows on a host
-// that can run Basalt, and also where the switch is on without such a GPU:
-// the switch changes who decides what to unload, so the user must be able
-// to turn it off.
-type basaltCard struct {
-	Show, Enabled bool
-	// Note is what keeps Basalt from running here, or "".
-	Note string
-}
+// basaltCard is the Basalt card on the Settings page.
+type basaltCard = managedCard
 
 // basaltCardInfo is the Settings card for the switch's saved state.
 func (s *Server) basaltCardInfo(enabled bool) basaltCard {
-	supported := s.basaltSupported()
-	c := basaltCard{Show: supported || enabled, Enabled: enabled}
-	switch {
-	case !supported:
-		c.Note = basaltNoGPUNote
-	case s.engine == nil:
-		c.Note = basaltEngineNeeded
-	}
-	return c
+	return s.managedCardFor(enabled, s.basaltSupported(), basaltNoGPUNote, basaltEngineNeeded)
 }

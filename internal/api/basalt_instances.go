@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
@@ -25,16 +22,13 @@ import (
 // Basalt instances (#1010): Basalt servers toolchest runs in their own
 // containers, each on one whole GPU. The package internal/basalt has the
 // data, the config and the container. The code that the managed engines
-// share (managed_engine.go) starts and stops the instances, and this file
-// tells it what is Basalt's own. basalt_save.go adds and edits them.
+// share (managed_engine.go) starts, stops and saves the instances, and this
+// file tells it what is Basalt's own.
 
 const (
 	// basaltStartTimeout bounds a start, without the image pull. A start
 	// loads no model, so the server answers after about 3 s.
 	basaltStartTimeout = 3 * time.Minute
-	// basaltLastLogLines is how much of the log a failed instance shows
-	// with its status.
-	basaltLastLogLines = 20
 	// basaltMetricsTimeout and basaltMetricsMax bound the read of a running
 	// instance's /metrics for its row.
 	basaltMetricsTimeout = 2 * time.Second
@@ -93,6 +87,28 @@ func (s *Server) basaltKind() managedKind[basalt.Instance] {
 		StartTimeout: basaltStartTimeout,
 		StopTimeout:  basalt.StopTimeout,
 		ErrorHint:    containerrun.CDIHint("Basalt"),
+
+		Releases:     func(basalt.Instance) managed.Releases { return basalt.Releases },
+		DefaultImage: func(basalt.Instance) string { return basalt.DefaultImage },
+		Folders:      basalt.Folders,
+		Prepare: func(ctx context.Context, inst basalt.Instance, p managed.Place) error {
+			return basalt.Check(ctx, s.engine, inst, p, nil)
+		},
+		NeedsRestart:  basalt.NeedsRestart,
+		ChangedModels: basaltChangedModels,
+		Load:          s.loadBasaltModel,
+
+		SaveForm: s.saveBasaltFromForm,
+		JSON: func(inst basalt.Instance, v managedJSON) any {
+			return basaltInstanceJSON{Instance: inst, managedJSON: v}
+		},
+		Section: func(ctx context.Context) any { return s.basaltSection(ctx) },
+		Form: func(inst basalt.Instance, originalID, problem string) any {
+			v := s.basaltFormData(inst, originalID)
+			v.Error = problem
+			return v
+		},
+		CheckText: "Basalt checks the settings…",
 	}
 }
 
@@ -102,7 +118,7 @@ func (s *Server) basaltKind() managedKind[basalt.Instance] {
 func (s *Server) initBasalt(dataDir string) {
 	s.basalt = basalt.Load(dataDir)
 	s.basaltEngine = newManagedEngine(s, s.basaltKind(), &s.testBasalt)
-	s.basaltMgr = s.basaltEngine.procs
+	s.basaltMgr, s.basaltTags = s.basaltEngine.procs, &s.basaltEngine.tags
 	s.removeLeftoverContainers("Basalt", basalt.LabelInstance)
 	s.removeLeftoverContainers("Basalt config check", basalt.LabelCheck)
 }
@@ -128,6 +144,36 @@ func (s *Server) basaltStatus(id string) process.Status { return s.basaltEngine.
 func (s *Server) basaltActive(id string) bool           { return s.basaltEngine.active(id) }
 func (s *Server) startBasalt(afterRouter bool)          { s.basaltEngine.autoStart(afterRouter) }
 func (s *Server) basaltSwitched(was, now bool)          { s.basaltEngine.switched(was, now) }
+
+// basaltAPIReady refuses the API while Basalt is off.
+func (s *Server) basaltAPIReady(w http.ResponseWriter, r *http.Request) bool {
+	return s.basaltEngine.apiReady(w, r)
+}
+
+// basaltVersions lists the published versions, the newest first. It waits
+// at most wait for a new list, when the one it has is old.
+func (s *Server) basaltVersions(wait time.Duration) ([]string, error) {
+	return s.basaltEngine.versions(basalt.Releases, wait)
+}
+
+// basaltChangedModels names the models of old that are gone from now or
+// have other settings there; all of them when the image or a setting for
+// all models changed. The prober drops what it remembers of them, so a
+// stopped instance does not list a context it no longer has.
+func basaltChangedModels(old, now basalt.Instance) []string {
+	all := old.Image != now.Image || old.ExtraJSON != now.ExtraJSON
+	kept := map[basalt.ModelEntry]bool{}
+	for _, m := range now.Models {
+		kept[m] = true
+	}
+	var names []string
+	for _, m := range old.Models {
+		if all || !kept[m] {
+			names = append(names, m.Name)
+		}
+	}
+	return names
+}
 
 // loadBasaltModel asks a running instance to load one of its models now
 // (loadWhole).
@@ -172,229 +218,19 @@ func (s *Server) postBasaltLoad(ctx context.Context, inst basalt.Instance, model
 // basaltInstanceJSON is an instance as the API shows it: no key.
 type basaltInstanceJSON struct {
 	basalt.Instance
-	APIKey string         `json:"api_key,omitempty"`
-	Status process.Status `json:"status"`
-	// LastLog is the end of a failed instance's log, which usually has the
-	// reason.
-	LastLog []string `json:"last_log,omitempty"`
-	// Message says how a save was applied; only an add and an edit set it.
-	Message string `json:"message,omitempty"`
-}
-
-func (s *Server) basaltInstanceView(inst basalt.Instance) basaltInstanceJSON {
-	v := basaltInstanceJSON{Instance: inst, Status: s.basaltStatus(inst.ID)}
-	if v.Status.State == process.StateFailed {
-		lines := s.basaltMgr.RecentLogs(inst.ID)
-		v.LastLog = lines[max(0, len(lines)-basaltLastLogLines):]
-	}
-	return v
-}
-
-// basaltAPIReady refuses the API while Basalt is off.
-func (s *Server) basaltAPIReady(w http.ResponseWriter, r *http.Request) bool {
-	if !s.basaltEnabled() {
-		writeInstanceError(w, r, conflictf("%s.", basaltInfo.off()))
-		return false
-	}
-	return true
+	APIKey string `json:"api_key,omitempty"`
+	managedJSON
 }
 
 // handleBasaltInstances lists the instances with their status; for htmx,
 // the Server page's Basalt tab.
 func (s *Server) handleBasaltInstances(w http.ResponseWriter, r *http.Request) {
-	if isHTMX(r) {
-		if s.basaltOn() {
-			s.renderBasaltSection(w, r)
-		} else {
-			respondHTML(w)
-		}
-		return
-	}
-	if !s.basaltAPIReady(w, r) {
-		return
-	}
-	out := []basaltInstanceJSON{}
-	for _, inst := range s.basalt.Instances() {
-		out = append(out, s.basaltInstanceView(inst))
-	}
-	respondJSON(w, out)
-}
-
-// handleBasaltAddInstance adds an instance from a JSON body, after an
-// image pull when it is needed and Basalt's own check of the config. A new
-// instance gets a random API key unless the body has one. The dialog's
-// form goes through saveBasaltFromForm instead, in the background.
-func (s *Server) handleBasaltAddInstance(w http.ResponseWriter, r *http.Request) {
-	s.saveBasaltRequest(w, r, false)
-}
-
-// handleBasaltEditInstance replaces an instance from a JSON body, in the
-// same way as an add. Without an image, a key or a port it keeps the stored
-// one, and another ID renames it. A running instance starts
-// again when the change needs it.
-func (s *Server) handleBasaltEditInstance(w http.ResponseWriter, r *http.Request) {
-	s.saveBasaltRequest(w, r, true)
-}
-
-func (s *Server) saveBasaltRequest(w http.ResponseWriter, r *http.Request, editing bool) {
-	if !s.basaltAPIReady(w, r) {
-		return
-	}
-	var old basalt.Instance
-	if editing {
-		var err error
-		if old, err = s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-			writeInstanceError(w, r, err)
-			return
-		}
-	}
-	if isHTMX(r) {
-		s.saveBasaltFromForm(w, r, old)
-		return
-	}
-	var inst basalt.Instance
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&inst); err != nil {
-		writeInstanceError(w, r, fmt.Errorf("read the instance: %w", err))
-		return
-	}
-	s.answerBasaltSave(w, r, &basaltSaveJob{Asked: inst}, old)
-}
-
-// handleBasaltDeleteInstance removes a stopped instance and its folder.
-func (s *Server) handleBasaltDeleteInstance(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w, r) {
-		return
-	}
-	id := chi.URLParam(r, "id")
-	s.basaltEngine.mu.Lock()
-	defer s.basaltEngine.mu.Unlock()
-	if s.basaltActive(id) {
-		writeInstanceError(w, r, conflictf("Basalt instance %s is running; stop it first.", id))
-		return
-	}
-	if err := s.basalt.Delete(id); err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	if err := basalt.RemoveDir(s.cfgCopy().DataDir, id); err != nil {
-		slog.Warn("remove a Basalt instance's folder", "instance", id, "error", err)
-	}
-	s.forgetBasalt(id)
-	if isHTMX(r) {
-		s.basaltChanged(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// forgetBasalt drops what toolchest keeps outside the store of an
-// instance that is deleted or has another name now.
-func (s *Server) forgetBasalt(id string) {
-	s.basaltMgr.Forget(id)
-	s.endpointProber.ForgetEndpoint(basaltKey(id))
-	s.wholeUse.setUserStopped(basaltKey(id), false)
-}
-
-// handleBasaltInstanceAction starts, stops, restarts, locks, unlocks,
-// updates or rolls back an instance, or loads one of its models. A start
-// answers 202 once its checks pass; the pull and the container's start go
-// on in the background, and the status says how they went.
-func (s *Server) handleBasaltInstanceAction(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w, r) {
-		return
-	}
-	id := chi.URLParam(r, "id")
-	inst, err := s.basalt.Instance(id)
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	code := http.StatusOK
-	switch action := chi.URLParam(r, "action"); action {
-	case "start", "restart":
-		code = http.StatusAccepted
-		// The first start joins toolchest's container to a network, and
-		// Docker before 28 then drops this very connection.
-		err = s.startBasaltAgain(context.WithoutCancel(r.Context()), id, action == "restart")
-	case "stop":
-		// A request does not wake an instance stopped here.
-		s.wholeUse.setUserStopped(basaltKey(id), true)
-		err = s.basaltMgr.Stop(id)
-	case "load":
-		if err := s.loadBasaltModel(id, r.FormValue("model")); err != nil {
-			writeInstanceError(w, r, err)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-		return
-	case "lock", "unlock":
-		err = s.lockBasalt(id, action == "lock")
-	case "update", "rollback":
-		s.changeBasaltImage(w, r, inst, action == "rollback")
-		return
+	switch {
+	case !isHTMX(r):
+		s.basaltEngine.handleList(w, r)
+	case s.basaltOn():
+		s.basaltEngine.renderSection(w, r)
 	default:
-		http.Error(w, "unknown action "+action, http.StatusNotFound)
-		return
+		respondHTML(w)
 	}
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	if isHTMX(r) {
-		s.basaltChanged(w, r)
-		return
-	}
-	if inst, err = s.basalt.Instance(id); err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	respondJSONStatus(w, code, s.basaltInstanceView(inst))
-}
-
-// startBasaltAgain starts an instance for the user, with stop after a stop
-// of the run it has.
-func (s *Server) startBasaltAgain(ctx context.Context, id string, stop bool) error {
-	s.basaltEngine.mu.Lock()
-	defer s.basaltEngine.mu.Unlock()
-	if stop {
-		if err := s.basaltMgr.Stop(id); err != nil {
-			return err
-		}
-	}
-	if err := s.basaltEngine.startLocked(ctx, id); err != nil {
-		return err
-	}
-	s.wholeUse.setUserStopped(basaltKey(id), false)
-	return nil
-}
-
-// lockBasalt locks or unlocks an instance. A locked one keeps its GPU
-// reserved while it is stopped, so a stopped one has to find it free. A
-// running one holds it already.
-func (s *Server) lockBasalt(id string, lock bool) error {
-	s.basaltEngine.mu.Lock()
-	defer s.basaltEngine.mu.Unlock()
-	inst, err := s.basalt.Instance(id)
-	if err != nil {
-		return err
-	}
-	if lock && !s.basaltActive(id) {
-		if err := s.basaltEngine.checkFree([]int{inst.GPU}, id, false); err != nil {
-			return err
-		}
-	}
-	inst.Locked = lock
-	_, err = s.basalt.Update(inst)
-	return err
-}
-
-func (s *Server) handleBasaltInstanceLogs(w http.ResponseWriter, r *http.Request) {
-	if !s.basaltAPIReady(w, r) {
-		return
-	}
-	if _, err := s.basalt.Instance(chi.URLParam(r, "id")); err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	streamInstanceLogs(w, r, s.basaltMgr)
 }

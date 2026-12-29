@@ -378,7 +378,7 @@ func (s *Server) endpointNameClash(name string) string {
 
 // modelNameOwner says what a model name already belongs to: a router
 // model, the virtual default model, a fork instance, a generation
-// instance, an endpoint, a Radiance instance or a Basalt instance. "" when
+// instance, an endpoint, a Radiance instance or a managed instance. "" when
 // it is free. self is what is being saved and is not counted: "endpoint"
 // (all endpoints), an instance's key such as "radiance:<id>", or ""
 // (nothing, for a new fork instance).
