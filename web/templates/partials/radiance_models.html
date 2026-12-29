@@ -123,11 +123,11 @@
     <tbody>
     {{- range .}}
         <tr>
-            <td><code>{{.Path}}</code>{{if .IsDir}} <small class="rec-muted" title="A checkpoint folder: Radiance loads the whole folder.">folder</small>{{end}}</td>
+            <td><code>{{.Path}}</code>{{if .IsDir}} <small class="rec-muted" title="A checkpoint folder: Radiance loads the whole folder.">folder</small>{{end}}{{with .Repo}}<br><small><a href="https://huggingface.co/{{.}}" target="_blank" rel="noopener" title="Opens the model card on Hugging Face.">{{.}}</a></small>{{end}}</td>
             <td>{{with .Downloading}}{{template "model_download" .Download}}{{else}}{{fmtBytes .SizeBytes}}{{end}}</td>
             <td>{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
             <td style="white-space:nowrap;">
-                {{- if and .CanUpdate (not .Downloading)}}
+                {{- if and .Repo (not .Downloading)}}
                 <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
                         title="Checks if the Hugging Face repo has new or changed files for this model. Nothing downloads until you confirm."
                         hx-post="/api/radiance/models/update/check?path={{.Path}}"

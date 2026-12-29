@@ -489,9 +489,10 @@ type radianceModelRow struct {
 	Running []string
 	// Downloading is a download of it that is not done.
 	Downloading *radianceDLView
-	// CanUpdate: it was downloaded from a Hugging Face repo, so its
-	// files can be compared with the repo's (radiance_update.go).
-	CanUpdate bool
+	// Repo is the Hugging Face repo it is from, "" for a model with none,
+	// such as one converted here. With a repo, the row links to its model
+	// card and offers Update (radiance_update.go).
+	Repo string
 	// Update is its update check, nil when there is none.
 	Update *radianceUpdateView
 }
@@ -535,7 +536,9 @@ func (s *Server) radianceModelsView() []radianceModelRow {
 		}
 	}
 	for i := range rows {
-		_, rows[i].CanUpdate = radianceUpdateTargetOf(rows[i].Path)
+		if t, ok := radianceUpdateTargetOf(rows[i].Path); ok {
+			rows[i].Repo = t.Repo
+		}
 		if u := s.modelUpdateFor(radianceUpdateKey(rows[i].Path)); u != nil {
 			v := radianceUpdateViewOf(rows[i].Path, u, rows[i].Running)
 			if v.State == "started" && rows[i].Downloading == nil {

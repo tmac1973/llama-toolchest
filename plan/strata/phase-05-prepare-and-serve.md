@@ -1,0 +1,82 @@
+# Phase 05 — Prepare a model and describe the server's container
+
+**Depends on:** 01 (`libcuda`, Strata's own builds), 02 (`Place`, limits, folders), 03 (network, `RunToEndLines`), 04 (instances, links, scan) · **Enables:** Phase 07 (API)
+
+## Goal
+
+`internal/strata` can prepare a model without a network, and describe the container that serves it. The commands are those of `hand-test.md`.
+
+## Files touched
+
+- `internal/strata/spec.go`, `prepare.go`, `prepared.go` (new), each with a test file.
+- `internal/strata/live_test.go` (new).
+
+## Steps
+
+1. **Folders.** Each instance has `<data>/strata/<id>/`, which is `/data` in its containers. Its links are in `<data>/strata/<id>/model/`, which is `/model`. The models folder is `/models`, read-only.
+2. **Prepared files** are in `<models>/strata/prepared/<key>/`, which is `/data/Strata-data`. The key is `<family>-<build>-<hash>`, where the hash is the first 12 characters of a SHA-256 over the names and sizes of the files with the role `model`, `draft` or `table`. The image file is not in the key, because Strata reads it where it is. Instances with the same files share one folder. **A finished folder is never written again.**
+3. **`Prepare(ctx, eng, inst, place, onLine)`** makes the run config, and the prepared files when they are not there:
+   - Make a new folder `<data>/strata/<id>+prepare/` with the links. No instance can have a name with a plus sign.
+   - Run the setup command in a throwaway container with the limits of the server (step 7), the working folder and `NetworkMode` `none`. The root is writable in the same case as for the server: Podman with an NVIDIA GPU.
+   - Strata plans for the card that it sees. An NVIDIA card is visible only as a device, so the container gets the instance's GPU, and `--gpu 0`. A Radeon card is visible in `/sys` in every container, so it gets no device, and `--gpu <index>` with toolchest's index of the card. Both count the cards in the order of the kernel driver.
+   - Then set `gpu` in the run config to `0`, because the server sees only its own card. This is a field that Strata's guide tells users to edit.
+   - Options from the instance: `--family`, `--model`, `--context`, `--parallel`, `--vision` (`gpu`, `cpu` or `no`), `--kv` when it is set, then `setup_args`. A custom build also gets `--custom-label <id>`.
+   - The draft model has these rules:
+
+     | Model | Options |
+     | --- | --- |
+     | The user turned the draft model off | `--mtp off` |
+     | Family `qwen4-35b-a3b`, a GGUF whose first shard has the draft layer | `--mtp on --mtp-sidecar /model/<first shard>` |
+     | Family `qwen4-35b-a3b`, a `.strata` build with `Qwen4-35B-A3B-MTP.strata` | `--mtp on` |
+     | Every other case | None. Strata uses the draft model that it finds, as it did for Glimmer |
+
+     The GGUF has the draft layer when `GGUFMeta.HasNextNTensors` is true for its first shard. Toolchest's GGUF reader sets it already.
+   - The limit is 60 minutes. Each line goes to `onLine`.
+   - On success, the folder has exactly one `install/strata-*.json`. Its name is stored in `install/profile`.
+   - On failure, the error is the lines from the first `[X]` line or from the `error:` line, else the last 20 lines. The folder is removed.
+4. **The prepared folder**, in this order:
+   - Toolchest tries each folder of the key that is there: the one that the instance has in `prepared`, then the others from the highest number down to `<key>`. The container gets a new empty folder at `/data/Strata-data`, and `models` and `packs` of the prepared folder read-only inside it. The first folder that passes is the instance's.
+   - The output has "Read-only file system": this image needs other files, and toolchest tries the next folder. Every other error ends the prepare.
+   - When no folder passes, a new one is made: `<key>`, or `<key>+<n>` with the next free number from 2, when a folder of the key exists. The container writes to `<name>.<random>.new`, which gets its final name after success and is removed after a failure. A partial folder is never used again. Its name is written to `<data>/strata/<id>+prepare/new-folder` before it is made, so that toolchest finds it after a crash. The draft model is always on in this run when there is one, so that the folder is complete for each later instance. When the user turned it off, the prepare runs a second time with `--mtp off` and the finished folder.
+   - `Prepare` calls `needSpace(bytes)` before it makes a new folder, so Phase 07 can refuse it.
+   - The name goes into `prepared` of the model.
+5. **`Commit(dataDir, id)`** puts the new folder in the place of the instance's folder with a rename. Paths in the run config stay right, because the container sees the folder at the same place. The old folder is kept as `<id>+old` until the store has the change, and `Undo` puts it back.
+6. **`DraftState(dir)`** reads the run config: on when `qwen4_mtp_mode` is `on`, or when the arguments have `--mtp` or `--draft`, else off. The row of the instance shows it.
+7. **`Spec(inst, place, gpu)`** describes the server:
+   - Name `llama-toolchest-strata-<id>`, and the labels `llama-toolchest.strata-instance` and `llama-toolchest.image`.
+   - `Entrypoint` `/usr/bin/tini -- /opt/strata/terminal/bin/strata`, and the `serve` command with the profile from `install/profile`. `Init` is off, because the image has `tini`.
+   - The environment: the instance's `env` first, then toolchest's own variables.
+   - Limits as in `hand-test.md`: read-only root, `/tmp` and `/run` in RAM, no capabilities, 2,048 processes, `no-new-privileges`, memlock unlimited, 2 GB of shared memory.
+   - Mounts: the instance's folder at `/data`, writable. The whole prepared folder at `/data/Strata-data`, the links at `/model` and the models folder at `/models`, all three read-only.
+   - On Podman with an NVIDIA GPU, the root is writable, for the reason that Basalt's code gives.
+   - GPU: `GPUAccess` and `ROCR_VISIBLE_DEVICES` for AMD. `NVIDIAAccess` for NVIDIA, with Basalt's `LD_LIBRARY_PATH` when Phase 01 found that the image uses its own `libcuda` without it.
+   - Container install: the network `llama-toolchest-isolated`, and no published port. Host install: the same network, and port 8080 on `127.0.0.1:<port>`.
+   - `StopTimeout` 60 s, because Strata finishes its answer first.
+8. **User and owner** come from `managed.ContainerUser`. The prepared folder gets the same owner as the instance's folder.
+9. **`Ready(body)`** reads `/health`: ready when `status` is `ok` and `loaded` is true. The start limit is 15 minutes, because Strata answers only when the model is loaded, and a large model on a slow disk needs time.
+10. **`RemovePrepared(modelsDir, name, inUse)`** deletes the one folder `name` below `prepared/`, and only when `name` is not in `inUse`. It never follows a link, and it refuses a name that has not the form of a key, with or without a number. It never looks for other folders to delete. Phase 07 calls it with the folder that a deleted or changed instance had.
+
+## Build gate
+
+- `go build ./... && go vet ./...`
+- `go test ./internal/strata/`
+
+## Test plan
+
+- The GPU options: the second of two Radeon cards gets `--gpu 1`, and the run config has `0` afterwards. An NVIDIA card gets its device and `--gpu 0`.
+- Golden specifications: AMD and NVIDIA, container and host install, Docker and Podman, root and not root.
+- The setup command for a Qwen4 GGUF, a `.strata` build, Glimmer, a custom build, the draft model off, and extra settings.
+- Prepare with a fake engine: success, a refused option, no run config, two run configs, a timeout and a cancel. No `+prepare` and no `.new` folder is left.
+- The prepared folder: the first instance makes it, the second uses it read-only, an image that needs other files makes `<key>+2`, a third one makes `<key>+3`, a save uses `<key>+2` when only that one is left, and the first folder has the same files and times as before.
+- A new folder with the draft model turned off: two runs, and the folder has the draft files.
+- `Commit` and `Undo`, also when toolchest stops between the two steps: at the next start, a left `+old` folder is put back when the instance has no folder, and else removed.
+- `RemovePrepared` keeps a folder in `inUse`, refuses a name of another kind and `..`, does not follow a link, and leaves every other folder.
+- Live test on asmodean: scan, prepare, start, chat and stop on the second card with Qwen4, Glimmer and the custom build Swift Inkling 2 Mini, which Strata recognised as closest to `SQ-20`. The GPU is empty afterwards.
+
+## Commit
+
+`feat(strata): prepare models offline and describe the server's container (#1046)`
+
+## Rollback
+
+Revert the commit. Nothing calls it yet. Delete `<models>/strata/prepared/` after a live test.

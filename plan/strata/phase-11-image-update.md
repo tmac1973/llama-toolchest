@@ -1,0 +1,49 @@
+# Phase 11 — Update and roll back
+
+**Depends on:** 02 (shared update code), 03 (`ListImages`), 05 (prepared folders), 07 (the save), 08 (list of versions, dialog and progress) · **Enables:** Phase 12 (tests an update)
+
+## Goal
+
+Toolchest shows when Strata has published a newer version. Update pulls it and prepares the model with it, and only then replaces the running container. Roll back returns to the version before.
+
+## Files touched
+
+- `internal/api/strata_update.go`, `strata_update_test.go` (new).
+- `internal/containerapi/images.go`, `client_test.go` — `RemoveImage`.
+- `internal/api/strata_ui.go`, `web/templates/partials/strata_instances.html`.
+- `web/apidocs/openapi.yaml`, `docs/api.md`, `docs/guides/strata.md`.
+
+## Steps
+
+1. The versions are those of the dialog (Phase 08, step 4).
+2. A row shows "Update to X.Y.Z" when a higher version exists for its flavor. When the version is not the one that toolchest was tested with, the question before the update says: "llama-toolchest was tested with <TestedVersion>. Strata publishes often. Roll back returns to <current version>."
+3. When the instance is older than `TestedVersion`, and that is not the newest, the menu also has "Change to the tested version".
+4. **Update** runs the save with only the image changed: pull, scan, prepare, store, restart when it ran. A refused prepare leaves the old container running, with the reason in the dialog.
+5. **Prepared files.** Most versions use the files that are there. A version that needs others makes its own folder next to the old one, so the disk needs room for both during the update. The dialog shows the size when this happens. The old folder is removed at the end when no instance uses it.
+6. **Roll back** is the same save with the image before. It also prepares again, because each version writes its own run config. When the old prepared folder is gone, it is made again.
+7. After an update, the library is scanned with the new version, because a new version can know more models.
+8. **Old images.** When there are any, the row's menu has "Remove old images", with the size that the engine reports. It removes only images of `ghcr.io/niko1221/strata` that no instance uses as its image or its previous image. Nothing is removed without this action.
+9. An update does not change `TestedVersion`. That is a code change, made after the script of Phase 01 has passed with the new version on an NVIDIA card and on asmodean.
+
+## Build gate
+
+- `go build ./... && go vet ./...`
+- `make api-test`
+- `make docs`
+
+## Test plan
+
+- An update that Strata refuses: the old container still runs, and the store is unchanged.
+- An update that needs other prepared files, with two instances on the old ones: the other instance keeps running. With too little disk space, the update is refused and nothing changes.
+- Roll back, and roll back again.
+- An update of a stopped instance does not start it.
+- "Remove old images" keeps the image and the previous image of each instance, and every other image on the machine.
+- On asmodean: from 0.2.43 to 0.2.44 and back, with a running instance.
+
+## Commit
+
+`feat(strata): update and roll back the Strata image (#1046)`
+
+## Rollback
+
+Revert the commit. The image can still be chosen in the dialog.
