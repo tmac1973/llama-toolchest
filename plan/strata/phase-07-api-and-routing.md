@@ -27,7 +27,7 @@ Strata instances work through the JSON API. They start and stop, hold their GPU,
    - `apply` puts the new folder in place, stores the instance, and restarts it when it ran.
    - A change of the name for clients, auto-start or idle stop only is stored at once: no image, no scan, no prepare and no restart. Lock and Unlock are actions and do not restart either. A new ID needs a restart but no prepare. Every other change goes through all phases, and restarts an instance that runs.
 5. **One prepare at a time** for each key of prepared files, with a lock. Two instances of the same new model then prepare it once.
-6. **Free space.** When `Prepare` must make a new folder, `needSpace` compares the sizes of `prepared[]` from the scan with the free space of the models folder. When 5 GB would not be left, the save is refused with both numbers.
+6. **Free space.** When `Prepare` must make a new folder, `needSpace` compares the sizes of `prepared[]` from the scan with the free space of the models folder. The scan names no prepared files for Strata's own builds, but prepare writes some, so toolchest counts 40% of the size of the model file for them. For Compact, 6 GB of 15.3 GB was measured. Phase 12 measures the others. When 5 GB would not be left, the save is refused with both numbers.
 7. **Start.** The order of checks is the shared one. Before the launch, it checks that each model file still has the size of the scan, that the links are right, and that the prepared folder is there. When the prepared folder is missing, the start says: "The prepared files are missing. Save the instance again to make them."
 8. **Routing.** `routeTarget` finds the instance by its model name. Toolchest changes nothing in the request except the key. The name goes through as it is, because Strata answers to any name.
 9. **Wake.** `wholeInst` gets a `hold` time. It is 2 minutes for the present engines, and 5 minutes for Strata, because Strata loads the model during the start. After that, the answer is 503 with `Retry-After`, as today.
@@ -48,7 +48,7 @@ Strata instances work through the JSON API. They start and stop, hold their GPU,
 
 - With a fake engine and a fake Strata server: add, start, chat on the four routes, stop and delete. The server gets the instance's key and not the client's.
 - Conflicts in both directions with a busy LLM, a generation backend, a fork, a Radiance instance, a Basalt instance and a second Strata instance.
-- Save: a model that Strata does not know, a missing required file, a missing optional file, a refused option, too little space, and a lost client.
+- Save: a model that Strata does not know, a missing required file, a `.strata` build without its tokenizer files, a missing optional file, a refused option, too little space, and a lost client.
 - A save with an image that needs other prepared files, while a second instance runs with the old ones: the second one keeps running, and its files do not change. After the change, the old folder is removed when no instance uses it.
 - A host install with Docker is refused, and one with Podman is not.
 - Two instances share the prepared files. The delete of one keeps them, and the delete of the other removes them.

@@ -22,6 +22,7 @@ Quick Benchmark and benchmark jobs run Strata models, with the rules that fork, 
 4. The limits for instance targets stay: no sweeps, no presets, no saved profiles, and sampling settings only.
 5. Speeds come from the `timings` object of the answer, which Strata sends in llama.cpp's form. `cache_n` tells cached prompt tokens apart. When an answer has no `timings`, the speeds are measured from the stream, as for an external endpoint.
 6. On asmodean, run one job with Qwen4-35B-A3B UD-Q4_K_XL on Strata and on llama.cpp, with the same file, context and prompts. The numbers must be near those of `hand-test.md`: 118 tokens per second for prose and 163 for code. A difference of more than 15% is looked into before the merge.
+7. **A fair comparison.** llama.cpp moves a part of a model to the CPU when it does not fit with the free space that llama.cpp keeps. On the RTX 4090, this made it up to a quarter slower, and the comparison was wrong. So the guide says: compare Strata with a llama.cpp model only when all layers of that model are on the GPU and its number of CPU expert layers is 0. The result has both values.
 
 ## Build gate
 

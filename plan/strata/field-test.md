@@ -1,0 +1,129 @@
+# Field test of Strata's image
+
+The results of `check/run.sh`, one section for each machine. The decision of Phase 01 needs the RTX 4090. The other machines show that the script and the image work.
+
+| Machine | Card | Result |
+| --- | --- | --- |
+| asmodean | Radeon AI PRO R9700, 32 GB | UD-Q4_K_XL passes all checks. Compact crashes with long prompts |
+| compute2 | RTX A4000, 16 GB | Not run yet |
+| baphomet | RTX 5080, 16 GB | Not run yet |
+| Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
+| Rented | RTX 4090, 24 GB | Fast enough by the rule. One check fails with the two GGUF builds |
+
+## asmodean, 2026-12-27
+
+Radeon AI PRO R9700 (32 GB, `gfx1201`), the second of two cards. Fedora, rootless Podman. Image `0.2.44-rocm-gfx120x`, context 131,072. llama.cpp is the official image `server-rocm` (b13728, commit 3aac6b710), without RDNA patches.
+
+```
+run.sh --image 0.2.44-rocm-gfx120x --engine podman --gpu 1 --build ud-q4_k_xl
+run.sh --image 0.2.44-rocm-gfx120x --engine podman --gpu 1 --build compact --runs 1 --no-llama
+```
+
+### Speed
+
+Tokens per second, with one request at a time. The first three rows are the median of three runs, and Compact is one run.
+
+| | Prose | Code | Read 9K | Read 38K | Read 120K | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strata, UD-Q4_K_XL | 122 | 170 | 7,950 | 8,260 | 7,510 | 28.6 GiB |
+| llama.cpp, same file, KV `q8_0` | 80 | 129 | 3,440 | 3,290 | 2,880 | 27.2 GiB |
+| llama.cpp, same file, KV `f16` | 76 | 128 | 3,360 | 3,240 | 2,860 | 28.3 GiB |
+| Strata, Compact | 98 | 178 | 6,590 | 6,970 | Crash | 21.6 GiB |
+
+With the same file, Strata is 1.5 times as fast for prose, 1.3 times for code, and 2.5 times for the 38K prompt. The llama.cpp of `hand-test.md` was faster than this one, because it has patches for this card.
+
+### Checks
+
+- **UD-Q4_K_XL: 21 of 21 pass.** This includes no internet access, a chat with and without thinking, a tool call, an image, two requests at the same time, a fact in a prompt of 102K tokens, and a second prepare while the server runs.
+- **Compact: 20 of 22 pass.** The prompt of about 98K tokens and the one of 120K end with "Memory access fault by GPU", in two different starts of the server. The 38K prompt passes. Strata answers with status 503, and starts the engine again at the next request.
+- A stop during an answer took 15 to 20 s, because Strata finishes the answer. The exit status was 0.
+- After `kill -9` of the script, its container and network were left, and the next run removed them. After a normal stop, nothing was left.
+- Prepare without a GPU works on Radeon.
+
+### The crash
+
+It is a known problem of the R9700 in this version, and not of NVIDIA cards: [Strata issue 11524](https://github.com/Niko1221/Strata/issues/11524). The people there found that `STRATA_R9700_Q4_PF_SEL_H16=0` prevents it, with 30 of 30 long prompts. The [correction](https://github.com/Niko1221/Strata/pull/11448) is not in a release yet. We have not tested the setting. The option for it is `--env STRATA_R9700_Q4_PF_SEL_H16=0`.
+
+## Google Colab G4, 2026-12-29
+
+RTX PRO 6000 Blackwell Server Edition (97,887 MiB, driver 580.82.07), Ubuntu 24.04, 176 GB of RAM. Image `0.2.44-cuda13`, context 131,072. llama.cpp is the official image `server-cuda13` (b13741). This was the first run on an NVIDIA card. We wanted an L4, which is of the same generation as the RTX 40, but none was free for some hours, and neither was an A100.
+
+```
+colab.py --build ud-iq3_xxs --build balanced --build ud-iq4_xs
+```
+
+### Speed
+
+Tokens per second, the median of three runs, with one request at a time.
+
+| | Prose | Code | Read 9K | Read 38K | Read 120K | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strata, UD-IQ3_XXS | 341 | 481 | 22,060 | 23,890 | 21,730 | 18.9 GiB |
+| llama.cpp, same file, KV `q8_0` | 208 | 327 | 10,130 | 10,420 | 9,480 | 20.2 GiB |
+| llama.cpp, same file, KV `f16` | 209 | 346 | 10,100 | 10,400 | 9,500 | 21.4 GiB |
+| Strata, UD-IQ4_XS | 350 | 487 | 21,500 | 23,530 | 21,560 | 21.9 GiB |
+| llama.cpp, same file, KV `q8_0` | 212 | 336 | 10,760 | 11,040 | 9,990 | 23.2 GiB |
+| llama.cpp, same file, KV `f16` | 224 | 340 | 10,690 | 11,020 | 10,030 | 24.4 GiB |
+| Strata, Balanced | 250 | 366 | 16,280 | 17,660 | 17,090 | 27.4 GiB |
+
+With the same file, Strata is about 1.6 times as fast for prose, 1.4 times for code, and 2.1 to 2.3 times for the 38K prompt.
+
+### Checks
+
+All 65 pass, 20 for each build and 5 for the machine. A stop during an answer took about 5 s. Colab does not allow a process without a network, so the check for internet access did not run there. What prepare does without a GPU was not tested either.
+
+## Rented RTX 4090, 2026-12-29
+
+A virtual machine from Vast.ai: RTX 4090 (24,564 MiB, 450 W, PCIe 4.0 x16, driver 580.95.05), 11 threads of a Threadripper PRO 7965WX, 75 GB of RAM, Ubuntu 22.04, Docker 28.1. Image `0.2.44-cuda13`, context 131,072. llama.cpp is `server-cuda13` (b13741).
+
+```
+run.sh --build ud-iq3_xxs
+run.sh --build ud-iq4_xs
+run.sh --build balanced
+```
+
+### Speed
+
+Tokens per second, the median of three runs, with one request at a time.
+
+| | Prose | Code | Read 9K | Read 38K | Read 120K | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strata, UD-IQ4_XS | 255 | 375 | 9,410 | 10,340 | 9,490 | 21.4 GiB |
+| llama.cpp, same file, KV `q8_0` | 172 | 252 | 8,250 | 8,800 | 7,870 | 23.1 GiB |
+| llama.cpp, same file, KV `f16`, partly on the CPU | 121 | 191 | 4,970 | 5,280 | 4,930 | 22.5 GiB |
+| Strata, UD-IQ3_XXS | 240 | 361 | 9,970 | 11,140 | 10,090 | 18.4 GiB |
+| llama.cpp, same file, KV `q8_0` | 166 | 259 | 7,890 | 8,320 | 7,530 | 20.0 GiB |
+| llama.cpp, same file, KV `f16` | 166 | 270 | 7,700 | 8,200 | 7,440 | 21.2 GiB |
+| Strata, Balanced | 174 | 136 | 7,470 | 8,180 | 7,750 | 22.8 GiB |
+
+| Strata against llama.cpp | Prose | Code | Read 38K |
+| --- | ---: | ---: | ---: |
+| UD-IQ4_XS, the build of the rule | 1.48 | 1.48 | 1.18 |
+| UD-IQ3_XXS | 1.44 | 1.39 | 1.34 |
+
+- **llama.cpp needs `--fit off -ngl all` for UD-IQ4_XS.** With its default, it keeps 1 GiB of the card free and moves experts to the CPU. Our first run had that, and llama.cpp wrote only 133 tokens per second for prose. The script now tries the whole model on the card first. With KV `f16` it does not fit.
+- **Balanced does not fit on the card at this context.** Strata keeps 8,369 of its 10,240 experts there. For code, 89% of the experts that it needs are on the card, against 99% for prose. UD-IQ4_XS is 1.5 times as fast for prose and 2.8 times for code.
+- An earlier run of Strata on the same machine gave numbers within 5% for UD-IQ4_XS, and within 10% for UD-IQ3_XXS.
+
+### Checks
+
+Balanced: 22 of 22 pass. UD-IQ4_XS and UD-IQ3_XXS: 21 of 22 pass, and the same check fails for both.
+
+- **Fails: "the same run config while the card is in use".** Strata's setup plans for the smaller of the total and the free memory (`effective_vram_gb` in `setup.py`). When the old server still has the card, the new run config gets `--kv-resident` 4,096 or 8,192 instead of 32,768. This is the number of tokens of the conversation that stay on the card.
+- With one request at a time, the smaller value had no clear effect. UD-IQ3_XXS was as fast as before. UD-IQ4_XS gave 248 for prose and 344 for code, but its three code runs were 329 to 380, against 364 to 377 with the normal value. We did not test long conversations or several requests with it.
+- **A correction works.** A script in front of `nvidia-smi`, which answers with the total memory when it is asked for the free memory, gave the same run config as an empty card, for both builds.
+- The server has no internet access, by address and by name.
+- The process uses the `libcuda` of the host, so the image needs no `LD_LIBRARY_PATH`.
+- Prepare without a GPU ends with status 1 and "no NVIDIA GPU found". So prepare needs the card, as the plan says.
+- A stop during an answer took 9 to 12 s, because Strata finishes the answer.
+- The machine had no NVIDIA Container Toolkit. After its installation, `--gpus device=0` worked.
+
+## What this changes in the plan
+
+1. **Strata's own builds need tokenizer files.** `strata scan` says that nothing is missing, but prepare ends with "the tokenizer files were not found beside the model". The four files are in `tokenizer/` of the repository (13.3 MB). Phase 04 needs a file role for them, with links in a `tokenizer` folder beside the model. Phase 09 must download them, and must not trust the scan alone.
+2. **A file can change and keep its size.** Unsloth replaced the first shard of UD-Q4_K_XL on 7 December, with the same number of bytes. The key of the prepared folder (Phase 05) uses names and sizes, so it would use the prepared files of the old model. The key needs the time of the last change of each file too.
+3. **Strata's own builds also get prepared files**, 6 GB for Compact, although the scan names none. The disk check of Phases 07 and 09 must count them.
+4. **Phase 12** must test the R9700 with long prompts for each tested build, and store the setting above with a build when it still needs it.
+5. **Prepare must see the total memory of an NVIDIA card** (Phase 05). An update or an edit prepares while the old server still runs, and Strata then plans for the free memory. The prepare container gets the script in front of `nvidia-smi` that is described above. The other way is to stop the old server first, but then every update has a longer pause.
+6. **The model for 24 GB** (Phases 09 and 12). UD-IQ4_XS is faster than Balanced on the RTX 4090, and it fits completely. The list has only Balanced and Glimmer for 24 GB, so it needs UD-IQ4_XS too, as the first choice. We measured speed only, not the quality of the answers.
+7. **The benchmark** (Phase 13) must say when llama.cpp has a part of the model on the CPU, else the comparison is not fair.

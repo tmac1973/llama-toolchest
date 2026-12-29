@@ -14,11 +14,19 @@
 ## Steps
 
 1. **Folders.** Each instance has `<data>/strata/<id>/`, which is `/data` in its containers. Its links are in `<data>/strata/<id>/model/`, which is `/model`. The models folder is `/models`, read-only.
-2. **Prepared files** are in `<models>/strata/prepared/<key>/`, which is `/data/Strata-data`. The key is `<family>-<build>-<hash>`, where the hash is the first 12 characters of a SHA-256 over the names and sizes of the files with the role `model`, `draft` or `table`. The image file is not in the key, because Strata reads it where it is. Instances with the same files share one folder. **A finished folder is never written again.**
+2. **Prepared files** are in `<models>/strata/prepared/<key>/`, which is `/data/Strata-data`. The key is `<family>-<build>-<hash>`, where the hash is the first 12 characters of a SHA-256 over the names, sizes and modification times of the files with the role `model`, `draft`, `table` or `tokenizer`. The time is needed because a publisher can replace a file with one of the same size, as Unsloth did with UD-Q4_K_XL. The image file is not in the key, because Strata reads it where it is. Instances with the same files share one folder. **A finished folder is never written again.**
 3. **`Prepare(ctx, eng, inst, place, onLine)`** makes the run config, and the prepared files when they are not there:
    - Make a new folder `<data>/strata/<id>+prepare/` with the links. No instance can have a name with a plus sign.
    - Run the setup command in a throwaway container with the limits of the server (step 7), the working folder and `NetworkMode` `none`. The root is writable in the same case as for the server: Podman with an NVIDIA GPU.
    - Strata plans for the card that it sees. An NVIDIA card is visible only as a device, so the container gets the instance's GPU, and `--gpu 0`. A Radeon card is visible in `/sys` in every container, so it gets no device, and `--gpu <index>` with toolchest's index of the card. Both count the cards in the order of the kernel driver.
+   - **Total memory on NVIDIA.** Strata plans for the smaller of the card's total and free memory. A save or an update prepares while the old server still has the card, so Strata would write a run config for a small card: `--kv-resident` was 4,096 instead of 32,768 on the RTX 4090. An instance has the whole card when it starts, so the total is the right number. The working folder therefore gets `bin/nvidia-smi`, an executable script with these two lines:
+
+     ```bash
+     #!/bin/bash
+     exec /usr/bin/nvidia-smi "${@//memory.free/memory.total}"
+     ```
+
+     The setup command starts as `sh -c 'PATH="/data/bin:$PATH" exec "$@"' sh <setup command>`, so the image's own `PATH` stays. Only the prepare container of an NVIDIA card has this. The server does not, because it must see the real free memory. Phase 01 tested this with two builds: the run config was the same as with an empty card. On Radeon, prepare gave the same run config in both cases without it.
    - Then set `gpu` in the run config to `0`, because the server sees only its own card. This is a field that Strata's guide tells users to edit.
    - Options from the instance: `--family`, `--model`, `--context`, `--parallel`, `--vision` (`gpu`, `cpu` or `no`), `--kv` when it is set, then `setup_args`. A custom build also gets `--custom-label <id>`.
    - The draft model has these rules:
@@ -64,6 +72,8 @@
 ## Test plan
 
 - The GPU options: the second of two Radeon cards gets `--gpu 1`, and the run config has `0` afterwards. An NVIDIA card gets its device and `--gpu 0`.
+- The script in front of `nvidia-smi`: a prepare for NVIDIA has it, a prepare for Radeon and every server do not. With a fake `nvidia-smi`, a question for `memory.free` gives the total, and every other question goes through unchanged.
+- The key: a file with another modification time gives another key.
 - Golden specifications: AMD and NVIDIA, container and host install, Docker and Podman, root and not root.
 - The setup command for a Qwen4 GGUF, a `.strata` build, Glimmer, a custom build, the draft model off, and extra settings.
 - Prepare with a fake engine: success, a refused option, no run config, two run configs, a timeout and a cancel. No `+prepare` and no `.new` folder is left.
