@@ -100,7 +100,7 @@ Colab has no Docker. `colab.py` unpacks the two images into folders instead and 
    colab stop -s strata
    ```
 
-The default builds are UD-IQ3_XXS and Balanced. UD-IQ4_XS, the choice for the RTX 4090, needs about 23.3 GiB in llama.cpp with this context, and an L4 has 22.5 GiB. A part of the model would run on the CPU, and the comparison would not be fair.
+The default builds are UD-IQ3_XXS and Balanced. UD-IQ4_XS, the choice for the RTX 4090, needs 23.1 GiB in llama.cpp with this context, and an L4 has 22.5 GiB. A part of the model would run on the CPU, and the comparison would not be fair.
 
 Two things are different from `run.sh`. The server is not cut off from the internet, because Colab did not allow that when we tried it. What prepare does without a GPU is not tested.
 
