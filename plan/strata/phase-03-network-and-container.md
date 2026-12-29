@@ -45,14 +45,14 @@ Toolchest can put a container on a network that has no internet, and still reach
 
 ## Results of the live test
 
-| | Podman 6.2.1, rootless | Docker |
+| | Podman 6.2.1, rootless | Docker 29.10.2 |
 | --- | --- | --- |
-| Isolated: connects to 1.1.1.1 | No | |
-| Isolated: finds a public name | No | |
-| Isolated: reaches the host at its address on the network | No | |
-| Isolated: reaches the host at its LAN address | No | |
-| On both networks: reaches the isolated one by name | Yes | |
-| On both networks: internet, by address and by name | Yes | |
+| Isolated: connects to 1.1.1.1 | No | No |
+| Isolated: finds a public name | No | No |
+| Isolated: reaches the host at its address on the network | No | **Yes** |
+| Isolated: reaches the host at its LAN address | No | No |
+| On both networks: reaches the isolated one by name | Yes | Yes |
+| On both networks: internet, by address and by name | Yes | Yes |
 
 ## Commit
 
