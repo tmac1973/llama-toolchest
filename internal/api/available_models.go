@@ -36,12 +36,12 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
 		switch m.Kind {
 		case upstreamBasalt:
-			row.Tooltip = "Basalt instance " + m.Basalt.ID + ". It has one model loaded at a time, and loads the one a request names."
+			row.Tooltip = "Basalt instance " + m.Managed.ID + ". It has one model loaded at a time, and loads the one a request names."
 			// A model of a running instance can be loaded before its
 			// first request.
-			if row.State == "" && s.basaltStatus(m.Basalt.ID).State == process.StateRunning {
+			if row.State == "" && s.basaltStatus(m.Managed.ID).State == process.StateRunning {
 				row.NoLoad = false
-				row.LoadURL = "/api/basalt/instances/" + url.PathEscape(m.Basalt.ID) + "/load?model=" + url.QueryEscape(m.Name)
+				row.LoadURL = "/api/basalt/instances/" + url.PathEscape(m.Managed.ID) + "/load?model=" + url.QueryEscape(m.Name)
 				row.LoadTitle = "Load now. Basalt unloads the model this instance has loaded."
 			}
 			bas.Rows = append(bas.Rows, row)

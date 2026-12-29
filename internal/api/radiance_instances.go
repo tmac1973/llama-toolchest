@@ -110,14 +110,14 @@ func (s *Server) radianceHolds(inst radiance.Instance) bool {
 }
 
 // radianceGPUOccupants names the Radiance instances that hold a GPU
-// (radianceHolds), leaving out skip.
-func (s *Server) radianceGPUOccupants(gpu int, skip string) []string {
+// (radianceHolds), leaving out the one with the key skipKey.
+func (s *Server) radianceGPUOccupants(gpu int, skipKey string) []string {
 	if s.radiance == nil {
 		return nil
 	}
 	var out []string
 	for _, inst := range s.radiance.Instances() {
-		if inst.ID != skip && slices.Contains(inst.GPUs, gpu) && s.radianceHolds(inst) {
+		if radianceKey(inst.ID) != skipKey && slices.Contains(inst.GPUs, gpu) && s.radianceHolds(inst) {
 			out = append(out, inst.ID+" (Radiance)")
 		}
 	}
@@ -364,9 +364,10 @@ func (s *Server) radianceSwitched(was, now bool) {
 // --- routing ---
 
 // upstream is where a request for a model name goes past the router: an
-// external endpoint, a Radiance instance or a Basalt instance.
+// external endpoint, a Radiance instance or a managed instance.
 type upstream struct {
-	// Kind is upstreamEndpoint, upstreamRadiance or upstreamBasalt.
+	// Kind is upstreamEndpoint, upstreamRadiance, or managedInfo.kind for
+	// a managed engine, such as upstreamBasalt.
 	Kind string
 	// ID is the endpoint's or the instance's.
 	ID      string
@@ -381,18 +382,13 @@ type upstream struct {
 // Target is the upstream's name in the traffic viewer and messages:
 // "endpoint:<id>", "radiance:<id>" or "basalt:<id>".
 func (u upstream) Target() string {
-	switch u.Kind {
-	case upstreamRadiance:
-		return radianceKey(u.ID)
-	case upstreamBasalt:
-		return basaltKey(u.ID)
-	}
-	return endpointKey(u.ID)
+	// Each kind is the word of its key: "radiance" of "radiance:<id>".
+	return u.Kind + ":" + u.ID
 }
 
 // routeTarget returns where a model name goes past the router: an
 // enabled endpoint first, then a Radiance instance while Radiance is on,
-// then a Basalt instance while Basalt is on.
+// then a managed instance while its engine is on.
 func (s *Server) routeTarget(model string) (upstream, bool) {
 	if ep, ok := s.endpointForModel(model); ok {
 		return upstream{Kind: upstreamEndpoint, ID: ep.ID, BaseURL: ep.BaseURL, APIKey: ep.APIKey}, true
@@ -404,14 +400,7 @@ func (s *Server) routeTarget(model string) (upstream, bool) {
 			return u, true
 		}
 	}
-	if s.basaltEnabled() {
-		if inst, ok := s.basalt.ModelOwner(model); ok {
-			u := upstream{Kind: upstreamBasalt, ID: inst.ID, APIKey: inst.APIKey}
-			u.setState(s.basaltStatus(inst.ID).State, func() string { return s.basaltBaseURL(inst) })
-			return u, true
-		}
-	}
-	return upstream{}, false
+	return s.managedRoute(model)
 }
 
 // setState fills in the address of an instance that runs, or the 503

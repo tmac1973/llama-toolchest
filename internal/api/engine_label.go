@@ -25,8 +25,11 @@ func (s *Server) engineLabel(target string) string {
 		}
 		return name + " · " + id
 	}
+	if info, id, ok := managedInfoOf(target); ok {
+		return info.Name + " · " + id
+	}
 	for _, k := range []struct{ prefix, label string }{
-		{enginekey.Radiance, "Radiance"}, {enginekey.Basalt, "Basalt"},
+		{enginekey.Radiance, "Radiance"},
 		{enginekey.Endpoint, "Endpoint"}, {enginekey.Gen, "Generation"},
 	} {
 		if id, ok := strings.CutPrefix(target, k.prefix); ok {

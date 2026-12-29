@@ -116,7 +116,7 @@ func (s *Server) basaltSection(ctx context.Context) basaltSectionView {
 		return v
 	}
 	v.ReadOnly = s.basalt.ReadOnlyReason()
-	if _, err := s.basaltPlacement(ctx); err != nil {
+	if _, err := s.basaltEngine.placement(ctx); err != nil {
 		v.Problem = err.Error()
 	}
 	names := map[int]string{}
@@ -131,10 +131,10 @@ func (s *Server) basaltSection(ctx context.Context) basaltSectionView {
 	for _, inst := range instances {
 		row := basaltRow{Instance: inst, GPUName: names[inst.GPU], Status: s.basaltStatus(inst.ID),
 			ImageLabel: basaltImageLabel(inst.Image), PrevLabel: basaltImageLabel(inst.PrevImage), Update: basalt.NewerVersion(inst.Image, versions)}
-		row.Wakes = !row.Active() && s.wakeable(s.basaltWhole(inst))
+		row.Wakes = !row.Active() && s.wakeable(managedWhole(s.basaltEngine, s.basaltEngine.kind.View(inst)))
 		var listed map[string]endpoints.RemoteModel
 		if row.Status.State == process.StateRunning {
-			st := s.endpointProber.Status(ctx, endpoints.Endpoint{ID: basaltKey(inst.ID), BaseURL: s.basaltBaseURL(inst), APIKey: inst.APIKey})
+			st := s.endpointProber.Status(ctx, s.basaltEngine.probed(inst))
 			listed, row.NoAnswer = st.Models, !st.Reachable()
 		}
 		for _, m := range inst.Models {
@@ -169,7 +169,7 @@ func (s *Server) basaltModelMemory(ctx context.Context, inst basalt.Instance, mo
 	mem := basaltMemory{VRAMMiB: s.gpuUsedMiB(inst.GPU)}
 	ctx, cancel := context.WithTimeout(ctx, basaltMetricsTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.basaltBaseURL(inst)+"/metrics?model="+url.QueryEscape(model), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.basaltEngine.baseURLOf(inst)+"/metrics?model="+url.QueryEscape(model), nil)
 	if err != nil {
 		return mem
 	}
@@ -353,7 +353,7 @@ func (s *Server) basaltGPUChoices(chosen int, skipID string) []basaltGPUChoice {
 			continue
 		}
 		c := basaltGPUChoice{Index: g.Index, Name: g.Name, Checked: g.Index == chosen,
-			Holds: strings.Join(s.gpuOccupants(g.Index, "", "", skipID, true), ", ")}
+			Holds: strings.Join(s.gpuHolders(g.Index, basaltKey(skipID), true), ", ")}
 		if c.Holds == "" {
 			c.Idle = strings.Join(s.idleModelNames(g.Index), ", ")
 		}

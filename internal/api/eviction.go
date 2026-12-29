@@ -111,7 +111,7 @@ func (s *Server) handleEvictionCard(w http.ResponseWriter, r *http.Request) {
 // applyEvictionLocked applies the eviction mode a settings request asked
 // for (nil: unchanged), with cfgMu held. Leaving off with Max Loaded at 1
 // lifts the count limit, since memory decides now. llama.cpp stays chosen
-// when generation backends, forks, Radiance or Basalt are turned on: toolchest decides
+// when generation backends, forks, Radiance or a managed engine are turned on: toolchest decides
 // from the next router start (config.EffectiveEviction).
 func (s *Server) applyEvictionLocked(mode *string) error {
 	if mode == nil {
@@ -152,8 +152,10 @@ func llamaCppBlocked(cfg config.Config) string {
 	if cfg.RadianceEnabled {
 		on = append(on, "Radiance")
 	}
-	if cfg.BasaltEnabled {
-		on = append(on, "Basalt")
+	for _, info := range managedInfos {
+		if info.On(cfg) {
+			on = append(on, info.Name)
+		}
 	}
 	switch len(on) {
 	case 0:

@@ -233,23 +233,44 @@ func (s *Server) forkLaunchModel(f forks.Fork, inst forks.Instance) (forks.Model
 	return forks.SetModel(spec, set.Dir, s.forkModelsDir()), &spec, set.Dir, nil
 }
 
-// instancePorts maps each port a generation, fork, Radiance or Basalt
-// instance holds to a label for messages, leaving out the instance being
-// saved: skipGen, skipFork, skipRadiance or skipBasalt ("" for the other
-// kinds). Callers leave an instance out by its ID here, never by
-// comparing labels.
+// instancePorts is portHolders for an instance given by its ID: skipGen,
+// skipFork, skipRadiance or skipBasalt ("" for the other kinds).
 func (s *Server) instancePorts(skipGen, skipFork, skipRadiance, skipBasalt string) map[int]string {
+	return s.portHolders(instanceKey(skipGen, skipFork, skipRadiance, skipBasalt))
+}
+
+// instanceKey is the key of the one instance whose ID is not "", and "" when
+// there is none.
+func instanceKey(gen, fork, radiance, basalt string) string {
+	switch {
+	case gen != "":
+		return genTarget(gen)
+	case fork != "":
+		return forkKey(fork)
+	case radiance != "":
+		return radianceKey(radiance)
+	case basalt != "":
+		return basaltKey(basalt)
+	}
+	return ""
+}
+
+// portHolders maps each port that a generation, fork, Radiance or managed
+// instance holds to a label for messages, leaving out the instance being
+// saved, which has the key skipKey. Callers leave an instance out by its
+// key here, never by comparing labels.
+func (s *Server) portHolders(skipKey string) map[int]string {
 	used := map[int]string{}
 	if s.gen != nil {
 		for _, inst := range s.gen.Instances() {
-			if inst.ID != skipGen {
+			if genTarget(inst.ID) != skipKey {
 				used[inst.Port] = inst.ID
 			}
 		}
 	}
 	if s.forks != nil {
 		for _, inst := range s.forks.Instances() {
-			if inst.ID != skipFork {
+			if forkKey(inst.ID) != skipKey {
 				used[inst.Port] = inst.ID + " (fork)"
 			}
 		}
@@ -257,19 +278,12 @@ func (s *Server) instancePorts(skipGen, skipFork, skipRadiance, skipBasalt strin
 	// A Radiance instance has a port only on a host install.
 	if s.radiance != nil {
 		for _, inst := range s.radiance.Instances() {
-			if inst.Port != 0 && inst.ID != skipRadiance {
+			if inst.Port != 0 && radianceKey(inst.ID) != skipKey {
 				used[inst.Port] = inst.ID + " (Radiance)"
 			}
 		}
 	}
-	// So does a Basalt instance.
-	if s.basalt != nil {
-		for _, inst := range s.basalt.Instances() {
-			if inst.Port != 0 && inst.ID != skipBasalt {
-				used[inst.Port] = inst.ID + " (Basalt)"
-			}
-		}
-	}
+	s.managedPorts(used, skipKey)
 	return used
 }
 
@@ -518,14 +532,19 @@ type forkGPUBusyError struct{ msg string }
 
 func (e *forkGPUBusyError) Error() string { return e.msg }
 
-// gpuOccupants names what holds memory on a GPU, for a fork, Radiance or
-// Basalt start: the router's loaded models planned there, generation
-// instances that run or reserve memory there, and fork, Radiance and
-// Basalt instances starting or running there. skipFork, skipRadiance or
-// skipBasalt is the instance being started. With skipIdleLLMs, loaded
-// router models that no request uses are left out: a Radiance or Basalt
-// start unloads them.
+// gpuOccupants is gpuHolders for the start of an instance given by its ID:
+// skipFork, skipRadiance or skipBasalt ("" for the other kinds).
 func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance, skipBasalt string, skipIdleLLMs bool) []string {
+	return s.gpuHolders(gpu, instanceKey("", skipFork, skipRadiance, skipBasalt), skipIdleLLMs)
+}
+
+// gpuHolders names what holds memory on a GPU, for a fork, Radiance or
+// managed start: the router's loaded models planned there, generation
+// instances that run or reserve memory there, and fork, Radiance and
+// managed instances starting or running there. skipKey is the key of the
+// instance being started. With skipIdleLLMs, loaded router models that no
+// request uses are left out: a Radiance or managed start unloads them.
+func (s *Server) gpuHolders(gpu int, skipKey string, skipIdleLLMs bool) []string {
 	var out []string
 	if s.process != nil && s.process.IsRunning() {
 		room := models.RoomOf(s.idleHardware())
@@ -550,13 +569,13 @@ func (s *Server) gpuOccupants(gpu int, skipFork, skipRadiance, skipBasalt string
 	out = append(out, s.genOccupants(gpu)...)
 	if s.forks != nil {
 		for _, inst := range s.forks.Instances() {
-			if inst.ID != skipFork && slices.Contains(inst.GPUs(), gpu) && s.forkHolds(inst) {
+			if forkKey(inst.ID) != skipKey && slices.Contains(inst.GPUs(), gpu) && s.forkHolds(inst) {
 				out = append(out, inst.ID+" (fork)")
 			}
 		}
 	}
-	out = append(out, s.radianceGPUOccupants(gpu, skipRadiance)...)
-	return append(out, s.basaltGPUOccupants(gpu, skipBasalt)...)
+	out = append(out, s.radianceGPUOccupants(gpu, skipKey)...)
+	return append(out, s.managedGPUOccupants(gpu, skipKey)...)
 }
 
 // genOccupants names the generation instances that hold gpu. A stopped

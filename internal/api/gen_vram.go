@@ -42,7 +42,7 @@ type genVRAM struct {
 }
 
 // genVRAMByGPU sums the memory of the generation backends and the fork,
-// Radiance and Basalt instances per GPU index, leaving out exclude (an
+// Radiance and managed instances per GPU index, leaving out exclude (an
 // instance being checked against the others). Empty while both are off.
 func (s *Server) genVRAMByGPU(exclude string) map[int]*genVRAM {
 	return s.genVRAM(exclude, false)
@@ -53,14 +53,14 @@ func (s *Server) genVRAMByGPU(exclude string) map[int]*genVRAM {
 // whose job has the GPU (genJobHasGPU): a job may be starting its backend,
 // which is not running yet, and an LLM load must not take the room first.
 //
-// A fork, Radiance or Basalt instance that is starting or running reserves
-// its whole GPU (forkVRAM, radianceVRAM, basaltVRAM), and is never stopped
+// A fork, Radiance or managed instance that is starting or running reserves
+// its whole GPUs (forkVRAM, radianceVRAM, managedVRAM), and is never stopped
 // to make room.
 func (s *Server) genVRAM(exclude string, activeOnly bool) map[int]*genVRAM {
 	out := map[int]*genVRAM{}
 	s.forkVRAM(out, exclude)
 	s.radianceVRAM(out, exclude)
-	s.basaltVRAM(out)
+	s.managedVRAM(out)
 	if !s.genEnabled() || s.genMgr == nil {
 		return out
 	}

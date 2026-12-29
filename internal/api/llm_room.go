@@ -347,7 +347,7 @@ func (s *Server) neverFits(m *models.Model) (busyBlocked bool, err error) {
 		if stay[g.Index] <= budget {
 			continue
 		}
-		// A Radiance, Basalt or fork instance that contention may stop holds
+		// A Radiance, managed or fork instance that contention may stop holds
 		// the whole card: makeRoomForLLM stops it, last, so the load is not
 		// refused here.
 		if s.contentionStoppableOn(g.Index) {
@@ -364,10 +364,10 @@ func (s *Server) neverFits(m *models.Model) (busyBlocked bool, err error) {
 			why = append(why, "answering a request or loading: "+strings.Join(busy[g.Index], ", "))
 		}
 		// The names in brackets say what each holder is: a generation
-		// backend, or a fork, Radiance or Basalt instance.
-		what := "reserved for generation backends and fork, Radiance and Basalt instances"
+		// backend, or a fork, Radiance or managed instance.
+		what := "reserved for generation backends and " + wholeGPUInstances()
 		if evict {
-			what = "reserved for generation backends that are kept running, and fork, Radiance and Basalt instances"
+			what = "reserved for generation backends that are kept running, and " + wholeGPUInstances()
 		}
 		why = append(why, fmt.Sprintf("%s %s (%s)", mibText(g.ReservedMiB), what, strings.Join(kept, ", ")))
 		msg := fmt.Sprintf("%s does not fit: GPU %d has %s for models and needs %s, even with every idle model unloaded; %s",

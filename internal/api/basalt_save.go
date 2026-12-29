@@ -125,7 +125,7 @@ func (s *Server) saveBasalt(job *basaltSaveJob, asked, old basalt.Instance) (bas
 	if err != nil {
 		return fail(err)
 	}
-	p, err := s.basaltPlacement(ctx)
+	p, err := s.basaltEngine.placement(ctx)
 	if err != nil {
 		return fail(err)
 	}
@@ -138,8 +138,8 @@ func (s *Server) saveBasalt(job *basaltSaveJob, asked, old basalt.Instance) (bas
 	}
 
 	job.setPhase(basaltSaveCheck)
-	s.basaltMu.Lock()
-	defer s.basaltMu.Unlock()
+	s.basaltEngine.mu.Lock()
+	defer s.basaltEngine.mu.Unlock()
 	// The pull can take minutes, so look again at all that can have
 	// changed since.
 	if old.ID != "" {
@@ -180,7 +180,7 @@ func (s *Server) completeBasalt(asked, old basalt.Instance) (basalt.Instance, er
 	}
 	inst.APIKey = cmp.Or(asked.APIKey, old.APIKey)
 	inst.Port = old.Port
-	if err := s.basaltPort(&inst, portText(asked.Port), old.ID); err != nil {
+	if err := s.basaltEngine.givePort(&inst, portText(asked.Port), old.ID); err != nil {
 		return fail(err)
 	}
 	if err := basalt.Validate(inst); err != nil {
@@ -200,12 +200,12 @@ func (s *Server) completeBasalt(asked, old basalt.Instance) (basalt.Instance, er
 			return fail(conflictf("The model name %q is already %s. Use another name.", m.Name, what))
 		}
 	}
-	if _, err := s.basaltGPU(inst.GPU); err != nil {
+	if _, err := s.basaltEngine.gpus([]int{inst.GPU}); err != nil {
 		return fail(err)
 	}
 	// An instance that holds its GPU takes the new one at once.
 	if active := editing && s.basaltActive(old.ID); inst.GPU != old.GPU && (active || inst.Locked) {
-		if err := s.checkBasaltGPUFree(inst.GPU, old.ID, active); err != nil {
+		if err := s.basaltEngine.checkFree([]int{inst.GPU}, old.ID, active); err != nil {
 			return fail(err)
 		}
 	}
@@ -213,7 +213,8 @@ func (s *Server) completeBasalt(asked, old basalt.Instance) (basalt.Instance, er
 }
 
 // applyBasalt stores an instance that Basalt accepted, and starts a
-// running one again when it needs the change. The caller has basaltMu.
+// running one again when it needs the change. The caller has the
+// engine's lock.
 func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (basaltSaved, error) {
 	if old.ID == "" {
 		saved, err := s.basalt.Add(inst)
@@ -236,7 +237,7 @@ func (s *Server) applyBasalt(ctx context.Context, inst, old basalt.Instance) (ba
 	}
 	err = s.basaltMgr.Stop(saved.ID) // a renamed one is stopped already
 	if err == nil {
-		err = s.startBasaltLocked(ctx, saved.ID)
+		err = s.basaltEngine.startLocked(ctx, saved.ID)
 	}
 	if err != nil {
 		slog.Warn("a Basalt instance did not start again after a change", "instance", saved.ID, "error", err)
@@ -267,7 +268,7 @@ func (s *Server) renameBasalt(ctx context.Context, inst, old basalt.Instance, ac
 	}
 	if err != nil {
 		if active {
-			if start := s.startBasaltLocked(ctx, old.ID); start != nil {
+			if start := s.basaltEngine.startLocked(ctx, old.ID); start != nil {
 				slog.Warn("a Basalt instance did not start again after a failed rename", "instance", old.ID, "error", start)
 			}
 		}

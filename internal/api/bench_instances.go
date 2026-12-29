@@ -280,11 +280,11 @@ func (s *Server) ensureRadianceStarted(ctx context.Context, id string) (bool, er
 // model, also when the instance has another one loaded.
 func (s *Server) ensureBasaltStarted(ctx context.Context, id string) (bool, error) {
 	if !s.basaltEnabled() {
-		return false, errors.New(basaltOff)
+		return false, errors.New(basaltInfo.off())
 	}
 	started := false
 	if !s.basaltActive(id) {
-		if err := s.startBasaltInstance(ctx, id); err != nil {
+		if err := s.basaltEngine.start(ctx, id); err != nil {
 			return false, err
 		}
 		started = true
