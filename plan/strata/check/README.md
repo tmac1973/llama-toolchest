@@ -62,6 +62,8 @@ Colab has no Docker. `colab.py` unpacks the two images into folders instead and 
    colab new -s strata --gpu L4
    ```
 
+   An answer with HTTP 503 means that no L4 is free. On 29 December 2026 there was none for a whole hour. Try again later.
+
 4. Copy the two scripts to it:
 
    ```bash
@@ -94,7 +96,7 @@ Colab has no Docker. `colab.py` unpacks the two images into folders instead and 
 
 The default builds are UD-IQ3_XXS and Balanced. UD-IQ4_XS, the choice for the RTX 4090, needs about 23.3 GiB in llama.cpp with this context, and an L4 has 22.5 GiB. A part of the model would run on the CPU, and the comparison would not be fair.
 
-Two things are different from `run.sh`. The server runs without a network only when the machine allows that, and the output says so. What prepare does without a GPU is not tested.
+Two things are different from `run.sh`. The server is not cut off from the internet, because Colab did not allow that when we tried it. What prepare does without a GPU is not tested.
 
 Compare Strata and llama.cpp only when both ran on the same machine. Since 9 December 2026, [some Colab L4 machines are reported to be 2 to 4 times slower than normal](https://github.com/googlecolab/colabtools/issues/6429). `logs/gpu.csv` has the clock and the power of the card during the run.
 
