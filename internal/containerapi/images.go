@@ -39,6 +39,45 @@ func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
 	return false, err
 }
 
+// LocalImage is an image the engine has.
+type LocalImage struct {
+	ID string
+	// Tags are the image's tags in the repository that was asked for,
+	// such as "0.2.44-cuda13".
+	Tags []string
+	// Size is what the engine says the image takes on the disk, in bytes.
+	Size int64
+}
+
+// ListImages returns the images of a repository, such as
+// "ghcr.io/niko1221/strata", that the engine has. An image without a tag
+// there is left out. It compares the names itself: Docker leaves out
+// docker.io in a tag, also in what its own filter compares, and Podman
+// does not.
+func (c *Client) ListImages(ctx context.Context, repo string) ([]LocalImage, error) {
+	var all []struct {
+		ID       string   `json:"Id"`
+		RepoTags []string `json:"RepoTags"`
+		Size     int64    `json:"Size"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/images/json", nil, nil, &all); err != nil {
+		return nil, err
+	}
+	var out []LocalImage
+	for _, raw := range all {
+		img := LocalImage{ID: raw.ID, Size: raw.Size}
+		for _, ref := range raw.RepoTags {
+			if name, tag := splitRef(ref); QualifyRef(name) == QualifyRef(repo) {
+				img.Tags = append(img.Tags, tag)
+			}
+		}
+		if len(img.Tags) > 0 {
+			out = append(out, img)
+		}
+	}
+	return out, nil
+}
+
 // PullProgress is one progress line of an image pull.
 type PullProgress struct {
 	// ID is the layer, "" for lines about the whole image.

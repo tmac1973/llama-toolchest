@@ -11,7 +11,7 @@ The work is tracked in issue #1046. Strata was first proposed in issue #494.
 ## Goals
 
 - Run Strata as **managed instances**: toolchest pulls the official image, prepares the model, and starts and stops the container through the container engine's API, as it does for Basalt.
-- **No internet for Strata.** The prepare step has no network. The running container is on a network without internet, where it reaches toolchest and other Strata containers. On Docker it can also reach programs on the host that listen on every address. Toolchest does every download itself.
+- **No internet for Strata.** The prepare step has no network. The running container is on a network without internet, where it reaches toolchest and other Strata containers. On a container install with Docker 28 or newer, and with rootless Podman, it does not reach the host either. With an older Docker, or on a host install with Docker, it can reach programs on the host that listen on every address. Toolchest does every download itself.
 - Support **RTX 20 to 50** (driver 580 or newer), **RX 9000 / R9700** and **RX 7000**. Toolchest picks the image that fits the GPU. RTX 40 is the main target.
 - **One instance serves one model**, on one GPU first. A later phase adds several GPUs for one instance.
 - **Use the files the user has.** A GGUF that Strata recognises works without a second download. Strata's own `scan` decides, so toolchest has no copy of Strata's rules.
@@ -63,7 +63,7 @@ The user runs toolchest on a Linux host with a supported GPU and serves models t
 - **Disk space.** For Qwen4-35B-A3B UD-Q4_K_XL (36 GB), the prepared files take 24 GB more. `scan` gives the sizes before the prepare step. Strata's own `.strata` builds need less, but not nothing: 6 GB for Compact, although `scan` names none. They also need the four files of the `tokenizer` folder of their repository, and `scan` does not say when these are missing.
 - **Serve.** `strata serve --profile <run config> --host 0.0.0.0 --offline` downloads nothing. It answers `/health` only when the model is loaded. It reads the key from `STRATA_API_KEY`.
 - **Container limits.** Tested on asmodean with rootless Podman: user 1000, read-only root, all capabilities dropped, `no-new-privileges`, a process limit of 2048, `/tmp` and `/run` as tmpfs, 2 GB of shared memory, unlimited memlock, model files and prepared files read-only.
-- **Network.** An internal network blocks the internet. A toolchest container that joins it keeps its own internet access. On rootless Podman, a published port works on such a network. Docker does not publish ports there, so a host install on Docker uses the container's address (Phase 14).
+- **Network.** An internal network blocks the internet. Docker gives the host an address on it, except in the gateway mode `isolated` of Docker 28 and newer (Phase 03). A toolchest container that joins it keeps its own internet access. On rootless Podman, a published port works on such a network. Docker does not publish ports there, so a host install on Docker uses the container's address (Phase 14).
 - **NVIDIA.** The first tests ran on Radeon. Phase 01 repeated them with the `cuda13` image on a rented RTX 4090 and an RTX PRO 6000 Blackwell, before other work started. The results are in `field-test.md`.
 - **RTX 40.** No machine of ours has such a card. On the rented RTX 4090, Strata wrote 1.5 times as fast as llama.cpp with the same file, and read a 38K prompt 1.2 times as fast. Open Strata reports describe Qwen4 that stalls or crashes on an RTX 4090 with prompts above 220K tokens (its issue 11872, on Windows).
 - **JSON output.** Strata checks structured output after it wrote it, and does not force the grammar while it writes. The docs say so.
@@ -99,6 +99,7 @@ Asked in the interview:
 - **GPUs per instance** → One first. A later phase of this plan adds several.
 - **Updates** → Offer every new version, as with Basalt.
 - **Extras** → Benchmarks and host installs. Strata's own tuner is left out.
+- **Programs of the host** (asked in Phase 03) → Blocked too, where Docker can do it.
 
 Set by this plan, not asked:
 

@@ -1,16 +1,20 @@
 package containerapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -169,21 +173,24 @@ func TestVersionParse(t *testing.T) {
 		engine  string
 		subpath bool
 		cdi     bool
+		gateway bool
 	}{
-		{rawVersion{Version: "24.0.7"}, "docker", false, false},
-		{rawVersion{Version: "25.0.5"}, "docker", false, true},
-		{rawVersion{Version: "26.1.4"}, "docker", true, true},
-		{rawVersion{Version: "29.10.2"}, "docker", true, true},
-		{podman("4.9.3"), "podman", false, false},
-		{podman("5.0.0"), "podman", true, false},
-		{podman("5.3.2"), "podman", true, false},
-		{podman("5.4.2"), "podman", true, true},
-		{podman("6.2.0"), "podman", true, true},
+		{rawVersion{Version: "24.0.7"}, "docker", false, false, false},
+		{rawVersion{Version: "25.0.5"}, "docker", false, true, false},
+		{rawVersion{Version: "26.1.4"}, "docker", true, true, false},
+		{rawVersion{Version: "27.5.1"}, "docker", true, true, false},
+		{rawVersion{Version: "29.10.2"}, "docker", true, true, true},
+		{podman("4.9.3"), "podman", false, false, false},
+		{podman("5.0.0"), "podman", true, false, false},
+		{podman("5.3.2"), "podman", true, false, false},
+		{podman("5.4.2"), "podman", true, true, false},
+		{podman("6.2.0"), "podman", true, true, false},
 	}
 	for _, c := range cases {
 		v := c.raw.parse()
-		if v.Engine != c.engine || v.SupportsSubpath != c.subpath || v.SupportsCDI != c.cdi {
-			t.Errorf("%+v: engine %q subpath %v CDI %v; want %q %v %v", c.raw, v.Engine, v.SupportsSubpath, v.SupportsCDI, c.engine, c.subpath, c.cdi)
+		if v.Engine != c.engine || v.SupportsSubpath != c.subpath || v.SupportsCDI != c.cdi || v.SupportsIsolatedGateway != c.gateway {
+			t.Errorf("%+v: engine %q subpath %v CDI %v isolated gateway %v; want %q %v %v %v",
+				c.raw, v.Engine, v.SupportsSubpath, v.SupportsCDI, v.SupportsIsolatedGateway, c.engine, c.subpath, c.cdi, c.gateway)
 		}
 	}
 }
@@ -333,6 +340,17 @@ func TestCreateBodyLimits(t *testing.T) {
 
 // CDI devices go in one device request of the "cdi" driver; a spec with
 // none sends no device requests.
+func TestCreateBodyShmAndWorkingDir(t *testing.T) {
+	plain, _ := json.Marshal(CreateSpec{Image: "a:1"}.createBody())
+	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"}},"Image":"a:1"}`; string(plain) != want {
+		t.Errorf("without the options: %s\nwant %s", plain, want)
+	}
+	got, _ := json.Marshal(CreateSpec{Image: "a:1", ShmSizeBytes: 8 << 30, WorkingDir: "/work"}.createBody())
+	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"},"ShmSize":8589934592},"Image":"a:1","WorkingDir":"/work"}`; string(got) != want {
+		t.Errorf("with the options: %s\nwant %s", got, want)
+	}
+}
+
 func TestCreateBodyCDIDevices(t *testing.T) {
 	got, _ := json.Marshal(CreateSpec{Image: "i", CDIDevices: []string{"nvidia.com/gpu=2"}}.createBody())
 	if want := `"DeviceRequests":[{"DeviceIDs":["nvidia.com/gpu=2"],"Driver":"cdi"}]`; !strings.Contains(string(got), want) {
@@ -573,6 +591,141 @@ func TestNetworks(t *testing.T) {
 	body := f.last("/v1.44/networks/llama-toolchest-radiance/connect").Body
 	if cfg, _ := body["EndpointConfig"].(map[string]any); body["Container"] != "llama-toolchest" || cfg["GwPriority"] != -1.0 {
 		t.Errorf("connect body = %v", body)
+	}
+}
+
+// networkFake is an engine with one network at most. answer is what it
+// says about it, "" when it has none; made is what it says after a create.
+func networkFake(t *testing.T, answer, made string, create func(w http.ResponseWriter)) (*fakeEngine, *Client) {
+	f := newFakeEngine(t)
+	f.mux.HandleFunc("GET /v1.44/version", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, f.version) })
+	f.mux.HandleFunc("GET /v1.44/networks/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if answer == "" {
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"message":"network not found"}`)
+			return
+		}
+		io.WriteString(w, answer)
+	})
+	f.mux.HandleFunc("POST /v1.44/networks/create", func(w http.ResponseWriter, r *http.Request) {
+		answer = made
+		create(w)
+	})
+	return f, New(f.socket)
+}
+
+func TestEnsureInternalNetwork(t *testing.T) {
+	const name = "llama-toolchest-isolated"
+	const refusal = "The network llama-toolchest-isolated exists and has internet access. Remove it, and llama-toolchest makes it again."
+	const podman = `{"Version":"6.2.0","ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"6.2.0"}]}`
+	const docker27, docker28 = `{"Version":"27.5.1","ApiVersion":"1.44"}`, `{"Version":"28.0.0","ApiVersion":"1.44"}`
+	const internal, open = `{"Internal":true,"Options":{}}`, `{"Internal":false}`
+	const closed = `{"Internal":true,"Options":{"com.docker.network.bridge.gateway_mode_ipv4":"isolated"}}`
+	created := func(w http.ResponseWriter) { w.WriteHeader(http.StatusCreated); io.WriteString(w, `{"Id":"n1"}`) }
+	refused := func(code int, msg string) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { w.WriteHeader(code); fmt.Fprintf(w, `{"message":%q}`, msg) }
+	}
+	body := map[string]any{"Name": name, "Driver": "bridge", "Internal": true, "Labels": map[string]any{"llama-toolchest": "isolated"}}
+	closedBody := maps.Clone(body)
+	closedBody["Options"] = map[string]any{
+		"com.docker.network.bridge.gateway_mode_ipv4": "isolated", "com.docker.network.bridge.gateway_mode_ipv6": "isolated"}
+	for _, tc := range []struct {
+		name, version, before, after string
+		hostAccess                   bool
+		create                       func(http.ResponseWriter)
+		body                         map[string]any // of the create; nil for none
+		err                          string
+		warn                         bool
+	}{
+		{name: "none yet, Podman", version: podman, after: internal, create: created, body: body},
+		{name: "none yet, Docker 27", version: docker27, after: internal, create: created, body: body},
+		{name: "none yet, Docker 28", version: docker28, after: closed, create: created, body: closedBody},
+		{name: "none yet, Docker 28, for the host", version: docker28, hostAccess: true, after: internal, create: created, body: body},
+		{name: "there already, Podman", version: podman, before: internal},
+		{name: "there already, Docker 28", version: docker28, before: closed},
+		{name: "made by Docker 27 before an upgrade", version: docker28, before: internal, warn: true},
+		{name: "one with internet", version: podman, before: open, err: refusal},
+		{name: "made with internet by somebody else in the meantime", version: docker28, after: open, body: closedBody,
+			create: refused(409, "network with name llama-toolchest-isolated already exists"), err: refusal},
+		{name: "an engine that ignores the option", version: podman, after: open, create: created, body: body, err: refusal},
+		{name: "a refused create", version: podman, create: refused(500, "no free subnet"), body: body, err: "no free subnet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			defer slog.SetDefault(old)
+			f, c := networkFake(t, tc.before, tc.after, tc.create)
+			f.version = tc.version
+			err := c.EnsureInternalNetwork(context.Background(), name, tc.hostAccess)
+			if (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("err = %v, want %q", err, tc.err)
+			}
+			if warned := strings.Contains(log.String(), "can reach programs of the host"); warned != tc.warn {
+				t.Errorf("warning %v, want %v: %s", warned, tc.warn, log.String())
+			}
+			var bodies []map[string]any
+			for _, r := range f.requests() {
+				if r.Method == http.MethodGet {
+					continue
+				}
+				if r.Path != "/v1.44/networks/create" {
+					t.Errorf("%s %s: an existing network must not change", r.Method, r.Path)
+				}
+				bodies = append(bodies, r.Body)
+			}
+			if tc.body == nil && len(bodies) != 0 || tc.body != nil && (len(bodies) != 1 || !reflect.DeepEqual(bodies[0], tc.body)) {
+				t.Errorf("creates %v, want %v", bodies, tc.body)
+			}
+		})
+	}
+}
+
+// The network of the other engines is made as before, with internet.
+func TestEnsureNetworkBody(t *testing.T) {
+	f, c := networkFake(t, "", `{}`, func(w http.ResponseWriter) { w.WriteHeader(http.StatusCreated); io.WriteString(w, `{}`) })
+	if err := c.EnsureNetwork(context.Background(), "llama-toolchest-radiance"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"Name": "llama-toolchest-radiance", "Driver": "bridge", "Labels": map[string]any{"llama-toolchest": "radiance"}}
+	if got := f.last("/v1.44/networks/create").Body; !reflect.DeepEqual(got, want) {
+		t.Errorf("create body = %v, want %v", got, want)
+	}
+}
+
+func TestListImages(t *testing.T) {
+	const repo = "ghcr.io/niko1221/strata"
+	for _, tc := range []struct {
+		name, repo, answer string
+		want               []LocalImage
+	}{
+		{name: "Docker", repo: repo, answer: `[
+			{"Id":"sha256:a","RepoTags":["ghcr.io/niko1221/strata:0.2.44-cuda13","ghcr.io/niko1221/strata:latest-cuda13","mine:1"],"Size":900},
+			{"Id":"sha256:b","RepoTags":["ghcr.io/niko1221/strata:0.2.9-cuda13"],"Size":800},
+			{"Id":"sha256:c","RepoTags":["ghcr.io/niko1221/strata-tools:1","ghcr.io/other/strata:1"],"Size":1},
+			{"Id":"sha256:d","RepoTags":[],"RepoDigests":["ghcr.io/niko1221/strata@sha256:0"],"Size":2},
+			{"Id":"sha256:e","RepoTags":["<none>:<none>"],"Size":3}]`,
+			want: []LocalImage{{"sha256:a", []string{"0.2.44-cuda13", "latest-cuda13"}, 900}, {"sha256:b", []string{"0.2.9-cuda13"}, 800}}},
+		{name: "Podman", repo: repo, answer: `[
+			{"Id":"sha256:a","RepoTags":["ghcr.io/niko1221/strata:0.2.44-rocm"],"Size":900,"Names":["ghcr.io/niko1221/strata:0.2.44-rocm"]},
+			{"Id":"sha256:d","RepoTags":null,"Size":2}]`,
+			want: []LocalImage{{"sha256:a", []string{"0.2.44-rocm"}, 900}}},
+		{name: "Docker Hub on Docker", repo: "docker.io/stilldeadcode/radiance", answer: `[{"Id":"sha256:a","RepoTags":["stilldeadcode/radiance:2.4.1"],"Size":5}]`,
+			want: []LocalImage{{"sha256:a", []string{"2.4.1"}, 5}}},
+		{name: "Docker Hub on Podman", repo: "stilldeadcode/radiance", answer: `[{"Id":"sha256:a","RepoTags":["docker.io/stilldeadcode/radiance:2.4.1"],"Size":5}]`,
+			want: []LocalImage{{"sha256:a", []string{"2.4.1"}, 5}}},
+		{name: "a registry with a port", repo: "localhost:5000/strata", answer: `[{"Id":"sha256:a","RepoTags":["localhost:5000/strata:1"],"Size":5}]`,
+			want: []LocalImage{{"sha256:a", []string{"1"}, 5}}},
+		{name: "none", repo: repo, answer: `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.mux.HandleFunc("GET /v1.44/images/json", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, tc.answer) })
+			got, err := New(f.socket).ListImages(context.Background(), tc.repo)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ListImages = %+v, %v; want %+v", got, err, tc.want)
+			}
+		})
 	}
 }
 

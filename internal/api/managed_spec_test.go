@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
@@ -18,7 +20,9 @@ var updateSpecs = flag.Bool("update-specs", false, "rewrite the saved container 
 
 // The container of a Basalt instance is the one that toolchest made before
 // the engines shared code (#1046): the files under testdata/managed were
-// written then. A change of one of them changes the containers of users.
+// written then. A change of one of them changes the containers of users. An
+// option that is newer than the files is the same as before while it is
+// empty.
 func TestSavedContainerSpecs(t *testing.T) {
 	for _, install := range []string{"container", "host"} {
 		t.Run(install, func(t *testing.T) {
@@ -62,9 +66,19 @@ func TestSavedContainerSpecs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != string(want) {
+			if !reflect.DeepEqual(readSpec(t, got), readSpec(t, string(want))) {
 				t.Errorf("the container changed:\n%s\nwant\n%s", got, want)
 			}
 		})
 	}
+}
+
+func readSpec(t *testing.T, text string) (spec containerapi.CreateSpec) {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&spec); err != nil {
+		t.Fatal(err)
+	}
+	return spec
 }

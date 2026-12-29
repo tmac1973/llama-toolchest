@@ -647,7 +647,9 @@ def measure_speed(res, c, a):
 def check_offline(res):
     """The server must not reach the internet, by address or by name."""
     try:
-        socket.create_connection(("1.1.1.1", 443), timeout=4).close()
+        # Port 80: some networks refuse 443 of public name servers, and then
+        # this check would pass with internet too.
+        socket.create_connection(("1.1.1.1", 80), timeout=4).close()
         reached = True
     except OSError:
         reached = False

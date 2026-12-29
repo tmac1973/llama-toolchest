@@ -2,6 +2,9 @@ package containerapi
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,16 +18,85 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
 	if err == nil || !IsNotFound(err) {
 		return err
 	}
-	body := map[string]any{
-		"Name":   name,
-		"Driver": "bridge",
-		"Labels": map[string]string{"llama-toolchest": "radiance"},
-	}
-	err = c.doJSON(ctx, http.MethodPost, "/networks/create", nil, body, nil)
+	return c.createNetwork(ctx, name, map[string]any{"Labels": map[string]string{"llama-toolchest": "radiance"}})
+}
+
+// createNetwork creates a bridge network with options. One that somebody
+// else made in the meantime is not an error.
+func (c *Client) createNetwork(ctx context.Context, name string, options map[string]any) error {
+	body := map[string]any{"Name": name, "Driver": "bridge"}
+	maps.Copy(body, options)
+	err := c.doJSON(ctx, http.MethodPost, "/networks/create", nil, body, nil)
 	if isAlreadyErr(err) {
-		return nil // made by someone else in the meantime
+		return nil
 	}
 	return err
+}
+
+// gatewayMode are the options of Docker's bridge networks that say what the
+// host does on them, for IPv4 and IPv6.
+var gatewayMode = []string{"com.docker.network.bridge.gateway_mode_ipv4", "com.docker.network.bridge.gateway_mode_ipv6"}
+
+// EnsureInternalNetwork is EnsureNetwork for a network without internet:
+// containers on it reach each other by name.
+//
+// Docker gives the host an address on such a network, where every program of
+// the host that listens on all addresses answers. Without hostAccess the
+// network has no such address, on Docker 28 and newer; an older Docker has no
+// way to leave it out. With hostAccess the host can reach the containers.
+//
+// An existing network of that name is never changed or removed. One that has
+// internet access is an error. One where the host has an address, made by an
+// older Docker, is used with a warning in the log.
+func (c *Client) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error {
+	closed := false
+	if !hostAccess {
+		ver, err := c.Version(ctx)
+		if err != nil {
+			return err
+		}
+		closed = ver.SupportsIsolatedGateway
+	}
+	have, err := c.inspectNetwork(ctx, name)
+	if IsNotFound(err) {
+		options := map[string]any{
+			"Internal": true,
+			"Labels":   map[string]string{"llama-toolchest": "isolated"},
+		}
+		if closed {
+			mode := map[string]string{}
+			for _, key := range gatewayMode {
+				mode[key] = "isolated"
+			}
+			options["Options"] = mode
+		}
+		if err := c.createNetwork(ctx, name, options); err != nil {
+			return err
+		}
+		// Read back what the engine made, or what somebody else did.
+		have, err = c.inspectNetwork(ctx, name)
+	}
+	if err != nil {
+		return err
+	}
+	if !have.Internal {
+		return fmt.Errorf("The network %s exists and has internet access. Remove it, and llama-toolchest makes it again.", name)
+	}
+	if closed && have.Options[gatewayMode[0]] != "isolated" {
+		slog.Warn("containers on this network can reach programs of the host; remove the network, and llama-toolchest makes it again without that", "network", name)
+	}
+	return nil
+}
+
+type networkInfo struct {
+	Internal bool              `json:"Internal"`
+	Options  map[string]string `json:"Options"`
+}
+
+func (c *Client) inspectNetwork(ctx context.Context, name string) (networkInfo, error) {
+	var out networkInfo
+	err := c.doJSON(ctx, http.MethodGet, "/networks/"+url.PathEscape(name), nil, nil, &out)
+	return out, err
 }
 
 // ConnectNetwork attaches a container to a network. A container that is
