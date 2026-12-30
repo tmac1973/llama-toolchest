@@ -86,6 +86,8 @@ Strata runs in containers also when toolchest itself is [installed on the host](
 
 When the service stops, it stops its Strata containers too. A user service stops when you log out, unless you allow it to stay: `sudo loginctl enable-linger $USER`.
 
+A host install was tested with Docker 29 on Ubuntu 24.04 and an RTX 5080.
+
 ## Instances { #instances }
 
 An instance is one Strata server in its own container, named `llama-toolchest-strata-<instance>`, with **one model** on one whole GPU. With the switch on, the Server page has a **Strata** tab.
@@ -259,6 +261,13 @@ nvidia-ctk cdi list    # shows nvidia.com/gpu=0, ...
 Then start the instance again.
 
 **"The network llama-toolchest-isolated exists and has internet access."** Something else made a network with that name. Remove it as shown under [No internet access](#network), and toolchest makes its own. With Docker on a host install, the name ends with `-host`.
+
+**Toolchest's container does not start: "network … not found".** Someone removed the network `llama-toolchest-isolated` while toolchest's container was stopped but not removed, as after `docker stop`. Take the container off that network, and it starts again:
+
+```sh
+docker network disconnect -f llama-toolchest-isolated llama-toolchest
+docker start llama-toolchest
+```
 
 **"Strata needs rootful Docker or Podman on a host install", or "This machine has no address on the network llama-toolchest-isolated-host".** Toolchest cannot reach a container without internet access through this container engine. Use Podman, or Docker Engine that runs as root on the same machine. See [Host installs](#host-install).
 
