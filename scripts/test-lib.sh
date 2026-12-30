@@ -1485,6 +1485,44 @@ test_host_uninstall_keeps_data() (
     check_true "host uninstall, system scope: sudo in the command" says "sudo $by_hand"
 )
 
+# The macOS script has its own uninstall, with the same rule.
+test_macos_uninstall_keeps_data() (
+    local fn out
+    for fn in confirm cmd_uninstall; do
+        eval "$(sed -n "/^${fn}() {/,/^}/p" "${REPO_DIR}/scripts/setup-macos.sh")"
+    done
+    local home="${TMP_ROOT}/mac uninstall"
+    APP_DIR="$home/Application Support/llama-toolchest"
+    BIN_PATH="$home/llama-toolchest" PLIST_PATH="$home/agent.plist"
+    service_stop() { :; }
+    ok() { echo "$*"; }
+
+    reset() { rm -rf "$home"; mkdir -p "$APP_DIR/models"; echo weights > "$APP_DIR/models/a.gguf"; echo binary > "$BIN_PATH"; }
+    uninstall() { out="$(set -e; cmd_uninstall <<<"$1" 2>&1)"; }
+    kept() { [[ -f "$APP_DIR/models/a.gguf" ]]; }
+
+    INTERACTIVE=true ASSUME_YES=true
+    reset; uninstall ""
+    check_true "macOS uninstall --yes: models stay" kept
+    check_false "macOS uninstall --yes: binary removed" test -e "$BIN_PATH"
+    ASSUME_YES=false
+    reset; uninstall ""
+    check_true "macOS uninstall, Enter: models stay" kept
+    check_true "macOS uninstall, Enter: says kept" grep -q "Kept" <<<"$out"
+    reset; uninstall n
+    check_true "macOS uninstall, n: models stay" kept
+    reset; uninstall y
+    check_false "macOS uninstall, y: folder deleted" test -e "$APP_DIR"
+
+    # The other questions keep "yes" as the default.
+    check_true "macOS confirm: Enter takes yes" confirm "Install?" <<<""
+    check_false "macOS confirm: n" confirm "Install?" <<<"n"
+    ASSUME_YES=true
+    check_true "macOS confirm: --yes takes yes" confirm "Install?"
+    ASSUME_YES=false INTERACTIVE=false
+    check_false "macOS confirm: no terminal" confirm "Install?"
+)
+
 # An uninstall keeps the config file, so migrate --to-host must not send the
 # user back to an uninstall that is already done.
 test_migrate_check_no_host_install() (
@@ -2146,6 +2184,7 @@ for t in \
     test_quick_needs_rebuild \
     test_detect_install_mode \
     test_host_uninstall_keeps_data \
+    test_macos_uninstall_keeps_data \
     test_migrate_check_no_host_install \
     test_secure_custom_ports \
     test_migrate_legacy_config_name \

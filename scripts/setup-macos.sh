@@ -43,14 +43,17 @@ warn()  { echo "${YELLOW}  ⚠${NC} $*" >&2; }
 err()   { echo "${RED}  ✗${NC} $*" >&2; }
 fatal() { err "$@"; exit 1; }
 
-# confirm asks a yes/no question, "yes" being the default. With --yes it
-# answers yes; without a terminal and without --yes it answers no.
+# confirm asks a yes/no question. The optional second argument is the default,
+# "yes" or "no" ("yes" without it). A plain Enter and --yes take the default;
+# without a terminal and without --yes it answers no. A question that deletes
+# user data must always use "no".
 confirm() {
-    local reply
-    if [[ "$ASSUME_YES" == true ]]; then return 0; fi
+    local reply default="${2:-yes}" hint="[Y/n]"
+    if [[ "$default" == "no" ]]; then hint="[y/N]"; fi
+    if [[ "$ASSUME_YES" == true ]]; then [[ "$default" != "no" ]]; return; fi
     if [[ "$INTERACTIVE" != true ]]; then return 1; fi
-    read -r -p "  $1 [Y/n] " reply
-    case "$reply" in [nN]*) return 1 ;; *) return 0 ;; esac
+    read -r -p "  $1 $hint " reply
+    case "${reply:-$default}" in [yY]*) return 0 ;; *) return 1 ;; esac
 }
 
 # brew_bin prints the brew command, also when Homebrew is installed but not
@@ -361,10 +364,10 @@ cmd_uninstall() {
     rm -f "$PLIST_PATH" "$BIN_PATH"
     ok "Removed the launchd agent and $BIN_PATH"
     if [[ -d "$APP_DIR" ]]; then
-        echo "  Your models, builds and settings are kept in:"
+        echo "  Your models, builds and settings are in:"
         echo "    $APP_DIR"
-        # Never with --yes alone: deleting downloaded models is asked for.
-        if [[ "$ASSUME_YES" != true ]] && confirm "Delete them too ($(du -sh "$APP_DIR" 2>/dev/null | cut -f1))? This cannot be undone."; then
+        # Only on an explicit yes: --yes and a plain Enter keep the models.
+        if confirm "Delete them too ($(du -sh "$APP_DIR" 2>/dev/null | cut -f1))? This cannot be undone." no; then
             rm -rf "$APP_DIR"
             ok "Deleted $APP_DIR"
         else
@@ -400,8 +403,9 @@ Commands:
               Homebrew packages cmake, ninja, git), install the latest
               release in ~/.local/bin and start it as a launchd agent that
               runs at login. Run it again to update.
-  uninstall   Stop and remove the program and the launchd agent. Asks
-              before deleting models, builds and settings.
+  uninstall   Stop and remove the program and the launchd agent. Models,
+              builds and settings are kept, also with --yes; it asks
+              whether to delete them too (default: no).
   up | start  Start llama-toolchest
   down | stop Stop llama-toolchest (and the models it runs)
   restart     Restart llama-toolchest
