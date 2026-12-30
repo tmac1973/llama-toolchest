@@ -304,6 +304,27 @@ A start answers `202` and goes on in the background: read `status.state` until i
 
 On a host install, Strata needs Podman for now: with Docker, a save and a start answer `409`.
 
+### Strata models { #strata-models-api }
+
+These requests download the [files for Strata](guides/strata.md#files) and delete them. While Strata is off they answer HTTP `409`.
+
+```bash
+curl http://localhost:3000/api/strata/models/download -H 'Content-Type: application/json' \
+  -d '{"build": "qwen4-35b-a3b-ud-iq4_xs"}'
+```
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/strata/models/catalog` | Lists the [tested builds](guides/strata.md#tested), the best first: `build` (its ID), `title`, `vram_gb` (the GPU it is for), `context`, `total_bytes`, `state`, and `size_bytes`, which is what this machine does not have yet. `best` marks the first one for the largest GPU here. |
+| `POST /api/strata/models/download` | Starts a download, or goes on with one that stopped. The body has either `build`, or `repo` and `files` for single files of a Hugging Face repo. Files that are on the machine are left out. Answers `507` when the disk does not have enough free space. |
+| `GET /api/strata/models/status?build=…` | The `state` and `percent` of a download. For single files, use `repo=…&file=…`, with `file` once for each. |
+| `GET /api/strata/models/find?repo=…&sha256=…` | Looks in a repo for the file with this checksum, such as one that the library lists as `missing`. Answers like `status`, with the `files` for a download, or `404`. |
+| `GET /api/strata/models` | Lists what is on the disk. `files` has the downloads: `path`, `repo`, `files`, `size_bytes`, `used_by` (the instances) and `state`. `prepared` has the folders that Strata made: `name`, `size_bytes` and `used_by`. |
+| `DELETE /api/strata/models?path=…` | Deletes a download, with the `path` from the list, and stops it. Answers `409` while an instance uses it. |
+| `DELETE /api/strata/models/prepared?name=…` | Deletes a prepared folder. Answers `409` while an instance uses it. |
+
+`state` is `missing`, `downloading`, `unfinished` (a part is on the disk, and nothing downloads the rest), `failed` (with an `error`) or `done`. A split GGUF has the name of its first file, and every request covers all its parts.
+
 ## Radiance Converter API { #radiance-convert-api }
 
 When Radiance is turned on in Settings, the model converter exposes its management routes under `/api/radiance/convert/*`: image probing (`/probe`), pre-download TP/VRAM fit planning (`/inspect`), conversion job lifecycle (`/jobs`, `/jobs/{id}/logs`, `/resume`, `/cancel`, `/restore-gpus`), reusable Hessian calibrations and JSONL corpora (`/calibrations`, `/corpora`), on-demand LLM assistant endpoints (`/assistant/*`), and Hugging Face LFS publishing (`/publish/whoami`, `/jobs/{id}/readme`, `/jobs/{id}/publish`).

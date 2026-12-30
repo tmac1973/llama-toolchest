@@ -1,6 +1,6 @@
 // The Strata dialog (web/static/strata-form.js): the chosen model shows what
-// Strata says about it and fills in its name without losing one that the
-// user typed, and the output of a save stays as the user left it.
+// Strata says about it and fills in its name and its context without losing
+// what the user chose, and the output of a save stays as the user left it.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -28,11 +28,12 @@ const field = el('div', { id: 'strata-model-field' }, form);
 const model = el('select', { name: 'model' }, field);
 model.options = [
   { value: '', dataset: {} },
-  { value: 'qwen', dataset: { name: 'qwen4-35b', images: 'true' } },
-  { value: 'glimmer', dataset: { name: 'glimmer', images: 'false' } },
+  { value: 'qwen', dataset: { name: 'qwen4-35b', images: 'true', context: '131072' } },
+  { value: 'glimmer', dataset: { name: 'glimmer', images: 'false', context: '65536' } },
 ];
 const abouts = ['qwen', 'glimmer'].map(key => el('div', { className: 'strata-model-about', hidden: true, dataset: { model: key } }, field));
 const name = el('input', { name: 'model_name', value: '' }, form);
+const context = el('select', { name: 'context', value: '65536', dataset: { usual: '65536' } }, form);
 const vision = el('select', { name: 'vision', value: 'no' }, form);
 vision.options = ['gpu', 'cpu', 'no'].map(value => ({ value, disabled: false }));
 
@@ -61,6 +62,17 @@ name.value = 'mine';
 choose(1);
 assert.strictEqual(name.value, 'mine');
 
+// A tested build brings its context, and the next model its own. A context
+// that the user chose stays.
+assert.strictEqual(context.value, '131072');
+choose(0);
+assert.strictEqual(context.value, '131072', 'no model has no context');
+choose(2);
+assert.strictEqual(context.value, '65536');
+context.value = '32768';
+choose(1);
+assert.strictEqual(context.value, '32768');
+
 // A scan replaces the list. The user's choice of the image input stays,
 // unless the model has no image file any more.
 vision.value = 'cpu';
@@ -73,6 +85,9 @@ vision.value = 'cpu';
 model.options[1].dataset.images = 'false';
 strataForm.modelsLoaded(field);
 assert.deepStrictEqual([vision.value, vision.options[0].disabled], ['no', true]);
+model.options[1].dataset.images = 'true';
+strataForm.modelsLoaded(field);
+assert.deepStrictEqual([vision.value, vision.options[0].disabled], ['gpu', false], 'the image file came with a download');
 
 // The output of a save: closed at first, then as the user left it.
 function poll(height) {

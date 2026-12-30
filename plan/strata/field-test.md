@@ -153,3 +153,23 @@ Two more faults, both fixed:
 - The image's own health check reads the key from `API_KEY`. Without it, Docker calls the container unhealthy after 2 hours, although it works.
 
 Good to know: the machine used about 36 GiB more RAM while the model ran. The `model` field of an answer has Strata's own name of the build, not the name that the client sent. The guide says both.
+
+## asmodean, model downloads, 2026-12-30
+
+The pages of phase 09 with real files and the real Hugging Face, on the same machine and version of Strata. The model was Muse Glimmer 1.5 30B UD-Q4_K_XL from the library.
+
+| Step | Result |
+| --- | --- |
+| Turn Strata on in Settings | Works at once. The hang of the test before is gone |
+| Tested builds | UD-Q4_K_XL of Qwen4 shows as downloaded: all its files are in the library. UD-IQ4_XS and the Glimmer build need less than their full size, because the image file is there |
+| Download the draft model that the scan names (1.5 GiB) | About 190 MB/s, and the SHA-256 is right |
+| Restart toolchest in the middle, at 69% | The download went on by itself from there |
+| Scan after the download | Glimmer has the new draft model instead of the Q4_K_M one from the library |
+| Add and start an instance on it | Saved in 7 s, running after 18 s, 19.2 GiB of VRAM, with the downloaded file as `--draft` |
+| Chat, image input, tool call | All work; 81 tokens/s for prose and 62 for code |
+| Delete the download and the prepared files while the instance has them | Refused, with the name of the instance |
+| Delete the instance, then the download | Only these files and folders are gone |
+
+The repo had changed the draft file on `main` since Strata 0.2.44 was published: another size and another checksum. A search by checksum in the newest files finds nothing then. The download worked because the tested builds name a commit for each file.
+
+The dialog showed no download button for this model, which is right: the Q4_K_M draft model was there, and Strata can use it. So the button was used only with a fake engine; the request that it sends is the one tested here. No whole build was downloaded, and no `.strata` file.

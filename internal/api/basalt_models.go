@@ -114,7 +114,7 @@ func (s *Server) startBasaltDownload(ctx context.Context, t basaltTarget) error 
 		return fmt.Errorf("%s has no pack %s", t.Repo, t.File)
 	}
 	d := packs[i]
-	d.IDs, err = s.startRepoFiles(s.basaltModelsDir(), t.Repo, d.Files, downloadOwner{Kind: ownerBasalt, Basalt: &t}, "Basalt")
+	d.IDs, err = s.startRepoFiles(s.basaltModelsDir(), wantedFiles(t.Repo, d.Files), downloadOwner{Kind: ownerBasalt, Basalt: &t}, "Basalt", nil)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func (s *Server) basaltPackViews(packs []basaltPack) []basaltPackView {
 		v := basaltPackView{basaltPack: p, State: downloadMissing}
 		var st repoFilesState
 		if d, ok := s.basaltDLs.Get(p.Path()); ok {
-			st = s.repoFilesState(root, p.Repo, d.Files, d.IDs)
+			st = s.repoFilesState(root, wantedFiles(p.Repo, d.Files), d.IDs)
 			v.SizeBytes, v.Parts = st.Total, len(d.Files)
 		}
 		f, there := disk[p.Path()]

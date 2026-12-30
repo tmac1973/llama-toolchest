@@ -321,7 +321,7 @@ func (d *Downloader) StartTo(source, modelID, filename, destRoot string, expecte
 // its shards, as with Start.
 func (d *Downloader) StartToAt(source, modelID, revision, filename, destRoot string, expectedBytes int64, onDone FileDoneFunc, owner string) (string, error) {
 	return d.startDl(startReq{source: source, modelID: modelID, revision: revision, filename: filename, expectedBytes: expectedBytes,
-		idPrefix: "gen--", destRoot: destRoot, onDone: onDone, owner: owner})
+		idPrefix: startToPrefix, destRoot: destRoot, onDone: onDone, owner: owner})
 }
 
 // StartInto downloads one file from a repository into destDir itself,
@@ -349,6 +349,22 @@ func (d *Downloader) StartIntoAt(source, modelID, revision, filename, destDir st
 // models.LocalGGUFName.
 func FilePath(destRoot, modelID, filename string) string {
 	return filepath.Join(destRoot, models.SafeModelID(modelID), models.LocalGGUFName(filename))
+}
+
+// startToPrefix starts the IDs of the downloads of StartTo.
+const startToPrefix = "gen--"
+
+// StartToID is the ID that StartTo gives the download of a file. All shards
+// of a split GGUF have the ID of the first one.
+func StartToID(modelID, filename string) string {
+	return startToPrefix + fileID(modelID, models.ExpandShards(filename)[0])
+}
+
+// fileID names a file of a repository in a download ID. It has no slashes,
+// so it can go into a URL. It uses the local name, so the ID matches the
+// model ID that the file is registered under once it is saved.
+func fileID(modelID, filename string) string {
+	return models.SafeModelID(modelID) + "--" + SafeFileID(models.LocalGGUFName(filename))
 }
 
 // Status returns the latest status of a download still held by the
@@ -385,6 +401,10 @@ func (d *Downloader) DismissFailed(downloadID string) bool {
 	defer d.mu.Unlock()
 	_, ok := d.failed[downloadID]
 	delete(d.failed, downloadID)
+	// It can still be in the active map for the linger time (forgetLater).
+	if dl := d.active[downloadID]; dl != nil && dl.last().Status == "failed" {
+		delete(d.active, downloadID)
+	}
 	return ok
 }
 
@@ -406,12 +426,7 @@ func (d *Downloader) startDl(req startReq) (string, error) {
 	// to the set's first shard: one ID, one download. Without this, two
 	// shards of one set start two downloads that write the same files.
 	filename := models.ExpandShards(req.filename)[0]
-	// Create a stable download ID — replace all slashes to keep it URL-safe
-	safeName := models.SafeModelID(modelID)
-	// The local name, so the ID matches the model ID the file is
-	// registered under once it is saved.
-	safeFilename := SafeFileID(models.LocalGGUFName(filename))
-	downloadID := fmt.Sprintf("%s%s--%s", idPrefix, safeName, safeFilename)
+	downloadID := idPrefix + fileID(modelID, filename)
 
 	d.mu.Lock()
 	// A new attempt replaces the error of the last one.
@@ -977,6 +992,9 @@ func (d *Downloader) finishPart(partPath, finalPath, filename, sha string, size,
 	d.mu.Unlock()
 	if checked && want != sha {
 		os.Remove(partPath)
+		if _, err := os.Stat(finalPath); err != nil {
+			return fmt.Errorf("%s does not match the repository's checksum; the download was deleted", filename)
+		}
 		return fmt.Errorf("%s does not match the repository's checksum; the old file was kept", filename)
 	}
 	if wantSize > 0 && size != wantSize {

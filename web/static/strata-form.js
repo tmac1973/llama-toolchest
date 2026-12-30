@@ -1,6 +1,7 @@
 // The Strata dialog on the Server page (partials/strata_instances.html):
-// the chosen model shows what Strata says about it and fills in its name,
-// and the output of a save stays open while its progress is polled.
+// the chosen model shows what Strata says about it and fills in its name and
+// its context, and the output of a save stays open while its progress is
+// polled.
 window.strataForm = (function () {
     var shared = managedForm('strata');
 
@@ -18,7 +19,8 @@ window.strataForm = (function () {
     }
 
     // modelChanged shows what Strata says about the chosen model. A name that
-    // the user typed stays; one that came from another model does not.
+    // the user typed stays; one that came from another model does not. The
+    // same is true for the context.
     function modelChanged(select) {
         var form = select.closest('form');
         form.querySelectorAll('.strata-model-about').forEach(function (about) {
@@ -29,14 +31,23 @@ window.strataForm = (function () {
         if (!name.value.trim() || name.value === name.dataset.filled) {
             name.value = name.dataset.filled = model.name || '';
         }
+        var context = form.querySelector('[name="context"]');
+        if (model.context && context.value === context.dataset.usual) {
+            context.value = context.dataset.usual = model.context;
+        }
         var reads = model.images === 'true';
         imageInput(form, reads).value = reads ? 'gpu' : 'no';
     }
 
     // modelsLoaded follows a scan, which replaces the list of models: the
-    // image file of the chosen one can be new, or gone.
+    // image file of the chosen one can be new, or gone. With a new one, image
+    // input goes on, as for a model that had it from the start.
     function modelsLoaded(field) {
-        imageInput(field.closest('form'), chosen(field.querySelector('[name="model"]')).images === 'true');
+        var form = field.closest('form');
+        var couldNot = form.querySelector('[name="vision"]').options[0].disabled;
+        var reads = chosen(field.querySelector('[name="model"]')).images === 'true';
+        var vision = imageInput(form, reads);
+        if (reads && couldNot) vision.value = 'gpu';
     }
 
     // Each poll of a save replaces its output. output is how the user left

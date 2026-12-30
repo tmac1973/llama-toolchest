@@ -1,0 +1,101 @@
+{{/* Strata downloads (#1046). Data types are in
+     internal/api/strata_models.go. */}}
+
+{{/* The Download Models page's Strata tab (handleStrataModelCatalog). */}}
+{{define "strata_catalog"}}
+{{- /* The builds share files, so after a download the others need less. */}}
+<article class="dl-card" hx-get="/api/strata/models/catalog" hx-trigger="strataFilesChanged" hx-target="#strata-catalog" hx-swap="innerHTML" data-error-label="Strata models not loaded">
+    <div class="rec-head">
+        <div>
+            <strong>Strata models</strong><br>
+            <small class="rec-muted">Models for Strata instances. Strata runs only some models, and these are the tested ones. After a download, add an instance with the model on the <a href="/server#strata">Server</a> page. Strata can also start some of the GGUF models that you have already.</small>
+        </div>
+        <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('strata', false)">Hide</button></div>
+    </div>
+    <p style="margin-bottom:0.25rem;"><small><strong>Tested models</strong> <span class="rec-muted">· files that are on this machine already are not downloaded again</span></small>
+        {{- if .VRAMGB}}<br><small class="rec-muted" title="The largest GPU here that Strata runs on. An instance uses one GPU.">This machine has a GPU with {{.VRAMGB}} GB for Strata.</small>{{end}}</p>
+    {{- range .Rows}}
+    <div class="rec-card">
+        <div class="rec-card-main">
+            <span>{{.Title}} <small title="All files of the model.">{{fmtBytes .Size}}</small>{{if .Best}} <small><mark title="The first model in this list for the memory of your largest GPU. It is a suggestion. Speed and quality were not measured on this machine.">Best for this machine</mark></small>{{end}}</span>
+            <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · <span title="On a smaller GPU, Strata keeps more of the model in RAM. This is slower.">for a GPU with {{.VRAMGB}} GB</span> · <span title="The instance dialog fills in this context.">context {{.ContextShort}}</span>{{if .ReadsImages}} · reads images{{end}}</small>
+        </div>
+        {{template "model_download" .Get.Download}}
+    </div>
+    {{- end}}
+</article>
+{{end}}
+
+{{/* A missing file with no download. Data: the reason. */}}
+{{define "strata_not_found"}}<small style="overflow-wrap:anywhere;">No download: {{.}}</small>{{end}}
+
+{{/* The Models page's Strata tab. Data: strataModelsView. */}}
+{{define "strata_models"}}
+{{- if .Downloading}}
+<div hidden hx-get="/api/strata/models" hx-trigger="every 3s" hx-target="#strata-models" hx-swap="innerHTML"></div>
+{{- end}}
+{{- if .Files}}
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr><th title="The downloaded file, and its Hugging Face repo when the folder tells it.">File</th><th>Size</th><th style="white-space:nowrap;" title="The Strata instances whose model has this file.">Used by</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{- range .Files}}
+        <tr>
+            <td style="overflow-wrap:anywhere;"><code>{{.Name}}</code>{{if gt (len .Files) 1}} <small title="These files belong together.">{{len .Files}} files</small>{{end}}{{with .Repo}}<br><small><a href="https://huggingface.co/{{.}}" target="_blank" rel="noopener">{{.}}</a></small>{{end}}</td>
+            <td data-label="Size">{{if .Get}}{{template "model_download" .Get.Download}}{{else}}<span style="white-space:nowrap;">{{fmtBytes .Size}}</span>{{if .Unfinished}} <small title="This file is not complete, and its source is not known.">not complete</small>{{end}}{{end}}</td>
+            <td data-label="Used by">{{template "strata_users" .UsedBy}}</td>
+            <td><span class="instance-actions">
+                {{- with .InUse}}{{template "strata_no_delete" .}}{{else}}
+                <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+                        title="Delete this from the disk{{if .Get}} and stop its download{{end}}."
+                        hx-delete="/api/strata/models?path={{.Path}}"
+                        hx-confirm="Delete {{.Path}}{{if .Size}} ({{fmtBytes .Size}}){{end}}? No Strata instance of this llama-toolchest uses it. Another install with the same models folder can still use it."
+                        hx-target="#strata-models" hx-swap="innerHTML"
+                        data-error-label="Not deleted">Delete</button>
+                {{- end}}
+            </span></td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- else}}
+<p><small>No Strata downloads yet. <a href="/models/browse#strata">Get Strata models</a>. Strata can also start some of the GGUF models on the llama.cpp tab.</small></p>
+{{- end}}
+{{- if .Prepared}}
+<h5 style="margin:1rem 0 0.5rem;" title="Strata makes these files from a model once, when you save an instance.">Prepared files</h5>
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr><th title="The folder below strata/prepared in the models folder. Its name starts with the model.">Folder</th><th>Size</th><th style="white-space:nowrap;" title="The Strata instances that use these files.">Used by</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{- range .Prepared}}
+        <tr>
+            <td style="overflow-wrap:anywhere;"><code>{{.Name}}</code></td>
+            <td data-label="Size"><span style="white-space:nowrap;">{{fmtBytes .Size}}</span></td>
+            <td data-label="Used by">{{template "strata_users" .UsedBy}}</td>
+            <td><span class="instance-actions">
+                {{- with .InUse}}{{template "strata_no_delete" .}}{{else}}
+                <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+                        title="Delete these files from the disk. Strata can make them again from the model."
+                        hx-delete="/api/strata/models/prepared?name={{.Name}}"
+                        hx-confirm="Delete {{.Name}} ({{fmtBytes .Size}})? No Strata instance of this llama-toolchest uses these files. Another install with the same models folder can still use them."
+                        hx-target="#strata-models" hx-swap="innerHTML"
+                        data-error-label="Not deleted">Delete</button>
+                {{- end}}
+            </span></td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- end}}
+{{end}}
+
+{{define "strata_users"}}{{range $i, $id := .}}{{if $i}}, {{end}}{{$id}}{{else}}—{{end}}{{end}}
+
+{{/* A Delete that is not possible. Data: the reason. */}}
+{{define "strata_no_delete"}}
+<span title="{{.}}" style="display:inline-block;cursor:help;">
+<button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
+</span>
+{{- end}}

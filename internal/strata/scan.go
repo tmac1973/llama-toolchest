@@ -278,7 +278,7 @@ func runScan(ctx context.Context, eng containerrun.Engine, place managed.Place, 
 	answers := map[int]answer{}
 	linked := 0
 	for _, i := range ask {
-		if err := WriteLinks(filepath.Join(dir, strconv.Itoa(i)), place.ModelsDir, groups[i]); err != nil {
+		if err := WriteLinks(filepath.Join(dir, strconv.Itoa(i)), place.ModelsDir, groups[i], scanName); err != nil {
 			answers[i] = answer{found: Found{Reason: err.Error()}}
 			continue
 		}
@@ -408,7 +408,7 @@ func readAnswer(text string, g Group) answer {
 			}
 		}
 		for _, f := range b.Files {
-			if i := slices.IndexFunc(g, func(o File) bool { return linkName(o) == f.Name }); i >= 0 {
+			if i := slices.IndexFunc(g, func(o File) bool { return scanName(o) == f.Name }); i >= 0 {
 				add(g[i], roleOf(f.Role))
 			}
 		}
@@ -455,7 +455,8 @@ var tokenizerFiles = map[string][]string{
 }
 
 // addTokenizer adds the tokenizer files that a build needs to its files, or
-// to the missing ones.
+// to the missing ones. They are beside the model, or where toolchest
+// downloads them.
 func addTokenizer(modelsDir string, b *Build) {
 	if len(b.Files) == 0 || !strings.HasSuffix(b.Files[0].Path, packSuffix) {
 		return
@@ -471,7 +472,15 @@ func addTokenizer(modelsDir string, b *Build) {
 			b.Files = append(b.Files, File{Path: file, Size: info.Size(), Role: RoleTokenizer})
 			continue
 		}
-		b.Missing = append(b.Missing, MissingFile{Name: name, Role: RoleTokenizer})
+		missing := MissingFile{Name: name, Role: RoleTokenizer}
+		if pin, ok := curatedTokenizer(b.Family, name); ok {
+			if f, ok := fileAt(modelsDir, filepath.Join(modelsDir, filepath.FromSlash(pin.LocalPath())), RoleTokenizer); ok && f.Size == pin.Size {
+				b.Files = append(b.Files, f)
+				continue
+			}
+			missing.Size, missing.SHA256, missing.Source = pin.Size, pin.SHA256, HubSource+pin.Repo
+		}
+		b.Missing = append(b.Missing, missing)
 		b.CanStart = false
 	}
 }

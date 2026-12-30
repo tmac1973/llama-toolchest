@@ -94,6 +94,16 @@
             Loading...
         </div>
     </div>
+    {{- else if eq .Kind "strata"}}
+    <div role="tabpanel" id="panel-strata" aria-labelledby="strata" class="engine-panel" hidden>
+    <div class="models-panel-head">
+        <h4 title="Files for the Strata instances on the Server page, in the folder strata of the models folder. An instance can also use a GGUF model of the llama.cpp tab.">Strata files</h4>
+        <a href="/models/browse#strata" role="button" class="outline" title="Opens the Download Models tab with the tested Strata models.">Get Strata models</a>
+    </div>
+        <div id="strata-models" hx-get="/api/strata/models" hx-trigger="load" hx-swap="innerHTML">
+            Loading...
+        </div>
+    </div>
     {{- else if eq .Kind "fork"}}
     <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
         <div class="models-panel-head">

@@ -89,6 +89,25 @@ func TestSizeMismatchStaysVisibleUntilDismissed(t *testing.T) {
 	}
 }
 
+// A dismissed download is gone at once, also while its last state is still
+// kept for the pages that follow it.
+func TestDismissRightAfterFailure(t *testing.T) {
+	d := failFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "short")
+	})
+	id, err := d.Start(context.Background(), "fake", "org/m", "m.gguf", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFailed(t, d, id)
+	if !d.DismissFailed(id) {
+		t.Error("DismissFailed found nothing to dismiss")
+	}
+	if s, ok := d.Status(id); ok {
+		t.Errorf("status after the dismiss: %+v", s)
+	}
+}
+
 // An HTTP error is kept the same way, and starting the download again
 // clears it.
 func TestHTTPErrorIsKeptUntilRestart(t *testing.T) {

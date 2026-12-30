@@ -124,6 +124,18 @@ func preparedFolders(modelsDir, key, first string) (names []string, next string,
 	return names, key + "+" + strconv.Itoa(last+1), nil
 }
 
+// PreparedNames lists the finished prepared folders.
+func PreparedNames(modelsDir string) []string {
+	entries, _ := os.ReadDir(preparedRoot(modelsDir))
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && preparedName.MatchString(e.Name()) {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
 // PreparedFor reports whether name is a folder with prepared files of the
 // model that has the key (PreparedKey).
 func PreparedFor(name, key string) bool {

@@ -211,6 +211,15 @@ func (v strataFormView) More() bool {
 	return v.Inst.Model.KV != "" || v.Inst.SetupArgs != "" || len(v.Inst.Env) > 0
 }
 
+// UsualContext is the context that the dialog fills in for the chosen model.
+// While the user has not chosen another one, it changes with the model.
+func (v strataFormView) UsualContext() int {
+	if c := v.Models.Chosen(); c != nil {
+		return c.Context()
+	}
+	return strataNewContext
+}
+
 // MaxParallel is the most requests at once.
 func (v strataFormView) MaxParallel() int { return strata.MaxParallel }
 
@@ -245,6 +254,8 @@ type strataModelChoice struct {
 	// Absent is set when the instance's files are not what the last scan
 	// found.
 	Absent bool
+	// Needs are the files that are not there.
+	Needs []strataMissing
 }
 
 // strataKey names a model in the form: the build and its first file.
@@ -276,36 +287,15 @@ func needsFiles(b strata.Build) bool {
 	return slices.ContainsFunc(b.Missing, func(f strata.MissingFile) bool { return !f.Optional })
 }
 
-// MissingTexts has a sentence for each file that is not there. Strata's scan
-// also names a file as missing when the build has another one for the same
-// use, such as a draft model with another quantization: that one needs none.
-func (c strataModelChoice) MissingTexts() []string {
-	var out []string
-	for _, f := range c.Missing {
-		if f.Optional && slices.ContainsFunc(c.Files, func(o strata.File) bool { return o.Role == f.Role }) {
-			continue
-		}
-		file := f.Name
-		if f.Size > 0 {
-			file += " (" + evaluate.FormatBytes(f.Size) + ")"
-		}
-		if f.Source != "" {
-			file += " from " + f.Source
-		}
-		switch {
-		case !f.Optional:
-			file = "Missing: " + file + ". Strata cannot start the model without it."
-		case f.Role == strata.RoleDraft:
-			file = "No draft model: " + file + " is not there. Strata writes more slowly without it."
-		case f.Role == strata.RoleImage:
-			file = "No image input: " + file + " is not there."
-		default:
-			file = "Not there: " + file + ". Strata can start without it."
-		}
-		out = append(out, file)
-	}
-	return out
+// strataContextFor is the context for a model: the one that a tested build
+// was tested with, or the usual one.
+func strataContextFor(b strata.Build) int {
+	c, _ := strata.CuratedFor(b.Family, b.Build, b.Files)
+	return cmp.Or(c.Context, strataNewContext)
 }
+
+// Context is what the dialog fills in when the user chooses the model.
+func (c strataModelChoice) Context() int { return strataContextFor(c.Build) }
 
 // All are the models in the order of the list.
 func (v strataModelField) All() []strataModelChoice {
@@ -379,8 +369,15 @@ func (s *Server) strataModels(key, originalID string, own strata.Model) strataMo
 }
 
 func (s *Server) strataChoice(b strata.Build, originalID string) strataModelChoice {
-	return strataModelChoice{Build: b, Title: b.Title, Key: strataKey(b.Family, b.Build, b.Files),
-		Name: s.strataFreeName(b, originalID), Prepared: s.strataPreparedText(b, originalID)}
+	c := strataModelChoice{Build: b, Title: b.Title, Key: strataKey(b.Family, b.Build, b.Files),
+		Name: s.strataFreeName(b, originalID), Prepared: s.strataPreparedText(b, originalID), Needs: strataMissingRows(b)}
+	for _, need := range c.Needs {
+		if need.Get != nil {
+			// The scan has looked for the files at other places already.
+			*need.Get = s.strataDownloadView(need.Get.Target, nil)
+		}
+	}
+	return c
 }
 
 // strataFreeName is a name for clients that nothing else has: Strata's name

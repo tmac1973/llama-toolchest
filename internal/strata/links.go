@@ -1,6 +1,7 @@
 package strata
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -15,20 +16,45 @@ const containerModels = "/models"
 // tokenizer files.
 const tokenizerDir = "tokenizer"
 
-// linkName is the place of a file in a folder of links.
+// setupNames are the names that Strata's setup wants for files that have
+// another name in their Hugging Face repo. The repo keeps the earlier file
+// under the old name (REMOTE_NAMES in Strata's qwen4_family.py, 0.2.44).
+var setupNames = map[string]string{
+	"Qwen4-35B-A3B-Compact-v3.strata":           "Qwen4-35B-A3B-Compact.strata",
+	"Qwen4-35B-A3B-Balanced-v3.strata":          "Qwen4-35B-A3B-Balanced.strata",
+	"Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata": "Qwen4-35B-A3B-MTP.strata",
+}
+
+// setupName is the name that Strata has for a file.
+func setupName(file string) string {
+	name := path.Base(file)
+	return cmp.Or(setupNames[name], name)
+}
+
+// linkName is the place of a file in the folder of links of an instance.
 func linkName(f File) string {
 	if f.Role == RoleTokenizer {
 		return path.Join(tokenizerDir, path.Base(f.Path))
+	}
+	return setupName(f.Path)
+}
+
+// scanName is the place of a file in a folder of links for a scan. The files
+// keep their names there: the scan knows them by their size, and a folder can
+// have the earlier file too.
+func scanName(f File) string {
+	if f.Role == RoleTokenizer {
+		return linkName(f)
 	}
 	return path.Base(f.Path)
 }
 
 // checkLinkNames refuses two files that would have the same place in a
-// folder of links.
-func checkLinkNames(files []File) error {
+// folder of links. place is linkName or scanName.
+func checkLinkNames(files []File, place func(File) string) error {
 	seen := map[string]string{}
 	for _, f := range files {
-		name := linkName(f)
+		name := place(f)
 		if other, ok := seen[name]; ok {
 			return fmt.Errorf("the files %s and %s have the same name", other, f.Path)
 		}
@@ -40,14 +66,14 @@ func checkLinkNames(files []File) error {
 // WriteLinks makes the folder dir with one link for each file, as Strata
 // needs them: together in one folder, and tokenizer files in the folder
 // "tokenizer" of it. The files of a model can be in several folders of the
-// library.
+// library. place names each link: linkName or scanName.
 //
 // A link leads to where a container sees the file, below containerModels, so
 // it leads nowhere on the host. A file of the library that is a link itself
 // is followed first, and must end inside the models folder: a container sees
 // no other place. dir must not exist.
-func WriteLinks(dir, modelsDir string, files []File) error {
-	if err := checkLinkNames(files); err != nil {
+func WriteLinks(dir, modelsDir string, files []File, place func(File) string) error {
+	if err := checkLinkNames(files, place); err != nil {
 		return err
 	}
 	root, err := filepath.EvalSymlinks(modelsDir)
@@ -61,7 +87,7 @@ func WriteLinks(dir, modelsDir string, files []File) error {
 		if err != nil {
 			return err
 		}
-		links[linkName(f)] = target
+		links[place(f)] = target
 		if f.Role == RoleTokenizer && len(folders) == 1 {
 			folders = append(folders, filepath.Join(dir, tokenizerDir))
 		}

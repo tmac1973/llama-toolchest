@@ -13,9 +13,9 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
 )
 
-// What the engines with their own model format share (Radiance and
-// Basalt): a search of Hugging Face by the format's tag, and downloads of
-// some files of a repo into the engine's folder of the models folder.
+// What the engines with their own folder in the models folder share
+// (Radiance, Basalt and Strata): a search of Hugging Face by the tag of a
+// format, and downloads of some files of a repo into that folder.
 
 // validHubRepo accepts "Owner/name" with no path tricks.
 func validHubRepo(repo string) bool {
@@ -61,47 +61,95 @@ func repoFileInPlace(p string, size int64) bool {
 // noSpaceError is a download that does not fit on the disk.
 type noSpaceError struct{ error }
 
-// missingBytes is what is still to download of the files of a repo, to
-// have them under root. A download goes on from what an earlier one left.
-func missingBytes(root, repo string, files []modelsource.RepoFile) int64 {
+// wantedFile is a file to download from a Hugging Face repo.
+type wantedFile struct {
+	Repo string
+	// Revision is a commit, "" for the newest one.
+	Revision string
+	// A download with a SHA256 is deleted when it does not match.
+	modelsource.RepoFile
+}
+
+// dest is where the file goes under root.
+func (f wantedFile) dest(root string) string { return huggingface.FilePath(root, f.Repo, f.Path) }
+
+// id is the downloader's ID of the file. The shards of a split GGUF have the
+// same one, because the downloader gets them together.
+func (f wantedFile) id() string { return huggingface.StartToID(f.Repo, f.Path) }
+
+// wantedFiles are the newest files of one repo. Only their size is checked.
+func wantedFiles(repo string, files []modelsource.RepoFile) []wantedFile {
+	out := make([]wantedFile, len(files))
+	for i, f := range files {
+		out[i] = wantedFile{Repo: repo, RepoFile: modelsource.RepoFile{Path: f.Path, Size: f.Size}}
+	}
+	return out
+}
+
+// partBytes is what an earlier download left of a file.
+func partBytes(root string, f wantedFile) int64 {
+	if part, err := os.Stat(f.dest(root) + atomicfile.PartSuffix); err == nil && (f.Size == 0 || part.Size() <= f.Size) {
+		return part.Size()
+	}
+	return 0
+}
+
+// missingBytes is what is still to download of some files, to have them
+// under root. A download goes on from what an earlier one left.
+func missingBytes(root string, files []wantedFile) int64 {
 	var missing int64
 	for _, f := range files {
-		dest := huggingface.FilePath(root, repo, f.Path)
-		if repoFileInPlace(dest, f.Size) {
-			continue
-		}
-		missing += f.Size
-		if part, err := os.Stat(dest + atomicfile.PartSuffix); err == nil && part.Size() <= f.Size {
-			missing -= part.Size()
+		if !repoFileInPlace(f.dest(root), f.Size) {
+			missing += f.Size - min(f.Size, partBytes(root, f))
 		}
 	}
 	return missing
 }
 
-// startRepoFiles starts the downloads of those files of a repo that are
-// not under root yet. It returns the downloader's ID for each file, "" for
-// one that is in place. owner is who gets them after a restart, and engine
-// names it in the log. A refusal for the disk space is a noSpaceError.
-func (s *Server) startRepoFiles(root, repo string, files []modelsource.RepoFile, owner downloadOwner, engine string) ([]string, error) {
-	if err := s.checkDownloadSpace(missingBytes(root, repo, files)); err != nil {
+// startRepoFiles starts the downloads of those files that are not under root
+// yet. It returns the downloader's ID for each file, "" for one that is in
+// place. owner is who gets them after a restart, and engine names it in the
+// log. done runs after each download; it can be nil. A refusal for the disk
+// space is a noSpaceError.
+func (s *Server) startRepoFiles(root string, files []wantedFile, owner downloadOwner, engine string, done func()) ([]string, error) {
+	if err := s.checkDownloadSpace(missingBytes(root, files)); err != nil {
 		return nil, noSpaceError{err}
 	}
+	// The shards of a set download together, so one that is in place waits
+	// for the others.
+	wanted := map[string]bool{}
+	for _, f := range files {
+		if dest := f.dest(root); !repoFileInPlace(dest, f.Size) {
+			wanted[f.id()] = true
+			s.downloader.ExpectSize(dest, f.Size)
+			if f.SHA256 != "" {
+				s.downloader.ExpectSHA256(dest, f.SHA256)
+			}
+		}
+	}
 	ids := make([]string, len(files))
+	started := map[string]bool{}
 	for i, f := range files {
-		dest := huggingface.FilePath(root, repo, f.Path)
-		if repoFileInPlace(dest, f.Size) {
+		id := f.id()
+		if !wanted[id] {
 			continue
 		}
-		s.downloader.ExpectSize(dest, f.Size)
+		if ids[i] = id; started[id] {
+			continue
+		}
+		started[id] = true
 		// onDone keeps the file out of the LLM registry: without it the
 		// downloader would register it as a language model.
-		id, err := s.downloader.StartTo(modelsource.SourceHuggingFace, repo, f.Path, root, f.Size,
-			func(p string, n int64) { slog.Info(engine+" model file downloaded", "path", p, "bytes", n) },
-			encodeDownloadOwner(owner))
-		if err != nil && id == "" {
+		got, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, f.Repo, f.Revision, f.Path, root, f.Size,
+			func(p string, n int64) {
+				slog.Info(engine+" model file downloaded", "path", p, "bytes", n)
+				if done != nil {
+					done()
+				}
+			}, encodeDownloadOwner(owner))
+		if err != nil && got == "" {
 			return nil, fmt.Errorf("starting %s: %w", f.Path, err)
 		}
-		ids[i] = id
 	}
 	return ids, nil
 }
@@ -127,10 +175,16 @@ func (st repoFilesState) Percent() int {
 
 // repoFilesState looks up the downloads that startRepoFiles started: ids
 // has the downloader's ID for each file.
-func (s *Server) repoFilesState(root, repo string, files []modelsource.RepoFile, ids []string) repoFilesState {
+func (s *Server) repoFilesState(root string, files []wantedFile, ids []string) repoFilesState {
 	var out repoFilesState
+	// A set of shards has one download, which counts the bytes of all.
+	sets := map[string]int64{}
 	for i, f := range files {
 		out.Total += f.Size
+		sets[ids[i]] += f.Size
+	}
+	counted := map[string]bool{}
+	for i, f := range files {
 		var status string
 		var st huggingface.DownloadStatus
 		if ids[i] != "" {
@@ -140,12 +194,15 @@ func (s *Server) repoFilesState(root, repo string, files []modelsource.RepoFile,
 		switch {
 		case status == "downloading":
 			out.Downloading = true
-			out.Done += min(st.BytesDownloaded, f.Size)
+			if !counted[ids[i]] {
+				counted[ids[i]] = true
+				out.Done += min(st.BytesDownloaded, sets[ids[i]])
+			}
 		case status == "failed":
 			out.Error = st.Error
 		case status == "cancelled":
 			out.Stopped = true
-		case repoFileInPlace(huggingface.FilePath(root, repo, f.Path), f.Size):
+		case repoFileInPlace(f.dest(root), f.Size):
 			out.Done += f.Size
 		}
 	}

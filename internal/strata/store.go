@@ -111,5 +111,5 @@ func validateFiles(files []File) error {
 			return fmt.Errorf("file %s has the unknown role %q", f.Path, f.Role)
 		}
 	}
-	return checkLinkNames(files)
+	return checkLinkNames(files, linkName)
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
@@ -27,10 +28,14 @@ const (
 )
 
 // radDownloadFake serves the files of a fake Hugging Face, counts the
-// GETs per file, and holds the files in hold until release is closed.
+// GETs per file, and holds the files in hold until release is closed. A file
+// in drip goes on slowly after its first half, so its progress is reported.
+// revs has the revision of the last GET.
 type radDownloadFake struct {
 	mu      sync.Mutex
 	gets    map[string]int
+	revs    map[string]string
+	drip    map[string]bool
 	hold    map[string]bool
 	release chan struct{}
 }
@@ -70,7 +75,7 @@ func fakeHub(t *testing.T, s *Server, files map[string][]modelsource.RepoFile) *
 			sizes[repo+"/"+f.Path] = f.Size
 		}
 	}
-	fake := &radDownloadFake{gets: map[string]int{}, hold: map[string]bool{}, release: make(chan struct{})}
+	fake := &radDownloadFake{gets: map[string]int{}, revs: map[string]string{}, drip: map[string]bool{}, hold: map[string]bool{}, release: make(chan struct{})}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// /<owner>/<repo>/<rev>/<file>
 		parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 4)
@@ -86,8 +91,22 @@ func fakeHub(t *testing.T, s *Server, files map[string][]modelsource.RepoFile) *
 		}
 		fake.mu.Lock()
 		fake.gets[key]++
-		held := fake.hold[key]
+		fake.revs[key] = parts[2]
+		held, drip := fake.hold[key], fake.drip[key]
 		fake.mu.Unlock()
+		if drip {
+			sent := size / 2
+			w.Write(bytes.Repeat([]byte("x"), int(sent)))
+			for ; sent < size; sent++ {
+				w.(http.Flusher).Flush()
+				select {
+				case <-time.After(20 * time.Millisecond):
+				case <-fake.release:
+				}
+				w.Write([]byte("x"))
+			}
+			return
+		}
 		if held {
 			w.Write(bytes.Repeat([]byte("x"), int(size)/2))
 			w.(http.Flusher).Flush()

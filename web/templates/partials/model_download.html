@@ -1,4 +1,4 @@
-{{/* What the downloads and the search results of Radiance and Basalt models
+{{/* What the downloads and the search results of Radiance, Basalt and Strata models
      share. Data types are in internal/api/model_download.go. */}}
 
 {{/* The state of a download: a button to start it, its progress (polled
@@ -15,7 +15,7 @@
     {{- else}}
     {{- if eq .State "failed"}}<small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Failed: {{.Error}}</small>
     {{- else if eq .State "unfinished"}}<small title="The download was stopped. Resume continues it from here.">{{if .Percent}}{{.Percent}}%{{else}}{{fmtBytes .OnDisk}}{{end}} downloaded</small>{{end}}
-    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;"
+    <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;white-space:nowrap;"
             title="{{.Tip}}"
             hx-post="/api/{{.Engine}}/models/download" hx-vals='{{.Vals}}'
             hx-target="closest .{{.Engine}}-dl" hx-swap="outerHTML"

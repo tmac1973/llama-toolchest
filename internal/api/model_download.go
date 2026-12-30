@@ -6,7 +6,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
 )
 
-// What the downloads and the search results of Radiance and Basalt models
+// What the downloads and the search results of Radiance, Basalt and Strata models
 // share (partials/model_download.html).
 
 // The states of a model's download, in the pages and in the API.
@@ -30,7 +30,7 @@ func percentOnDisk(there, size int64) int {
 
 // modelDownload is a download's state, for the model_download partial.
 type modelDownload struct {
-	// Engine is "radiance" or "basalt", as in the addresses.
+	// Engine is "radiance", "basalt" or "strata", as in the addresses.
 	Engine  string
 	State   string
 	Percent int

@@ -191,7 +191,7 @@ func TestMissingBytes(t *testing.T) {
 		os.WriteFile(filepath.Join(root, "a--b", name), make([]byte, size), 0o644)
 	}
 	files := []modelsource.RepoFile{{Path: "done", Size: 10}, {Path: "half", Size: 10}, {Path: "long", Size: 10}, {Path: "new", Size: 10}}
-	if got := missingBytes(root, "a/b", files); got != 6+10+10 {
+	if got := missingBytes(root, wantedFiles("a/b", files)); got != 6+10+10 {
 		t.Errorf("missing = %d", got)
 	}
 }
