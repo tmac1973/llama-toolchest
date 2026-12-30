@@ -10,19 +10,20 @@ Settings has a "Strata (experimental)" switch. It is off by default, and it show
 
 - `internal/config/config.go`, `internal/config/config_test.go`, `internal/config/eviction_test.go` — `StrataEnabled` (`strata_enabled`), also in `HoldsVRAMOutsideRouter`.
 - `internal/api/strata_settings.go`, `internal/api/strata_settings_test.go` (new).
+- `internal/strata/image.go` — `Supported`.
 - `internal/api/settings.go`, `internal/api/server.go`, `internal/api/eviction.go`.
 - `web/templates/settings.html` — the card, with the anchor `#strata`.
 - `setup.sh`, `scripts/test-lib.sh`, `docker-compose.radiance.yml` — text only.
-- `web/templates/help.html`, `docs/guides/settings.md`, `docs/gpu/eviction.md`, `docs/manual-install.md`.
+- `web/templates/help.html`, `docs/guides/settings.md`, `docs/gpu/eviction.md`, `docs/manual-install.md`, `docs/guides/radiance.md` (the text of the question), `docs/guides/basalt.md`.
 
 ## Steps
 
-1. `strataSupported()` is true when `FlavorFor` gives a flavor for at least one GPU. `strataOn()` is the switch and the support together, as for Basalt.
-2. The card has one sentence, a link and the switch. The link goes to a new section, `## Strata { #strata }`, in `docs/guides/settings.md`. Phase 08 changes it to the Strata guide. The sentence is: "Run Strata servers in their own containers, without internet access. Good for RTX 40, and also for RTX 20 to 50, RX 7000 and RX 9000."
+1. `strataSupported()` returns nil when `FlavorFor` gives a flavor for at least one GPU. Else it returns the reason for the GPU that comes closest: an old driver first, then another kind of GPU, then a GPU inside a CPU (`strata.Supported`). `strataOn()` is the switch and the support together, as for Basalt.
+2. The card has one sentence, a link and the switch. The link goes to a new section, `## Strata { #strata }`, in `docs/guides/settings.md`. Phase 08 changes it to the Strata guide. The text is: "Runs Strata, an inference server for NVIDIA RTX 20 to 50 and AMD RX 7000 and RX 9000 GPUs, in its own containers without internet access. It is a good choice for RTX 40 cards, such as the RTX 4090."
 3. When the switch is on and no GPU is supported, the card stays and gives the reason from `FlavorFor`, such as the driver version. When no container engine answers, the card says how to allow it.
 4. On a machine whose only supported GPUs are RX 7000, the card adds: "Not tested on RX 7000 yet." Phase 12 or a user with such a card removes this.
-5. Turning Strata on makes toolchest decide what to unload, as with Basalt. The Eviction card names Strata.
-6. In this phase the switch only changes the config. The card says that this version has only the switch. Phase 08 removes that sentence.
+5. Turning Strata on makes toolchest decide what to unload, as with Basalt. The Eviction card names Strata. `llamaCppBlocked` has a line for it, because Strata comes into `managedInfos` only with its engine, in Phase 07.
+6. In this phase the switch only changes the config. The card says that this version has only the switch. Phase 08 removes that sentence, and the same one in `docs/guides/settings.md`.
 7. In setup.sh, `prompt_radiance_socket` names Strata for CUDA and for ROCm. The names of options, the keys in `.env` and the defaults stay the same, so an existing install is not asked again.
 
 ## Build gate

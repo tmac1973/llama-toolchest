@@ -177,6 +177,25 @@ func TestCheckEnv(t *testing.T) {
 	}
 }
 
+// One GPU is enough. Else the reason is about the GPU that comes closest.
+func TestSupported(t *testing.T) {
+	rtx, old := monitor.GPUInfo{Arch: "sm_89", Driver: "580.95.05"}, monitor.GPUInfo{Arch: "sm_89", Driver: "575.51.03"}
+	other, inCPU := monitor.GPUInfo{Arch: "gfx1030"}, monitor.GPUInfo{Arch: "gfx1036", IsIGPU: true}
+	for want, lists := range map[string][][]monitor.GPUInfo{
+		"":                      {{rtx}, {inCPU, old, rtx}, {rtx, other}},
+		"driver 580 or newer":   {{old}, {old, other, inCPU}, {inCPU, other, old}},
+		"this GPU (gfx1030)":    {{other}, {inCPU, other}, {other, inCPU}},
+		"part of the CPU":       {{inCPU}},
+		"sees none on this mac": {nil},
+	} {
+		for _, gpus := range lists {
+			if err := Supported(gpus); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+				t.Errorf("%+v: %v, want %q", gpus, err, want)
+			}
+		}
+	}
+}
+
 func TestFlavorFor(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

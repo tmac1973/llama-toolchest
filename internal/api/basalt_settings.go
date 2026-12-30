@@ -19,7 +19,10 @@ const basaltArch = "sm_120"
 const basaltNoGPUNote = "This machine has no NVIDIA Blackwell GPU that llama-toolchest can see, so Basalt does not run here. You can turn it off."
 
 // basaltEngineNeeded says that no engine socket answered at startup.
-const basaltEngineNeeded = "Basalt runs in a container, and no container engine answered. On a host install, start Docker or Podman, then restart llama-toolchest. On a container install, run setup.sh again and allow llama-toolchest to start containers (--radiance-socket)."
+const basaltEngineNeeded = "Basalt" + engineNeeded
+
+// engineNeeded follows the name of an engine that runs in containers.
+const engineNeeded = " runs in a container, and no container engine answered. On a host install, start Docker or Podman, then restart llama-toolchest. On a container install, run setup.sh again and allow llama-toolchest to start containers (--radiance-socket)."
 
 // basaltSupported reports whether this host can run Basalt.
 func (s *Server) basaltSupported() bool { return basaltSupportedOn(s.gpuReadings()) }

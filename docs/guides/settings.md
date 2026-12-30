@@ -5,7 +5,7 @@ The Settings page has one tab for each group of settings:
 | Tab | Settings |
 |---|---|
 | General | [Auto-start](#auto-start), [Server URL](#server-url), [Theme](#theme), [Models directory](#models-directory) |
-| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [Basalt](#basalt), [External endpoints](#external-endpoints), [Crash dumps](#crash-dumps) |
+| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [Basalt](#basalt), [Strata](#strata), [External endpoints](#external-endpoints), [Crash dumps](#crash-dumps) |
 | llama-server | [Runtime environment](#runtime-environment), [Built-in chat](#llama-chat) |
 | GPU memory | [Eviction](#eviction), [GPU memory margin](#gpu-memory-margin) |
 | API & access | The proxy address, [API Key](#api-key), [Default model](#default-model) |
@@ -102,6 +102,22 @@ Turns on Basalt, an inference server for NVIDIA Blackwell GPUs, run in its own c
 The switch shows on machines with at least one Blackwell GPU, such as a card of the RTX 50 series. Other GPUs in the same machine do not matter. With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
 
 Basalt runs in containers, so toolchest needs access to the container engine, as for Radiance. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it.
+
+## Strata { #strata }
+
+Turns on [Strata](https://github.com/Niko1221/Strata), an inference server that reads GGUF files as well as models in its own `.strata` format. It is a good choice for RTX 40 cards such as the RTX 4090, which have no engine of their own in toolchest. **This version has only the switch: you cannot add Strata instances yet.**
+
+The switch shows on machines with at least one of these GPUs. Others in the same machine do not matter.
+
+| GPU | Notes |
+|---|---|
+| NVIDIA RTX 20, 30, 40 and 50 series | Needs driver 580 or newer. With an older driver the switch stays hidden. |
+| AMD RX 9000 series, Radeon AI PRO R9700 | |
+| AMD RX 7000 series | Not tested yet. |
+
+Strata will run in its own containers, one GPU each, without internet access. That is why toolchest needs access to the container engine, as for Radiance and Basalt. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it.
+
+With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
 
 ## Server URL { #server-url }
 

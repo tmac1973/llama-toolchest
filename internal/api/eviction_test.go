@@ -166,7 +166,15 @@ func TestEvictionInfo(t *testing.T) {
 	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Basalt on" || !v.GaveWay || v.Checked != config.EvictionToolchest {
 		t.Errorf("Basalt only: %+v", v)
 	}
+	s.cfg.StrataEnabled = true
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Basalt or Strata on" {
+		t.Errorf("Basalt and Strata: %q", v.LlamaCppBlocked)
+	}
 	s.cfg.BasaltEnabled = false
+	if v := s.evictionInfo(); v.LlamaCppBlocked != "Not with Strata on" || !v.GaveWay || v.Checked != config.EvictionToolchest {
+		t.Errorf("Strata only: %+v", v)
+	}
+	s.cfg.StrataEnabled = false
 	s.cfg.GenerationEnabled, s.cfg.ForksEnabled, s.cfg.RadianceEnabled = true, true, false
 	s.cfg.Eviction = config.EvictionToolchest
 	if v := s.evictionInfo(); v.GaveWay {

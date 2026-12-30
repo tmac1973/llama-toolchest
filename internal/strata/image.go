@@ -59,6 +59,31 @@ func FlavorFor(gpu monitor.GPUInfo) (string, error) {
 	return flavor, nil
 }
 
+// Supported returns nil when Strata runs on at least one of the GPUs. An
+// instance uses one, so others next to it do not matter. Else the error is
+// the reason for the GPU that comes closest: one that only needs a newer
+// driver, then one that is not part of the CPU.
+func Supported(gpus []monitor.GPUInfo) error {
+	reason, closest := errors.New("Strata needs a GPU, and llama-toolchest sees none on this machine."), 0
+	for _, gpu := range gpus {
+		_, err := FlavorFor(gpu)
+		if err == nil {
+			return nil
+		}
+		near := 1
+		if !gpu.IsIGPU {
+			near = 2
+			if flavors[gpu.Arch] != "" {
+				near = 3
+			}
+		}
+		if near > closest {
+			reason, closest = err, near
+		}
+	}
+	return reason
+}
+
 func gpuKind(gpu monitor.GPUInfo) string {
 	if gpu.Arch == "" {
 		return "its architecture is not known"
