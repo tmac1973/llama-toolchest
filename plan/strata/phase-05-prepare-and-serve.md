@@ -86,6 +86,23 @@
 - `RemovePrepared` keeps a folder in `inUse`, refuses a name of another kind and `..`, does not follow a link, and leaves every other folder.
 - Live test on asmodean: scan, prepare, start, chat and stop on the second card with Qwen4, Glimmer and the custom build Swift Inkling 2 Mini, which Strata recognised as closest to `SQ-20`. The GPU is empty afterwards.
 
+## Live test, 2026-12-29
+
+On asmodean's second R9700, Podman 6.2.1 without root, Strata 0.2.44, context 32K. Each build was prepared, prepared again for a second instance with the draft model off, started, asked one question and stopped.
+
+| Build | First prepare | Second prepare | Prepared files | Ready | VRAM |
+| --- | --- | --- | --- | --- | --- |
+| Qwen4-35B-A3B UD-Q4_K_XL, draft model on | 116 s | 27 s | 24,382 MB | 30 s | 28,956 MiB |
+| Muse Glimmer UD-Q4_K_XL, no draft model | 3 s | 1 s | 9 MB | 57 s | 16,879 MiB |
+| Muse Glimmer UD-Q4_K_XL, draft model Q4_K_M | 2 s | 1 s | 9 MB | 22 s, from the page cache | 19,307 MiB |
+| Swift Inkling 2 Mini, custom, closest to SQ-20 | 12 s | 1 s | 17 MB | 32 s | 18,417 MiB |
+
+The second prepare and the server changed no prepared file. A wrong key got 401. After each stop the container was gone and the card was empty.
+
+The scan did not offer Glimmer's draft file of the library, because it names only the `Q4_K` file. Setup takes `Q4_K_M` too, so the library now adds it (Phase 04, step 8).
+
+Not tested on a real card: NVIDIA, Docker, a `.strata` build.
+
 ## Commit
 
 `feat(strata): prepare models offline and describe the server's container (#1046)`
