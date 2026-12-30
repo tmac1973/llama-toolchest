@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 // fakeGHCR answers as ghcr.io did on 2026-12-26: a token for anyone, 403
 // for the token of a package that does not exist, and pages with a Link
 // header.
-func fakeGHCR(t *testing.T, tags func(w http.ResponseWriter, r *http.Request)) {
+func fakeGHCR(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
@@ -26,11 +27,11 @@ func fakeGHCR(t *testing.T, tags func(w http.ResponseWriter, r *http.Request)) {
 			fmt.Fprint(w, `{"token":"anonymous"}`)
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer anonymous" || r.URL.Path != "/v2/tmac1973/basalt/tags/list" {
+		if r.Header.Get("Authorization") != "Bearer anonymous" || !strings.HasPrefix(r.URL.Path, "/v2/tmac1973/basalt/") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		tags(w, r)
+		answer(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	ghcrBase = srv.URL
@@ -55,6 +56,43 @@ func TestGHCRTags(t *testing.T) {
 	}
 	if _, err := GHCRTags(context.Background(), "tmac1973/none"); err == nil || !strings.Contains(err.Error(), "tmac1973/none: HTTP 403") {
 		t.Errorf("a package that does not exist: %v", err)
+	}
+}
+
+// The size of a download is that of the layers, also when the tag names a
+// list with an image for each platform.
+func TestGHCRImageSize(t *testing.T) {
+	const layers = `{"schemaVersion":2,"config":{"size":7},"layers":[{"size":1000},{"size":23}]}`
+	platform := func(os, arch, digest string) string {
+		return fmt.Sprintf(`{"digest":%q,"size":500,"platform":{"os":%q,"architecture":%q}}`, digest, os, arch)
+	}
+	fakeGHCR(t, func(w http.ResponseWriter, r *http.Request) {
+		for _, want := range manifestTypes {
+			if !strings.Contains(r.Header.Get("Accept"), want) {
+				t.Errorf("Accept = %q", r.Header.Get("Accept"))
+			}
+		}
+		switch strings.TrimPrefix(r.URL.Path, "/v2/tmac1973/basalt/manifests/") {
+		case "one", "sha256:ours":
+			fmt.Fprint(w, layers)
+		case "list":
+			fmt.Fprintf(w, `{"manifests":[%s,%s,%s]}`, platform("unknown", "unknown", "sha256:notes"),
+				platform("linux", "other", "sha256:theirs"), platform("linux", runtime.GOARCH, "sha256:ours"))
+		case "other":
+			fmt.Fprintf(w, `{"manifests":[%s]}`, platform("linux", "other", "sha256:theirs"))
+		case "loop", "sha256:loop":
+			fmt.Fprintf(w, `{"manifests":[%s]}`, platform("linux", runtime.GOARCH, "sha256:loop"))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	for tag, wantErr := range map[string]string{
+		"one": "", "list": "", "other": "does not say the size", "loop": "does not say the size", "none": "tmac1973/basalt:none: HTTP 404",
+	} {
+		size, err := GHCRImageSize(context.Background(), "tmac1973/basalt", tag)
+		if wantErr == "" && (size != 1023 || err != nil) || wantErr != "" && (size != 0 || err == nil || !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("%s: %d, %v", tag, size, err)
+		}
 	}
 }
 

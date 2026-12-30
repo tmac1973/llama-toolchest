@@ -20,7 +20,7 @@ import (
 // minutes. The instance gets them only at the end.
 
 // saveStrata is managedEngine.save for Strata.
-func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata.Instance) (managedSaved[strata.Instance], error) {
+func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata.Instance) (saved managedSaved[strata.Instance], err error) {
 	fail := func(err error) (managedSaved[strata.Instance], error) { return managedSaved[strata.Instance]{}, err }
 	e, ctx := s.strataEngine, context.Background()
 	work, err := s.beginStrataWork(cmp.Or(strings.TrimSpace(asked.ID), old.ID), old.ID)
@@ -52,7 +52,7 @@ func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	saved, err := func() (managedSaved[strata.Instance], error) {
+	saved, err = func() (managedSaved[strata.Instance], error) {
 		// The work can take minutes, so look again at all that can have
 		// changed since: the lock, the names and the ports of others.
 		if old, err = e.storedAgain(old); err != nil {
@@ -68,10 +68,29 @@ func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata
 		}
 		return e.apply(ctx, inst, old)
 	}()
-	if err != nil && made {
-		err = errors.Join(err, strata.Discard(cfg.DataDir, cfg.ModelsPath(), work.id))
+	if !made {
+		return saved, err
 	}
-	return saved, err
+	if err != nil {
+		return saved, errors.Join(err, strata.Discard(cfg.DataDir, cfg.ModelsPath(), work.id))
+	}
+	// Only the run config says for certain if there is a draft model.
+	if on, known := s.strataDraft(saved.Inst); known && !on && !saved.Inst.Model.NoDraft && !saved.Stay {
+		saved.Message += " " + strataNoDraft
+		saved.Stay = true
+	}
+	return saved, nil
+}
+
+// strataNoDraft ends the message of a save of a model that has no draft
+// model, when the user wants one.
+const strataNoDraft = "Strata found no draft model for this file, so it writes more slowly."
+
+// strataDraft reports whether the draft model is on in the run config of an
+// instance. known is false when there is no config.
+func (s *Server) strataDraft(inst strata.Instance) (on, known bool) {
+	on, err := strata.DraftState(strata.Folders.Dir(s.cfgCopy().DataDir, inst.ID))
+	return on, err == nil
 }
 
 // strataNeedsFiles reports whether a change from old to now has to make the

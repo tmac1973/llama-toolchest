@@ -103,7 +103,7 @@ func (s *Server) basaltKind() managedKind[basalt.Instance] {
 			return basaltInstanceJSON{Instance: inst, managedJSON: v}
 		},
 		Section: func(ctx context.Context) any { return s.basaltSection(ctx) },
-		Form: func(inst basalt.Instance, originalID, problem string) any {
+		Form: func(inst basalt.Instance, originalID, problem string, _ []string) any {
 			v := s.basaltFormData(inst, originalID)
 			v.Error = problem
 			return v
@@ -220,17 +220,4 @@ type basaltInstanceJSON struct {
 	basalt.Instance
 	APIKey string `json:"api_key,omitempty"`
 	managedJSON
-}
-
-// handleBasaltInstances lists the instances with their status; for htmx,
-// the Server page's Basalt tab.
-func (s *Server) handleBasaltInstances(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case !isHTMX(r):
-		s.basaltEngine.handleList(w, r)
-	case s.basaltOn():
-		s.basaltEngine.renderSection(w, r)
-	default:
-		respondHTML(w)
-	}
 }

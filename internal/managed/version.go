@@ -53,6 +53,9 @@ func (r Releases) Versions(tags []string) []string {
 	return slices.Compact(out)
 }
 
+// Number is the version in a release's tag, without Suffix.
+func (r Releases) Number(tag string) string { return strings.TrimSuffix(tag, r.Suffix) }
+
 // Image is the image of a release.
 func (r Releases) Image(tag string) string { return r.Repo + ":" + tag }
 

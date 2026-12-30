@@ -124,6 +124,36 @@ func preparedFolders(modelsDir, key, first string) (names []string, next string,
 	return names, key + "+" + strconv.Itoa(last+1), nil
 }
 
+// PreparedFor reports whether name is a folder with prepared files of the
+// model that has the key (PreparedKey).
+func PreparedFor(name, key string) bool {
+	of, _ := preparedNumber(name)
+	return of != "" && of == key
+}
+
+// PreparedBytes is what the prepared folder with a name takes on the disk, 0
+// when it is not there.
+func PreparedBytes(modelsDir, name string) int64 {
+	dir, err := PreparedDir(modelsDir, name)
+	if err != nil {
+		return 0
+	}
+	return sizeOf(dir)
+}
+
+// sizeOf is the size of the files in a folder. It never follows a link.
+func sizeOf(dir string) (size int64) {
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				size += info.Size()
+			}
+		}
+		return nil
+	})
+	return size
+}
+
 // RemovePrepared deletes the prepared folder with a name, and returns how
 // many bytes that frees. It keeps a folder whose name is in inUse. It never
 // looks for other folders to delete, and never follows a link.
@@ -142,14 +172,7 @@ func RemovePrepared(modelsDir, name string, inUse []string) (freed int64, err er
 	if !info.IsDir() {
 		return 0, fmt.Errorf("%s is not a folder", dir)
 	}
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			if info, err := d.Info(); err == nil {
-				freed += info.Size()
-			}
-		}
-		return nil
-	})
+	freed = sizeOf(dir)
 	// With another name first: a delete that stops in the middle must not
 	// leave a folder that looks finished.
 	partial := dir + newSuffix()

@@ -87,6 +87,9 @@ func TestReleasesWithSuffix(t *testing.T) {
 			t.Errorf("newer than %s: %q, want %q", image, got, want)
 		}
 	}
+	if got := cuda.Number("0.2.44-cuda13"); got != "0.2.44" {
+		t.Errorf("number = %s", got)
+	}
 	plain := Releases{Repo: "ghcr.io/x/strata"}
 	if got := plain.Versions(tags); !slices.Equal(got, []string{"0.2.46"}) {
 		t.Errorf("versions without a suffix = %v", got)

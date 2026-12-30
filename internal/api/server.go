@@ -220,8 +220,10 @@ type Server struct {
 	strataEngine *managedEngine[strata.Instance]
 	// strataLibrary is what Strata says of the model files on the disk, and
 	// strataFiles is who uses the files that it made from them.
+	// strataImage is the pull of the first image.
 	strataLibrary strataLibrary
 	strataFiles   strataFiles
+	strataImage   strataImagePull
 	// testBasalt and testStrata change how tests run those instances, and
 	// testManaged adds engines to the managed ones.
 	testBasalt  managedTest
@@ -1228,7 +1230,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/{id}/{action}", s.handleRadianceInstanceAction)
 		})
 		r.Route("/basalt/instances", func(r chi.Router) {
-			r.Get("/", s.handleBasaltInstances)
+			r.Get("/", s.basaltEngine.handleInstances(s.basaltOn))
 			r.Get("/form", s.handleBasaltForm)
 			r.Get("/save/{token}", s.basaltEngine.handleSaveStatus)
 			r.Post("/", s.basaltEngine.handleAdd)
@@ -1247,13 +1249,18 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/download", s.handleBasaltModelDownload)
 		})
 		r.Route("/strata/instances", func(r chi.Router) {
-			r.Get("/", s.strataEngine.handleList)
+			r.Get("/", s.strataEngine.handleInstances(s.strataOn))
+			r.Get("/form", s.handleStrataForm)
+			r.Get("/form/image", s.handleStrataFormImage)
+			r.Get("/save/{token}", s.strataEngine.handleSaveStatus)
 			r.Post("/", s.strataEngine.handleAdd)
 			r.Put("/{id}", s.strataEngine.handleEdit)
 			r.Delete("/{id}", s.strataEngine.handleDelete)
 			r.Get("/{id}/logs", s.strataEngine.handleLogs)
 			r.Post("/{id}/{action}", s.strataEngine.handleAction)
 		})
+		r.Get("/strata/image", s.handleStrataImage)
+		r.Post("/strata/image", s.handleStrataImagePull)
 		r.Get("/strata/library", s.handleStrataLibrary)
 		r.Post("/strata/library/scan", s.handleStrataLibraryScan)
 		r.Route("/radiance/models", func(r chi.Router) {
@@ -1690,9 +1697,10 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		// ForksEnabled the Fork instances section.
 		GenerationEnabled bool
 		ForksEnabled      bool
-		// RadianceOn and BasaltOn add the dialogs of these tabs.
+		// RadianceOn, BasaltOn and StrataOn add the dialogs of these tabs.
 		RadianceOn bool
 		BasaltOn   bool
+		StrataOn   bool
 		// Eviction is the line that links to Settings → Eviction.
 		Eviction evictionView
 		// StoreNotices say why generation.json or forks.json is not saved.
@@ -1705,6 +1713,7 @@ func (s *Server) handleServerPage(w http.ResponseWriter, r *http.Request) {
 		ForksEnabled:      cfg.ForksEnabled,
 		RadianceOn:        s.radianceEnabled(),
 		BasaltOn:          s.basaltOn(),
+		StrataOn:          s.strataOn(),
 		pageData:          pageData{Title: "Server", Nav: "server"},
 		ActiveBuild:       cfg.ActiveBuild,
 		BuildChoices:      choices,

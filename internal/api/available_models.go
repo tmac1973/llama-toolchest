@@ -17,8 +17,8 @@ type availableModelGroup struct {
 }
 
 // otherModelGroups are the Available Models groups of the engines past
-// llama.cpp, in the engine tab order: Generation, Radiance, Basalt, each
-// fork, Endpoints. Engines that serve nothing now are left out.
+// llama.cpp, in the engine tab order: Generation, Radiance, Basalt, Strata,
+// each fork, Endpoints. Engines that serve nothing now are left out.
 func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	var groups []availableModelGroup
 	add := func(g availableModelGroup) {
@@ -31,6 +31,7 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	upstream := s.upstreamModels(ctx)
 	rad := availableModelGroup{TabID: tabRadiance, Label: engineTabLabels[tabRadiance]}
 	bas := availableModelGroup{TabID: tabBasalt, Label: engineTabLabels[tabBasalt]}
+	str := availableModelGroup{TabID: tabStrata, Label: engineTabLabels[tabStrata]}
 	ep := availableModelGroup{TabID: tabEndpoints, Label: engineTabLabels[tabEndpoints]}
 	for _, m := range upstream {
 		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
@@ -46,7 +47,14 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 			}
 			bas.Rows = append(bas.Rows, row)
 		case upstreamStrata:
-			continue // it has no tab yet
+			row.Tooltip = "Strata instance " + m.Managed.ID + ". It has one model, which loads when the instance starts."
+			// Idle stop stopped the instance, or it did not run yet.
+			if row.State == "" && !s.strataEngine.active(m.Managed.ID) {
+				row.NoLoad = false
+				row.LoadURL = "/api/strata/instances/" + url.PathEscape(m.Managed.ID) + "/start"
+				row.LoadTitle = "Start the instance now. It uses its whole GPU."
+			}
+			str.Rows = append(str.Rows, row)
 		case upstreamRadiance:
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
 			// A parked or cold model of a running instance can be
@@ -64,6 +72,7 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	}
 	add(rad)
 	add(bas)
+	add(str)
 	for _, g := range s.forkModelGroups() {
 		add(g)
 	}

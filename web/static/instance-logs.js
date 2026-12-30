@@ -1,5 +1,5 @@
 // Inline instance logs and the ⋯ action menus on the Server page's engine
-// tabs (Generation, Radiance, Basalt, each fork).
+// tabs (Generation, Radiance, Basalt, Strata, each fork).
 //
 // Each of those tabs has one log panel (.instance-log, data-engine) under
 // its instance list. Its select lists the instances of the rows in the

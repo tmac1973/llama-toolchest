@@ -105,7 +105,7 @@ Basalt runs in containers, so toolchest needs access to the container engine, as
 
 ## Strata { #strata }
 
-Turns on [Strata](https://github.com/Niko1221/Strata), an inference server that reads GGUF files as well as models in its own `.strata` format. It is a good choice for RTX 40 cards such as the RTX 4090, which have no engine of their own in toolchest. This version has no page for Strata instances yet: you add and start them with the [API](../api.md#strata-api).
+Turns on [Strata](https://github.com/Niko1221/Strata), an inference server that reads GGUF files as well as models in its own `.strata` format. It is a good choice for RTX 40 cards such as the RTX 4090, which have no engine of their own in toolchest. You add and start its instances on the **Strata** tab of the Server page. See [Strata](strata.md).
 
 The switch shows on machines with at least one of these GPUs. Others in the same machine do not matter.
 

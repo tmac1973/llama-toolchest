@@ -7,6 +7,7 @@ llama-toolchest is a web app that runs local AI models on your own GPUs. It buil
 - [Curated llama.cpp forks](guides/forks.md), which are much faster than upstream for the models they were made for.
 - [Radiance](guides/radiance.md), an inference server for AMD GPUs with its own model format.
 - [Basalt](guides/basalt.md), an inference server for NVIDIA Blackwell GPUs with its own model format.
+- [Strata](guides/strata.md), an inference server for chosen models on NVIDIA RTX 20 to 50 and AMD RX 7000 and RX 9000 GPUs. It is the fast engine for RTX 40 cards.
 - [stable-diffusion.cpp and acestep.cpp](guides/generation.md), for image, video and music generation, and [ACE Music](guides/acemusic.md) on AMD GPUs.
 - [External endpoints](guides/endpoints.md): OpenAI-compatible servers that you run yourself, reached through the same address and API key.
 

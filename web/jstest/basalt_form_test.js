@@ -7,6 +7,7 @@ const path = require('path');
 const { El, makeDocument } = require('./dom.js');
 const doc = makeDocument();
 global.window = global;
+eval(fs.readFileSync(path.join(__dirname, 'managed-form.js'), 'utf8'));
 eval(fs.readFileSync(path.join(__dirname, 'basalt-form.js'), 'utf8'));
 
 function el(tag, id, parent) {

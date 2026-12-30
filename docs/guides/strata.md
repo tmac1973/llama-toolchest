@@ -1,0 +1,166 @@
+# Strata (experimental)
+
+[Strata](https://github.com/Niko1221/Strata) is an inference server that runs a chosen set of models, from GGUF files or from its own `.strata` format, with code written for each kind of GPU. It is the fast engine for RTX 40 cards, and it runs on other NVIDIA and AMD cards too. On an RTX 4090 it wrote about 1.5 times as fast as llama.cpp with the same Qwen4-35B-A3B file.
+
+llama-toolchest runs Strata's own published images, in containers without internet access, next to the router and the generation backends. You manage these [instances](#instances) on the Server page. They use the [model files](#files) that are already on your disk.
+
+## What you need { #needs }
+
+- **A GPU that Strata's images support.** See [the list below](#gpus).
+- **Docker 25 or newer, or Podman 5.4 or newer**, for an NVIDIA GPU. Older versions cannot give one to a container that toolchest starts. The NVIDIA Container Toolkit must be there too, with its CDI file: `nvidia-ctk cdi list` shows the GPUs that containers can use.
+- **Access to that container engine.** It is the same access Radiance, ACE Music and Basalt use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
+- **Podman on a host install.** If toolchest is [installed on the host](../manual-install.md#radiance-instances), Strata does not work with Docker yet.
+- **Disk space** for the image and for [prepared files](#prepared). The image is a download of about 4 GB for NVIDIA cards and 2 to 3 GB for AMD cards, and takes more than that on the disk.
+
+Then turn Strata on in [Settings](settings.md#strata). The switch shows only on a machine with a GPU that can run it.
+
+### GPUs { #gpus }
+
+An instance uses one whole GPU. Other GPUs in the same machine do not matter.
+
+| GPU | Tested with toolchest |
+| --- | --- |
+| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On a rented RTX 4090 only |
+| AMD RX 9000 series, Radeon AI PRO R9700 | On an R9700 |
+| AMD RX 7000 series | Not yet |
+
+Toolchest picks the image for the GPU that you choose. If you run Strata on a card that is not tested, please [tell us](https://github.com/tmac1973/llama-toolchest/issues/1046) how it went.
+
+These are tokens per second for Qwen4-35B-A3B, one request at a time, from the same GGUF file on both engines:
+
+| GPU, build | Engine | Prose | Code | Reading a prompt of 38K |
+| --- | --- | --- | --- | --- |
+| RTX 4090, UD-IQ4_XS | Strata 0.2.44 | 255 | 375 | 10,340 |
+| | llama.cpp | 172 | 252 | 8,800 |
+| R9700, UD-Q4_K_XL | Strata 0.2.44 | 122 | 170 | 8,260 |
+| | llama.cpp | 80 | 129 | 3,290 |
+
+llama.cpp is the standard build here, with its draft model on and the KV cache in `q8_0`.
+
+### No internet access { #network }
+
+Run by hand, Strata downloads engines, models and updates by itself. Under toolchest it cannot. Its containers are on a network of their own, `llama-toolchest-isolated`, which has no way out. That is true while Strata looks at your files, while it prepares a model and while it serves. Toolchest reaches the containers through that network, and it is toolchest that downloads things:
+
+- the image, from GitHub's registry `ghcr.io`, when you ask for it or save an instance that needs it;
+- the list of published versions, from the same place.
+
+A container also gets no more rights than it needs. It cannot change the image's files or your models: it can read the models folder, but write only to the folders of its own instance.
+
+One gap remains on **Docker older than 28**. There, the containers can still reach programs on the host that listen on all of its addresses. Docker 28 and newer, and Podman, close this too. A network that an older Docker made stays as it was after you update Docker, and toolchest's log then has a warning. Make the network again:
+
+```sh
+./setup.sh down
+docker network rm llama-toolchest-isolated
+./setup.sh up
+```
+
+## Instances { #instances }
+
+An instance is one Strata server in its own container, named `llama-toolchest-strata-<instance>`, with **one model** on one whole GPU. With the switch on, the Server page has a **Strata** tab.
+
+The tab starts with one button, **Get Strata**, which downloads the image. Toolchest needs it first, because it is Strata itself that says which of your models it can run. When the image is there, Strata looks at the files, which takes a few seconds for a large library.
+
+### Add an instance { #add }
+
+**Add instance** opens the dialog:
+
+- **Name**: the instance's name, with lowercase letters, digits, `.`, `_` and `-`. Clients do not use it.
+- **GPU**: the list has the GPUs that Strata supports, and says what uses each one now. You can choose a GPU that is in use, but the instance starts only when it is free.
+- **Model**: the models on your disk that Strata knows. *Ready* ones have all their files. Under *Files missing* are models that Strata knows but cannot start yet; the dialog names each file and where it comes from. **Scan again** looks at the files again.
+- **Name for clients**: what clients send as `model`. The dialog suggests one. No other model, instance or endpoint may use it.
+- **Context**: the longest prompt and reply together. A larger one needs more VRAM, and Strata then keeps more of the model in RAM, which is slower.
+- **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM.
+- **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
+- **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
+- **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image.
+- **Port** (host installs only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
+- **Start with llama-toolchest** and **Idle stop**: see [Sharing the GPU](#sharing).
+
+**More** has three fields that you rarely need:
+
+- **KV cache format**: a smaller format leaves more VRAM for the model. The field suggests some; empty means Strata's default.
+- **Extra setup options**: options of Strata's own setup, such as `--vram-reserve-mib 1024`. Strata's documentation lists them. Toolchest refuses the ones it sets itself, such as the port, and the ones that download something.
+- **Environment variables**: one `STRATA_NAME=value` on each line.
+
+When you save, toolchest gets the image if it is not there, and Strata checks the settings and [prepares the model](#prepared). The first time for a model this can take several minutes. **Show output** has everything that Strata prints meanwhile, and you can close the dialog while it works. If Strata refuses something, the dialog comes back with your input and with Strata's own words, and nothing is saved.
+
+Then press **Start** in the new row. Strata loads the whole model before it answers, which takes about half a minute for a model of 36 GB on a fast disk.
+
+### The list { #list }
+
+Each row shows the model with its context, whether the draft model is on, the version and the state. While the instance runs, it also shows how much VRAM the GPU has in use. The row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit and Delete. The log of one instance shows under the list.
+
+You can edit an instance while it runs. The dialog asks before it saves, because most changes restart the instance. The old settings stay in use until Strata has accepted the new ones.
+
+Delete removes the instance, and its prepared files when no other instance uses them. The question says how much disk space that frees. Your model files are never deleted.
+
+## Model files { #files }
+
+Strata runs some models only, such as Qwen4-35B-A3B, Muse Glimmer 1.5 and Inkling 2 Mini. Its [model list](https://github.com/Niko1221/Strata#models) names them all. It knows a model by what is in the file, not by the file's name, so a file from any publisher can work.
+
+Files come from three places:
+
+- **GGUF files** that you got on the [Download Models](download-models.md) page. llama.cpp and Strata can use the same file. If you gave a model an image file (`mmproj`) on the Models page, Strata gets that one.
+- **Strata's own builds**, `.strata` files, from Hugging Face. Toolchest does not download these yet. Make a folder for the build inside `strata/` in the models folder, put the `.strata` file there together with the other files that its page lists, and press **Scan again**.
+- **Files you made yourself**, such as a fine-tune. If Strata knows the model but does not publish the build, the dialog says **Custom** and names the published build whose settings it uses.
+
+If a model is not in the list, look at the line below it, *Strata cannot use … other models*. Open it to see the reason for each file.
+
+### Prepared files { #prepared }
+
+Before Strata can serve a model, it writes files of its own: a copy of parts of the model in an order that suits the GPU, and tables that it would otherwise compute at each start. The dialog says how large they will be. They can be large: 24 GB for Qwen4-35B-A3B UD-Q4_K_XL, which is 36 GB itself, but only a few MB for Muse Glimmer.
+
+- They are in `strata/prepared/` in the models folder. Do not put files of your own there.
+- Strata makes them once for each model. Instances with the same model share them, also with different settings.
+- They go when you delete the last instance that uses them.
+- A save stops when it would leave less than 5 GB free on the disk.
+
+If you run two installs of llama-toolchest that both use Strata, give each its own models folder. One install does not know the instances of the other, so it can delete prepared files that the other one needs.
+
+## Sharing the GPU { #sharing }
+
+A running instance holds its whole GPU, as a [Radiance instance](radiance.md#whole-gpus) does. Nothing else is placed there, and an instance does not start while something else holds the GPU. Idle models of llama-server are the exception: a start unloads them. A generation instance that is stopped can still hold the GPU: with eviction off, its reservation stays. Then disable that instance, or turn on [eviction](../gpu/taking-turns.md).
+
+With an **idle stop**, toolchest stops the instance after that many minutes without a request, or up to a minute later, which frees the GPU and the RAM. The next request for its model starts it again and waits, up to 5 minutes. If the model needs longer than that, the client gets HTTP 503 with a `Retry-After` header while the model goes on loading. An LLM load or a generation job that needs the GPU can stop an idle instance sooner, after two idle minutes. An instance that you stop with the Stop button stays stopped: a request does not start it. Toolchest forgets this when it restarts.
+
+**Lock** keeps an instance running, and keeps its GPU reserved while it is stopped. The rules are the same as for Radiance: see [Idle stop and lock](radiance.md#idle-stop) and [LLMs and backends on one GPU](../gpu/taking-turns.md).
+
+When toolchest stops or restarts, it stops its Strata containers too. It starts the instances with **Start with llama-toolchest** again.
+
+## Limits { #limits }
+
+- **One model for each instance.** For a second model, add a second instance. Both can use the same GPU in turns, with an idle stop.
+- **JSON output is checked, not forced.** With `response_format`, Strata asks the model for JSON and checks the answer when it is complete. An answer that does not match the schema gives HTTP 502, and a streamed answer arrives in one piece. llama.cpp forces the format while the model writes, so use it when every answer must match.
+- **No VRAM estimate.** Strata decides itself what goes on the GPU and what stays in RAM. Toolchest cannot say in advance how a model will fit.
+- **Little tested.** See [the table of GPUs](#gpus).
+
+## Troubleshooting { #troubleshooting }
+
+**The switch is not in Settings.** Toolchest found no GPU that can run Strata. With an NVIDIA card, look at the driver's version with `nvidia-smi`: it must be 580 or newer.
+
+**The tab says that no container engine answered.** Toolchest has no access to Docker or Podman. On a container install, run `./setup.sh install --radiance-socket`. See [What you need](#needs).
+
+**"The container engine has no CDI file for the NVIDIA GPUs."** The engine finds the GPU in a file that the NVIDIA Container Toolkit writes. Install the toolkit, then write the file and check it:
+
+```sh
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+nvidia-ctk cdi list    # shows nvidia.com/gpu=0, ...
+```
+
+Then start the instance again.
+
+**"The network llama-toolchest-isolated exists and has internet access."** Something else made a network with that name. Remove it as shown under [No internet access](#network), and toolchest makes its own.
+
+**My model is not in the list.** Strata does not know it, or the file came after the last scan. Press **Scan again**, then open the line below the list to read the reason.
+
+**A model needs a file that I do not have.** The dialog names the file and the Hugging Face repo it comes from. Download it to a folder inside `strata/` in the models folder, keep its name, and press **Scan again**. Strata then finds it there, also for a model in another folder.
+
+**A save fails.** Read the message, then open **Show output**: the last lines say what Strata was doing. A message about an option comes from the fields under **More**.
+
+**The instance goes to `failed`.** Point at the state to read the reason. The log, from the row's menu, has the rest. Toolchest writes the reason to its own log too, so it is still there after a restart.
+
+**A model is slow.** Part of it may be in RAM, because it does not fit on the GPU with this context. Choose a smaller context, fewer requests at the same time, or a smaller build of the model. Look also at the row: without a draft model, Strata writes more slowly.
+
+**The page lost its connection when an instance started.** On a container install, the first start connects toolchest's container to the network of its instances. Docker older than version 28 then drops the connections that are open. The start itself goes on: load the page again.
+
+Scripts can manage instances too: see [the Strata instances API](../api.md#strata-api).

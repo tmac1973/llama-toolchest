@@ -40,7 +40,7 @@ const (
 // settingsHash is a hash of the settings that a prepare depends on.
 func settingsHash(inst Instance) string {
 	m := inst.Model
-	m.Name, m.Prepared = "", ""
+	m.Name, m.Prepared, m.Parallel = "", "", inst.Parallel()
 	text, _ := json.Marshal(struct {
 		GPUs      []int
 		Image     string

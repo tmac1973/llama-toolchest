@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -100,7 +101,8 @@ func setupStrata(t *testing.T, s *Server) *strataRig {
 	if s.downloader == nil {
 		s.downloader = huggingface.NewDownloader(s.cfg.DataDir, s.cfg.ModelsPath(), "")
 	}
-	s.testStrata = managedTest{url: srv.URL, poll: 10 * time.Millisecond, keepOwner: true}
+	s.testStrata = managedTest{url: srv.URL, poll: 10 * time.Millisecond, keepOwner: true, tags: strataTags,
+		imageSize: func(context.Context, string, string) (int64, error) { return 0, http.ErrNotSupported }}
 	r.eng.Images = map[string]bool{strataImage: true, strataNewImage: true, strataAMDImage: true}
 	r.eng.OnStart = r.onStart
 	s.initStrata(s.cfg.DataDir)
@@ -229,7 +231,8 @@ func (r *strataRig) scan(spec containerapi.CreateSpec) (lines []string) {
 	return lines
 }
 
-// setup is Strata's setup.
+// setup is Strata's setup. A model has a draft model, unless its file is
+// no-draft.gguf.
 func (r *strataRig) setup(spec containerapi.CreateSpec) (int, []string) {
 	if r.setupFails != "" {
 		return 1, []string{"  [OK] model files", "  [X] " + r.setupFails}
@@ -256,7 +259,12 @@ func (r *strataRig) setup(spec containerapi.CreateSpec) (int, []string) {
 			r.t.Error(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(data, "install", "strata-model.json"), []byte(`{"exe":"component:strata-engine","gpu":0,"args":[]}`), 0o644); err != nil {
+	args := `"--mtp","on"`
+	links, _ := r.hostDir(spec, "/model")
+	if _, err := os.Lstat(filepath.Join(links, "no-draft.gguf")); err == nil || strings.Contains(strings.Join(spec.Cmd, " "), "--mtp off") {
+		args = ""
+	}
+	if err := os.WriteFile(filepath.Join(data, "install", "strata-model.json"), []byte(`{"exe":"component:strata-engine","gpu":0,"args":[`+args+`]}`), 0o644); err != nil {
 		r.t.Error(err)
 	}
 	return 0, []string{"  [OK] model files", "All set."}
@@ -293,7 +301,7 @@ func (r *strataRig) call(method, path, body string, code int, text string) strin
 
 func (r *strataRig) add(body string) {
 	r.t.Helper()
-	r.call("POST", "/instances", body, http.StatusCreated, `"message":"Saved."`)
+	r.call("POST", "/instances", body, http.StatusCreated, `"message":"Saved.`)
 }
 
 func (r *strataRig) wait(id, state string) {
@@ -569,7 +577,7 @@ func TestStrataModelList(t *testing.T) {
 	if m := entry(); m != nil {
 		t.Errorf("one that the user stopped is listed: %v", m)
 	}
-	if groups := r.otherModelGroups(t.Context()); len(groups) != 0 {
+	if groups := r.otherModelGroups(t.Context()); len(groups) != 0 { // TestStrataTab has the others
 		t.Errorf("Available Models: %+v", groups)
 	}
 }

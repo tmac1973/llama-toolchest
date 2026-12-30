@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -78,9 +80,9 @@ func (e *managedEngine[I]) section(ctx context.Context) managedSection {
 type managedRow struct {
 	// GPUName is the name of the instance's GPU, or of each one.
 	GPUName string
-	// ImageLabel is the tag of the engine's usual image, else the whole
-	// reference, and PrevLabel that of the image before, "" when there is
-	// none.
+	// ImageLabel is the version of the engine's usual image, else its tag,
+	// or the whole name of another image. PrevLabel is that of the image
+	// before, "" when there is none.
 	ImageLabel, PrevLabel string
 	// Update is a newer version of the usual image, "" when there is none.
 	Update string
@@ -106,11 +108,16 @@ func (e *managedEngine[I]) row(ctx context.Context, inst I) (row managedRow, lis
 			names = append(names, g.Name)
 		}
 	}
-	label := func(image string) string { return strings.TrimPrefix(image, releases.Repo+":") }
+	label := func(image string) string {
+		if tag := releases.ImageVersion(image); tag != "" {
+			return releases.Number(tag)
+		}
+		return strings.TrimPrefix(image, releases.Repo+":")
+	}
 	row = managedRow{GPUName: strings.Join(names, ", "), Status: e.status(v.ID), ImageLabel: label(v.Image), PrevLabel: label(v.PrevImage)}
 	if releases.ImageVersion(v.Image) != "" {
 		versions, _ := e.versions(releases, 0)
-		row.Update = releases.NewerVersion(v.Image, versions)
+		row.Update = releases.Number(releases.NewerVersion(v.Image, versions))
 	}
 	row.Wakes = !row.Active() && e.s.wakeable(managedWhole(e, v))
 	if row.Status.State == process.StateRunning {
@@ -126,7 +133,23 @@ func (r managedRow) instanceRow(info managedInfo, v managedView) instanceRow {
 	return instanceRow{Engine: info.kind(), Kind: info.Name, ID: v.ID,
 		URL: "/api/" + info.kind() + "/instances/" + v.ID, Target: "#" + info.kind() + "-instances",
 		AutoStart: v.AutoStart, Locked: v.Locked, IdleStopMin: v.IdleStopMin,
-		Status: r.Status, Wakes: r.Wakes, OneGPU: len(v.GPUs) == 1, OneModel: true,
+		Status: r.Status, Wakes: r.Wakes, WakeHold: info.WakeHold, OneGPU: len(v.GPUs) == 1, OneModel: true,
+	}
+}
+
+// handleInstances lists the instances with their status; for htmx, the
+// engine's tab on the Server page. shown reports whether the page has that
+// tab.
+func (e *managedEngine[I]) handleInstances(shown func() bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !e.forPage(r):
+			e.handleList(w, r)
+		case shown():
+			e.renderSection(w, r)
+		default:
+			respondHTML(w)
+		}
 	}
 }
 
@@ -170,7 +193,7 @@ type managedForm struct {
 }
 
 // managedImageChoice is one version of the image select. Default marks the
-// one of a new instance.
+// one of a new instance, which this toolchest was tested with.
 type managedImageChoice struct {
 	Image, Version   string
 	Checked, Default bool
@@ -226,7 +249,7 @@ func (e *managedEngine[I]) imageChoices(inst I) ([]managedImageChoice, error) {
 	var out []managedImageChoice
 	for _, version := range releases.Versions(append(versions, releases.ImageVersion(byDefault), releases.ImageVersion(image))) {
 		ref := releases.Image(version)
-		out = append(out, managedImageChoice{Image: ref, Version: version, Checked: ref == image, Default: ref == byDefault})
+		out = append(out, managedImageChoice{Image: ref, Version: releases.Number(version), Checked: ref == image, Default: ref == byDefault})
 	}
 	return out, err
 }
@@ -258,27 +281,95 @@ func (e *managedEngine[I]) gpuChoices(chosen []int, skipID string) []managedGPUC
 	return out
 }
 
+// formReader reads the fields that the engines' dialogs share. err is the
+// first problem, the one to show; the fields have what could be read also
+// when there is one.
+type formReader struct {
+	r   *http.Request
+	err error
+}
+
+func newFormReader(r *http.Request) *formReader { return &formReader{r: r, err: r.ParseForm()} }
+
+// keep records a problem.
+func (f *formReader) keep(err error) {
+	if f.err == nil {
+		f.err = err
+	}
+}
+
+func formText(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+
+func (f *formReader) text(name string) string { return formText(f.r.FormValue(name)) }
+
+func (f *formReader) on(name string) bool { return f.r.FormValue(name) == "on" }
+
+// number reads a whole number, 0 for an empty field. what names the field
+// in the message.
+func (f *formReader) number(name, what string) int {
+	raw := f.text(name)
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		f.keep(fmt.Errorf("%s %q is not a number", what, raw))
+	}
+	return n
+}
+
+func (f *formReader) gpu() int {
+	if f.text("gpu") == "" {
+		f.keep(errors.New("choose a GPU"))
+	}
+	return f.number("gpu", "GPU")
+}
+
+// image is the chosen image, or the one that the user typed.
+func (f *formReader) image() string {
+	image := f.text("image")
+	if image == managedOtherImage {
+		if image = f.text("image_other"); image == "" {
+			f.keep(errors.New("type the name of the other image"))
+		}
+	}
+	return image
+}
+
+func (f *formReader) idleStop() int {
+	min, err := idleStopFromForm(f.r.FormValue("idle_stop_min"))
+	f.keep(err)
+	return min
+}
+
+// refused puts a problem in the dialog, and the number fields as the user
+// typed them.
+func (v *managedForm) refused(r *http.Request, err error) {
+	v.Error = capitalize(err.Error())
+	v.Port, v.IdleStop = r.FormValue("port"), r.FormValue("idle_stop_min")
+}
+
 // renderSave shows the progress of a save. A failed one shows the dialog
 // again, with what was typed and the reason.
 func (e *managedEngine[I]) renderSave(w http.ResponseWriter, token string, job *managedSave[I]) {
 	job.mu.Lock()
 	asked := e.kind.View(job.Asked)
-	v := instanceSaveView{Engine: e.kind.kind(), Token: token, Phase: job.Phase, Line: job.Line,
-		Image: asked.Image, CheckText: e.kind.CheckText, ID: asked.ID, Message: job.Saved.Message}
+	v := instanceSaveView{Engine: e.kind.kind(), Token: token, Phase: job.Phase, Line: job.Line, Output: slices.Clone(job.Output),
+		Image: asked.Image, CheckText: e.kind.CheckText, PrepareText: e.kind.PrepareText, ID: asked.ID, Message: job.Saved.Message}
 	if v.Image == "" {
 		v.Image = e.kind.DefaultImage(job.Asked)
 	}
-	err, notStarted := job.Err, job.Saved.NotStarted
+	err, stay := job.Err, job.Saved.Stay
 	job.mu.Unlock()
 	respondHTML(w)
 	changed := e.kind.kind() + "InstancesChanged"
 	switch {
 	case err != nil:
 		w.Header().Set("HX-Trigger", e.kind.kind()+"SaveFailed")
-		e.s.renderPartial(w, e.kind.kind()+"_form", e.kind.Form(job.Asked, job.OriginalID, capitalize(err.Error())))
+		e.s.renderPartial(w, e.kind.kind()+"_form", e.kind.Form(job.Asked, job.OriginalID, capitalize(err.Error()), v.Output))
 		return
-	case v.Phase == managedSaveDone && notStarted:
-		// The dialog stays open, with the reason.
+	case v.Phase == managedSaveDone && stay:
+		// The dialog stays open, with the message.
 		w.Header().Set("HX-Trigger", changed)
 	case v.Phase == managedSaveDone:
 		w.Header().Set("HX-Trigger", changed+", "+e.kind.kind()+"FormDone")

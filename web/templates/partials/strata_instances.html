@@ -1,0 +1,241 @@
+{{/* The Server page's Strata tab (#1046). Data: strataSectionView,
+     strataFormView, strataModelField, managedForm and instanceSaveView
+     (internal/api/strata_ui.go, managed_ui.go). The dialog's script is
+     web/static/strata-form.js. */}}
+{{define "strata_section"}}
+{{- with .ReadOnly}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>&#9888; {{.}} Fix or remove <code>config/strata.json</code> in the data folder, then restart llama-toolchest.</small></article>
+{{- end}}
+{{- with .Problem}}
+<article style="padding:0.5rem 0.75rem;border-left:3px solid var(--pico-del-color);"><small>{{.}} <a href="{{docsURL "guides/strata#needs"}}" target="_blank" rel="noopener">More in the docs</a></small></article>
+{{- end}}
+{{- with .Get}}
+<div class="strata-get">
+    {{- if .Pulling}}
+    <p aria-busy="true" style="margin:0 0 0.25rem;" hx-get="/api/strata/instances" hx-trigger="every 1s [engineTabs.isOpen('strata')]" hx-target="#strata-instances" hx-swap="innerHTML">Getting Strata {{.Version}}…</p>
+    {{- with .Line}}<p style="margin:0 0 0.5rem;overflow-wrap:anywhere;"><small><code>{{.}}</code></small></p>{{end}}
+    {{- else}}
+    {{- with .Error}}<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);overflow-wrap:anywhere;">{{.}}</small></p>{{end}}
+    <p style="margin:0 0 0.5rem;"><small>Strata is not on this machine yet. Get it first. It then checks which of your models it can run.</small></p>
+    <button type="button" style="width:auto;" hx-post="/api/strata/image" hx-target="#strata-instances" hx-swap="innerHTML" title="Gets the image {{.Image}}, the version that llama-toolchest was tested with." data-error-label="Strata not downloaded">Get Strata {{.Version}}{{if .DownloadBytes}} ({{fmtBytes .DownloadBytes}} download){{end}}</button>
+    {{- end}}
+</div>
+{{- end}}
+{{- if .Looking}}
+<p aria-busy="true"><small>Strata looks at the model files on this machine…</small></p>
+{{- end}}
+{{- with .ScanError}}
+<p><small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Strata could not look at the model files: {{.}}</small></p>
+{{- end}}
+{{- if .NoModels}}
+<p><small>Strata can start none of the models on this machine. It runs only some models, and it knows them by their files. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+{{- end}}
+{{- if .Rows}}
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr>
+            <th title="The instance's name. Clients use its model name, not this name.">Instance</th>
+            <th title="Strata uses this whole GPU while it runs.">GPU</th>
+            <th title="The name clients send, with its context.">Model</th>
+            <th title="The version of Strata, or the whole name of another image.">Version</th>
+            <th>State</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    {{- range .Rows}}
+        {{- $row := .Shared}}{{$id := .ID}}
+        <tr {{template "instance_row_attrs" $row}}>
+            <td><strong>{{.ID}}</strong>{{template "instance_auto_start" $row}}{{template "instance_idle" $row}}</td>
+            <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
+            <td style="min-width:9rem;overflow-wrap:anywhere;">{{template "copy_button" .CopyButton}}<code>{{.Model.Name}}</code> <small title="The longest prompt and reply together.">{{if .Context}}{{.ContextShort}}{{else}}default context{{end}}</small>
+                {{- if or .Draft .VRAMMiB}}
+                <small style="display:block;color:var(--pico-muted-color);">
+                    {{- if .Draft}}<span title="{{.DraftTip}}">Draft model {{.Draft}}</span>{{end}}
+                    {{- if .VRAMMiB}}{{if .Draft}} · {{end}}<span title="What the whole GPU has in use now.">{{printf "%.1f" .VRAMGiB}} GiB VRAM</span>{{end}}
+                </small>{{end}}</td>
+            <td data-label="Version"><kbd>{{.ImageLabel}}</kbd></td>
+            <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
+                {{- template "instance_state" $row}}
+                {{- if .NoAnswer}}<small style="display:block;color:var(--pico-del-color);" title="The container runs, but Strata does not answer. The log can say why.">no answer</small>{{end}}
+                {{- template "instance_wakes" $row}}
+            </td>
+            <td>
+                <span class="instance-actions">
+                {{- template "instance_start_stop" $row}}
+                {{- template "instance_menu_open" .ID}}
+                {{- template "instance_restart_item" $row}}
+                        <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="instanceLogs.show('strata', this.dataset.id)">Logs</button></li>
+                {{- template "instance_lock_item" $row}}
+                        <li><button type="button" class="menu-item" hx-get="/api/strata/instances/form?id={{$id}}" hx-target="#strata-form" hx-swap="innerHTML" hx-on::after-request="strataForm.open(event, 'Edit Strata instance')" data-error-label="Form not loaded">Edit</button></li>
+                {{- template "instance_delete_item" $row}}
+                {{- template "instance_menu_close"}}
+                </span>
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- else if not (or .Problem .Get .Looking .NoModels .ScanError)}}
+<p><small>No Strata instances yet. Press Add instance to run Strata on a GPU.</small></p>
+{{- end}}
+{{end}}
+
+{{define "strata_form"}}
+{{- /* Adds or edits an instance. Strata checks the model and prepares it
+     before the save; the progress replaces the form (strata_save) until it
+     is done. The question before a save is not for the parts of the form
+     that load by themselves. */}}
+<form id="strata-edit-form" {{if .Editing}}hx-put="/api/strata/instances/{{.OriginalID}}"{{else}}hx-post="/api/strata/instances"{{end}} hx-target="#strata-form" hx-swap="innerHTML" hx-disinherit="hx-confirm"
+      {{- if .Active}} hx-confirm="Save the changes? {{.OriginalID}} runs now. Most changes restart it: its model unloads, and requests in progress stop."{{end}}
+      data-error-label="{{if .Editing}}Instance not changed{{else}}Instance not added{{end}}">
+    {{- with .Error}}
+    <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;overflow-wrap:anywhere;">{{.}}</small></article>
+    {{- end}}
+    {{- template "strata_output" .Output}}
+    <div class="grid">
+        <label title="The instance's name, also part of its container's name. Clients do not use it.">Name
+            <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
+        </label>
+        <label title="Strata uses the whole GPU while it runs. You can choose a GPU that is in use, but the instance starts only when it is free.">GPU
+            <select name="gpu" required hx-get="/api/strata/instances/form/image" hx-include="#strata-image-field" hx-target="#strata-image-field" hx-swap="innerHTML" data-error-label="Versions not loaded">
+                {{- range .GPUs}}<option value="{{.Index}}"{{if .Checked}} selected{{end}}>{{.Index}}{{if .Gone}} (not found){{else}}: {{.Name}}{{end}}{{with .Holds}} (in use by {{.}}){{end}}{{with .Idle}} (a start unloads {{.}}){{end}}</option>{{end}}
+            </select>
+        </label>
+    </div>
+
+    <div id="strata-model-field" hx-on::after-swap="strataForm.modelsLoaded(this)">{{template "strata_model_field" .Models}}</div>
+    {{- $images := false}}{{with .Models.Chosen}}{{$images = .ReadsImages}}{{end}}
+
+    <div class="grid">
+        <label title="The model name clients send. No other model, instance or endpoint may use it.">Name for clients
+            <input type="text" name="model_name" required value="{{.Inst.Model.Name}}" placeholder="e.g. qwen4-35b-a3b">
+        </label>
+        <label title="A larger context needs more VRAM. Strata then keeps more of the model in RAM, which is slower.">Context
+            <select name="context">
+                {{- range .Contexts}}<option value="{{.Tokens}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}
+            </select>
+        </label>
+    </div>
+    <div class="grid">
+        <label title="How many requests the model answers at once, 1 to {{.MaxParallel}}. Each one has the whole context and needs its own VRAM.">Requests at the same time
+            <input type="text" inputmode="numeric" name="parallel" value="{{.Parallel}}" placeholder="1">
+        </label>
+        <label title="Lets the model read images. On the CPU is slower, but uses no VRAM. The model needs its image file for this.">Image input
+            <select name="vision">
+                <option value="gpu"{{if and $images (eq .Inst.Model.Vision "gpu")}} selected{{end}}{{if not $images}} disabled{{end}}>On the GPU</option>
+                <option value="cpu"{{if and $images (eq .Inst.Model.Vision "cpu")}} selected{{end}}{{if not $images}} disabled{{end}}>On the CPU</option>
+                <option value="no"{{if or (not $images) (eq .Inst.Model.Vision "no" "")}} selected{{end}}>Off</option>
+            </select>
+        </label>
+    </div>
+    <label title="A small model guesses the next tokens. This makes Strata write faster, and needs some VRAM. Not every model has one.">
+        <input type="checkbox" role="switch" name="draft"{{if not .Inst.Model.NoDraft}} checked{{end}}>
+        Use the draft model
+    </label>
+    <div class="grid">
+        <div id="strata-image-field">{{template "strata_image_field" .}}</div>
+        {{- if .HostInstall}}
+        <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: automatic.">Port
+            <input type="text" inputmode="numeric" name="port" placeholder="automatic" value="{{.Port}}">
+        </label>
+        {{- end}}
+    </div>
+    <label>
+        <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
+        Start with llama-toolchest
+    </label>
+    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPU. A request starts it again. An LLM load or a generation job that needs its GPU can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
+        <input type="text" inputmode="numeric" name="idle_stop_min" placeholder="off" value="{{.IdleStop}}" style="max-width:10rem;">
+    </label>
+
+    <details{{if .More}} open{{end}}>
+        <summary>More</summary>
+        <label title="How Strata stores the KV cache. A smaller format leaves more VRAM for the model. Empty: Strata's default. Strata checks it when you save.">KV cache format
+            <input type="text" name="kv" value="{{.Inst.Model.KV}}" list="strata-kv-formats" placeholder="default" autocomplete="off" style="max-width:14rem;">
+        </label>
+        <datalist id="strata-kv-formats">{{range .KVFormats}}<option value="{{.}}"></option>{{end}}</datalist>
+        <label title="Options of Strata's setup, such as --vram-reserve-mib 1024. Strata checks them when you save.">Extra setup options
+            <input type="text" name="setup_args" value="{{.Inst.SetupArgs}}" spellcheck="false" autocomplete="off" placeholder="--vram-reserve-mib 1024">
+        </label>
+        <label title="Variables for Strata, one on each line. Their names start with STRATA_.">Environment variables
+            <textarea name="env" rows="2" spellcheck="false" style="font-family:var(--pico-font-family-monospace);font-size:0.8rem;" placeholder="STRATA_NAME=value">{{.Env}}</textarea>
+        </label>
+    </details>
+    <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
+</form>
+{{end}}
+
+{{define "strata_image_field"}}
+{{- /* The versions of the image for the chosen GPU. Another GPU loads it again. */}}
+<label title="The version of Strata for the chosen GPU. The tested one was tested with this version of llama-toolchest. Another image takes the full name of any image.">Version
+    <select name="image" required onchange="strataForm.imageChanged(this)">
+        {{- range .Images}}<option value="{{.Image}}"{{if .Checked}} selected{{end}}>{{.Version}}{{if .Default}} (tested){{end}}</option>{{end}}
+        <option value="other"{{if .OtherImage}} selected{{end}}>Another image…</option>
+    </select>
+    <input type="text" name="image_other" aria-label="Another image" placeholder="e.g. strata:mine" value="{{.OtherImage}}"{{if .OtherImage}} required{{else}} hidden{{end}}>
+    {{- with .ImagesErr}}<small>The list may not be complete: the published versions could not be read ({{.}}).</small>{{end}}
+</label>
+{{end}}
+
+{{define "strata_model_field"}}
+{{- /* The models that Strata found on the disk, and what it says about the
+     chosen one. A scan replaces this part of the form alone. */}}
+<input type="hidden" name="original_id" value="{{.OriginalID}}">
+{{- if .Looking}}
+<p aria-busy="true" style="margin:0 0 0.5rem;" hx-get="/api/strata/library" hx-trigger="load delay:1s" hx-include="#strata-model-field" hx-target="#strata-model-field" hx-swap="innerHTML"><small>Strata looks at the model files on this machine…</small></p>
+{{- else if .NoImage}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Strata is not on this machine yet, so it could not look at your models. Close this dialog and press Get Strata first.</small></p>
+{{- else if .Error}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Strata could not look at the model files: {{.Error}}</small></p>
+{{- else if not .All}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Strata can start none of the models on this machine. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+{{- end}}
+<label title="The models on this machine that Strata knows. Strata looks at the files, not at their names." style="margin-bottom:0.25rem;">Model
+    <select name="model" required onchange="strataForm.modelChanged(this)" style="margin-bottom:0.25rem;">
+        {{- if not .Chosen}}<option value="" selected>Choose a model…</option>{{end}}
+        {{- with .Own}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}" selected>{{.Title}}{{if .Absent}} (not found){{end}}</option>{{end}}
+        {{- with .Ready}}<optgroup label="Ready">{{range .}}{{template "strata_model_option" .}}{{end}}</optgroup>{{end}}
+        {{- with .Missing}}<optgroup label="Files missing">{{range .}}{{template "strata_model_option" .}}{{end}}</optgroup>{{end}}
+    </select>
+</label>
+{{- range .All}}
+<div class="strata-model-about" data-model="{{.Key}}"{{if not .Checked}} hidden{{end}} style="margin:0 0 0.5rem;font-size:0.85rem;overflow-wrap:anywhere;">
+    <code>{{.File}}</code>
+    {{- if .Custom}}<br><span title="Strata does not publish this build. It uses the settings of the published build that is closest.">Custom: runs as {{.Build.Build}}.</span>{{end}}
+    {{- range .MissingTexts}}<br><span style="color:#cba76a;">{{.}}</span>{{end}}
+    <br><span title="Strata makes these files from the model, such as a copy of it in another order. The instances with the same model share them.">{{.Prepared}}</span>
+</div>
+{{- end}}
+<div style="margin:0 0 0.75rem;">
+    <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.75rem;width:auto;" hx-post="/api/strata/library/scan" hx-target="#strata-model-field" hx-swap="innerHTML" hx-disabled-elt="this" title="Strata looks at the model files again. Do this after you copied files into the models folder." data-error-label="Model files not read">Scan again</button>
+    {{- if .Unknown}}
+    <details style="margin:0.35rem 0 0;font-size:0.85rem;">
+        <summary>{{.UnknownText}}</summary>
+        <ul style="margin:0;">{{range .Unknown}}<li style="overflow-wrap:anywhere;"><code>{{.Path}}</code>: {{.Reason}}</li>{{end}}</ul>
+    </details>
+    {{- end}}
+</div>
+{{end}}
+
+{{define "strata_model_option"}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}"{{if .Checked}} selected{{end}}>{{.Title}} ({{fmtBytes .Size}})</option>{{end}}
+
+{{define "strata_output"}}
+{{- with .}}
+<details class="strata-output" ontoggle="strataForm.outputToggled(this)">
+    <summary>Show output</summary>
+    <pre onscroll="strataForm.outputScrolled(this)" style="max-height:16rem;overflow:auto;font-size:0.75rem;margin:0;">{{range .}}{{.}}
+{{end}}</pre>
+</details>
+{{- end}}
+{{end}}
+
+{{define "strata_save"}}
+{{- /* A save in progress, polled until it is done. */}}
+<div {{template "instance_save_poll" .}}>
+    {{- if .Busy}}{{template "instance_save_busy" .}}{{template "strata_output" .Output}}
+    {{- else}}
+    <p style="overflow-wrap:anywhere;">{{.Message}}</p>
+    {{- end}}
+</div>
+{{end}}

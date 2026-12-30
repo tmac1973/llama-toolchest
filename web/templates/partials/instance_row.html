@@ -1,4 +1,4 @@
-{{/* The parts that a row of the Radiance, Basalt and fork instance tables
+{{/* The parts that a row of the Radiance, Basalt, Strata and fork instance tables
      share on the Server page. Data: instanceRow
      (internal/api/instance_row.go), which each row gives as .Shared. */}}
 
@@ -13,11 +13,11 @@
 {{- end}}
 
 {{define "instance_state"}}
-                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="{{.StartingTip}}">starting…</span>
+                {{- if eq .Status.State "starting"}}<span aria-busy="true" title="{{.StartingTip}}">{{or .StartingText "starting…"}}</span>
                 {{- else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
 {{- end}}
 
-{{define "instance_wakes"}}{{if .Wakes}}<small style="display:block;color:var(--pico-muted-color);" title="A request for one of its models starts it again. The request waits up to 2 minutes; after that the client gets a 503 with Retry-After.">wakes on request</small>{{end}}{{end}}
+{{define "instance_wakes"}}{{if .Wakes}}<small style="display:block;color:var(--pico-muted-color);" title="A request for one of its models starts it again. The request waits up to {{.WakeMinutes}} minutes; after that the client gets a 503 with Retry-After.">wakes on request</small>{{end}}{{end}}
 
 {{/* The button beside the ⋯ menu. */}}
 {{define "instance_start_stop"}}
@@ -45,11 +45,11 @@
 
 {{define "instance_delete_item"}}
                 {{- if not .Active}}
-                        <li><button type="button" class="menu-item danger" hx-delete="{{.URL}}{{.Query}}" hx-confirm="Delete {{.Kind}} instance {{.ID}}? Its model files are kept." hx-target="{{.Target}}" data-error-label="Not deleted">Delete</button></li>
+                        <li><button type="button" class="menu-item danger" hx-delete="{{.URL}}{{.Query}}" hx-confirm="Delete {{.Kind}} instance {{.ID}}? {{with .DeleteNote}}{{.}} {{end}}Its model files are kept." hx-target="{{.Target}}" data-error-label="Not deleted">Delete</button></li>
                 {{- end}}
 {{- end}}
 
-{{/* The progress of a save from the Radiance or the Basalt dialog, which it
+{{/* The progress of a save from the dialog of Radiance, Basalt or Strata, which it
      replaces until the save is done: instance_save_poll asks for it again,
      and instance_save_busy is its text while .Busy. Data: instanceSaveView
      (internal/api/instance_row.go). */}}
@@ -62,6 +62,9 @@
     <p><small>The first pull of an image {{with .ImageSize}}is {{.}} and {{end}}can take several minutes.</small></p>
     {{- else if eq .Phase "check"}}
     <p aria-busy="true">{{.CheckText}}</p>
+    {{- else if eq .Phase "prepare"}}
+    <p aria-busy="true">{{.PrepareText}}</p>
+    {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
     {{- else}}
     <p aria-busy="true">Saving…</p>
     {{- end}}

@@ -61,6 +61,19 @@ func TestRemovePrepared(t *testing.T) {
 	if err := os.Symlink(filepath.Join(models, "outside"), filepath.Join(root, link)); err != nil {
 		t.Fatal(err)
 	}
+	for name, want := range map[string]int64{key: 12, key + "+2": 12, "gone-x-0123456789ab": 0, "../outside": 0, link: 0} {
+		if got := PreparedBytes(models, name); got != want {
+			t.Errorf("%s takes %d bytes, want %d", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{key: true, key + "+2": true, key + "+0": false, "other-x-0123456789ab": false, "": false} {
+		if got := PreparedFor(name, key); got != want {
+			t.Errorf("%q is for %s: %v", name, key, got)
+		}
+	}
+	if PreparedFor("", "") {
+		t.Error("an instance without prepared files has those of a model without a key")
+	}
 	if freed, err := RemovePrepared(models, key, []string{"x", key}); freed != 0 || err != nil {
 		t.Errorf("a folder in use: %d, %v", freed, err)
 	}

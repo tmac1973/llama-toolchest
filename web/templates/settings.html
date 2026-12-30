@@ -290,9 +290,9 @@
             <p>Runs Strata, an inference server for NVIDIA RTX 20 to 50 and AMD
                RX 7000 and RX 9000 GPUs, in its own containers without internet
                access. It is a good choice for RTX 40 cards, such as the RTX 4090.
-               This version has no page for its instances yet: add them with the
-               <a href="{{docsURL "api#strata-api"}}" target="_blank" rel="noopener">API</a>.
-               <a href="{{docsURL "guides/settings#strata"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
+               Add and start instances on the <em>Strata</em> tab of the
+               <a href="/server#strata">Server</a> page.
+               <a href="{{docsURL "guides/strata"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
             {{with .Strata.Note}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
             {{if .Strata.Untested}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">Not tested on RX 7000 yet.</div>{{end}}
             <form hx-put="/api/settings"

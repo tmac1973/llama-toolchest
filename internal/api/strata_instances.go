@@ -18,7 +18,8 @@ import (
 // The package internal/strata has the data, the work on the model files and
 // the container. The code that the managed engines share
 // (managed_engine.go) starts and stops the instances. This file tells it
-// what is Strata's own, and strata_save.go adds and edits them.
+// what is Strata's own, strata_save.go adds and edits them, and strata_ui.go
+// is their page.
 
 // strataKind is what the shared code needs to know of Strata.
 func (s *Server) strataKind() managedKind[strata.Instance] {
@@ -84,9 +85,18 @@ func (s *Server) strataKind() managedKind[strata.Instance] {
 			return map[string]int64{"freed_bytes": s.dropPrepared(inst.Model.Prepared)}
 		},
 
+		SaveForm: s.saveStrataFromForm,
 		JSON: func(inst strata.Instance, v managedJSON) any {
 			return strataInstanceJSON{Instance: inst, managedJSON: v}
 		},
+		Section: func(ctx context.Context) any { return s.strataSection(ctx) },
+		Form: func(inst strata.Instance, originalID, problem string, output []string) any {
+			v := s.strataFormData(inst, originalID)
+			v.Error, v.Output = problem, output
+			return v
+		},
+		CheckText:   "Strata looks at the model files…",
+		PrepareText: "Strata prepares the model. The first time for a model can take several minutes…",
 	}
 }
 
