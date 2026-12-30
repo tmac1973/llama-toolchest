@@ -113,7 +113,7 @@ func waitForTiming(t *testing.T, s *Server, model string) {
 		}
 		return false
 	}, "no timing recorded for %s", model)
-	if !strings.HasPrefix(engine, "endpoint:") && !strings.HasPrefix(engine, "radiance:") && !strings.HasPrefix(engine, "basalt:") {
+	if kind, _, _ := strings.Cut(engine, ":"); !slices.Contains([]string{"endpoint", "radiance", "basalt", "strata"}, kind) {
 		t.Errorf("%s: engine = %q, want the upstream's target", model, engine)
 	}
 }

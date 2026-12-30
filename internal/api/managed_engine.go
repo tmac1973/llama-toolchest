@@ -53,8 +53,11 @@ type managedKind[I any] struct {
 	// Place is where the containers run. It refuses an engine that cannot
 	// give them the GPUs.
 	Place func(radiance.Placement) (managed.Place, error)
-	// CheckGPU refuses a GPU that the engine does not run on.
-	CheckGPU func(monitor.GPUInfo) error
+	// CheckGPU refuses a GPU that the engine does not run on, and CheckImage
+	// an image that is not for the GPU. CheckImage is nil for an engine with
+	// one image for all GPUs.
+	CheckGPU   func(monitor.GPUInfo) error
+	CheckImage func(image string, gpu monitor.GPUInfo) error
 	// CheckStart, before anything is unloaded, refuses an instance that
 	// cannot start, such as one without its model files.
 	CheckStart func(I, managed.Place) error
@@ -83,6 +86,9 @@ type managedKind[I any] struct {
 	// such as the engine's own check of the settings. It runs with the
 	// engine's lock, and an error ends the save.
 	Prepare func(context.Context, I, managed.Place) error
+	// Save replaces managedEngine.save, and so Prepare, for an engine whose
+	// work takes minutes: others must not wait for it. nil for the others.
+	Save func(job *managedSave[I], asked, old I) (managedSaved[I], error)
 	// NeedsRestart reports whether a running instance must start again for
 	// a change from old to now.
 	NeedsRestart func(old, now I) bool
@@ -92,6 +98,12 @@ type managedKind[I any] struct {
 	// Load loads a model of a running instance now; nil when the engine has
 	// one model, which loads with the start.
 	Load func(id, model string) error
+	// OwnModelName is set when an instance has one model, which its server
+	// lists under a name of its own, not under the one in the settings.
+	OwnModelName bool
+	// Deleted removes what a deleted instance leaves beside its folder. It
+	// returns the answer to the request; nil answers with no content.
+	Deleted func(I) any
 
 	// SaveForm saves the dialog's form. old is the zero value for a new
 	// instance.
@@ -222,18 +234,23 @@ func (e *managedEngine[I]) held() []managedView {
 
 // --- the checks of a start ---
 
-// gpus are the readings of the GPUs with these indexes, in the same order.
-// It refuses a GPU that the engine does not run on.
-func (e *managedEngine[I]) gpus(indexes []int) ([]monitor.GPUInfo, error) {
+// gpus are the readings of an instance's GPUs, in the same order. It refuses
+// a GPU that the engine does not run on, and one that the image is not for.
+func (e *managedEngine[I]) gpus(v managedView) ([]monitor.GPUInfo, error) {
 	readings := e.s.gpuReadings()
 	var out []monitor.GPUInfo
-	for _, index := range indexes {
+	for _, index := range v.GPUs {
 		i := slices.IndexFunc(readings, func(g monitor.GPUInfo) bool { return g.Index == index })
 		if i < 0 {
 			return nil, fmt.Errorf("GPU %d does not exist on this host", index)
 		}
 		if err := e.kind.CheckGPU(readings[i]); err != nil {
 			return nil, err
+		}
+		if e.kind.CheckImage != nil {
+			if err := e.kind.CheckImage(v.Image, readings[i]); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, readings[i])
 	}
@@ -347,7 +364,7 @@ func (e *managedEngine[I]) startLocked(ctx context.Context, id string) error {
 		}
 	}
 	indexes := e.kind.View(inst).GPUs
-	gpus, err := e.gpus(indexes)
+	gpus, err := e.gpus(e.kind.View(inst))
 	if err != nil {
 		return err
 	}
@@ -506,6 +523,9 @@ func (e *managedEngine[I]) models(ctx context.Context) []endpointModel {
 			if st.Reachable() {
 				for _, m := range e.kind.Served(inst) {
 					rm, listed := st.Models[m.Name]
+					if e.kind.OwnModelName {
+						rm, listed = st.OnlyModel()
+					}
 					add(m, rm, listed)
 				}
 			}
@@ -519,6 +539,9 @@ func (e *managedEngine[I]) models(ctx context.Context) []endpointModel {
 		}
 		for _, m := range e.kind.Served(inst) {
 			rm := e.s.endpointProber.Remembered(e.key(v.ID), m.Name)
+			if e.kind.OwnModelName {
+				rm = e.s.endpointProber.RememberedOnly(e.key(v.ID))
+			}
 			rm.State = state
 			add(m, rm, true)
 		}

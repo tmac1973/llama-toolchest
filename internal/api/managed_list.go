@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/enginekey"
@@ -25,6 +26,9 @@ type managedInfo struct {
 	Prefix string
 	// On reads the engine's switch.
 	On func(config.Config) bool
+	// WakeHold is how long a request waits for an instance that it woke; 0
+	// is the usual time (wakeHold).
+	WakeHold time.Duration
 }
 
 // kind is the engine's word in addresses, events and upstream.Kind:
@@ -40,8 +44,13 @@ func (i managedInfo) off() string { return i.Name + " is switched off; switch it
 var basaltInfo = managedInfo{Name: "Basalt", Prefix: enginekey.Basalt,
 	On: func(c config.Config) bool { return c.BasaltEnabled }}
 
+// A start of a Strata instance loads its model, which took up to two and a
+// half minutes.
+var strataInfo = managedInfo{Name: "Strata", Prefix: enginekey.Strata, WakeHold: 5 * time.Minute,
+	On: func(c config.Config) bool { return c.StrataEnabled }}
+
 // managedInfos are the managed engines, in the order of the pages.
-var managedInfos = []managedInfo{basaltInfo}
+var managedInfos = []managedInfo{basaltInfo, strataInfo}
 
 // managedInfoOf is the managed engine whose instance has the key. ok is
 // false for the key of anything else.
@@ -55,7 +64,7 @@ func managedInfoOf(key string) (info managedInfo, id string, ok bool) {
 }
 
 // wholeGPUInstances names the kinds of instances that hold their GPUs whole:
-// "fork, Radiance and Basalt instances".
+// "fork, Radiance, Basalt and Strata instances".
 func wholeGPUInstances() string {
 	names := []string{"fork", "Radiance"}
 	for _, info := range managedInfos {
@@ -116,6 +125,9 @@ func (s *Server) managedEngines() []anyManagedEngine {
 	var out []anyManagedEngine
 	if s.basaltEngine != nil {
 		out = append(out, s.basaltEngine)
+	}
+	if s.strataEngine != nil {
+		out = append(out, s.strataEngine)
 	}
 	return append(out, s.testManaged...)
 }
@@ -211,7 +223,7 @@ func (s *Server) managedPorts(used map[int]string, skipKey string) {
 func managedWhole(e anyManagedEngine, v managedView) wholeInst {
 	return wholeInst{
 		key: e.info().key(v.ID), kind: e.info().Name, id: v.ID, gpus: v.GPUs,
-		idleStopMin: v.IdleStopMin, locked: v.Locked,
+		idleStopMin: v.IdleStopMin, locked: v.Locked, hold: e.info().WakeHold,
 		status:      func() process.Status { return e.status(v.ID) },
 		start:       func(ctx context.Context) error { return e.start(ctx, v.ID) },
 		stop:        func() error { return e.stop(v.ID) },

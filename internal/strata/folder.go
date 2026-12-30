@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,54 @@ func settingsHash(inst Instance) string {
 	}{inst.GPUs, inst.Image, m, inst.SetupArgs, inst.Env})
 	sum := sha256.Sum256(text)
 	return hex.EncodeToString(sum[:])
+}
+
+// NeedsPrepare reports whether a change from old to now needs a new Prepare.
+// The other settings only belong to toolchest or to the container.
+func NeedsPrepare(old, now Instance) bool { return settingsHash(old) != settingsHash(now) }
+
+// CheckFiles checks what an instance needs to start: its model files as they
+// were when Strata looked at them, their links, its folder and its prepared
+// files. A save of the instance makes everything but the model files again.
+func CheckFiles(inst Instance, dataDir, modelsDir string) error {
+	root, err := filepath.EvalSymlinks(modelsDir)
+	if err != nil {
+		return fmt.Errorf("the models folder cannot be read: %w", err)
+	}
+	links := map[string]string{}
+	for _, f := range inst.Model.Files {
+		if links[linkName(f)], err = containerPath(root, f.Path); err != nil {
+			return err
+		}
+		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(f.Path))); err != nil {
+			return err
+		} else if info.Size() != f.Size {
+			return fmt.Errorf("the file %s has changed. Save the instance again, so that Strata looks at it", f.Path)
+		}
+	}
+	files, err := PreparedDir(modelsDir, inst.Model.Prepared)
+	if err == nil {
+		var info os.FileInfo
+		if info, err = os.Stat(files); err == nil && !info.IsDir() {
+			err = os.ErrNotExist
+		}
+	}
+	if err != nil {
+		return errors.New("the prepared files are missing. Save the instance again to make them")
+	}
+	dir, err := folderOf(dataDir, inst.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := profileName(dir); err != nil {
+		return fmt.Errorf("%w. Save the instance again", err)
+	}
+	for name, target := range links {
+		if link, err := os.Readlink(filepath.Join(dir, linksDir, filepath.FromSlash(name))); err != nil || link != target {
+			return fmt.Errorf("the link to the file %s is not right. Save the instance again", name)
+		}
+	}
+	return nil
 }
 
 // madeFor reports whether the folder dir was prepared with the settings of

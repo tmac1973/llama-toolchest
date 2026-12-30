@@ -130,6 +130,19 @@ func (f *FakeEngine) ImageExists(_ context.Context, ref string) (bool, error) {
 	return f.Images[ref], nil
 }
 
+// ListImages gives an image for each of Images in the repository.
+func (f *FakeEngine) ListImages(_ context.Context, repo string) ([]containerapi.LocalImage, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	var out []containerapi.LocalImage
+	for ref, there := range f.Images {
+		if tag, ok := strings.CutPrefix(ref, repo+":"); ok && there {
+			out = append(out, containerapi.LocalImage{ID: "sha256:" + tag, Tags: []string{tag}})
+		}
+	}
+	return out, nil
+}
+
 func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.ImageInspect, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -339,6 +352,16 @@ func (f *FakeEngine) Logs(ctx context.Context, id string, follow bool, _ time.Ti
 
 func (f *FakeEngine) EnsureNetwork(ctx context.Context, name string) error {
 	return f.call(ctx, "network "+name)
+}
+
+// EnsureInternalNetwork records "isolated network <name>", with " (host)" when
+// the host can reach its containers.
+func (f *FakeEngine) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error {
+	call := "isolated network " + name
+	if hostAccess {
+		call += " (host)"
+	}
+	return f.call(ctx, call)
 }
 
 func (f *FakeEngine) ConnectNetwork(ctx context.Context, network, container string) error {

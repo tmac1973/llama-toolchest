@@ -126,8 +126,9 @@ paths:
         llama.cpp fork instances that are running or loading (`meta.kind`
         `text`, `meta.fork` set). A request for a fork instance that is
         still loading gets HTTP 503 with a `Retry-After` header. Last come
-        the models of Radiance instances, Basalt instances and external
-        endpoints (`meta.radiance`, `meta.basalt` or `meta.endpoint` set).
+        the models of Radiance, Basalt and Strata instances and external
+        endpoints (`meta.radiance`, `meta.basalt`, `meta.strata` or
+        `meta.endpoint` set).
         One with the state `unloaded` is loaded, and its instance started if
         an idle stop ended it, by the next request for it. LLMs used
         as helpers or as draft models are not listed. Use `kind` to list
@@ -545,9 +546,9 @@ paths:
         This is accepted on this route only, and is not passed on to
         llama-server.
 
-        A model of a Radiance or Basalt instance or an external endpoint has
-        its session sent there instead, with that server's own key. Basalt
-        has no such route.
+        A model of a Radiance, Basalt or Strata instance or an external
+        endpoint has its session sent there instead, with that server's own
+        key. Basalt and Strata have no such route.
       parameters:
         - name: model
           in: query
@@ -589,9 +590,9 @@ paths:
         longer one can crash sd-server and gives HTTP 400
         `extra_args_too_long`.
 
-        A model of a Radiance or Basalt instance or an external endpoint goes
-        there instead: the body unchanged, with that server's own key. Basalt
-        makes no images.
+        A model of a Radiance, Basalt or Strata instance or an external
+        endpoint goes there instead: the body unchanged, with that server's
+        own key. Basalt and Strata make no images here.
       requestBody:
         required: true
         content:
@@ -2271,7 +2272,7 @@ components:
           description: Unix time the LLM was downloaded, the model set was added, or the fork instance started.
         owned_by:
           type: string
-          description: "`llama-toolchest`; `fork:<fork ID>` for a fork instance; `radiance:<instance>`, `basalt:<instance>` or `endpoint:<ID>` for a model served there."
+          description: "`llama-toolchest`; `fork:<fork ID>` for a fork instance; `radiance:<instance>`, `basalt:<instance>`, `strata:<instance>` or `endpoint:<ID>` for a model served there."
         aliases:
           type: array
           items:
@@ -2328,8 +2329,8 @@ components:
 
     UpstreamMeta:
       type: object
-      title: Model of a Radiance or Basalt instance or an external endpoint
-      description: One of `radiance`, `basalt` and `endpoint` says where the model is.
+      title: Model of a Radiance, Basalt or Strata instance or an external endpoint
+      description: One of `radiance`, `basalt`, `strata` and `endpoint` says where the model is.
       required: [kind, state, parallel, context_shared, capabilities]
       properties:
         kind:
@@ -2340,6 +2341,9 @@ components:
         basalt:
           type: string
           description: The Basalt instance that serves the model.
+        strata:
+          type: string
+          description: The Strata instance that serves the model.
         endpoint:
           type: string
           description: The external endpoint that serves the model.

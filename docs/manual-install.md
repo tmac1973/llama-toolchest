@@ -125,7 +125,7 @@ host install:
 
 ## Radiance and Basalt instances { #radiance-instances }
 
-[Radiance](guides/radiance.md) and [Basalt](guides/basalt.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. [Strata](guides/settings.md#strata) will use the same access. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+[Radiance](guides/radiance.md) and [Basalt](guides/basalt.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. [Strata](guides/settings.md#strata) uses the same access, with Podman only for now. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
 
 ```ini
 [Service]

@@ -220,8 +220,9 @@ func (m endpointModel) upstreamID() string {
 // max-num-seqs (Radiance's default when unset) from one shared KV cache
 // pool, each up to its whole context. A Basalt model serves its
 // max-running, which is one unless the user sets it, and Basalt gives each
-// request the whole context. An endpoint does not say, so it is one: a
-// client then queues its requests, which is safe on any server.
+// request the whole context. Strata does the same with its own number. An
+// endpoint does not say, so it is one: a client then queues its requests,
+// which is safe on any server.
 func (m endpointModel) parallel() (int, bool) {
 	switch m.Kind {
 	case upstreamEndpoint:
@@ -269,8 +270,8 @@ func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 }
 
 // endpointV1Model is a routed model as a /v1/models entry, with
-// meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance or
-// meta.basalt the instance, with meta.gpus), and meta.state "loaded",
+// meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance,
+// meta.basalt or meta.strata the instance, with meta.gpus), and meta.state "loaded",
 // "loading" or "unloaded".
 func endpointV1Model(m endpointModel) map[string]any {
 	meta := map[string]any{

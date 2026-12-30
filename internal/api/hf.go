@@ -556,6 +556,8 @@ func (s *Server) handleHFDownloadCancel(w http.ResponseWriter, r *http.Request) 
 
 // onDownloadComplete is called by the downloader when a file finishes.
 func (s *Server) onDownloadComplete(source, downloadID, modelID, filename string, sizeBytes int64) {
+	// At the end, when the registry has the file.
+	defer s.scanStrataLibrary()
 	safeName := models.SafeModelID(modelID)
 	filePath := filepath.Join(s.cfg.ModelsPath(), safeName, filename)
 

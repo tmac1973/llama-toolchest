@@ -15,6 +15,7 @@ type Engine interface {
 	Self(ctx context.Context) (containerapi.SelfInfo, bool, error)
 
 	ImageExists(ctx context.Context, ref string) (bool, error)
+	ListImages(ctx context.Context, repo string) ([]containerapi.LocalImage, error)
 	InspectImage(ctx context.Context, ref string) (containerapi.ImageInspect, error)
 	PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error
 
@@ -28,6 +29,7 @@ type Engine interface {
 	Logs(ctx context.Context, id string, follow bool, since time.Time) (<-chan string, error)
 
 	EnsureNetwork(ctx context.Context, name string) error
+	EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error
 	ConnectNetwork(ctx context.Context, network, container string) error
 }
 

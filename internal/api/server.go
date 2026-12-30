@@ -46,6 +46,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/recommend"
+	"github.com/tmac1973/llama-toolchest/internal/strata"
 	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 	"github.com/tmac1973/llama-toolchest/web"
 )
@@ -214,9 +215,17 @@ type Server struct {
 	basaltDLs syncmap.Map[string, basaltDownload]
 	// basaltTags keeps the published tags of the Basalt image.
 	basaltTags *imageTags[string]
-	// testBasalt changes how tests run Basalt instances, and testManaged
-	// adds engines to the managed ones.
+	// strata holds the Strata instances (#1046). strataEngine runs them.
+	strata       *strata.Store
+	strataEngine *managedEngine[strata.Instance]
+	// strataLibrary is what Strata says of the model files on the disk, and
+	// strataFiles is who uses the files that it made from them.
+	strataLibrary strataLibrary
+	strataFiles   strataFiles
+	// testBasalt and testStrata change how tests run those instances, and
+	// testManaged adds engines to the managed ones.
 	testBasalt  managedTest
+	testStrata  managedTest
 	testManaged []anyManagedEngine
 	// upstreamVideos maps /v1/videos job IDs to the model that made them
 	// (upstream_videos.go).
@@ -620,6 +629,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.initRadConvert(cfg.DataDir)
 	s.removeLeftoverContainers("ACE Music", generation.LabelGenInstance)
 	s.initBasalt(cfg.DataDir)
+	s.initStrata(cfg.DataDir)
 	for _, reason := range s.storeNotices(true) {
 		slog.Warn("settings store is read-only", "reason", reason)
 	}
@@ -678,6 +688,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 			slog.Warn("model file missing", "model", m.ID, "path", m.FilePath)
 		}
 	}
+	s.scanStrataLibrary()
 	s.pages = s.parseTemplates()
 	// Builds made before the architecture list was recorded get it from
 	// the checkout's history; a git call per build, so off the startup path.
@@ -1235,6 +1246,16 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/status", s.handleBasaltModelStatus)
 			r.Post("/download", s.handleBasaltModelDownload)
 		})
+		r.Route("/strata/instances", func(r chi.Router) {
+			r.Get("/", s.strataEngine.handleList)
+			r.Post("/", s.strataEngine.handleAdd)
+			r.Put("/{id}", s.strataEngine.handleEdit)
+			r.Delete("/{id}", s.strataEngine.handleDelete)
+			r.Get("/{id}/logs", s.strataEngine.handleLogs)
+			r.Post("/{id}/{action}", s.strataEngine.handleAction)
+		})
+		r.Get("/strata/library", s.handleStrataLibrary)
+		r.Post("/strata/library/scan", s.handleStrataLibraryScan)
 		r.Route("/radiance/models", func(r chi.Router) {
 			r.Get("/", s.handleRadianceModels)
 			r.Delete("/", s.handleRadianceModelDelete)

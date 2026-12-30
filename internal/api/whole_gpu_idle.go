@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -33,7 +34,8 @@ const idleStopTick = 30 * time.Second
 // wakeHold is how long a request waits for an instance it woke (or that
 // was starting already) before it gets a 503 with Retry-After. A fork or
 // Basalt instance usually starts in that time; a Radiance instance usually
-// does not.
+// does not. A managed engine can have a time of its own
+// (managedInfo.WakeHold).
 // Server.testWakeHold replaces it in tests.
 const wakeHold = 2 * time.Minute
 
@@ -162,6 +164,8 @@ type wholeInst struct {
 	// idleStopMin and locked are the instance's settings.
 	idleStopMin int
 	locked      bool
+	// hold replaces wakeHold when it is not 0.
+	hold        time.Duration
 	status      func() process.Status
 	start       func(ctx context.Context) error
 	stop        func() error
@@ -282,8 +286,8 @@ func (s *Server) idleStop(wi wholeInst) {
 
 // enterWhole prepares a request for wi: it counts the request in flight
 // (end counts it done) and, when wi is stopped and may be woken, starts
-// it. When wi is starting it waits up to wakeHold. notReady is the 503
-// answer when wi is not running then; loading says it is on its way.
+// it. When wi is starting it waits up to wi.hold, or wakeHold. notReady is
+// the 503 answer when wi is not running then; loading says it is on its way.
 func (s *Server) enterWhole(ctx context.Context, wi wholeInst) (end func(), notReady string, loading bool) {
 	g := s.wholeUse.gate(wi.key)
 	g.Lock()
@@ -305,10 +309,7 @@ func (s *Server) enterWhole(ctx context.Context, wi wholeInst) (end func(), notR
 		}
 	}
 	g.Unlock()
-	hold := wakeHold
-	if s.testWakeHold > 0 {
-		hold = s.testWakeHold
-	}
+	hold := cmp.Or(s.testWakeHold, wi.hold, wakeHold)
 	wctx, cancel := context.WithTimeout(ctx, hold)
 	defer cancel()
 	_ = wi.waitRunning(wctx)

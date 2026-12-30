@@ -243,6 +243,65 @@ curl http://localhost:3000/api/basalt/models/download -H 'Content-Type: applicat
 
 `state` is `missing`, `downloading`, `unfinished` (a part is on the disk, and nothing downloads the rest), `failed` (with an `error`) or `done`. A pack in [several files](guides/basalt.md#parts) has the name of its first file, and every request covers all its files.
 
+## Strata instances API { #strata-api }
+
+With Strata turned on in [Settings](guides/settings.md#strata), you manage its instances under `/api/strata/instances`. An instance is one Strata server in its own container, without internet access. It has one model on one whole GPU, and loads the model when it starts.
+
+```bash
+curl http://localhost:3000/api/strata/library
+
+curl http://localhost:3000/api/strata/instances -H 'Content-Type: application/json' -d '{
+  "id": "main", "gpus": [0], "idle_stop_min": 30,
+  "model": {"name": "qwen4", "context": 65536,
+            "files": [{"path": "unsloth--Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"}]}}'
+
+curl -X POST http://localhost:3000/api/strata/instances/main/start
+```
+
+After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completions`, `/v1/responses` and `/v1/messages`, and `/v1/models` lists it.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/strata/library` | Lists the models on the disk that Strata knows (`builds`), and the files it cannot use, each with the `reason` (`unknown`). |
+| `POST /api/strata/library/scan` | Looks at the files again and answers with the new list. Toolchest also does this by itself when it starts and when a download ends. `409` when no Strata image is on the machine yet: the first save of an instance gets it. |
+| `GET /api/strata/instances` | Lists the instances with their `status`. A failed one also has `last_log`, the end of its log. |
+| `POST /api/strata/instances` | Adds an instance. |
+| `PUT /api/strata/instances/{id}` | Replaces an instance's settings. Another `id` in the body renames it. |
+| `DELETE /api/strata/instances/{id}` | Deletes a stopped instance, and its prepared files when no other instance uses them. `freed_bytes` in the answer is what that freed. The model files stay. |
+| `POST /api/strata/instances/{id}/start` | Starts the instance. `stop` and `restart` work the same way. |
+| `POST /api/strata/instances/{id}/lock` | Keeps the instance running, and its GPU reserved while it is stopped. `unlock` ends that. |
+| `POST /api/strata/instances/{id}/update` | Moves the instance to the newest published version of Strata. `409` when it has that already, or uses another image; `502` when the list of versions cannot be read. |
+| `POST /api/strata/instances/{id}/rollback` | Goes back to the image before the last change, `prev_image`. A second one goes forward again. `409` when there is none. |
+| `GET /api/strata/instances/{id}/logs` | The instance's log as server-sent events. |
+
+An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` are needed.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The instance's name. |
+| `gpus` | A list with the number of its GPU. |
+| `image` | The container image. Left out, a new instance gets the one this version of toolchest was made for, in the build for its GPU, and an edit keeps the old one. |
+| `port` | On a host install only: the port on 127.0.0.1. Left out, toolchest takes a free one of the generation port range. |
+| `api_key` | The key toolchest uses with the server. Left out, a new instance gets a random one and an edit keeps the old one. No answer contains it. |
+| `idle_stop_min` | Stops the instance after this many minutes without a request. The next request starts it again. 0 or left out: never. |
+| `auto_start` | Starts the instance with toolchest. |
+| `model.name` | The name for requests. |
+| `model.files[].path` | The model's files, inside the models folder and with the model itself first. Toolchest adds the other parts of a split GGUF. An image file (`mmproj`) or a file with a draft model goes in the list too. |
+| `model.family`, `model.build` | Strata's names for the model, as the library lists them. Needed only when several models share the files. |
+| `model.context` | The context in tokens. Left out, Strata decides. |
+| `model.parallel` | How many requests the model answers at once, 1 to 16. Each has the whole context. |
+| `model.vision` | Where the model reads images: `gpu`, `cpu` or `no`. Left out, it is `gpu` when the files include an image file. |
+| `model.kv` | The format of the KV cache, such as `int8`. Left out, Strata decides. |
+| `model.no_draft` | `true` turns the draft model off. |
+| `setup_args` | More options for Strata's setup, as one line, such as `--vram-reserve-mib 1024`. |
+| `env` | More environment variables for the server, as a list of `STRATA_NAME=value`. |
+
+A save does more than store the settings. It pulls the image when it is not there, lets Strata look at the files, and then lets it prepare the model, which writes files next to your models that can take several GB. That can last minutes the first time. Later instances of the same model use the same prepared files. A model that Strata cannot start, a missing file or an option it does not know gives HTTP `400` with Strata's own words and changes nothing; so does a disk that would have less than 5 GB left. A running instance goes on until the end of the save and then starts again when the change needs it, and `message` says so. A change of the name for requests, `auto_start` or `idle_stop_min` is stored at once. An instance takes one save at a time: a second one gets `409`.
+
+A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. Large models take a while to load, so a request that wakes an instance waits up to 5 minutes. After that it gets `503` with a `Retry-After` header, and the model goes on loading.
+
+On a host install, Strata needs Podman for now: with Docker, a save and a start answer `409`.
+
 ## Radiance Converter API { #radiance-convert-api }
 
 When Radiance is turned on in Settings, the model converter exposes its management routes under `/api/radiance/convert/*`: image probing (`/probe`), pre-download TP/VRAM fit planning (`/inspect`), conversion job lifecycle (`/jobs`, `/jobs/{id}/logs`, `/resume`, `/cancel`, `/restore-gpus`), reusable Hessian calibrations and JSONL corpora (`/calibrations`, `/corpora`), on-demand LLM assistant endpoints (`/assistant/*`), and Hugging Face LFS publishing (`/publish/whoami`, `/jobs/{id}/readme`, `/jobs/{id}/publish`).

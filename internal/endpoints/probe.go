@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -189,6 +190,25 @@ type Status struct {
 // Reachable reports whether the endpoint answered.
 func (st Status) Reachable() bool { return st.Err == nil && !st.At.IsZero() }
 
+// OnlyModel is the model of a server that has one, under whatever name the
+// server lists it. ok is false when the server lists none.
+func (st Status) OnlyModel() (m RemoteModel, ok bool) {
+	name, ok := onlyName(st.Models, func(m RemoteModel) int { return m.MaxModelLen })
+	return st.Models[name], ok
+}
+
+// onlyName picks the name of a server's one model. The server can also list
+// aliases of the model, which have the same context, and things that are not
+// text models, which have none.
+func onlyName[M any](models map[string]M, context func(M) int) (name string, ok bool) {
+	for _, n := range slices.Sorted(maps.Keys(models)) {
+		if !ok || context(models[name]) <= 0 && context(models[n]) > 0 {
+			name, ok = n, true
+		}
+	}
+	return name, ok
+}
+
 // probeTimeout bounds one /v1/models request, so a stopped endpoint never
 // holds up a model list for long.
 const probeTimeout = 3 * time.Second
@@ -370,6 +390,16 @@ func (p *Prober) Remembered(id, model string) RemoteModel {
 	m := RemoteModel{ID: model}
 	p.full[id][model].fill(&m)
 	return m
+}
+
+// RememberedOnly is Remembered for the model of a server that has one, under
+// whatever name the server lists it (Status.OnlyModel).
+func (p *Prober) RememberedOnly(id string) RemoteModel {
+	p.mu.Lock()
+	p.initLocked()
+	name, _ := onlyName(p.full[id], func(r remembered) int { return r.MaxModelLen })
+	p.mu.Unlock()
+	return p.Remembered(id, name)
 }
 
 func sameBool(a, b *bool) bool {

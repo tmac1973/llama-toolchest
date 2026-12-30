@@ -158,7 +158,7 @@ func Prepare(ctx context.Context, eng containerrun.Engine, inst Instance, place 
 // uses the draft model that it finds. Qwen4 uses it only when it is told to,
 // and in a GGUF it is a layer of the model's own file.
 func draftOptions(modelsDir string, m Model) (options []string, hasDraft bool, err error) {
-	hasFile := slices.ContainsFunc(m.Files, func(f File) bool { return f.Role == RoleDraft })
+	hasFile := m.hasFile(RoleDraft)
 	first := m.Files[0]
 	switch {
 	case m.Family != "qwen4-35b-a3b":
@@ -381,7 +381,7 @@ func (p *preparer) setupCommand(draft []string) ([]string, error) {
 		modelPath = path.Join(containerModel, linkName(m.Files[0]))
 	}
 	vision := m.Vision
-	if !slices.ContainsFunc(m.Files, func(f File) bool { return f.Role == RoleImage }) {
+	if !m.hasFile(RoleImage) {
 		vision = VisionOff
 	}
 	// Strata plans for the card that it sees. An NVIDIA card is there only
