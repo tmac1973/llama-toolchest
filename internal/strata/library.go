@@ -204,8 +204,8 @@ func downloadGroups(modelsDir string) (groups []Group, have []File) {
 	return groups, have
 }
 
-// folderGroups are the groups of one folder of a repo: one for each GGUF
-// model, and one for all models in Strata's own format, which share files.
+// folderGroups are the groups of one folder of a repo: one for each model, as
+// in RepoGroups.
 func folderGroups(modelsDir, dir string, repo []File) (groups []Group) {
 	with := Companions(dir, repo)
 	for i, f := range with {
@@ -214,23 +214,20 @@ func folderGroups(modelsDir, dir string, repo []File) (groups []Group) {
 			with[i].Role = ""
 		}
 	}
-	var packs Group
 	for _, f := range repo {
 		switch {
 		case path.Dir(f.Path) != dir || f.Role != RoleModel:
 		case path.Ext(f.Path) == packSuffix:
-			packs = append(packs, File{Path: f.Path, Size: f.Size})
+			g := Group{{Path: f.Path, Size: f.Size}}
+			for _, c := range with {
+				g = append(g, File{Path: c.Path, Size: c.Size})
+			}
+			groups = append(groups, g)
 		default:
 			if shards, ok := modelFiles(modelsDir, filepath.Join(modelsDir, filepath.FromSlash(f.Path))); ok {
 				groups = append(groups, slices.Concat(shards, with))
 			}
 		}
-	}
-	if len(packs) > 0 {
-		for _, f := range with {
-			packs = append(packs, File{Path: f.Path, Size: f.Size})
-		}
-		groups = append(groups, packs)
 	}
 	return groups
 }

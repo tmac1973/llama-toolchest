@@ -173,3 +173,27 @@ The pages of phase 09 with real files and the real Hugging Face, on the same mac
 The repo had changed the draft file on `main` since Strata 0.2.44 was published: another size and another checksum. A search by checksum in the newest files finds nothing then. The download worked because the tested builds name a commit for each file.
 
 The dialog showed no download button for this model, which is right: the Q4_K_M draft model was there, and Strata can use it. So the button was used only with a fake engine; the request that it sends is the one tested here. No whole build was downloaded, and no `.strata` file.
+
+## asmodean, Hugging Face search, 2026-12-30
+
+The pages of phase 10 on the same machine and version of Strata. The model was a community fine-tune in Strata's own format, [SC117/Qwen4-35B-A3B-abliterated-Strata](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata) Compact. It was also the first `.strata` model that toolchest itself prepared and started.
+
+| Step | Result |
+| --- | --- |
+| Search | 200 repos in 0.2 s |
+| List the models of a repo | About 3 s, 5.6 s for one with 24 models, 0.7 s the second time. The first one took 13 s, because Strata was looking at the library after the switch |
+| Which models Strata knows | **Wrong for one, fixed.** The repo has a v2 and a v3 file of Balanced, and Strata names a build once per folder. So one of them looked unknown. Each model now has a folder of its own in the scan, and all four are known |
+| Download model, embeddings table, draft model, image file and tokenizer (22.6 GiB) | 116 s |
+| After the download | "Ready", as Compact. **Add an instance** opens the dialog with the model and the context |
+| Save the instance | About 100 s, as a custom build; 6.0 GiB of prepared files (Strata had said 4.3) |
+| Start | 18 s, 20 GiB of VRAM |
+| Chat, image input, tool call | All work; 108 tokens/s for prose and 146 for code |
+| Download a file that Strata does not know (1.2 GiB) | "Strata cannot run this build", with Strata's reason. Delete removes it |
+| Delete files that the instance uses | Refused, with the name of the instance |
+| Delete the instance, then the downloads | Only these files are gone |
+
+The unknown file was `token-embd-bf16.gguf`, a part of a model and not a model. The list leaves such files out now.
+
+A model that Strata does not know gets its companion files selected too. That can be a large download for nothing: this one had a table of 47.7 GiB. The button shows the size of all files together.
+
+Not tested: a repo that asks for its terms, "Files missing" with a real file, and "Get Strata" on this page.

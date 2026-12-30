@@ -16,7 +16,7 @@ var kindWords = []struct {
 	role  string
 	words []string
 }{
-	{"", []string{"lora", "imatrix", "cvec"}},
+	{"", []string{"lora", "imatrix", "cvec", "embd"}},
 	{RoleImage, []string{"mmproj", "vision"}},
 	{RoleDraft, []string{"mtp", "dmtp5", "dflash", "dfly2", "dspark"}},
 	{RoleTable, []string{"ple", "ngram"}},
@@ -131,27 +131,23 @@ func repoEntries(files []File) (entries []File, shards map[string][]File) {
 	return entries, shards
 }
 
-// RepoGroups are the groups for a Preview of a repo: for each folder with a
-// model, its models and the files that can go with them. files are the files
-// of the repo.
+// RepoGroups are the groups for a Preview of a repo: each model, with the
+// files that can go with it. files are the files of the repo. Models never
+// share a group, because Strata names each build only once for a folder, also
+// when two versions of it are there.
 func RepoGroups(files []File) []Group {
 	entries, shards := repoEntries(files)
 	var out []Group
-	for _, dir := range modelFolders(entries) {
-		var g Group
-		add := func(e File) {
+	for _, m := range entries {
+		if m.Role != RoleModel {
+			continue
+		}
+		g := slices.Clone(shards[m.Path])
+		for _, e := range Companions(path.Dir(m.Path), entries) {
 			// A file of another folder can have the name of one here.
 			if !slices.ContainsFunc(g, func(o File) bool { return path.Base(o.Path) == path.Base(e.Path) }) {
 				g = append(g, shards[e.Path]...)
 			}
-		}
-		for _, e := range entries {
-			if path.Dir(e.Path) == dir && e.Role == RoleModel {
-				add(e)
-			}
-		}
-		for _, e := range Companions(dir, entries) {
-			add(e)
 		}
 		out = append(out, g)
 	}

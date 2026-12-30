@@ -29,6 +29,7 @@ func TestKindOf(t *testing.T) {
 		"ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf":         RoleTable,
 		"lora/Qwen4-35B-A3B-Disciplined-lora-q8_0.gguf": "",
 		"imatrix.gguf":                                  "",
+		"token-embd-bf16.gguf":                          "",
 	} {
 		if got := KindOf(name); got != want {
 			t.Errorf("%s is %q, want %q", name, got, want)
@@ -41,21 +42,17 @@ func TestKindOf(t *testing.T) {
 // files get the names that the setup looks for.
 func TestScanRenamedFiles(t *testing.T) {
 	r := newScanRig(t)
-	g := r.put(t, "renamed", "strata/n--u")
 	const own = "Qwen4-35B-A3B-"
-	builds := r.scan(t, g)[0].Builds
-	if len(builds) != 3 {
-		t.Fatalf("%d builds, want 3: %q", len(builds), shorts(builds))
-	}
-	for _, b := range builds {
-		if !b.Custom {
-			t.Errorf("%s is not custom", b.Build)
+	for fixture, model := range map[string]string{"renamed": "Unbound-Balanced", "renamed-v3": "Unbound-Balanced-v3"} {
+		builds := r.scan(t, r.put(t, fixture, "strata/n--"+fixture))[0].Builds
+		if len(builds) != 1 || builds[0].Build != "Balanced" || !builds[0].Custom {
+			t.Fatalf("%s: builds %+v, want a custom Balanced", fixture, builds)
 		}
 		var names []string
-		for _, f := range b.Files {
+		for _, f := range builds[0].Files {
 			names = append(names, linkName(f))
 		}
-		if want := []string{own + "Unbound-" + b.Build + ".strata", own + "PLE-Q4.gguf", own + "Vision.strata", own + "MTP.strata"}; !slices.Equal(names, want) {
+		if want := []string{own + model + ".strata", own + "PLE-Q4.gguf", own + "Vision.strata", own + "MTP.strata"}; !slices.Equal(names, want) {
 			t.Errorf("names for the setup %q, want %q", names, want)
 		}
 	}
@@ -85,8 +82,12 @@ func TestScanUnknownSplitModel(t *testing.T) {
 // The files of a real repo with fine-tunes, and more folders.
 func testRepo(t *testing.T) []File {
 	files := []File{{Path: "README.md", Size: 5}, {Path: "config.json", Size: 5}}
-	for _, f := range readFixture(t, "renamed") {
-		files = append(files, File{Path: f.Name, Size: f.Bytes})
+	for _, fixture := range []string{"renamed", "renamed-v3"} {
+		for _, f := range readFixture(t, fixture) {
+			if file := (File{Path: f.Name, Size: f.Bytes}); !slices.Contains(files, file) {
+				files = append(files, file)
+			}
+		}
 	}
 	for _, name := range tokenizerFiles["qwen4-35b-a3b"] {
 		files = append(files, File{Path: "tokenizer/" + name, Size: 7})
@@ -112,7 +113,9 @@ func TestRepoModels(t *testing.T) {
 		slices.Sort(out)
 		return strings.Join(out, " ")
 	}
-	if len(groups) != 2 || len(groups[0]) != 7 || names(groups[1]) != gguf {
+	// Both versions of Balanced have a group of their own: in one folder,
+	// Strata names only one of them.
+	if len(groups) != 3 || len(groups[0]) != 5 || len(groups[1]) != 5 || names(groups[2]) != gguf {
 		t.Fatalf("groups %+v", groups)
 	}
 
@@ -137,8 +140,8 @@ func TestRepoModels(t *testing.T) {
 	}
 	const with = " table=" + own + "PLE-Q4.gguf draft=" + own + "Unbound-MTP.strata image=" + own + "Vision.strata of 4, tokenizer 4"
 	const withTable = " table=" + own + "PLE-Q4.gguf of 2, tokenizer 0"
-	const compact, balanced, ultra, tune = own + "Unbound-Compact.strata 11 ", own + "Unbound-Balanced.strata 22 ", own + "Unbound-Ultra.strata 28 ", "gguf/Tune-Q4-00001-of-00002.gguf 31 -"
-	if got, want := lines(nil), strings.Join([]string{compact + "-" + with, balanced + "-" + with, ultra + "-" + with, tune + withTable}, "\n"); got != want {
+	const balanced, v3, tune = own + "Unbound-Balanced.strata 22 ", own + "Unbound-Balanced-v3.strata 24 ", "gguf/Tune-Q4-00001-of-00002.gguf 31 -"
+	if got, want := lines(nil), strings.Join([]string{balanced + "-" + with, v3 + "-" + with, tune + withTable}, "\n"); got != want {
 		t.Errorf("without Strata\n%s\nwant\n%s", got, want)
 	}
 
@@ -148,7 +151,7 @@ func TestRepoModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.clean(t)
-	if got, want := lines(found), strings.Join([]string{compact + "Compact" + with, balanced + "Balanced" + with, ultra + "Ultra" + with, tune + withTable}, "\n"); got != want {
+	if got, want := lines(found), strings.Join([]string{balanced + "Balanced" + with, v3 + "Balanced" + with, tune + withTable}, "\n"); got != want {
 		t.Errorf("with Strata\n%s\nwant\n%s", got, want)
 	}
 	if entries, _ := os.ReadDir(r.place.ModelsDir); len(entries) != 0 {

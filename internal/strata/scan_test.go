@@ -527,8 +527,8 @@ func TestLibrary(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(r.place.ModelsDir, "strata")); err != nil {
 		t.Fatal(err)
 	}
-	if lib := library(); len(lib.Builds) != 2 || before != 5 || answers() != 3 {
-		t.Errorf("%d builds, %d answers before and %d after; want 2, 5 and 3", len(lib.Builds), before, answers())
+	if lib := library(); len(lib.Builds) != 2 || before != 6 || answers() != 3 {
+		t.Errorf("%d builds, %d answers before and %d after; want 2, 6 and 3", len(lib.Builds), before, answers())
 	}
 }
 
@@ -549,6 +549,7 @@ func TestDownloadGroups(t *testing.T) {
 	putFile(t, r.place.ModelsDir, dir+"broken.gguf", 9)
 	putFile(t, r.place.ModelsDir, dir+"README.md", 9)
 	putFile(t, r.place.ModelsDir, dir+"sub/x.strata", 9)
+	putFile(t, r.place.ModelsDir, dir+"sub/x-v3.strata", 10)
 
 	groups, have := downloadGroups(r.place.ModelsDir)
 	var got []string
@@ -562,12 +563,12 @@ func TestDownloadGroups(t *testing.T) {
 	slices.Sort(got)
 	const with = " table.gguf::600 draft.gguf:draft:500 mmproj-a.gguf:image:400"
 	want := []string{"a-Q4.gguf:model:100" + with, "a-Q8.gguf:model:200" + with, "b-00001-of-00002.gguf:model:300 b-00002-of-00002.gguf:model:301" + with, "broken.gguf:model:9" + with,
-		"sub/x.strata::9 table.gguf::600 draft.gguf::500 mmproj-a.gguf::400"}
+		"sub/x-v3.strata::10 table.gguf::600 draft.gguf::500 mmproj-a.gguf::400", "sub/x.strata::9 table.gguf::600 draft.gguf::500 mmproj-a.gguf::400"}
 	if !slices.Equal(got, want) {
 		t.Errorf("groups\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if len(have) != 10 {
-		t.Errorf("%d files can complete a model, want 10: %+v", len(have), have)
+	if len(have) != 11 {
+		t.Errorf("%d files can complete a model, want 11: %+v", len(have), have)
 	}
 }
 

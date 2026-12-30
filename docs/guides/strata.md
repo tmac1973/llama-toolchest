@@ -142,7 +142,7 @@ Open a model to see what comes with it:
 - **Draft model.** Strata writes faster with it.
 - **Image input.** The model can read images with it.
 
-toolchest chooses the files that Strata names for the build. If Strata names none, it chooses the smallest one of each kind. Clear the ones you do not want. A model in Strata's own format also brings its tokenizer. If the repo lacks a file that Strata needs, the list says so.
+toolchest chooses the files that Strata names for the build. If Strata names none, it chooses the smallest one of each kind. Clear the ones you do not want. A model in Strata's own format also brings its tokenizer. If Strata needs a file that does not come with this download, the list names it, and you can get it after the download.
 
 After the download Strata looks at the files themselves, and the page shows the result:
 

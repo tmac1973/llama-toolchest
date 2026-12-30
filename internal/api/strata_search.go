@@ -133,7 +133,7 @@ type strataRepoModel struct {
 }
 
 // Needs are the files that Strata cannot start the model without, and that
-// the repo does not have.
+// are not among its files. They can be a part of another model of the repo.
 func (m strataRepoModel) Needs() (out []strata.MissingFile) {
 	if m.Build == nil {
 		return nil
@@ -268,8 +268,8 @@ type strataRepoModelJSON struct {
 	SizeBytes int64    `json:"size_bytes"`
 	State     string   `json:"state"`
 	// Known is the build that Strata takes the model for, null when it does
-	// not know it, or was not asked. Missing are files that it needs and the
-	// repo does not have.
+	// not know it, or was not asked. Missing are files that it needs and that
+	// are not here.
 	Known      *strataKnownJSON      `json:"known"`
 	Missing    []string              `json:"missing"`
 	Companions []strataCompanionJSON `json:"companions"`

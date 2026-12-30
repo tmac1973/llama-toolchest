@@ -87,7 +87,7 @@
         <p style="margin:0 0 0.35rem;color:#cba76a;">Strata probably cannot start this model.</p>
         {{- end}}
         {{- range .Needs}}
-        <p style="margin:0 0 0.35rem;color:#cba76a;overflow-wrap:anywhere;">It also needs <code>{{.Name}}</code>{{if .Size}} ({{fmtBytes .Size}}){{end}}, which this repo does not have. After the download, this page looks for that file.</p>
+        <p style="margin:0 0 0.35rem;color:#cba76a;overflow-wrap:anywhere;">It also needs <code>{{.Name}}</code>{{if .Size}} ({{fmtBytes .Size}}){{end}}. That file is not in this download. After the download, this page looks for it.</p>
         {{- end}}
         {{- if .Companions}}
         {{- $model := .}}

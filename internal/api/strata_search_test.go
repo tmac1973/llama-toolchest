@@ -129,7 +129,7 @@ func TestStrataRepo(t *testing.T) {
 	}
 
 	body := r.pageText("/models/repo?repo=fan/tune", "Strata knows it: Glimmer Q4", "Strata does not know it", "Strata probably cannot start this model.",
-		"It also needs <code>table.gguf</code> (3.0 GiB), which this repo does not have", "in 2 files",
+		"It also needs <code>table.gguf</code> (3.0 GiB). That file is not in this download.", "in 2 files",
 		`name="with" value="mmproj-A-Q8.gguf" checked`, `name="with" value="mmproj-A-BF16.gguf">`, "Draft model", "Image input", "Download (870 B)")
 	r.without(t, body, "small.gguf", "safetensors")
 	if _, scans := r.counts(); scans != 1 {
