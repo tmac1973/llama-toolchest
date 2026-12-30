@@ -567,3 +567,36 @@ func TestDownloadGroups(t *testing.T) {
 		t.Errorf("%d files can complete a model, want 10: %+v", len(have), have)
 	}
 }
+
+// Strata's scan names one draft file of Glimmer, and its setup takes the
+// others too.
+func TestLibraryOtherDraftFile(t *testing.T) {
+	r := newScanRig(t)
+	reg := models.NewRegistry(t.TempDir(), r.place.ModelsDir)
+	const model = "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf"
+	r.put(t, "glimmer", "u--g")
+	if err := reg.Add(&models.Model{ID: "g", ModelID: "g", FilePath: filepath.Join(r.place.ModelsDir, "u--g", model), Arch: "muse-glimmer"}); err != nil {
+		t.Fatal(err)
+	}
+	text, _ := os.ReadFile("testdata/scan/glimmer.json")
+	for _, draft := range []string{"dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", "dflash-Muse-Glimmer-2.0-30B-Q4_K_M.gguf"} {
+		r.answers[model+" "+draft] = strings.TrimSpace(string(text))
+	}
+	builds := func() string {
+		t.Helper()
+		lib, err := r.scanner.Library(context.Background(), r.eng, r.place, testImage, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(shorts(lib.Builds), "\n")
+	}
+	const start, end = "glimmer/UD-Q4_K_XL model=u--g/" + model, " image?mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf draft?dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
+	r.gguf(t, "strata/x/dflash-Muse-Glimmer-2.0-30B-Q4_K_M.gguf", "dflash", 70)
+	if got := builds(); got != start+end {
+		t.Errorf("the draft file of another model: %s", got)
+	}
+	r.gguf(t, "strata/y/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", "dflash", 70)
+	if got, want := builds(), start+" draft=strata/y/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"+end; got != want {
+		t.Errorf("builds\n%s\nwant\n%s", got, want)
+	}
+}

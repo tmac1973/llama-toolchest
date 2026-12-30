@@ -97,7 +97,9 @@ func (s *Scanner) Library(ctx context.Context, eng containerrun.Engine, place ma
 }
 
 // elsewhere finds the missing files of a group's builds among the files that
-// the machine has, by name and size.
+// the machine has, by name and size. A draft model can also be the missing
+// one with another quantization: Strata's setup uses those too, but its scan
+// names only one.
 func elsewhere(f Found, g Group, have []File) []File {
 	var out []File
 	for _, b := range f.Builds {
@@ -111,10 +113,25 @@ func elsewhere(f Found, g Group, have []File) []File {
 			}
 			if i := slices.IndexFunc(have, func(o File) bool { return sameName(o) && o.Size == m.Size }); i >= 0 {
 				out = append(out, File{Path: have[i].Path, Size: m.Size})
+				continue
+			}
+			if m.Role != RoleDraft || slices.ContainsFunc(g, func(o File) bool { return o.Role == RoleDraft }) {
+				continue
+			}
+			if i := slices.IndexFunc(have, func(o File) bool {
+				return !sameName(o) && withoutQuant(path.Base(o.Path)) == withoutQuant(m.Name)
+			}); i >= 0 {
+				out = append(out, File{Path: have[i].Path, Size: have[i].Size, Role: RoleDraft})
 			}
 		}
 	}
 	return out
+}
+
+// withoutQuant is a GGUF file's name without its quantization.
+func withoutQuant(name string) string {
+	name = strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+	return strings.Replace(name, models.ParseQuant(name), "", 1)
 }
 
 // libraryGroups returns the groups that a scan of the library looks at, and
