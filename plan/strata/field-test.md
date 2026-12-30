@@ -235,7 +235,7 @@ RTX 5080 (16,303 MiB, PCIe 4.0 x16, driver 595.112.07), 62 GB of RAM, Ubuntu 24.
 | **Download** on the Download Models page | 28.1 GB in under 5 minutes, together with the image (4.2 GB). The page marks Compact as the best for this machine |
 | **Add instance** | 75 s, with 5.9 GB of prepared files. Basalt ran on the card at the same time and was not disturbed |
 | Start while Basalt holds the card | Refused, with its name |
-| **Start** | 12 to 14 s until it is ready. 14.7 GiB of VRAM, about 13 GB of RAM |
+| **Start** | 12 to 14 s until it is ready. 14.7 GiB of VRAM, about 12 GiB of RAM |
 | `/v1/models` | Name, 64K, `text` and `image`, `parallel` 1, and `loaded` or `unloaded` |
 | Chat, stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, picture, tool call | All correct |
 | Speed | Prose 169 to 179 tokens/s, code 237. A prompt of 46,046 tokens in 5.2 s (8,990 tokens/s), and the fact in it was found |
@@ -248,6 +248,9 @@ RTX 5080 (16,303 MiB, PCIe 4.0 x16, driver 595.112.07), 62 GB of RAM, Ubuntu 24.
 | **Update to 0.2.47** while it runs | 5.5 minutes with the pull. It makes prepared files of its own. 0.2.44 answers in that time, and the gap for clients is 14 s |
 | **0.2.47** | Everything passes, also pictures. Prose 198 tokens/s, code 288, and 10,340 for a long prompt. So its fault with pictures on the R9700 is not a general one |
 | **Roll back** | 135 s, with a gap of 14 s. Pictures work after it |
+| **256K**, set in the instance | Everything passes, and the fact in a prompt of 189,143 tokens is found after 25 s |
+| **The API key in the log** | The engine of 0.2.47 was stopped on purpose. Strata wrote its key into the log, and toolchest's log shows `API_KEY=(hidden)`. Strata started the engine again by itself, and the model answered within a minute |
+| Close the connection during a save | The save goes on, and the instance has the new values at the end |
 
 ### The check script, 0.2.44
 
@@ -278,6 +281,23 @@ llama.cpp's server, fork instances and generation backends still answer on that 
 - The best build for this machine was the last of six in the list. It is now the first.
 - The progress of an image showed "Downloading … 100%" for a minute while Docker unpacked a layer. It now says "Extracting".
 
-### Not a fault of toolchest
+### Slow preparation next to a running instance
 
-Preparing the model next to a running instance can take minutes longer. NumPy asks the kernel for huge pages, and with much of the RAM locked, the kernel tries for a long time to make them. One step took 135 s in the first update, 45 s in the rollback, and 20 s with no instance. With `NUMPY_MADVISE_HUGEPAGE=0` it took 29 s, but the other steps were slower, so toolchest does not set it.
+An update prepares the model while the instance still runs. That took very different times: 75 s with no Strata instance, 135 to 333 s in the updates, and more than 7 minutes for one change of the version together with the context (0.2.47 to 0.2.44, 64K to 256K). A change of the context alone takes 20 s, because the version keeps its converted files.
+
+NumPy asks the kernel for huge pages. A running instance has much of the RAM locked, and the kernel then moves memory around for a long time to make them. The largest step of the setup (`qwen4_strata_to_gguf.py`), run by hand with the instance `compact` loaded, in turn with and without them:
+
+| Huge pages for NumPy | Time | Stalls of the kernel (`compact_stall`) |
+| --- | ---: | ---: |
+| on (NumPy's default) | 328 s | 88,777 |
+| off | 112 s | 0 |
+| on | 327 s | 91,304 |
+| off | 112 s | 0 |
+
+So toolchest sets `NUMPY_MADVISE_HUGEPAGE=0` for the setup. With it, a change of the version through toolchest took 178 s in all, with the instance running.
+
+### Unnamed volumes left behind
+
+After the test, eleven empty volumes without a name were on the machine. Strata's image declares a volume for `/data`, and Docker makes one for a container that has nothing mounted there. Toolchest deleted the container and left the volume. It now deletes the unnamed volumes together with the container (`v=true`), for all engines. Checked by hand with Docker 29 and Podman 6.2: the unnamed volume goes, a named one stays.
+
+Machines that tested an earlier build can have such volumes. `docker volume ls -q -f dangling=true` lists them.
