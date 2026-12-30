@@ -51,3 +51,12 @@ Steps 3 to 8 are the test, and `field-test.md` records each one. Tests with a fa
 ## Rollback
 
 Revert the commit. Container installs do not depend on it.
+
+## Result
+
+Tested on 2026-12-30 on baphomet with Docker and on asmodean with rootless Podman, each as a host install and again as a container install: see [field-test.md](field-test.md). Different from the plan:
+
+- **Step 4** was not possible. Ubuntu 24.04 has Podman 4.9.3, and toolchest refuses it for NVIDIA. The guide says that rootless Podman with an NVIDIA card was not tested.
+- **Step 8**: Basalt and Radiance are unchanged. ACE Music waits until compute2 is free.
+- Rootless Docker and Docker Desktop were tested with the fake engine only.
+- `./setup.sh uninstall --host` deletes the models by default. That is a fix of its own.

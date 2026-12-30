@@ -86,7 +86,7 @@ Strata runs in containers also when toolchest itself is [installed on the host](
 
 When the service stops, it stops its Strata containers too. A user service stops when you log out, unless you allow it to stay: `sudo loginctl enable-linger $USER`.
 
-A host install was tested with Docker 29 on Ubuntu 24.04 and an RTX 5080.
+A host install was tested with Docker 29 on Ubuntu 24.04 with an RTX 5080, and with rootless Podman 6.2 on Fedora with a Radeon AI PRO R9700. Rootless Podman with an NVIDIA card was not tested.
 
 ## Instances { #instances }
 
