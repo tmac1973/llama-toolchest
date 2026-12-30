@@ -159,3 +159,39 @@ func TestProberKeepsDetailsOfUncheckedBasaltModels(t *testing.T) {
 		t.Errorf("a model that was never listed: %+v", m)
 	}
 }
+
+// strataAnswer is the answer of Strata 0.2.44, after its code: its one model
+// under Strata's own name, an alias, and an image model without a context.
+const strataAnswer = `{"object":"list","data":[
+	{"id":"an-image-model","object":"model","owned_by":"strata","architecture":{"output_modalities":["image"]}},
+	{"id":"qwen4-35b-a3b","object":"model","created":1,"owned_by":"strata","status":{"value":"loaded"},
+	 "max_model_len":65536,"context_length":65536,"max_context_length":65536,"limit":{"context":65536,"output":65472},
+	 "meta":{"n_ctx":65536,"llamaswap":{"max_output_tokens":65472}},
+	 "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}},
+	{"id":"strata","object":"model","owned_by":"strata","alias_of":"qwen4-35b-a3b","max_model_len":65536,"context_length":65536}]}`
+
+// A Strata server has one model, and lists it under a name of its own.
+func TestStrataOnlyModel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(strataAnswer))
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	p := &Prober{Client: srv.Client(), Path: path}
+	st := p.Status(context.Background(), Endpoint{ID: "s", BaseURL: srv.URL})
+	m, ok := st.OnlyModel()
+	if !ok || m.ID != "qwen4-35b-a3b" || m.State != "loaded" || m.MaxModelLen != 65536 || !m.Capabilities.ImageKnown || !m.Capabilities.Image {
+		t.Errorf("model %+v, %v", m, ok)
+	}
+	if _, ok := (Status{}).OnlyModel(); ok {
+		t.Error("a server that does not answer has a model")
+	}
+	for name, prober := range map[string]*Prober{"same prober": p, "after a restart": {Client: srv.Client(), Path: path}} {
+		if m := prober.RememberedOnly("s"); m.MaxModelLen != 65536 || !m.Capabilities.Image || m.State != "" {
+			t.Errorf("%s: remembered %+v", name, m)
+		}
+		if m := prober.RememberedOnly("other"); m.MaxModelLen != 0 || m.Capabilities.ImageKnown {
+			t.Errorf("%s: a server that was never asked: %+v", name, m)
+		}
+	}
+}

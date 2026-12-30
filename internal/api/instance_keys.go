@@ -33,4 +33,5 @@ const (
 	upstreamEndpoint = "endpoint"
 	upstreamRadiance = "radiance"
 	upstreamBasalt   = "basalt"
+	upstreamStrata   = "strata"
 )

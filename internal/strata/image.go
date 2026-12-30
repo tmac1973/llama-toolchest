@@ -101,6 +101,42 @@ func Image(version, flavor string) string {
 	return ImageRepo + ":" + version + "-" + flavor
 }
 
+// flavorGPUs names the GPUs of each flavor for people.
+var flavorGPUs = map[string]string{
+	FlavorCUDA:  "NVIDIA GPUs",
+	FlavorRDNA4: "the Radeon RX 9000 series",
+	FlavorRDNA3: "the Radeon RX 7000 series",
+}
+
+// ImageFlavor is the flavor of an image of ImageRepo, "" for any other image
+// and for a tag that does not say it.
+func ImageFlavor(image string) string {
+	ref, _, _ := strings.Cut(image, "@")
+	tag, ok := strings.CutPrefix(ref, ImageRepo+":")
+	if !ok {
+		return ""
+	}
+	for flavor := range flavorGPUs {
+		if strings.HasSuffix(tag, "-"+flavor) {
+			return flavor
+		}
+	}
+	return ""
+}
+
+// CheckImage refuses an image of ImageRepo that is a build for other GPUs
+// than this one. It cannot tell for any other image.
+func CheckImage(image string, gpu monitor.GPUInfo) error {
+	needs, err := FlavorFor(gpu)
+	if err != nil {
+		return err
+	}
+	if has := ImageFlavor(image); has != "" && has != needs {
+		return fmt.Errorf("The image %s is for %s. GPU %d needs an image for %s, whose name ends in -%s.", image, flavorGPUs[has], gpu.Index, flavorGPUs[needs], needs)
+	}
+	return nil
+}
+
 // ImageLister lists the images that are on the machine.
 type ImageLister interface {
 	ListImages(ctx context.Context, repo string) ([]containerapi.LocalImage, error)

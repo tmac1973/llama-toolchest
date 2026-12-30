@@ -267,3 +267,31 @@ func TestInstalledImage(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckImage(t *testing.T) {
+	rtx, radeon := monitor.GPUInfo{Index: 1, Arch: "sm_89", Driver: "580.95.05"}, monitor.GPUInfo{Index: 0, Arch: "gfx1201"}
+	cuda, rdna3 := Image(TestedVersion, FlavorCUDA), Image(TestedVersion, FlavorRDNA3)
+	for image, flavor := range map[string]string{cuda: FlavorCUDA, rdna3: FlavorRDNA3, cuda + "@sha256:0": FlavorCUDA,
+		ImageRepo: "", ImageRepo + ":latest": "", "localhost/strata:1-" + FlavorCUDA: ""} {
+		if got := ImageFlavor(image); got != flavor {
+			t.Errorf("the flavor of %s = %q, want %q", image, got, flavor)
+		}
+	}
+	for _, c := range []struct {
+		image string
+		gpu   monitor.GPUInfo
+		words string
+	}{
+		{cuda, rtx, ""},
+		{"localhost/strata:mine", radeon, ""},
+		{ImageRepo + ":latest", rtx, ""},
+		{cuda, radeon, "GPU 0 needs an image for the Radeon RX 9000 series, whose name ends in -" + FlavorRDNA4 + "."},
+		{rdna3, rtx, "is for the Radeon RX 7000 series. GPU 1 needs an image for NVIDIA GPUs"},
+		{cuda, monitor.GPUInfo{Arch: "gfx1030"}, "does not support this GPU"},
+	} {
+		err := CheckImage(c.image, c.gpu)
+		if c.words == "" && err != nil || c.words != "" && (err == nil || !strings.Contains(err.Error(), c.words)) {
+			t.Errorf("%s on %s: %v; want %q", c.image, c.gpu.Arch, err, c.words)
+		}
+	}
+}

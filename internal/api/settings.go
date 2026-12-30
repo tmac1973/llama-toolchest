@@ -478,6 +478,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	s.forksSwitched(wasForkOn, nowForkOn)
 	s.radianceSwitched(wasRadianceEnabled, s.cfg.RadianceEnabled)
 	s.basaltSwitched(wasBasaltEnabled, s.cfg.BasaltEnabled)
+	s.strataSwitched(wasStrataEnabled, s.cfg.StrataEnabled)
 
 	if isHTMX(r) {
 		if wasGenerationEnabled != s.cfg.GenerationEnabled || !maps.Equal(wasForkOn, nowForkOn) ||

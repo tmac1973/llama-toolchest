@@ -87,7 +87,7 @@ docker exec llama-toolchest find /data/gen-instances -name 'core.[0-9]*' -size +
 docker exec llama-toolchest find /data/gen-instances -name 'core.[0-9]*' -size +1M -delete
 ```
 
-Radiance, Basalt and ACE Music run in containers of their own. A dump they write inside the container goes when toolchest removes the container.
+Radiance, Basalt, Strata and ACE Music run in containers of their own. A dump they write inside the container goes when toolchest removes the container.
 
 Versions before this setting left the limit to Docker, which has none, so an older install can still hold dumps.
 
@@ -105,7 +105,7 @@ Basalt runs in containers, so toolchest needs access to the container engine, as
 
 ## Strata { #strata }
 
-Turns on [Strata](https://github.com/Niko1221/Strata), an inference server that reads GGUF files as well as models in its own `.strata` format. It is a good choice for RTX 40 cards such as the RTX 4090, which have no engine of their own in toolchest. **This version has only the switch: you cannot add Strata instances yet.**
+Turns on [Strata](https://github.com/Niko1221/Strata), an inference server that reads GGUF files as well as models in its own `.strata` format. It is a good choice for RTX 40 cards such as the RTX 4090, which have no engine of their own in toolchest. This version has no page for Strata instances yet: you add and start them with the [API](../api.md#strata-api).
 
 The switch shows on machines with at least one of these GPUs. Others in the same machine do not matter.
 
@@ -115,7 +115,7 @@ The switch shows on machines with at least one of these GPUs. Others in the same
 | AMD RX 9000 series, Radeon AI PRO R9700 | |
 | AMD RX 7000 series | Not tested yet. |
 
-Strata will run in its own containers, one GPU each, without internet access. That is why toolchest needs access to the container engine, as for Radiance and Basalt. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it.
+Strata runs in its own containers, one GPU each, without internet access. That is why toolchest needs access to the container engine, as for Radiance and Basalt. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it. On a host install, Strata needs Podman for now.
 
 With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
 

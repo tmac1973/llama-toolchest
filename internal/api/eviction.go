@@ -157,10 +157,6 @@ func llamaCppBlocked(cfg config.Config) string {
 			on = append(on, info.Name)
 		}
 	}
-	// Strata has no instances yet, so it is not one of managedInfos.
-	if cfg.StrataEnabled {
-		on = append(on, "Strata")
-	}
 	switch len(on) {
 	case 0:
 		return ""

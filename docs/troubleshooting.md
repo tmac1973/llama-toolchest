@@ -4,7 +4,7 @@
 
 Another program already uses the port, usually a llama-toolchest that is still running. The new one exits before it touches any files or containers, so the running one carries on undisturbed. If the port belongs to something else, stop that program or set a different `listen_addr` in the config file.
 
-Changing the port is not a way to run two copies of llama-toolchest side by side on one Docker or Podman. At startup, each copy removes the Radiance, Basalt and ACE Music containers it finds, including those of the other copy.
+Changing the port is not a way to run two copies of llama-toolchest side by side on one Docker or Podman. At startup, each copy removes the Radiance, Basalt, Strata and ACE Music containers it finds, including those of the other copy.
 
 ## Start does nothing, or "no compiled build available" { #start-does-nothing-or-no-compiled-build-available }
 

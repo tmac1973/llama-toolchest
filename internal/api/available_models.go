@@ -45,6 +45,8 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 				row.LoadTitle = "Load now. Basalt unloads the model this instance has loaded."
 			}
 			bas.Rows = append(bas.Rows, row)
+		case upstreamStrata:
+			continue // it has no tab yet
 		case upstreamRadiance:
 			row.Tooltip = "Radiance instance " + m.Radiance.ID + ". Radiance loads and parks its models itself."
 			// A parked or cold model of a running instance can be

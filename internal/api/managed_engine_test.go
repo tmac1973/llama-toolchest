@@ -372,6 +372,7 @@ func TestManagedIdleStopAndSwitch(t *testing.T) {
 // The static list has every engine, in the order of the pages.
 func TestManagedInfos(t *testing.T) {
 	r := newBasaltRig(t)
+	r.initStrata(r.cfg.DataDir)
 	engines := r.managedEngines()
 	if len(engines) != len(managedInfos) {
 		t.Fatalf("%d engines, and %d in managedInfos", len(engines), len(managedInfos))
@@ -387,7 +388,7 @@ func TestManagedInfos(t *testing.T) {
 	if _, _, ok := managedInfoOf("radiance:main"); ok {
 		t.Error("Radiance is not a managed engine")
 	}
-	if got := wholeGPUInstances(); got != "fork, Radiance and Basalt instances" {
+	if got := wholeGPUInstances(); got != "fork, Radiance, Basalt and Strata instances" {
 		t.Errorf("wholeGPUInstances = %q", got)
 	}
 }

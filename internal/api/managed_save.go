@@ -26,11 +26,14 @@ import (
 // The phases of a managedSave, in order. A save ends with managedSaveDone
 // or managedSaveFailed.
 const (
-	managedSaveImage  = "image"
-	managedSaveCheck  = "check"
-	managedSaveApply  = "apply"
-	managedSaveDone   = "done"
-	managedSaveFailed = "failed"
+	managedSaveImage = "image"
+	managedSaveCheck = "check"
+	// managedSavePrepare is only in the saves of an engine that makes files
+	// from a model.
+	managedSavePrepare = "prepare"
+	managedSaveApply   = "apply"
+	managedSaveDone    = "done"
+	managedSaveFailed  = "failed"
 )
 
 const (
@@ -45,7 +48,7 @@ type managedSave[I any] struct {
 	mu sync.Mutex
 	// Phase is what the save does now.
 	Phase string
-	// Line is the image pull's last line.
+	// Line is the last line of the image pull or of the engine's own work.
 	Line string
 	// Err is why the save failed. The stored instance is then as before.
 	Err error
@@ -88,13 +91,21 @@ func (j *managedSave[I]) setPhase(phase string) {
 	j.update(func() { j.Phase = phase })
 }
 
+func (j *managedSave[I]) setLine(line string) {
+	j.update(func() { j.Line = line })
+}
+
 // --- the save ---
 
 // runSave adds the instance that the job asks for, or changes the stored
 // instance old to it, and runs to the end of the save. old is the zero
 // value for a new instance.
 func (e *managedEngine[I]) runSave(job *managedSave[I], old I) {
-	saved, err := e.save(job, job.Asked, old)
+	save := e.save
+	if e.kind.Save != nil {
+		save = e.kind.Save
+	}
+	saved, err := save(job, job.Asked, old)
 	job.update(func() {
 		job.done = time.Now()
 		if err != nil {
@@ -119,10 +130,7 @@ func (e *managedEngine[I]) save(job *managedSave[I], asked, old I) (managedSaved
 		return fail(err)
 	}
 	job.setPhase(managedSaveImage)
-	err = containerapi.EnsureImage(ctx, e.s.engine, e.kind.View(inst).Image, func(line string) {
-		job.update(func() { job.Line = line })
-	})
-	if err != nil {
+	if err := containerapi.EnsureImage(ctx, e.s.engine, e.kind.View(inst).Image, job.setLine); err != nil {
 		return fail(err)
 	}
 
@@ -131,10 +139,8 @@ func (e *managedEngine[I]) save(job *managedSave[I], asked, old I) (managedSaved
 	defer e.mu.Unlock()
 	// The pull can take minutes, so look again at all that can have
 	// changed since.
-	if id := e.kind.View(old).ID; id != "" {
-		if old, err = e.kind.Store().Instance(id); err != nil {
-			return fail(err)
-		}
+	if old, err = e.storedAgain(old); err != nil {
+		return fail(err)
 	}
 	if job.ImageOnly {
 		asked = e.withImage(old, e.kind.View(asked).Image)
@@ -148,6 +154,15 @@ func (e *managedEngine[I]) save(job *managedSave[I], asked, old I) (managedSaved
 	}
 	job.setPhase(managedSaveApply)
 	return e.apply(ctx, inst, old)
+}
+
+// storedAgain is the instance old as the store has it now. A new instance has
+// none.
+func (e *managedEngine[I]) storedAgain(old I) (I, error) {
+	if id := e.kind.View(old).ID; id != "" {
+		return e.kind.Store().Instance(id)
+	}
+	return old, nil
 }
 
 // withImage is inst with another image.
@@ -201,7 +216,7 @@ func (e *managedEngine[I]) complete(asked, old I) (I, error) {
 			return fail(conflictf("The model name %q is already %s. Use another name.", name, what))
 		}
 	}
-	if _, err := e.gpus(v.GPUs); err != nil {
+	if _, err := e.gpus(v); err != nil {
 		return fail(err)
 	}
 	// An instance that holds its GPUs takes the new ones at once.
@@ -237,15 +252,30 @@ func (e *managedEngine[I]) apply(ctx context.Context, inst, old I) (managedSaved
 	if !restart {
 		return managedSaved[I]{Inst: saved, Message: "Saved."}, nil
 	}
-	err = e.stop(id) // a renamed one is stopped already
+	return e.savedAndRestarted(ctx, saved), nil
+}
+
+// savedAndRestarted starts the stored instance again with its change, for the
+// end of a save. The caller has mu.
+func (e *managedEngine[I]) savedAndRestarted(ctx context.Context, inst I) managedSaved[I] {
+	id := e.kind.View(inst).ID
+	err := e.stop(id) // some are stopped already, such as a renamed one
 	if err == nil {
 		err = e.startLocked(ctx, id)
 	}
 	if err != nil {
 		slog.Warn("a "+e.kind.Name+" instance did not start again after a change", "instance", id, "error", err)
-		return managedSaved[I]{Inst: saved, Message: "Saved, but the instance did not start again: " + err.Error(), NotStarted: true}, nil
+		return managedSaved[I]{Inst: inst, Message: "Saved, but the instance did not start again: " + err.Error(), NotStarted: true}
 	}
-	return managedSaved[I]{Inst: saved, Message: "Saved. The instance starts again with the change."}, nil
+	return managedSaved[I]{Inst: inst, Message: "Saved. The instance starts again with the change."}
+}
+
+// startOld starts the instance id again after a change that failed. The
+// caller has mu.
+func (e *managedEngine[I]) startOld(ctx context.Context, id string) {
+	if err := e.startLocked(ctx, id); err != nil {
+		slog.Warn("a "+e.kind.Name+" instance did not start again after a change that failed", "instance", id, "error", err)
+	}
 }
 
 // rename gives the instance oldID the name and the settings of inst, and
@@ -268,16 +298,20 @@ func (e *managedEngine[I]) rename(ctx context.Context, inst I, oldID string, act
 	}
 	if err != nil {
 		if active {
-			if start := e.startLocked(ctx, oldID); start != nil {
-				slog.Warn("a "+e.kind.Name+" instance did not start again after a failed rename", "instance", oldID, "error", start)
-			}
+			e.startOld(ctx, oldID)
 		}
 		return saved, err
 	}
+	e.renamed(oldID, newID)
+	return saved, nil
+}
+
+// renamed gives what toolchest keeps outside the store of the instance oldID
+// to its new name.
+func (e *managedEngine[I]) renamed(oldID, newID string) {
 	stopped := e.s.wholeUse.stoppedByUser(e.key(oldID))
 	e.forget(oldID)
 	e.s.wholeUse.setUserStopped(e.key(newID), stopped)
-	return saved, nil
 }
 
 // forget drops what toolchest keeps outside the store of an instance that is
@@ -347,7 +381,7 @@ func (e *managedEngine[I]) changeImage(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 	job := &managedSave[I]{Phase: managedSaveImage, Asked: asked, OriginalID: v.ID, ImageOnly: true}
-	if isHTMX(r) {
+	if e.forPage(r) {
 		e.followSave(w, job, old)
 		return
 	}
@@ -367,6 +401,12 @@ func (e *managedEngine[I]) apiReady(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	return true
+}
+
+// forPage reports whether a request comes from the engine's page, which gets
+// HTML. An engine without one answers with JSON only.
+func (e *managedEngine[I]) forPage(r *http.Request) bool {
+	return isHTMX(r) && e.kind.Section != nil
 }
 
 // requested is the instance {id} of a request. When there is none, or the
@@ -405,7 +445,7 @@ func (e *managedEngine[I]) handleEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *managedEngine[I]) handleSave(w http.ResponseWriter, r *http.Request, old I) {
-	if isHTMX(r) {
+	if e.forPage(r) {
 		e.kind.SaveForm(w, r, old)
 		return
 	}
@@ -456,26 +496,43 @@ func (e *managedEngine[I]) handleDelete(w http.ResponseWriter, r *http.Request) 
 	if !e.apiReady(w, r) {
 		return
 	}
-	id := chi.URLParam(r, "id")
+	inst, err := e.remove(chi.URLParam(r, "id"))
+	if err != nil {
+		writeInstanceError(w, r, err)
+		return
+	}
+	var answer any
+	if e.kind.Deleted != nil {
+		answer = e.kind.Deleted(inst)
+	}
+	switch {
+	case e.forPage(r):
+		e.changed(w, r)
+	case answer != nil:
+		respondJSON(w, answer)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// remove deletes a stopped instance and its folder, and returns it as it was.
+func (e *managedEngine[I]) remove(id string) (inst I, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.active(id) {
-		writeInstanceError(w, r, conflictf("%s is running; stop it first.", e.name(id)))
-		return
+		return inst, conflictf("%s is running; stop it first.", e.name(id))
+	}
+	if inst, err = e.kind.Store().Instance(id); err != nil {
+		return inst, err
 	}
 	if err := e.kind.Store().Delete(id); err != nil {
-		writeInstanceError(w, r, err)
-		return
+		return inst, err
 	}
 	if err := e.kind.Folders.RemoveDir(e.s.cfgCopy().DataDir, id); err != nil {
 		slog.Warn("remove a "+e.kind.Name+" instance's folder", "instance", id, "error", err)
 	}
 	e.forget(id)
-	if isHTMX(r) {
-		e.changed(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	return inst, nil
 }
 
 // handleAction starts, stops, restarts, locks, unlocks, updates or rolls
@@ -521,7 +578,7 @@ func (e *managedEngine[I]) handleAction(w http.ResponseWriter, r *http.Request) 
 		writeInstanceError(w, r, err)
 		return
 	}
-	if isHTMX(r) {
+	if e.forPage(r) {
 		e.changed(w, r)
 		return
 	}
