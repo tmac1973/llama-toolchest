@@ -224,6 +224,38 @@ func TestPullImage(t *testing.T) {
 	}
 }
 
+// TestEnsureImageProgress shows the download of a layer and then how it is
+// unpacked, with a line for each tenth.
+func TestEnsureImageProgress(t *testing.T) {
+	f := newFakeEngine(t)
+	f.mux.HandleFunc("GET /v1.44/images/{ref}/json", http.NotFound)
+	f.mux.HandleFunc("POST /v1.44/images/create", func(w http.ResponseWriter, _ *http.Request) {
+		for _, line := range []string{
+			`{"status":"Pulling fs layer","id":"abc"}`,
+			`{"status":"Downloading","id":"abc","progressDetail":{"current":50,"total":100}}`,
+			`{"status":"Downloading","id":"abc","progressDetail":{"current":52,"total":100}}`,
+			`{"status":"Downloading","id":"abc","progressDetail":{"current":100,"total":100}}`,
+			`{"status":"Download complete","id":"abc","progressDetail":{"hidecounts":true}}`,
+			`{"status":"Extracting","id":"abc","progressDetail":{"current":30,"total":100}}`,
+			`{"status":"Extracting","id":"abc","progressDetail":{"current":100,"total":100}}`,
+			`{"status":"Extracting","id":"def","progressDetail":{"current":1,"units":"s"}}`,
+			`{"status":"Extracting","id":"def","progressDetail":{"current":2,"units":"s"}}`,
+			`{"status":"Pull complete","id":"def"}`,
+		} {
+			io.WriteString(w, line+"\n")
+		}
+	})
+	var got []string
+	if err := EnsureImage(context.Background(), New(f.socket), "x/y:1", func(line string) { got = append(got, line) }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Pulling image x/y:1", "Downloading: layer abc 50%", "Downloading: layer abc 100%",
+		"Extracting: layer abc 30%", "Extracting: layer abc 100%", "Extracting: layer def", "Pulled image x/y:1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 func TestQualifyAndSplitRef(t *testing.T) {
 	for in, want := range map[string]string{
 		"stilldeadcode/radiance:2.4.1":     "docker.io/stilldeadcode/radiance:2.4.1",
@@ -440,7 +472,7 @@ func TestStopWaitRemove(t *testing.T) {
 	if err := c.Remove(ctx, "c1", true); err != nil {
 		t.Errorf("remove of a gone container: %v", err)
 	}
-	if q := f.last("/v1.44/containers/c1").Query; q != "force=true" {
+	if q := f.last("/v1.44/containers/c1").Query; q != "force=true&v=true" {
 		t.Errorf("remove query = %q", q)
 	}
 }
@@ -509,7 +541,7 @@ func TestListAndInspect(t *testing.T) {
 		io.WriteString(w, `{"Id":"abc","Name":"/llama-toolchest","Config":{"Image":"llama-toolchest:rocm","Labels":{"a":"b"}},
 			"State":{"Status":"running","Running":true,"ExitCode":0,"StartedAt":"2026-11-30T02:15:07.677Z"},
 			"HostConfig":{"NetworkMode":"bridge"},
-			"NetworkSettings":{"Networks":{"llama-toolchest_default":{},"llama-toolchest-radiance":{}}},
+			"NetworkSettings":{"Networks":{"llama-toolchest_default":{"IPAddress":"172.18.0.2"},"llama-toolchest-radiance":{"IPAddress":""}}},
 			"Mounts":[{"Type":"volume","Name":"llama-toolchest-data","Source":"/home/tim/.local/share/containers/storage/volumes/llama-toolchest-data/_data","Destination":"/data","RW":true},
 			          {"Type":"bind","Source":"/home/tim/llm","Destination":"/data/models","RW":true}]}`)
 	})
@@ -538,6 +570,9 @@ func TestListAndInspect(t *testing.T) {
 	slices.Sort(self.Networks)
 	if !slices.Equal(self.Networks, []string{"llama-toolchest-radiance", "llama-toolchest_default"}) {
 		t.Errorf("networks = %v", self.Networks)
+	}
+	if info, err := c.Inspect(context.Background(), "llama-toolchest"); err != nil || !maps.Equal(info.Addresses, map[string]string{"llama-toolchest_default": "172.18.0.2"}) {
+		t.Errorf("addresses = %v, %v", info.Addresses, err)
 	}
 	wantMounts := []Mount{
 		{Type: "volume", Source: "llama-toolchest-data", Target: "/data", HostPath: "/home/tim/.local/share/containers/storage/volumes/llama-toolchest-data/_data"},

@@ -10,7 +10,7 @@ llama-toolchest runs Strata's own published images, in containers without intern
 - **Docker 25 or newer, or Podman 5.4 or newer**, for an NVIDIA GPU. Older versions cannot give one to a container that toolchest starts. The NVIDIA Container Toolkit must be there too, with its CDI file: `nvidia-ctk cdi list` shows the GPUs that containers can use.
 - **Access to that container engine.** It is the same access Radiance, ACE Music and Basalt use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
 - **Podman on a host install.** If toolchest is [installed on the host](../manual-install.md#radiance-instances), Strata does not work with Docker yet.
-- **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.
+- **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Compact with an RTX 5080 took about 12 GiB. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.
 - **Disk space** for the image and for [prepared files](#prepared). The image is a download of about 4 GB for NVIDIA cards and 2 to 3 GB for AMD cards, and takes more than that on the disk.
 
 Then turn Strata on in [Settings](settings.md#strata). The switch shows only on a machine with a GPU that can run it.
@@ -21,13 +21,13 @@ An instance uses one whole GPU. Other GPUs in the same machine do not matter.
 
 | GPU | Tested with toolchest |
 | --- | --- |
-| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On a rented RTX 4090 only |
+| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080. On a rented RTX 4090 without toolchest |
 | AMD RX 9000 series, Radeon AI PRO R9700 | On an R9700 |
 | AMD RX 7000 series | Not yet |
 
 Toolchest picks the image for the GPU that you choose. If you run Strata on a card that is not tested, please [tell us](https://github.com/tmac1973/llama-toolchest/issues/1046) how it went.
 
-These are tokens per second for Qwen4-35B-A3B, one request at a time, from the same GGUF file on both engines:
+These are tokens per second for Qwen4-35B-A3B, one request at a time. The first two GPUs ran the same GGUF file on both engines. Compact is a format of Strata's own, which llama.cpp cannot read:
 
 | GPU, build | Engine | Prose | Code | Reading a prompt of 38K |
 | --- | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ These are tokens per second for Qwen4-35B-A3B, one request at a time, from the s
 | | llama.cpp | 172 | 252 | 8,800 |
 | R9700, UD-Q4_K_XL | Strata 0.2.44 | 122 | 170 | 8,260 |
 | | llama.cpp | 80 | 129 | 3,290 |
+| RTX 5080, Compact | Strata 0.2.44 | 169 | 178 | 8,670 |
 
 llama.cpp is the standard build here, with its draft model on and the KV cache in `q8_0`.
 
@@ -46,9 +47,13 @@ Run by hand, Strata downloads engines, models and updates by itself. Under toolc
 - the list of published versions, from the same place;
 - [model files](#files), from Hugging Face, when you ask for them.
 
+Toolchest itself does have internet access, and its container is on the same network. So the connection works in one direction only: toolchest calls the Strata containers, and drops every call that comes from them. They cannot use its pages or its API.
+
 A container also gets no more rights than it needs. It cannot change the image's files or your models: it can read the models folder, but write only to the folders of its own instance.
 
-One gap remains on **Docker older than 28**. There, the containers can still reach programs on the host that listen on all of its addresses. Docker 28 and newer, and Podman, close this too. A network that an older Docker made stays as it was after you update Docker, and toolchest's log then has a warning. Make the network again:
+Two gaps remain. The first is **llama.cpp**: its server runs in toolchest's container and answers on every network there, on port 8080, and so do [fork instances](forks.md) and generation backends on their own ports. While one of them runs, a Strata container could send it a chat, and a model that reads images can be asked to get a picture from a web address. Strata has no reason to do this. If you want to be sure, stop llama.cpp while you use Strata.
+
+The second is **Docker older than 28**. There, the containers can also reach programs on the host that listen on all of its addresses. Docker 28 and newer, and rootless Podman, close this. A network that an older Docker made stays as it was after you update Docker, and toolchest's log then has a warning. Make the network again:
 
 ```sh
 ./setup.sh down
@@ -86,7 +91,7 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 
 When you save, toolchest gets the image if it is not there, and Strata checks the settings and [prepares the model](#prepared). The first time for a model this can take several minutes. **Show output** has everything that Strata prints meanwhile, and you can close the dialog while it works. If Strata refuses something, the dialog comes back with your input and with Strata's own words, and nothing is saved.
 
-Then press **Start** in the new row. Strata loads the whole model before it answers, which takes between half a minute and a little more than a minute for a model of 36 GB on a fast disk.
+Then press **Start** in the new row. Strata loads the whole model before it answers, which takes between half a minute and a little more than a minute for a model of 36 GB on a fast disk, and about 15 seconds for Compact.
 
 ### The list { #list }
 
@@ -143,7 +148,7 @@ With Strata on, the Download Models page has a **Strata** tab with a short list 
 | Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S (GGUF) | 24 GB | 16.0 GiB |
 | Qwen4-35B-A3B Compact | 16 GB | 26.1 GiB |
 
-One of them can have the mark **Best for this machine**: the first in the list that is meant for a GPU no larger than yours. It is a place to start, not a promise. Nothing was measured on your machine, and a build for a larger GPU can work too, with more of it in RAM.
+One of them can have the mark **Best for this machine**, and is then at the top: the first one in this table that is meant for a GPU no larger than yours. It is a place to start, not a promise. Nothing was measured on your machine, and a build for a larger GPU can work too, with more of it in RAM.
 
 A download gets everything the build needs: the model, its draft model, the file for images and the tokenizer. Files that you have already are left out, wherever they are in your library. If you run UD-Q4_K_XL with llama.cpp, for example, only the image file can be missing. Ultra, Balanced and Compact share all files but the model, so a second one is a smaller download than the table says.
 

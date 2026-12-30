@@ -302,11 +302,22 @@ func TestStrataBestBuild(t *testing.T) {
 		r.testGPUReadings = func() []monitor.GPUInfo {
 			return []monitor.GPUInfo{{Index: 0, Arch: "sm_89", VRAMTotalMiB: mib}, {Index: 1, Arch: "gfx1030", VRAMTotalMiB: 32 * 1024}}
 		}
-		var best []string
-		for _, row := range r.strataCatalog().Rows {
+		var best, others []string
+		rows := r.strataCatalog().Rows
+		for _, row := range rows {
 			if row.Best {
 				best = append(best, row.ID)
+			} else {
+				others = append(others, row.ID)
 			}
+		}
+		// The best one is at the top, and the others keep their order.
+		if want != "" && !rows[0].Best {
+			t.Errorf("a GPU with %d MiB: %s is the first row", mib, rows[0].ID)
+		}
+		inOrder := slices.DeleteFunc(strata.CuratedBuilds(), func(c strata.Curated) bool { return c.ID == want })
+		if !slices.EqualFunc(others, inOrder, func(id string, c strata.Curated) bool { return id == c.ID }) {
+			t.Errorf("a GPU with %d MiB: the other rows are %v", mib, others)
 		}
 		if got := strings.Join(best, " "); got != want {
 			t.Errorf("a GPU with %d MiB: best %q, want %q", mib, got, want)

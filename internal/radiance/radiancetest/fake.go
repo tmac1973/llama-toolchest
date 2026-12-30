@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 )
+
+// JoinedAddress is the address that a container of ConnectNetwork gets.
+const JoinedAddress = "127.0.0.2"
 
 // FakeEngine is an in-memory container engine.
 type FakeEngine struct {
@@ -28,6 +32,9 @@ type FakeEngine struct {
 	n       int
 	Ctrs    map[string]*fakeCtr
 	Calls   []string
+	// joined are the addresses of the containers of ConnectNetwork, by
+	// container and network.
+	joined map[string]map[string]string
 	// CheckExit and CheckLogs are a --check container's result.
 	CheckExit int
 	CheckLogs []string
@@ -323,6 +330,9 @@ func (f *FakeEngine) Inspect(_ context.Context, id string) (containerapi.Contain
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	c := f.find(id)
+	if at := f.joined[id]; c == nil && at != nil {
+		return containerapi.ContainerInfo{ID: id, Name: id, Running: true, Addresses: maps.Clone(at)}, nil
+	}
 	if c == nil {
 		return containerapi.ContainerInfo{}, notFound()
 	}
@@ -388,7 +398,19 @@ func (f *FakeEngine) EnsureInternalNetwork(ctx context.Context, name string, hos
 }
 
 func (f *FakeEngine) ConnectNetwork(ctx context.Context, network, container string) error {
-	return f.call(ctx, "connect "+network+" "+container)
+	if err := f.call(ctx, "connect "+network+" "+container); err != nil {
+		return err
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if f.joined == nil {
+		f.joined = map[string]map[string]string{}
+	}
+	if f.joined[container] == nil {
+		f.joined[container] = map[string]string{}
+	}
+	f.joined[container][network] = JoinedAddress
+	return nil
 }
 
 // Containers returns how many containers exist.

@@ -208,20 +208,29 @@ func EnsureImage(ctx context.Context, eng ImagePuller, ref string, logf func(str
 		logf = func(string) {}
 	}
 	logf("Pulling image " + ref)
-	steps := map[string]int64{}
+	// A layer is downloaded, and then unpacked. Each has its own progress.
+	type stage struct{ id, status string }
+	steps := map[stage]int64{}
 	err = eng.PullImage(ctx, ref, func(p PullProgress) {
 		if p.ID == "" {
 			logf(p.Status)
 			return
 		}
+		at := stage{p.ID, p.Status}
+		last, seen := steps[at]
 		if p.Total <= 0 {
+			// Docker 29 gives only the seconds that it unpacks a layer.
+			if p.Status == "Extracting" && !seen {
+				steps[at] = 0
+				logf("Extracting: layer " + p.ID)
+			}
 			return
 		}
 		step := p.Current * 10 / p.Total
-		if last, seen := steps[p.ID]; seen && step <= last {
+		if seen && step <= last {
 			return
 		}
-		steps[p.ID] = step
+		steps[at] = step
 		logf(fmt.Sprintf("%s: layer %s %d%%", p.Status, p.ID, step*10))
 	})
 	if err != nil {

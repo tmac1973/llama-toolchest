@@ -215,6 +215,9 @@ type Server struct {
 	basaltDLs syncmap.Map[string, basaltDownload]
 	// basaltTags keeps the published tags of the Basalt image.
 	basaltTags *imageTags[string]
+	// closedAddrs is where toolchest does not answer.
+	closedAddrs closedAddresses
+
 	// strata holds the Strata instances (#1046). strataEngine runs them.
 	strata       *strata.Store
 	strataEngine *managedEngine[strata.Instance]

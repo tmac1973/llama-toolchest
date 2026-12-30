@@ -86,7 +86,7 @@ func main() {
 
 	go func() {
 		slog.Info("listening", "addr", cfg.ListenAddr)
-		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(srv.GuardListener(ln)); !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("failed to serve HTTP", "error", err)
 			os.Exit(1)
 		}

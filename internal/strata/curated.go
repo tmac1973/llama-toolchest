@@ -109,6 +109,11 @@ func unslothBuild(build string, size int64, sha string) []HubFile {
 
 const qwen4Family = "qwen4-35b-a3b"
 
+// qwen4Efforts are the thinking levels of Qwen4 in Strata, which are the same
+// for each build. It also accepts "medium", which is "high", and "max", which
+// is "xhigh".
+var qwen4Efforts = []string{"low", "high", "xhigh"}
+
 // curatedBuilds are the built-in builds, in the order of recommendation. The
 // sizes and the SHA-256 are the ones in the code of Strata 0.2.44
 // (qwen4_family.py and glimmer_family.py). UD-IQ4_XS is before Balanced: on
@@ -117,19 +122,23 @@ const qwen4Family = "qwen4-35b-a3b"
 var curatedBuilds = []Curated{
 	{
 		ID: "qwen4-35b-a3b-ultra", Title: "Qwen4-35B-A3B Ultra", Family: qwen4Family, Build: "Ultra", VRAMGB: 32, Context: 65536,
-		Files: ownBuild(strataFile("Qwen4-35B-A3B-Ultra.strata", RoleModel, false, 28_078_309_376, "63c6473c4e561457590e9b209ad6b0366011a60fdec12f6d74781e2bb2205438")),
+		ReasoningEfforts: qwen4Efforts,
+		Files:            ownBuild(strataFile("Qwen4-35B-A3B-Ultra.strata", RoleModel, false, 28_078_309_376, "63c6473c4e561457590e9b209ad6b0366011a60fdec12f6d74781e2bb2205438")),
 	},
 	{
 		ID: "qwen4-35b-a3b-ud-q4_k_xl", Title: "Qwen4-35B-A3B UD-Q4_K_XL (GGUF)", Family: qwen4Family, Build: "UD-Q4_K_XL", VRAMGB: 32, Context: 65536,
-		Files: unslothBuild("UD-Q4_K_XL", 24_719_106_144, "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"),
+		ReasoningEfforts: qwen4Efforts,
+		Files:            unslothBuild("UD-Q4_K_XL", 24_719_106_144, "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"),
 	},
 	{
 		ID: "qwen4-35b-a3b-ud-iq4_xs", Title: "Qwen4-35B-A3B UD-IQ4_XS (GGUF)", Family: qwen4Family, Build: "UD-IQ4_XS", VRAMGB: 24, Context: 65536,
-		Files: unslothBuild("UD-IQ4_XS", 20_516_282_464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"),
+		ReasoningEfforts: qwen4Efforts,
+		Files:            unslothBuild("UD-IQ4_XS", 20_516_282_464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"),
 	},
 	{
 		ID: "qwen4-35b-a3b-balanced", Title: "Qwen4-35B-A3B Balanced", Family: qwen4Family, Build: "Balanced", VRAMGB: 24, Context: 65536,
-		Files: ownBuild(strataFile("Qwen4-35B-A3B-Balanced-v3.strata", RoleModel, false, 24_869_666_816, "ee776ee9d5603d0c61d8242e536235c908ba99a582a9f1a7527a0044216a8044")),
+		ReasoningEfforts: qwen4Efforts,
+		Files:            ownBuild(strataFile("Qwen4-35B-A3B-Balanced-v3.strata", RoleModel, false, 24_869_666_816, "ee776ee9d5603d0c61d8242e536235c908ba99a582a9f1a7527a0044216a8044")),
 	},
 	{
 		ID: "glimmer-1.5-30b-gsq-rco-iq3_s", Title: "Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S (GGUF)", Family: "glimmer", Build: "GSQ-RCO-IQ3_S", VRAMGB: 24, Context: 65536,
@@ -140,8 +149,11 @@ var curatedBuilds = []Curated{
 		},
 	},
 	{
+		// 256K passes on an RTX 5080. But on a Radeon card (gfx1201), prompts
+		// from 98K tokens stopped the engine of Strata 0.2.44.
 		ID: "qwen4-35b-a3b-compact", Title: "Qwen4-35B-A3B Compact", Family: qwen4Family, Build: "Compact", VRAMGB: 16, Context: 65536,
-		Files: ownBuild(strataFile("Qwen4-35B-A3B-Compact-v3.strata", RoleModel, false, 15_262_613_504, "8719b8a8062958b26345759020c6f72317ef1a1acd83df2387ca032cf226cbf7")),
+		ReasoningEfforts: qwen4Efforts,
+		Files:            ownBuild(strataFile("Qwen4-35B-A3B-Compact-v3.strata", RoleModel, false, 15_262_613_504, "8719b8a8062958b26345759020c6f72317ef1a1acd83df2387ca032cf226cbf7")),
 	},
 }
 

@@ -255,9 +255,11 @@ func (c *Client) Wait(ctx context.Context, id string) (int, error) {
 }
 
 // Remove deletes a container; force stops a running one first. A
-// container that is already gone is not an error.
+// container that is already gone is not an error. Its unnamed volumes go
+// with it: an image that declares a volume, as Strata's does, gets one for
+// each container, and nothing uses it afterwards. Named volumes stay.
 func (c *Client) Remove(ctx context.Context, id string, force bool) error {
-	q := url.Values{"force": {strconv.FormatBool(force)}}
+	q := url.Values{"force": {strconv.FormatBool(force)}, "v": {"true"}}
 	err := c.doJSON(ctx, http.MethodDelete, "/containers/"+url.PathEscape(id), q, nil, nil)
 	if IsNotFound(err) {
 		return nil
@@ -278,7 +280,9 @@ type ContainerInfo struct {
 	// NetworkMode and Networks are the container's network setup.
 	NetworkMode string
 	Networks    []string
-	Mounts      []Mount
+	// Addresses are the container's IPv4 addresses, by network.
+	Addresses map[string]string
+	Mounts    []Mount
 }
 
 // Inspect reads one container by ID or name.
@@ -300,7 +304,9 @@ func (c *Client) Inspect(ctx context.Context, id string) (ContainerInfo, error) 
 			NetworkMode string `json:"NetworkMode"`
 		} `json:"HostConfig"`
 		NetworkSettings struct {
-			Networks map[string]json.RawMessage `json:"Networks"`
+			Networks map[string]struct {
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
 		} `json:"NetworkSettings"`
 		Mounts []struct {
 			Type        string `json:"Type"`
@@ -317,10 +323,14 @@ func (c *Client) Inspect(ctx context.Context, id string) (ContainerInfo, error) 
 		ID: raw.ID, Name: strings.TrimPrefix(raw.Name, "/"), Image: raw.Config.Image,
 		Labels: raw.Config.Labels, Running: raw.State.Running, Status: raw.State.Status,
 		ExitCode: raw.State.ExitCode, NetworkMode: raw.HostConfig.NetworkMode,
+		Addresses: map[string]string{},
 	}
 	info.StartedAt, _ = time.Parse(time.RFC3339Nano, raw.State.StartedAt)
-	for name := range raw.NetworkSettings.Networks {
+	for name, n := range raw.NetworkSettings.Networks {
 		info.Networks = append(info.Networks, name)
+		if n.IPAddress != "" {
+			info.Addresses[name] = n.IPAddress
+		}
 	}
 	for _, m := range raw.Mounts {
 		src := m.Source
