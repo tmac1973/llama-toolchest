@@ -69,6 +69,8 @@ type instanceSaveView struct {
 	// is ("" to say nothing), and CheckText and PrepareText are the texts of
 	// these phases.
 	Line, Image, ImageSize, CheckText, PrepareText string
+	// Note is one more sentence for the "prepare" phase, "" for none.
+	Note string
 
 	Output []string
 	// ID is the saved instance, Message what was done after the save, and

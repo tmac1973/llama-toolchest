@@ -355,7 +355,7 @@ func (e *managedEngine[I]) renderSave(w http.ResponseWriter, token string, job *
 	job.mu.Lock()
 	asked := e.kind.View(job.Asked)
 	v := instanceSaveView{Engine: e.kind.kind(), Token: token, Phase: job.Phase, Line: job.Line, Output: slices.Clone(job.Output),
-		Image: asked.Image, CheckText: e.kind.CheckText, PrepareText: e.kind.PrepareText, ID: asked.ID, Message: job.Saved.Message}
+		Image: asked.Image, CheckText: e.kind.CheckText, PrepareText: e.kind.PrepareText, Note: job.Note, ID: asked.ID, Message: job.Saved.Message}
 	if v.Image == "" {
 		v.Image = e.kind.DefaultImage(job.Asked)
 	}

@@ -197,3 +197,29 @@ The unknown file was `token-embd-bf16.gguf`, a part of a model and not a model. 
 A model that Strata does not know gets its companion files selected too. That can be a large download for nothing: this one had a table of 47.7 GiB. The button shows the size of all files together.
 
 Not tested: a repo that asks for its terms, "Files missing" with a real file, and "Get Strata" on this page.
+
+## asmodean, updates, 2026-12-30
+
+The pages of phase 11 on the same machine (Podman 6.2.1), with the real versions 0.2.43, 0.2.44 and 0.2.47. The model was Qwen4-35B-A3B UD-Q4_K_XL from the library, with image input.
+
+| Step | Result |
+| --- | --- |
+| Add the instance, then change it to 0.2.43 in the dialog while it is stopped | 100 s, and 70 s with the pull. It uses the same prepared files and stays stopped |
+| **Change to the tested version** while it runs | 28 s of checks, during which 0.2.43 answers. The model is back 28 s after that |
+| **Update to 0.2.47** while it runs | About 50 s for the pull, then 0.2.47 did not accept the prepared files of 0.2.44. It got a folder of its own, and the dialog said so. 0.2.44 answered for all of the 2.5 minutes until the restart |
+| Requests during a restart | The one in progress fails, others get `503` for 1 to 2 seconds, and later ones wait until the model is loaded |
+| Prepared files | 24 GB for 0.2.44, 1.0 GB for 0.2.47, which reads the model file itself. Its scan still says 22.5 GiB. The old folder went at the end |
+| Chat and tool call | The same speed with all three: 128 to 137 tokens/s for prose and 153 to 169 for code. The tool call was not tested with 0.2.47 |
+| Image input | Works with 0.2.43 and 0.2.44. **With 0.2.47 each image stops the engine** (`prefill: hc_attn_up.weight is not a resident BF16 tensor`). After the fourth stop Strata refuses all requests for 10 minutes |
+| **Remove old images** | 1.6 s. Only 0.2.43 is gone, and 6.4 GB are free again |
+| **Roll back** to 0.2.44 | 90 s, since its files had to be made again. Image input works again |
+| Delete the instance | The container and the prepared files are gone |
+
+The fault in 0.2.47 is one of Strata, on this card and with this model. No report of it was found in its repo. It shows what the question before an update is for: the save, the start and the chat all worked, so toolchest could not notice it.
+
+Four faults of toolchest, all fixed:
+
+- **The table was slow.** Podman needs 0.6 s each for its version and its info, and 0.7 s for the list of its 91 images. The table asked for all of them every 5 seconds and took 2.6 s; the Radiance table took 1.2 s. Toolchest now keeps these answers for a minute, and reads the images again after a pull or a removal. Both tables take about 5 ms.
+- **The dialog did not open once**, although the change ran. A refresh of the table had removed the button before its answer came. A refresh now leaves the rows alone while one of their menus is open or such a button waits.
+- **The version could go back to the tested one** when it was chosen while the dialog still loaded the versions for another GPU. The field and the save button are off until then.
+- **Strata 0.2.47 writes the API key of the instance into its log** when its engine stops. Toolchest now hides the key in the log that it shows. The log in the container engine still has it. This was tested only with a fake engine.

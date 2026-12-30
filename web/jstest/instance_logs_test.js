@@ -159,4 +159,27 @@ doc.fire('keydown', { key: 'Escape' });
 assert.strictEqual(menu.open, false, 'Escape closes it');
 assert.ok(focused, 'Escape gives the focus back to the menu button');
 
+// --- Refresh of the table ---
+// swaps reports whether the table takes an answer to a request of elt.
+const table = new El('div');
+doc.body.appendChild(table);
+const swaps = elt => {
+  const detail = { target: table, requestConfig: { elt: elt }, shouldSwap: true };
+  doc.fire('htmx:beforeSwap', { detail });
+  return detail.shouldSwap;
+};
+assert.ok(swaps(table), 'the first load');
+table.appendChild(menu);
+assert.ok(swaps(table), 'a refresh with nothing in progress');
+menu.open = true;
+assert.ok(!swaps(table), 'a refresh does not close an open menu');
+assert.ok(swaps(item), 'the answer to a button that changes the table');
+menu.open = false;
+item.className = 'menu-item htmx-request';
+assert.ok(swaps(table), 'a button that does nothing after its answer');
+item.setAttribute('hx-on::after-request', 'open()');
+assert.ok(!swaps(table), 'a refresh does not remove a button that opens a dialog');
+item.className = 'menu-item';
+assert.ok(swaps(table), 'the button has its answer');
+
 console.log('ALL PASS');

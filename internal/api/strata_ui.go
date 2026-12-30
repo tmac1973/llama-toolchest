@@ -36,6 +36,8 @@ type strataSectionView struct {
 	// NoModels is set when Strata can start none of the model files.
 	NoModels bool
 	Rows     []strataRow
+	// Old are the images that no instance uses, nil when there are none.
+	Old *strataOldImages
 }
 
 // strataRow is one instance in the table.
@@ -50,7 +52,13 @@ type strataRow struct {
 	Draft, DraftTip string
 	// VRAMMiB is what the whole GPU shows used while the instance runs.
 	VRAMMiB int
-	shared  instanceRow
+	// Tested is the version that this toolchest was tested with, when the
+	// instance is older and Update is another one; "" when not.
+	Tested string
+	// These are the questions before the change to Update, to Tested and back
+	// to PrevLabel; "" asks nothing.
+	UpdateAsk, TestedAsk, RollBackAsk string
+	shared                            instanceRow
 }
 
 // Shared is what the row has in common with the other engines' rows.
@@ -85,6 +93,11 @@ func (s *Server) strataSection(ctx context.Context) strataSectionView {
 		return v
 	}
 	image, err := s.strataImageStatus(ctx)
+	if old, oldErr := s.strataOldImages(ctx); len(old.Images) > 0 {
+		v.Old = &old
+	} else {
+		err = cmp.Or(err, oldErr)
+	}
 	switch {
 	case err != nil:
 		v.Problem = capitalize(err.Error())
@@ -115,6 +128,7 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 	common, listed := e.row(ctx, inst)
 	row := strataRow{Instance: inst, managedRow: common, Context: inst.Model.Context, shared: common.instanceRow(strataInfo, e.kind.View(inst))}
 	row.APIKey = ""
+	s.offerVersions(&row)
 	row.shared.StartTip = "Start Strata. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload."
 	row.shared.StartingTip = "Strata loads the model from the disk. It does not say how much is done. A large model can take several minutes."
 	row.shared.StartingText = "Loading the model"

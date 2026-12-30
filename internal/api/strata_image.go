@@ -15,7 +15,7 @@ import (
 // The first image of Strata. Strata itself says which model files it can
 // start, so the image has to be on this machine before the first instance.
 // The Strata tab gets it with a button. A later version comes with the save
-// that chooses it.
+// that chooses it (strata_update.go).
 
 // strataSizeWait is how long a page waits for the size of the image.
 const strataSizeWait = 2 * time.Second
@@ -42,6 +42,8 @@ type strataImageJSON struct {
 	Pulling       bool   `json:"pulling"`
 	Line          string `json:"line,omitempty"`
 	Error         string `json:"error,omitempty"`
+	// Old are the images that no instance uses. Only the API shows them here.
+	Old *strataOldImages `json:"old,omitempty"`
 }
 
 // Version is the version of the image to get.
@@ -134,10 +136,15 @@ func (s *Server) handleStrataImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.strataImageStatus(r.Context())
+	var old strataOldImages
+	if err == nil {
+		old, err = s.strataOldImages(r.Context())
+	}
 	if err != nil {
 		answerError(w, r, http.StatusBadGateway, err)
 		return
 	}
+	v.Old = &old
 	respondJSON(w, v)
 }
 

@@ -163,5 +163,19 @@
         open.querySelector('summary').focus();
     });
 
+    // The tables load themselves again every few seconds. An answer that comes
+    // while a menu is open would close the menu. One that comes while a button
+    // waits for its own answer would remove the button, and then the dialog
+    // that the button opens stays closed. The table skips such an answer; the
+    // next one comes soon.
+    document.addEventListener('htmx:beforeSwap', function (e) {
+        var table = e.detail.target;
+        if (e.detail.requestConfig.elt !== table || !table.querySelector('.instance-menu')) return;
+        var busy = Array.from(table.querySelectorAll('.htmx-request')).some(function (b) {
+            return b.hasAttribute('hx-on::after-request');
+        });
+        if (busy || table.querySelector('.instance-menu[open]')) e.detail.shouldSwap = false;
+    });
+
     window.instanceLogs = { attach: attach, show: show, fill: fill };
 })();

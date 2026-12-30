@@ -42,7 +42,7 @@ llama.cpp is the standard build here, with its draft model on and the KV cache i
 
 Run by hand, Strata downloads engines, models and updates by itself. Under toolchest it cannot. Its containers are on a network of their own, `llama-toolchest-isolated`, which has no way out. That is true while Strata looks at your files, while it prepares a model and while it serves. Toolchest reaches the containers through that network, and it is toolchest that downloads things:
 
-- the image, from GitHub's registry `ghcr.io`, when you ask for it or save an instance that needs it;
+- the image, from GitHub's registry `ghcr.io`, when you ask for it, update an instance or save one that needs it;
 - the list of published versions, from the same place;
 - [model files](#files), from Hugging Face, when you ask for them.
 
@@ -74,7 +74,7 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 - **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM.
 - **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
 - **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
-- **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image.
+- **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image. See [Updates and roll back](#updates).
 - **Port** (host installs only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
 - **Start with llama-toolchest** and **Idle stop**: see [Sharing the GPU](#sharing).
 
@@ -90,11 +90,30 @@ Then press **Start** in the new row. Strata loads the whole model before it answ
 
 ### The list { #list }
 
-Each row shows the model with its context, whether the draft model is on, the version and the state. While the instance runs, it also shows how much VRAM the GPU has in use. The row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit and Delete. The log of one instance shows under the list.
+Each row shows the model with its context, whether the draft model is on, the version and the state. While the instance runs, it also shows how much VRAM the GPU has in use. The row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit, Delete and, after a change of the version, [Roll back](#updates). The log of one instance shows under the list.
 
 You can edit an instance while it runs. The dialog asks before it saves, because most changes restart the instance. The old settings stay in use until Strata has accepted the new ones.
 
 Delete removes the instance, and its prepared files when no other instance uses them. The question says how much disk space that frees. Your model files are never deleted.
+
+### Updates and roll back { #updates }
+
+Each instance stays on its version of Strata until you change it. When Strata has published a newer one, the row shows an **Update to …** button. Toolchest gets the new image, lets it look at your model files, and [prepares the model](#prepared) with it. The old version keeps running all that time. Only then does a running instance restart on the new version, and a stopped one stays stopped.
+
+If the new version refuses something, nothing changes. The dialog opens with Strata's reason, and **Show output** has the rest. Change the settings there and save, or close the dialog to stay on the old version.
+
+Strata publishes often, sometimes several times a week, and toolchest offers every version. It was tested with only one of them, which the dialog marks as *tested*. Before an update to another version, the page tells you so. Toolchest notices when a new version refuses the model, but not when the model starts and then fails at something, such as pictures. So after an update, try what you use. Two items in the **⋯** menu lead back:
+
+- **Roll back** returns to the version before the last change, in the same careful way. It changes only the version, so settings you changed in the meantime stay. Roll back again to go forward.
+- **Change to the tested version** is there when your instance is older than the tested version and an even newer one is published.
+
+You can also edit the instance and choose any version under **Version**. An instance with an image from somewhere else gets no Update button. An update does not change the version of new instances, which comes with toolchest.
+
+**Prepared files.** Most versions use the prepared files that are there. A version that needs others makes its own folder next to the old one, so for a while the disk needs room for both. The progress shows about how large the new files will be, as far as Strata says it. The old ones go at the end, when no instance uses them, so a roll back can have to make them again. Without enough space the update stops, and nothing changes.
+
+**Old images.** They stay on the disk, at several GB each. When there are images of Strata that no instance needs, the **⋯** menu of each row has **Remove old images**, with their size. It keeps the image of every instance, and the one that Roll back returns to. It removes nothing but Strata's own published images. Images can share parts, so you may get back less than the size says.
+
+After an update, the new version looks at your model files, because it can know more models than the one before.
 
 ## Model files { #files }
 
@@ -216,6 +235,10 @@ Then start the instance again.
 **A model needs a file that I do not have.** Press **Download** next to its name in the dialog. If there is no button, see [Missing files](#missing).
 
 **A download fails with "does not match the repository's checksum".** The file arrived damaged, or it was changed at the source. Toolchest deleted it. Press **Retry**. If it happens again, please [tell us](https://github.com/tmac1973/llama-toolchest/issues/1046).
+
+**There is no Update button.** Toolchest offers an update only for Strata's own images, and only when a newer version is published for your kind of GPU. It reads the list from `ghcr.io` every 10 minutes. When it cannot, the **Version** field of the dialog says why.
+
+**An update is refused.** The new version does not accept the model or one of the settings. The instance stays on its old version and keeps running. See [Updates and roll back](#updates).
 
 **A save fails.** Read the message, then open **Show output**: the last lines say what Strata was doing. A message about an option comes from the fields under **More**.
 

@@ -8,7 +8,8 @@ import (
 )
 
 // Engine is the part of the container engine API the manager uses.
-// *containerapi.Client implements it; tests use a fake.
+// *containerapi.Client and *containerapi.Cached implement it; tests use a
+// fake.
 type Engine interface {
 	Version(ctx context.Context) (containerapi.Version, error)
 	Info(ctx context.Context) (containerapi.EngineInfo, error)
@@ -18,6 +19,7 @@ type Engine interface {
 	ListImages(ctx context.Context, repo string) ([]containerapi.LocalImage, error)
 	InspectImage(ctx context.Context, ref string) (containerapi.ImageInspect, error)
 	PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error
+	RemoveImage(ctx context.Context, ref string) error
 
 	Create(ctx context.Context, spec containerapi.CreateSpec) (string, error)
 	Start(ctx context.Context, id string) error
@@ -33,4 +35,7 @@ type Engine interface {
 	ConnectNetwork(ctx context.Context, network, container string) error
 }
 
-var _ Engine = (*containerapi.Client)(nil)
+var (
+	_ Engine = (*containerapi.Client)(nil)
+	_ Engine = (*containerapi.Cached)(nil)
+)

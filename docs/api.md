@@ -264,8 +264,9 @@ After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completio
 | --- | --- |
 | `GET /api/strata/library` | Lists the models on the disk that Strata knows (`builds`), and the files it cannot use, each with the `reason` (`unknown`). |
 | `POST /api/strata/library/scan` | Looks at the files again and answers with the new list. Toolchest also does this by itself when it starts and when a download ends. `409` when no Strata image is on the machine yet: `POST /api/strata/image` gets it, and so does the first save of an instance. |
-| `GET /api/strata/image` | Says which image is `installed`, and while none is, which `image` toolchest would get for this machine's GPU and how large that download is (`download_bytes`, left out when the registry does not say). `pulling`, `line` and `error` tell how a pull goes. |
+| `GET /api/strata/image` | Says which image is `installed`, and while none is, which `image` toolchest would get for this machine's GPU and how large that download is (`download_bytes`, left out when the registry does not say). `pulling`, `line` and `error` tell how a pull goes. `old` has the `images` that no instance needs, and their `size_bytes`. |
 | `POST /api/strata/image` | Gets that image, and answers `202` at once. Read `GET /api/strata/image` until `pulling` is `false`. Then toolchest looks at the model files by itself. |
+| `DELETE /api/strata/image/old` | Removes the images that no instance needs: all of Strata's published images on this machine except the `image` and the `prev_image` of each instance. Answers with the `images` it removed and their `size_bytes`. Images can share parts, so this can free less. `409` while an instance is being saved; `502` when the engine refuses one, for example because a container of yours uses it. |
 | `GET /api/strata/instances` | Lists the instances with their `status`. A failed one also has `last_log`, the end of its log. |
 | `POST /api/strata/instances` | Adds an instance. |
 | `PUT /api/strata/instances/{id}` | Replaces an instance's settings. Another `id` in the body renames it. |
@@ -273,6 +274,7 @@ After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completio
 | `POST /api/strata/instances/{id}/start` | Starts the instance. `stop` and `restart` work the same way. |
 | `POST /api/strata/instances/{id}/lock` | Keeps the instance running, and its GPU reserved while it is stopped. `unlock` ends that. |
 | `POST /api/strata/instances/{id}/update` | Moves the instance to the newest published version of Strata. `409` when it has that already, or uses another image; `502` when the list of versions cannot be read. |
+| `POST /api/strata/instances/{id}/tested` | Moves the instance to the version of Strata that this version of toolchest was tested with. `409` when it has that already, or uses another image. |
 | `POST /api/strata/instances/{id}/rollback` | Goes back to the image before the last change, `prev_image`. A second one goes forward again. `409` when there is none. |
 | `GET /api/strata/instances/{id}/logs` | The instance's log as server-sent events. |
 

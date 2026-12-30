@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"reflect"
 	"slices"
@@ -261,6 +262,53 @@ func (l imageList) ListImages(_ context.Context, repo string) ([]containerapi.Lo
 		return nil, errors.New("asked for " + repo)
 	}
 	return l, nil
+}
+
+// InspectImage finds an image by one of its tags, or by its ID as the digest.
+func (l imageList) InspectImage(_ context.Context, ref string) (containerapi.ImageInspect, error) {
+	for _, img := range l {
+		if ref == ImageRepo+"@"+img.ID || ref == "mine:"+strings.TrimPrefix(img.ID, "sha256:") {
+			return containerapi.ImageInspect{ID: img.ID}, nil
+		}
+	}
+	if ref == "broken" {
+		return containerapi.ImageInspect{}, errors.New("the engine is gone")
+	}
+	return containerapi.ImageInspect{}, &containerapi.APIError{Status: http.StatusNotFound}
+}
+
+func TestOldImages(t *testing.T) {
+	images := imageList{
+		{ID: "sha256:a", Tags: []string{"latest-cuda13", "0.2.44-cuda13"}},
+		{ID: "sha256:b", Tags: []string{"0.2.43-cuda13"}},
+		{ID: "sha256:c", Tags: []string{"0.2.42-cuda13"}},
+		{ID: "sha256:d", Tags: []string{"0.2.41-cuda13"}},
+	}
+	for _, tc := range []struct {
+		name  string
+		insts []Instance
+		want  string
+	}{
+		{"no instance", nil, "abcd"},
+		{"an image and the one before", []Instance{{Image: Image("0.2.44", FlavorCUDA), PrevImage: Image("0.2.42", FlavorCUDA)}}, "bd"},
+		{"two instances", []Instance{{Image: Image("0.2.44", FlavorCUDA)}, {Image: Image("0.2.43", FlavorCUDA)}}, "cd"},
+		{"another tag of the image", []Instance{{Image: ImageRepo + ":latest-cuda13"}}, "bcd"},
+		{"by digest", []Instance{{Image: ImageRepo + "@sha256:c", PrevImage: "gone:1"}}, "abd"},
+		{"under a name of the user", []Instance{{Image: "mine:d"}}, "abc"},
+	} {
+		got, err := OldImages(context.Background(), slices.Clone(images), tc.insts)
+		ids := ""
+		for _, img := range got {
+			ids += strings.TrimPrefix(img.ID, "sha256:")
+		}
+		if err != nil || ids != tc.want {
+			t.Errorf("%s: %s, %v; want %s", tc.name, ids, err, tc.want)
+		}
+	}
+	// What cannot be read is not old.
+	if got, err := OldImages(context.Background(), slices.Clone(images), []Instance{{Image: "broken"}}); err == nil || len(got) != 0 {
+		t.Errorf("without an answer: %v, %v", got, err)
+	}
 }
 
 func TestInstalledImage(t *testing.T) {

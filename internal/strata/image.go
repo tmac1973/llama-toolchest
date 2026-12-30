@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -166,4 +167,43 @@ func InstalledImage(ctx context.Context, eng ImageLister, gpus []monitor.GPUInfo
 		}
 	}
 	return "", nil
+}
+
+// ImageLooker lists the images that are on the machine, and looks one up.
+type ImageLooker interface {
+	ImageLister
+	InspectImage(ctx context.Context, ref string) (containerapi.ImageInspect, error)
+}
+
+// OldImages are the images of ImageRepo on the machine that no instance uses:
+// not as its image, and not as the one that Roll back returns to. An
+// instance can name an image in another way, such as by its digest, so the
+// IDs decide.
+func OldImages(ctx context.Context, eng ImageLooker, insts []Instance) ([]containerapi.LocalImage, error) {
+	images, err := eng.ListImages(ctx, ImageRepo)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for _, inst := range insts {
+		used[inst.Image], used[inst.PrevImage] = true, true
+	}
+	delete(used, "")
+	images = slices.DeleteFunc(images, func(img containerapi.LocalImage) bool {
+		return slices.ContainsFunc(img.Tags, func(tag string) bool { return used[ImageRepo+":"+tag] })
+	})
+	for ref := range used {
+		if len(images) == 0 {
+			break
+		}
+		info, err := eng.InspectImage(ctx, ref)
+		if containerapi.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		images = slices.DeleteFunc(images, func(img containerapi.LocalImage) bool { return img.ID == info.ID })
+	}
+	return images, nil
 }

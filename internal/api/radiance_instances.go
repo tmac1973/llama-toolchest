@@ -48,7 +48,7 @@ func (s *Server) initRadiance(dataDir string) {
 	if err != nil {
 		s.engineErr = err
 	} else {
-		s.engine = c
+		s.engine = containerapi.NewCached(c)
 		if v, err := c.Version(ctx); err == nil {
 			slog.Info("container engine found", "socket", c.Socket(), "engine", v.Engine, "version", v.Version)
 		}
