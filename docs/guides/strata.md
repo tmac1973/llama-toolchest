@@ -39,7 +39,20 @@ These are tokens per second for Qwen4-35B-A3B, one request at a time. The first 
 
 llama.cpp is the standard build here, with its draft model on and the KV cache in `q8_0`.
 
-On RX 9000 cards, versions of Strata before 0.2.45 have a fault: a long prompt for Qwen4 can stop the engine, which then has to load the model again. Toolchest avoids it by setting `STRATA_R9700_Q4_PF_SEL_H16=0` for these versions. That makes reading a prompt about 8% slower, and writing is as fast as before. If you set the variable yourself, under **More** in the instance's dialog, toolchest leaves yours alone.
+All the [tested builds](#files) on the R9700, with a context of 128K. The last column is the memory of the card in use:
+
+| Build | Prose | Code | Reading a prompt of 100K | VRAM |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen4-35B-A3B Ultra | 85 | 145 | 5,090 | 31.1 GiB |
+| Qwen4-35B-A3B UD-Q4_K_XL | 132 | 184 | 7,360 | 28.6 GiB |
+| Qwen4-35B-A3B UD-IQ4_XS | 139 | 202 | 7,470 | 23.7 GiB |
+| Qwen4-35B-A3B Balanced | 98 | 164 | 5,110 | 29.0 GiB |
+| Qwen4-35B-A3B Compact | 105 | 176 | 6,620 | 21.7 GiB |
+| Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S | 47 | 138 | 850 | 22.2 GiB |
+
+On a smaller card, Strata keeps a part of a Qwen4 model in RAM, so these builds also run with less VRAM than here. Muse Glimmer always thinks before it answers.
+
+On RX 9000 cards, versions of Strata before 0.2.45 have a fault: a long prompt for Qwen4 can stop the engine, which then has to load the model again. Toolchest avoids it by setting `STRATA_R9700_Q4_PF_SEL_H16=0` for these versions. That makes reading a prompt about 9% slower, and writing is as fast as before. If you set the variable yourself, under **More** in the instance's dialog, toolchest leaves yours alone.
 
 ### No internet access { #network }
 

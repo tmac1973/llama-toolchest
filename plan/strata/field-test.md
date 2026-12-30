@@ -4,7 +4,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 
 | Machine | Card | Result |
 | --- | --- | --- |
-| asmodean | Radeon AI PRO R9700, 32 GB | UD-Q4_K_XL passes all checks. Compact crashes with long prompts |
+| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts |
 | compute2 | RTX A4000, 16 GB | Not run yet |
 | baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
@@ -43,7 +43,7 @@ With the same file, Strata is 1.5 times as fast for prose, 1.3 times for code, a
 
 ### The crash
 
-It is a known problem of the R9700 in this version, and not of NVIDIA cards: [Strata issue 11524](https://github.com/Niko1221/Strata/issues/11524). The people there found that `STRATA_R9700_Q4_PF_SEL_H16=0` prevents it, with 30 of 30 long prompts. The [correction](https://github.com/Niko1221/Strata/pull/11448) is not in a release yet. We have not tested the setting. The option for it is `--env STRATA_R9700_Q4_PF_SEL_H16=0`.
+It is a known problem of the R9700 in this version, and not of NVIDIA cards: [Strata issue 11524](https://github.com/Niko1221/Strata/issues/11524). The people there found that `STRATA_R9700_Q4_PF_SEL_H16=0` prevents it, with 30 of 30 long prompts. The [correction](https://github.com/Niko1221/Strata/pull/11448) is not in a release yet. The option for it is `--env STRATA_R9700_Q4_PF_SEL_H16=0`. The test of 2026-12-30 below used it, and toolchest sets it by itself now.
 
 ## Google Colab G4, 2026-12-29
 
@@ -294,10 +294,60 @@ NumPy asks the kernel for huge pages. A running instance has much of the RAM loc
 | on | 327 s | 91,304 |
 | off | 112 s | 0 |
 
-So toolchest sets `NUMPY_MADVISE_HUGEPAGE=0` for the setup. With it, a change of the version through toolchest took 178 s in all, with the instance running.
+So toolchest sets `NUMPY_MADVISE_HUGEPAGE=0` for the setup (since the test on asmodean below, only while an instance runs). With it, a change of the version through toolchest took 178 s in all, with the instance running.
 
 ### Unnamed volumes left behind
 
 After the test, eleven empty volumes without a name were on the machine. Strata's image declares a volume for `/data`, and Docker makes one for a container that has nothing mounted there. Toolchest deleted the container and left the volume. It now deletes the unnamed volumes together with the container (`v=true`), for all engines. Checked by hand with Docker 29 and Podman 6.2: the unnamed volume goes, a named one stays.
 
 Machines that tested an earlier build can have such volumes. `docker volume ls -q -f dangling=true` lists them.
+
+## asmodean, all tested builds, 2026-12-30
+
+R9700 (32 GB, `gfx1201`), the second of two cards, with Podman 6.2.1 (rootless), a container install of toolchest at `1d49fdc7` and later with the fixes below. Strata 0.2.44. Every build was downloaded, prepared, started and called through toolchest, with the image file on the GPU, the draft model on and one request at a time.
+
+| Build | Context | Save | Load | Prose | Code | Read 38K | Read 101K | Read 199K | Long prompts | VRAM | RAM | Prepared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ultra | 128K | 142 s | 25 s | 85 | 145 | - | 5,090 | - | 3 of 3 | 31.1 GiB | 19.0 GiB | 10.1 GiB |
+| Ultra | 256K | 47 s | 25 s | 85 | 145 | - | - | 4,010 | 3 of 3 | 31.2 GiB | 23.2 GiB | 10.1 GiB |
+| UD-Q4_K_XL | 128K | 75 s | 31 s | 132 | 184 | 8,050 | 7,360 | - | 6 of 6 | 28.6 GiB | 48.6 GiB | 23.8 GiB |
+| UD-Q4_K_XL | 256K | 31 s | 27 s | 131 | 184 | - | - | 6,370 | 6 of 6 | 27.0 GiB | 54.8 GiB | 23.8 GiB |
+| UD-IQ4_XS | 128K | 69 s | 47 s | 139 | 202 | 8,050 | 7,470 | - | 3 of 3 | 23.7 GiB | 42.3 GiB | 19.9 GiB |
+| Balanced | 128K | 157 s | 19 s | 98 | 164 | 5,990 | 5,110 | - | 3 of 3 | 29.0 GiB | 16.6 GiB | 5.9 GiB |
+| Compact | 128K | 36 s | 17 s | 105 | 176 | - | 6,620 | - | 9 of 9 | 21.7 GiB | 13.8 GiB | 5.9 GiB |
+| Compact | 256K | 32 s | 17 s | - | - | - | - | 6,290 | 6 of 6 | 23.4 GiB | 21.8 GiB | 5.9 GiB |
+| Muse Glimmer GSQ-RCO-IQ3_S | 128K | 6 s | 21 s | 47 | 138 | - | 850 | - | 3 of 3 | 22.2 GiB | 9.6 GiB | 0 |
+
+Speeds are tokens per second. "Save" is the time until the instance is stored: Strata's check and the prepared files. Times of a first prepare are for files that were just downloaded, and two of them ran next to a download. "RAM" is what the whole machine used. All the Qwen4 numbers here are with the variable of the next section.
+
+- Each build answered a chat, a stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, a question about a picture and a tool call correctly.
+- **Contexts.** Ultra, UD-Q4_K_XL and Compact are as fast at 256K as at 128K, and pass prompts of 199K tokens. By the rule of Phase 12, all three get 256K as their stored context. The values for 24 GB cards wait for the RTX 4090.
+- **Ultra has almost all of its experts on the card** (99.5% of the requests for one), and is still slower than UD-Q4_K_XL, which is the GGUF format.
+- **Muse Glimmer always thinks.** With a limit of 60 tokens, the three answers to a prompt of 27K were empty. With 3,000, the same prompt and two of 103K passed. It reads much slower than Qwen4, and the draft helps with code (591 of 2,039 tokens used) but little with prose (347 of 5,218).
+- **Its thinking levels are real.** Three questions, one answer for each level, all correct. Low, medium, high and xhigh gave 113, 489, 543 and 611 thinking tokens for the first question, and more characters of thinking with each level for the two others. None and minimal count as low.
+- Not tested here: Muse Glimmer UD-Q4_K_XL from the user's library, step 4 of Phase 12.
+
+### Release 2.80.0 after a newer build
+
+Going back to 2.80.0 with files in `models/strata` makes that release list them as llama.cpp models, because it does not know the folder. Nothing breaks. The entries go when the files are deleted.
+
+### Toolchest could not be reached
+
+**A fault of the fix of the day before, fixed.** Toolchest drops connections that arrive at its address on the network of Strata's containers. Rootless Podman passes on the published port from inside toolchest's own container, to one of the container's addresses, which it picks by chance at each start. When that was the closed address, every request from the LAN was dropped after the first start of an instance. Such a connection has the same address at both ends, and toolchest accepts it now. With the port on the closed address, 60 of 60 requests pass, and the Strata container still gets no answer. The test on baphomet could not show this, because Docker does it in another way.
+
+### The memory fault
+
+| Build, context | Prompt | Without the variable | With `STRATA_R9700_Q4_PF_SEL_H16=0` |
+| --- | --- | --- | --- |
+| Compact, 128K | 101K tokens | 2 of 3 pass | 9 of 9 |
+| Compact, 256K | 199K tokens | not tested | 6 of 6 |
+| UD-Q4_K_XL, 128K | 101K tokens | 3 of 3 | 6 of 6 |
+| UD-Q4_K_XL, 256K | 101K and 199K tokens without it, 199K with it | 4 of 6 pass | 6 of 6 |
+
+- So it is not a fault of Compact alone. In [Strata issue 11524](https://github.com/Niko1221/Strata/issues/11524), it hit Balanced with prompts of 18K tokens: 12 of 30 passed without the variable and 30 of 30 with it. Our own runs are too few to prove it alone, and they agree with theirs. Strata 0.2.45 has a correction, which we did not test.
+- Reading is about 9% slower with the variable (6,620 against 7,260 tokens/s for Compact), and writing is the same.
+- Toolchest sets it for every Qwen4 instance with an image for RX 9000 cards before 0.2.45, not only for the tested builds. A value that the user sets stays.
+
+### Huge pages
+
+The correction from baphomet, `NUMPY_MADVISE_HUGEPAGE=0`, makes a first prepare slower: 211 s for Compact with it and 124 s without. Toolchest now sets it only while a Strata instance runs.
