@@ -70,6 +70,10 @@ func TestStrataEdit(t *testing.T) {
 	r.start("main")
 	before := r.instance("main")
 	setups, _ := r.counts()
+	const smallPages = "NUMPY_MADVISE_HUGEPAGE=0"
+	if slices.Contains(r.setupEnv, smallPages) {
+		t.Error("no instance ran, and the setup ran without huge pages")
+	}
 
 	edit := strings.Replace(strings.Replace(strataMain, `"name":"qwen"`, `"name":"chat"`, 1), `"gpus"`, `"idle_stop_min":7,"auto_start":true,"gpus"`, 1)
 	r.call("PUT", "/instances/main", edit, http.StatusOK, `"message":"Saved."`)
@@ -105,6 +109,9 @@ func TestStrataEdit(t *testing.T) {
 	small := r.instance("small")
 	if now, _ := r.counts(); now != setups+1 || small.Model.Context != 8192 || !small.Locked || small.Model.Prepared != before.Model.Prepared {
 		t.Errorf("%d setups, stored %+v", now-setups, small)
+	}
+	if !slices.Contains(r.setupEnv, smallPages) {
+		t.Error("the setup next to a running instance used huge pages")
 	}
 	entries, _ := os.ReadDir(filepath.Join(r.cfg.DataDir, "strata"))
 	var names []string

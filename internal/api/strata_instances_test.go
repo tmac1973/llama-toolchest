@@ -68,8 +68,10 @@ type strataRig struct {
 	// file of the model.
 	missing map[string][]map[string]any
 	// setup and scan count the containers. setupFails is why the setup
-	// fails, and onSetup runs in it without the lock.
+	// fails, and onSetup runs in it without the lock. setupEnv is what the
+	// last one had.
 	setups, scans int
+	setupEnv      []string
 	setupFails    string
 	onSetup       func(id string)
 }
@@ -177,6 +179,7 @@ func (r *strataRig) onStart(spec containerapi.CreateSpec) (bool, int, []string) 
 		return true, 0, r.scan(spec)
 	case spec.Labels[strata.LabelPrepare] != "":
 		r.setups++
+		r.setupEnv = spec.Env
 		if r.onSetup != nil {
 			f := r.onSetup
 			r.eng.Mu.Unlock()

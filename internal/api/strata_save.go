@@ -157,6 +157,7 @@ func (s *Server) makeStrataFiles(ctx context.Context, job *managedSave[strata.In
 	defer unlock()
 	inst.Model.Prepared, err = strata.Prepare(ctx, s.engine, *inst, p, strata.PrepareOptions{
 		GPU: gpus[0], OnLine: job.setLine, Claim: work.claim,
+		RAMLocked: slices.ContainsFunc(e.views(), func(v managedView) bool { return e.active(v.ID) }),
 		NeedSpace: func() error {
 			job.update(func() { job.Note = s.strataNewFilesNote(build.NeedBytes(), old.Model.Prepared) })
 			return s.checkSpace(build.NeedBytes(), "preparation of the model")

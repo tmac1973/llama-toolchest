@@ -61,6 +61,9 @@ type PrepareOptions struct {
 	// or makes it. The caller must keep it from RemovePrepared until the end
 	// of the save.
 	Claim func(name string)
+	// RAMLocked says that a Strata instance runs. It has much of the RAM
+	// locked.
+	RAMLocked bool
 	// NeedSpace is asked before Prepare makes a new prepared folder. An
 	// error ends the prepare.
 	NeedSpace func() error
@@ -355,12 +358,14 @@ func (p *preparer) spec(files string, isNew bool, draft []string) (containerapi.
 	spec := limitedSpec(p.place, "llama-toolchest-prepare-strata-"+p.inst.ID, p.inst.Image, gpu)
 	spec.Cmd = setup
 	spec.WorkingDir = strataRoot
-	// NumPy asks the kernel for huge pages. An update prepares while the
-	// instance runs, which has much of the RAM locked. The kernel then moves
-	// memory around to make them, and Compact took 328 s instead of 112 s.
 	spec.Env = append(slices.Clone(p.inst.Env), "STRATA_CONTROL_INSTALL=1", "STRATA_NEED_ENGINE=1",
-		"STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "PYTHONNOUSERSITE=1", "PYTHONPATH="+strataRoot,
-		"NUMPY_MADVISE_HUGEPAGE=0")
+		"STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "PYTHONNOUSERSITE=1", "PYTHONPATH="+strataRoot)
+	if p.opts.RAMLocked {
+		// NumPy asks the kernel for huge pages, which make a prepare faster.
+		// But next to an instance with locked RAM, the kernel first moves
+		// memory around to make them: Compact took 328 s instead of 112 s.
+		spec.Env = append(spec.Env, "NUMPY_MADVISE_HUGEPAGE=0")
+	}
 	spec.Labels = map[string]string{LabelPrepare: p.inst.ID}
 	spec.Mounts = mounts
 	spec.NetworkMode = "none"
