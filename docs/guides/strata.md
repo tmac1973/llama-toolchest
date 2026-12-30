@@ -131,7 +131,7 @@ Each file comes from a fixed version of its repo, and toolchest compares it with
 
 Strata sometimes knows a model but needs one more file, or can start without it and lose something: the draft model makes it write faster, and the image file lets it read images. The dialog lists each of these with a **Download** button. When the download is complete, Strata looks at the files again and the dialog shows the result.
 
-The button is there when toolchest can find the file: in the tested builds, or in the Hugging Face repo that Strata names, by its checksum. If not, the dialog has only the name of the file. Then get it yourself, put it in a folder inside `strata/` in the models folder without changing its name, and press **Scan again**.
+The button is there when toolchest can find the file: in the tested builds, or in the Hugging Face repo that Strata names, by its checksum. If not, the dialog has only the name of the file. Then get it yourself, put it in a folder inside `strata/` in the models folder without changing its name, and press **Scan again**. Look at the size too: when a repo has changed the file since, Strata wants the older version with the size that the dialog shows, which is in the history of the repo.
 
 ### Files on the disk { #on-disk }
 
