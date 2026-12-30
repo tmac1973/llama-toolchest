@@ -227,6 +227,9 @@ type Server struct {
 	// strataDLs are the downloads for Strata started since start, by
 	// strataTarget.Key.
 	strataDLs syncmap.Map[string, strataDownload]
+	// strataPreviews are what Strata says of the files of Hugging Face
+	// repos, by its image and the files.
+	strataPreviews syncmap.TTL[string, []strata.Found]
 	// testBasalt and testStrata change how tests run those instances, and
 	// testManaged adds engines to the managed ones.
 	testBasalt  managedTest
@@ -1271,7 +1274,10 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/", s.handleStrataModelDelete)
 			r.Delete("/prepared", s.handleStrataPreparedDelete)
 			r.Get("/catalog", s.handleStrataModelCatalog)
+			r.Get("/choice", s.handleStrataModelChoice)
 			r.Get("/find", s.handleStrataModelFind)
+			r.Get("/repo", s.handleStrataRepo)
+			r.Get("/search", s.handleStrataModelSearch)
 			r.Get("/status", s.handleStrataModelStatus)
 			r.Post("/download", s.handleStrataModelDownload)
 		})

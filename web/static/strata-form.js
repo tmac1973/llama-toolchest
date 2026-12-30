@@ -5,6 +5,23 @@
 window.strataForm = (function () {
     var shared = managedForm('strata');
 
+    // openFromAddress opens the dialog for a link from the Download Models
+    // page: ?strata_file= is the model file of the new instance. A reload does
+    // not open it again.
+    function openFromAddress() {
+        var params = new URLSearchParams(location.search);
+        var file = params.get('strata_file');
+        if (!file) return;
+        params.delete('strata_file');
+        var rest = params.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+        var form = document.getElementById('strata-form');
+        form.addEventListener('htmx:afterRequest', function (ev) {
+            open(ev, 'Add Strata instance');
+        }, { once: true });
+        htmx.ajax('GET', '/api/strata/instances/form?' + new URLSearchParams({ file: file }), { source: form, target: form, swap: 'innerHTML' });
+    }
+
     // imageInput allows image input only for a model that has its image file.
     function imageInput(form, reads) {
         var vision = form.querySelector('[name="vision"]');
@@ -72,5 +89,5 @@ window.strataForm = (function () {
         shared.open(ev, title);
     }
 
-    return Object.assign({}, shared, { open: open, modelChanged: modelChanged, modelsLoaded: modelsLoaded, outputToggled: outputToggled, outputScrolled: outputScrolled, loaded: loaded });
+    return Object.assign({}, shared, { open: open, openFromAddress: openFromAddress, modelChanged: modelChanged, modelsLoaded: modelsLoaded, outputToggled: outputToggled, outputScrolled: outputScrolled, loaded: loaded });
 })();

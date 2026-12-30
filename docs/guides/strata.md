@@ -98,13 +98,16 @@ Delete removes the instance, and its prepared files when no other instance uses 
 
 ## Model files { #files }
 
-Strata runs some models only, such as Qwen4-35B-A3B, Muse Glimmer 1.5 and Inkling 2 Mini. Its [model list](https://github.com/Niko1221/Strata#models) names them all. It knows a model by what is in the file, not by the file's name, so a file from any publisher can work.
+Strata runs some models only, such as Qwen4-35B-A3B, Muse Glimmer 1.5 and Inkling 2 Mini. Its [model list](https://github.com/Niko1221/Strata#models) names them all. It knows a build mainly by the exact size of its files, whatever their names are. So a fine-tune with the same layout as a published build can work, and most other quantizations of the same model cannot.
 
-Files come from three places:
+Files come from four places:
 
 - **The tested builds**, on the [Download Models](download-models.md) page. See [below](#tested).
+- **Community builds** from Hugging Face, on the same page. See [Community builds](#community).
 - **GGUF files** that you have already. llama.cpp and Strata can use the same file. If you gave a model an image file (`mmproj`) on the Models page, Strata gets that one.
-- **Files you made yourself**, such as a fine-tune. If Strata knows the model but does not publish the build, the dialog says **Custom** and names the published build whose settings it uses.
+- **Files you made yourself**, such as a fine-tune.
+
+If Strata knows the model but does not publish the file, the dialog says **Custom** and names the published build whose settings it uses.
 
 If a model is not in the list, look at the line below it, *Strata cannot use … other models*. Open it to see the reason for each file.
 
@@ -127,9 +130,34 @@ A download gets everything the build needs: the model, its draft model, the file
 
 Each file comes from a fixed version of its repo, and toolchest compares it with the published checksum. A file that does not match is deleted, and the page says so. If toolchest stops during a download, the download goes on after the next start.
 
+### Community builds { #community }
+
+Below the tested builds, the **Strata** tab searches Hugging Face for repos tagged `strata`. It starts with the most downloaded ones, and each result shows the repo's license. Not every repo with files for Strata has the tag. If you know one, type its full name, `Owner/name`, and toolchest lists it anyway.
+
+Community builds are not tested with toolchest, and many of them do not run: Strata starts the builds that it knows, and fine-tunes with exactly the same layout. So toolchest asks Strata before you download anything. **Models** lists the models of a repo, and the ones that Strata knows come first, with the name of the build. This check uses the names and sizes of the files, takes a few seconds, and needs the Strata image on this machine. A model that Strata does not know probably cannot start. You can still download it.
+
+Open a model to see what comes with it:
+
+- **Embeddings table.** Some models cannot start without this file.
+- **Draft model.** Strata writes faster with it.
+- **Image input.** The model can read images with it.
+
+toolchest chooses the files that Strata names for the build. If Strata names none, it chooses the smallest one of each kind. Clear the ones you do not want. A model in Strata's own format also brings its tokenizer. If the repo lacks a file that Strata needs, the list says so.
+
+After the download Strata looks at the files themselves, and the page shows the result:
+
+| Result | What to do |
+| --- | --- |
+| **Ready** | Press **Add an instance**. It opens the settings of a new instance with this model. |
+| **Files missing** | Download the files that the page lists. See [Missing files](#missing). |
+| **Strata cannot run this build** | The page gives Strata's reason, and **Delete** frees the space of the model file. Its other files are on the Models page. |
+| **Get Strata to check this build** | There is no Strata image on this machine yet. The button downloads it. |
+
+A repo can ask you to accept its terms before a download. Do that on its Hugging Face page, and set a Hugging Face token in Settings.
+
 ### Missing files { #missing }
 
-Strata sometimes knows a model but needs one more file, or can start without it and lose something: the draft model makes it write faster, and the image file lets it read images. The dialog lists each of these with a **Download** button. When the download is complete, Strata looks at the files again and the dialog shows the result.
+Strata sometimes knows a model but needs one more file, or can start without it and lose something: the draft model makes it write faster, and the image file lets it read images. The dialog, and the page after the download of a community build, list each of these with a **Download** button. When the download is complete, Strata looks at the files again and the result appears there.
 
 The button is there when toolchest can find the file: in the tested builds, or in the Hugging Face repo that Strata names, by its checksum. If not, the dialog has only the name of the file. Then get it yourself, put it in a folder inside `strata/` in the models folder without changing its name, and press **Scan again**. Look at the size too: when a repo has changed the file since, Strata wants the older version with the size that the dialog shows, which is in the history of the repo.
 

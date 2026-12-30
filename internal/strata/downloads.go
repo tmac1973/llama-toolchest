@@ -113,6 +113,20 @@ func Have(modelsDir string, reg *models.Registry) []File {
 	return have
 }
 
+// HasFrom reports whether another engine's download of the repo has files:
+// the ones with the same path and size in its folder of the models folder.
+func HasFrom(have []File, files []HubFile) bool {
+	return len(files) > 0 && !slices.ContainsFunc(files, func(f HubFile) bool {
+		return !slices.ContainsFunc(have, func(o File) bool { return o.Path == LibraryPath(f.Repo, f.Path) && o.Size == f.Size })
+	})
+}
+
+// LibraryPath is where the ordinary downloads put a file of a repo, below the
+// models folder.
+func LibraryPath(repo, file string) string {
+	return path.Join(models.SafeModelID(repo), file)
+}
+
 // Has reports whether the machine has a file of a repo at another place than
 // the one of a download: one with the same name and size. The shards of a
 // split model are only of use together, so files are all of them, or one

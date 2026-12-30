@@ -370,14 +370,20 @@ func (s *Server) strataModels(key, originalID string, own strata.Model) strataMo
 
 func (s *Server) strataChoice(b strata.Build, originalID string) strataModelChoice {
 	c := strataModelChoice{Build: b, Title: b.Title, Key: strataKey(b.Family, b.Build, b.Files),
-		Name: s.strataFreeName(b, originalID), Prepared: s.strataPreparedText(b, originalID), Needs: strataMissingRows(b)}
-	for _, need := range c.Needs {
+		Name: s.strataFreeName(b, originalID), Prepared: s.strataPreparedText(b, originalID), Needs: s.strataNeeds(b)}
+	return c
+}
+
+// strataNeeds is strataMissingRows with the state of the downloads.
+func (s *Server) strataNeeds(b strata.Build) []strataMissing {
+	needs := strataMissingRows(b)
+	for _, need := range needs {
 		if need.Get != nil {
 			// The scan has looked for the files at other places already.
 			*need.Get = s.strataDownloadView(need.Get.Target, nil)
 		}
 	}
-	return c
+	return needs
 }
 
 // strataFreeName is a name for clients that nothing else has: Strata's name
@@ -446,7 +452,8 @@ func (s *Server) strataFreeGPU() []int {
 	return []int{choices[i].Index}
 }
 
-// handleStrataForm is the Add dialog, or with ?id= the Edit dialog.
+// handleStrataForm is the Add dialog, or with ?id= the Edit dialog. ?file= is
+// the model file that is chosen in it.
 func (s *Server) handleStrataForm(w http.ResponseWriter, r *http.Request) {
 	if !s.strataEngine.apiReady(w, r) {
 		return
@@ -465,6 +472,15 @@ func (s *Server) handleStrataForm(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-s.scanStrataLibrary():
 		case <-time.After(strataSizeWait):
+		}
+	}
+	if file := r.URL.Query().Get("file"); file != "" {
+		if b, ok := s.strataBuildAt(file); ok {
+			inst.Model = strata.Model{Name: s.strataFreeName(b, id), Family: b.Family, Build: b.Build, Custom: b.Custom, Files: b.Files,
+				Vision: strata.VisionGPU, Context: strataContextFor(b)}
+			if !inst.Model.ReadsImages() {
+				inst.Model.Vision = strata.VisionOff
+			}
 		}
 	}
 	respondHTML(w)

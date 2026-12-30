@@ -559,11 +559,12 @@ func TestStrataModelPages(t *testing.T) {
 			}
 		}
 	}
-	for _, req := range [][2]string{{"GET", ""}, {"GET", "/catalog"}, {"GET", "/status?build=big"}, {"GET", "/find?repo=a/b&sha256=c"}, {"POST", "/download"}, {"DELETE", "?path=strata/acme--own/big.strata"}, {"DELETE", "/prepared?name=x"}} {
+	for _, req := range [][2]string{{"GET", ""}, {"GET", "/catalog"}, {"GET", "/status?build=big"}, {"GET", "/find?repo=a/b&sha256=c"},
+		{"GET", "/search"}, {"GET", "/repo?repo=a/b"}, {"GET", "/choice?repo=a/b&model=c"}, {"POST", "/download"}, {"DELETE", "?path=strata/acme--own/big.strata"}, {"DELETE", "/prepared?name=x"}} {
 		r.call(req[0], "/models"+req[1], `{"build":"big"}`, http.StatusConflict, "Strata is switched off")
 	}
 	// A page that polls is not told about an error.
-	for _, path := range []string{"/models", "/models/status?build=big"} {
+	for _, path := range []string{"/models", "/models/status?build=big", "/models/choice?repo=a/b&model=c"} {
 		if body := r.pageText(path); strings.TrimSpace(body) != "" {
 			t.Errorf("%s while Strata is off: %s", path, body)
 		}

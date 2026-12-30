@@ -548,6 +548,12 @@ func TestSetupCommand(t *testing.T) {
 			i.Model = Model{Name: "g", Family: "glimmer", Build: "UD-Q4_K_XL", Vision: VisionCPU,
 				Files: []File{{Path: "g/g.gguf", Role: RoleModel}, {Path: "g/dflash.gguf", Role: RoleDraft}, {Path: "g/mmproj.gguf", Role: RoleImage}}}
 		}, "--family glimmer --model UD-Q4_K_XL --gguf-dir /model --data-dir /data/Strata-data --parallel 1 --vision cpu --gpu 1"},
+		"a fine-tune in Strata's own format": {func(i *Instance) {
+			pack(i)
+			i.Model.Custom = true
+			i.Model.Files[0].Path = "strata/n/My-Tune-Compact.strata"
+			i.Model.Files[3] = File{Path: "strata/n/My-Tune-MTP.strata", Role: RoleDraft, Name: "Qwen4-35B-A3B-MTP.strata"}
+		}, "--family qwen4-35b-a3b --model Compact --gguf-dir /model/My-Tune-Compact.strata --data-dir /data/Strata-data --context 65536 --parallel 2 --vision gpu --custom-label=My-Tune-Compact --mtp on --gpu 1"},
 		"custom, no image file": {func(i *Instance) {
 			i.Model = Model{Name: "s", Family: "inkling-2-mini", Build: "SQ-20", Custom: true, Vision: VisionGPU, KV: "int8",
 				Files: []File{{Path: "s/Swift-Inkling-2-Mini-Q4_K_M.gguf", Role: RoleModel}}}

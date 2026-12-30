@@ -94,6 +94,9 @@ type File struct {
 	Size int64 `json:"size"`
 	// Role is one of the Role constants.
 	Role string `json:"role"`
+	// Name is what Strata's setup calls the file, "" when that is known from
+	// its own name (setupName). Community builds have files with other names.
+	Name string `json:"name,omitempty"`
 }
 
 // The values of File.Role.

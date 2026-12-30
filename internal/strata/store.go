@@ -99,6 +99,11 @@ func validateModel(m Model) error {
 	return nil
 }
 
+// isFileName reports whether a name is one that stays in its folder.
+func isFileName(name string) bool {
+	return name == path.Base(name) && filepath.IsLocal(name) && name != "." && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, "\\\x00\n")
+}
+
 func validateFiles(files []File) error {
 	if len(files) == 0 || files[0].Role != RoleModel {
 		return errors.New("choose a model file")
@@ -109,6 +114,8 @@ func validateFiles(files []File) error {
 			return fmt.Errorf("file %q is not a path inside the models folder", f.Path)
 		case !slices.Contains(roles, f.Role):
 			return fmt.Errorf("file %s has the unknown role %q", f.Path, f.Role)
+		case f.Name != "" && !isFileName(f.Name):
+			return fmt.Errorf("file %s has the name %q for Strata, which is not a file name", f.Path, f.Name)
 		}
 	}
 	return checkLinkNames(files, linkName)

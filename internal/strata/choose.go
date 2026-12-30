@@ -47,7 +47,9 @@ func CompleteFiles(modelsDir string, files []File) []File {
 			}
 		}
 		if f.Role == "" {
-			f.Role, _ = ggufRole(at(f.Path))
+			if f.Role = ggufKind(at(f.Path)); f.Role == RoleTable {
+				f.Role = "" // only Strata knows which builds it is for
+			}
 		}
 		add(f)
 	}

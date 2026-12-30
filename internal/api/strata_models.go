@@ -138,14 +138,21 @@ func strataTargetFiles(t strataTarget, list func(repo string) ([]modelsource.Rep
 }
 
 // strataNeeded are those files that are not on the machine: not at their
-// place, and not somewhere else with the same name and size.
+// place, and not somewhere else with the same name and size. For a model of a
+// repo that was not tested, another place is only the one of an ordinary
+// download of that repo: a fine-tune often has the name and the size of the
+// model that it was made from.
 func strataNeeded(root string, files []wantedFile, have []strata.File) []wantedFile {
 	sets := map[string][]strata.HubFile{}
 	for _, f := range files {
 		sets[f.id()] = append(sets[f.id()], strata.HubFile{Repo: f.Repo, Path: f.Path, Size: f.Size})
 	}
 	return slices.DeleteFunc(slices.Clone(files), func(f wantedFile) bool {
-		return repoFileInPlace(f.dest(root), f.Size) || strata.Has(have, sets[f.id()])
+		has := strata.Has
+		if f.Revision == "" && strata.KindOf(f.Path) == strata.RoleModel {
+			has = strata.HasFrom
+		}
+		return repoFileInPlace(f.dest(root), f.Size) || has(have, sets[f.id()])
 	})
 }
 
@@ -249,16 +256,22 @@ func (s *Server) strataDownloadView(t strataTarget, have []strata.File) strataDo
 	needed := strataNeeded(root, files, have)
 
 	// Builds share files, so a build is in progress only when it was
-	// started itself. For a single file, any download of it counts.
+	// started itself. For files of a repo, any download of them counts, but
+	// all of them must have one: models of a repo share files too.
+	waits := false
 	if t.Build == "" {
 		d = strataDownload{Files: files}
 		for _, f := range files {
 			d.IDs = append(d.IDs, f.id())
 		}
+		waits = slices.ContainsFunc(needed, func(f wantedFile) bool {
+			now, _ := s.downloader.Status(f.id())
+			return now.Status != "downloading" && now.Status != "failed"
+		})
 	}
 	st := s.repoFilesState(root, d.Files, d.IDs)
 	switch {
-	case st.Downloading:
+	case st.Downloading && !waits:
 		v.State, v.Percent, v.SizeBytes = downloadRunning, st.Percent(), st.Total
 		return v
 	case st.Error != "":
@@ -328,7 +341,8 @@ func (s *Server) strataCatalog() strataCatalogView {
 }
 
 // handleStrataModelCatalog is the Strata tab of the Download Models page;
-// without htmx, the tested builds as JSON.
+// without htmx, the tested builds as JSON. ?part=tested is the list of the
+// tested builds alone.
 func (s *Server) handleStrataModelCatalog(w http.ResponseWriter, r *http.Request) {
 	if !s.strataEngine.apiReady(w, r) {
 		return
@@ -336,7 +350,11 @@ func (s *Server) handleStrataModelCatalog(w http.ResponseWriter, r *http.Request
 	v := s.strataCatalog()
 	if isHTMX(r) {
 		respondHTML(w)
-		s.renderPartial(w, "strata_catalog", v)
+		partial := "strata_catalog"
+		if r.URL.Query().Get("part") == "tested" {
+			partial = "strata_tested" // a refresh leaves the search as it is
+		}
+		s.renderPartial(w, partial, v)
 		return
 	}
 	type buildJSON struct {
@@ -785,7 +803,7 @@ func (s *Server) answerStrataDelete(w http.ResponseWriter, r *http.Request, err 
 	case !isHTMX(r):
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		w.Header().Set("HX-Trigger", "dlPanelRefresh")
+		w.Header().Set("HX-Trigger", "dlPanelRefresh, strataFilesChanged")
 		s.handleStrataModels(w, r)
 	}
 }
