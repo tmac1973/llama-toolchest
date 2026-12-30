@@ -47,7 +47,7 @@ func TestNVIDIACollectQueriesFieldsInParseOrder(t *testing.T) {
 	}
 	args := strings.Fields(string(raw))
 	want := []string{
-		"--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id,compute_cap",
+		"--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id,driver_version,compute_cap",
 		"--format=csv,noheader,nounits",
 	}
 	if !reflect.DeepEqual(args, want) {
@@ -176,16 +176,17 @@ func TestNVIDIACollectReadsTheLink(t *testing.T) {
 	}
 }
 
-// compute_cap, the last field, becomes the GPU's architecture.
-func TestNVIDIACollectReadsComputeCap(t *testing.T) {
-	fakeNVIDIASMI(t, "0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41, [N/A], 8.6\n"+
-		"1, NVIDIA GeForce RTX 4090, 0, 4, 24564, 37, 14.09, 41, [N/A], [N/A]\n", 0)
+// The last two fields are the driver and compute_cap, which becomes the
+// GPU's architecture.
+func TestNVIDIACollectReadsDriverAndComputeCap(t *testing.T) {
+	fakeNVIDIASMI(t, "0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41, [N/A], 595.112.13, 8.6\n"+
+		"1, NVIDIA GeForce RTX 4090, 0, 4, 24564, 37, 14.09, 41, [N/A], [N/A], [N/A]\n", 0)
 	got, err := (&nvidiaBacked{}).Collect()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Arch != "sm_86" || got[1].Arch != "" {
-		t.Errorf("archs = %+v", got)
+	if len(got) != 2 || got[0].Arch != "sm_86" || got[1].Arch != "" || got[0].Driver != "595.112.13" || got[1].Driver != "" {
+		t.Errorf("archs and drivers = %+v", got)
 	}
 	for in, want := range map[string]string{"8.6": "sm_86", " 12.0 ": "sm_120", "[N/A]": "", "": "", "x.y": ""} {
 		if got := nvidiaArch(in); got != want {
@@ -202,7 +203,7 @@ func TestNVIDIACollectWithoutComputeCap(t *testing.T) {
 	script := "#!/bin/sh\n" +
 		"echo \"$1\" >> '" + calls + "'\n" +
 		"case \"$1\" in *compute_cap*) echo 'Field \"compute_cap\" is not a valid field to query.'; exit 2;; esac\n" +
-		"echo '0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41'\n"
+		"echo '0, NVIDIA RTX A4000, 0, 4, 16376, 37, 14.09, 41, [N/A], 390.157'\n"
 	if err := os.WriteFile(filepath.Join(dir, "nvidia-smi"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestNVIDIACollectWithoutComputeCap(t *testing.T) {
 	n := &nvidiaBacked{}
 	for i := 0; i < 2; i++ {
 		got, err := n.Collect()
-		if err != nil || len(got) != 1 || got[0].Arch != "" {
+		if err != nil || len(got) != 1 || got[0].Arch != "" || got[0].Driver != "390.157" {
 			t.Fatalf("Collect %d = %+v, %v", i, got, err)
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/shellwords"
 )
 
 // RecipeSlotSet describes which component slots an sd-server recipe takes.
@@ -432,7 +434,7 @@ var deniedArgs = []string{"--listen-ip", "--listen-port", "--host", "--port", "-
 // (spaces separate words; single or double quotes group them) and refuses
 // the flags toolchest sets itself.
 func ValidateExtraArgs(s string) ([]string, error) {
-	args, err := splitWords(s)
+	args, err := shellwords.Split(s)
 	if err != nil {
 		return nil, err
 	}
@@ -443,43 +445,6 @@ func ValidateExtraArgs(s string) ([]string, error) {
 		}
 	}
 	return args, nil
-}
-
-func splitWords(s string) ([]string, error) {
-	var (
-		words []string
-		cur   strings.Builder
-		quote rune
-		inArg bool
-	)
-	for _, r := range s {
-		switch {
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			} else {
-				cur.WriteRune(r)
-			}
-		case r == '"' || r == '\'':
-			quote, inArg = r, true
-		case r == ' ' || r == '\t' || r == '\n':
-			if inArg {
-				words = append(words, cur.String())
-				cur.Reset()
-				inArg = false
-			}
-		default:
-			cur.WriteRune(r)
-			inArg = true
-		}
-	}
-	if quote != 0 {
-		return nil, errors.New("unclosed quote in the extra arguments")
-	}
-	if inArg {
-		words = append(words, cur.String())
-	}
-	return words, nil
 }
 
 var slugRE = regexp.MustCompile(`[^a-z0-9]+`)

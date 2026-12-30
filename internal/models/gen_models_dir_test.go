@@ -39,17 +39,22 @@ func TestScanSkipsGenModelsDir(t *testing.T) {
 	write(filepath.Join(basalt, "jesdga--Qwen4-35B-A3B-Basalt", "stray.gguf"), stub)
 	write(filepath.Join(basalt, "jesdga--Qwen4-35B-A3B-Basalt", "Qwen4-35B-A3B-NVFP4.basalt.part"), []byte("x"))
 
+	// Strata's downloads.
+	strata := filepath.Join(modelsDir, StrataModelsDirName)
+	write(filepath.Join(strata, "Niko1221--Qwen4-35B-A3B-Strata", "Qwen4-35B-A3B-PLE-Q4.gguf"), stub)
+	write(filepath.Join(strata, "Niko1221--Qwen4-35B-A3B-Strata", "Qwen4-35B-A3B-MTP.gguf.part"), []byte("x"))
+
 	if n := r.ScanModels(); n != 1 {
 		t.Errorf("ScanModels found %d models (%v), want only the LLM", n, modelIDs(r.List()))
 	}
 	for _, m := range r.List() {
-		for _, dir := range []string{gen, fork, basalt} {
+		for _, dir := range []string{gen, fork, basalt, strata} {
 			if rel, _ := filepath.Rel(dir, m.FilePath); !strings.HasPrefix(rel, "..") {
 				t.Errorf("registered %s from %s: %s", m.ID, filepath.Base(dir), m.FilePath)
 			}
 		}
 	}
 	if got := r.OrphanParts(); len(got) != 0 {
-		t.Errorf("OrphanParts = %+v, want none from gen-models, fork-models or basalt", got)
+		t.Errorf("OrphanParts = %+v, want none from gen-models, fork-models, basalt or strata", got)
 	}
 }

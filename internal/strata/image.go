@@ -1,0 +1,108 @@
+package strata
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/managed"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+)
+
+// ImageRepo is Strata's own image. Its tags are "<version>-<flavor>". There
+// are "latest" tags too, but each instance pins a version.
+const ImageRepo = "ghcr.io/niko1221/strata"
+
+// TestedVersion is the version of a new instance: the one that this
+// toolchest was tested with.
+const TestedVersion = "0.2.44"
+
+// The flavors of the image. Each is a build for some GPUs.
+const (
+	FlavorCUDA = "cuda13"
+	// FlavorRDNA4 is for the Radeon RX 9000 series, FlavorRDNA3 for the
+	// RX 7000 series.
+	FlavorRDNA4 = "rocm-gfx120x"
+	FlavorRDNA3 = "rocm-gfx110x"
+)
+
+// minNVIDIADriver is the oldest driver branch that has CUDA 13.
+const minNVIDIADriver = 580
+
+var flavors = map[string]string{
+	"sm_75": FlavorCUDA, "sm_86": FlavorCUDA, "sm_89": FlavorCUDA, "sm_120": FlavorCUDA,
+	"gfx1200": FlavorRDNA4, "gfx1201": FlavorRDNA4,
+	"gfx1100": FlavorRDNA3, "gfx1101": FlavorRDNA3, "gfx1102": FlavorRDNA3,
+}
+
+// FlavorFor returns the flavor of the image for a GPU, or an error that says
+// why there is none.
+func FlavorFor(gpu monitor.GPUInfo) (string, error) {
+	if gpu.IsIGPU {
+		return "", errors.New("Strata does not run on a GPU that is part of the CPU.")
+	}
+	flavor := flavors[gpu.Arch]
+	if flavor == "" {
+		return "", fmt.Errorf("Strata does not support this GPU (%s).", gpuKind(gpu))
+	}
+	if flavor == FlavorCUDA {
+		// A version that is not known is accepted: the start then shows the
+		// engine's own message.
+		major, _, _ := strings.Cut(gpu.Driver, ".")
+		if n, err := strconv.Atoi(major); err == nil && n < minNVIDIADriver {
+			return "", fmt.Errorf("Strata needs NVIDIA driver %d or newer. This machine has %s.", minNVIDIADriver, gpu.Driver)
+		}
+	}
+	return flavor, nil
+}
+
+func gpuKind(gpu monitor.GPUInfo) string {
+	if gpu.Arch == "" {
+		return "its architecture is not known"
+	}
+	return gpu.Arch
+}
+
+// Releases are the releases of the image in one flavor.
+func Releases(flavor string) managed.Releases {
+	return managed.Releases{Repo: ImageRepo, Suffix: "-" + flavor}
+}
+
+// Image is the image of a version in one flavor.
+func Image(version, flavor string) string {
+	return ImageRepo + ":" + version + "-" + flavor
+}
+
+// ImageLister lists the images that are on the machine.
+type ImageLister interface {
+	ListImages(ctx context.Context, repo string) ([]containerapi.LocalImage, error)
+}
+
+// InstalledImage is the image that scans the library: the newest installed
+// version, in the flavor of the first GPU that has one. It is "" when there
+// is none.
+func InstalledImage(ctx context.Context, eng ImageLister, gpus []monitor.GPUInfo) (string, error) {
+	var tags []string
+	for i, gpu := range gpus {
+		if i == 0 {
+			images, err := eng.ListImages(ctx, ImageRepo)
+			if err != nil {
+				return "", err
+			}
+			for _, img := range images {
+				tags = append(tags, img.Tags...)
+			}
+		}
+		flavor, err := FlavorFor(gpu)
+		if err != nil {
+			continue
+		}
+		if versions := Releases(flavor).Versions(tags); len(versions) > 0 {
+			return Releases(flavor).Image(versions[0]), nil
+		}
+	}
+	return "", nil
+}

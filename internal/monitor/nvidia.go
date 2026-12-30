@@ -11,7 +11,7 @@ import (
 // nvidiaQuery is the field list Collect asks for and reads by position;
 // compute_cap comes last, so the query without it reads the same.
 const (
-	nvidiaQuery      = "index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id"
+	nvidiaQuery      = "index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,pci.bus_id,driver_version"
 	nvidiaQueryWithC = nvidiaQuery + ",compute_cap"
 )
 
@@ -87,9 +87,12 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 			}
 		}
 
-		arch := ""
+		driver, arch := "", ""
 		if len(fields) > 9 {
-			arch = nvidiaArch(fields[9])
+			driver = nvidiaDriver(fields[9])
+		}
+		if len(fields) > 10 {
+			arch = nvidiaArch(fields[10])
 		}
 
 		gpus = append(gpus, GPUInfo{
@@ -104,9 +107,20 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 			FanPercent:   fan,
 			PCIe:         pcie,
 			Arch:         arch,
+			Driver:       driver,
 		})
 	}
 	return gpus, nil
+}
+
+// nvidiaDriver reads the driver version ("595.112.13"); "" for "[N/A]" or
+// anything else.
+func nvidiaDriver(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" || strings.Trim(version, "0123456789.") != "" {
+		return ""
+	}
+	return version
 }
 
 // nvidiaArch turns nvidia-smi's compute capability ("8.6") into the
