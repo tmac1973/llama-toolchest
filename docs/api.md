@@ -245,7 +245,7 @@ curl http://localhost:3000/api/basalt/models/download -H 'Content-Type: applicat
 
 ## Strata instances API { #strata-api }
 
-With Strata turned on in [Settings](guides/settings.md#strata), you manage its instances under `/api/strata/instances`. An instance is one Strata server in its own container, without internet access. It has one model on one whole GPU, and loads the model when it starts.
+With Strata turned on in [Settings](guides/settings.md#strata), you manage its instances under `/api/strata/instances`. They are the same ones that the Server page shows on its [Strata](guides/strata.md) tab. An instance is one Strata server in its own container, without internet access. It has one model on one whole GPU, and loads the model when it starts.
 
 ```bash
 curl http://localhost:3000/api/strata/library
@@ -263,7 +263,9 @@ After that, `qwen4` works as a `model` in `/v1/chat/completions`, `/v1/completio
 | Request | What it does |
 | --- | --- |
 | `GET /api/strata/library` | Lists the models on the disk that Strata knows (`builds`), and the files it cannot use, each with the `reason` (`unknown`). |
-| `POST /api/strata/library/scan` | Looks at the files again and answers with the new list. Toolchest also does this by itself when it starts and when a download ends. `409` when no Strata image is on the machine yet: the first save of an instance gets it. |
+| `POST /api/strata/library/scan` | Looks at the files again and answers with the new list. Toolchest also does this by itself when it starts and when a download ends. `409` when no Strata image is on the machine yet: `POST /api/strata/image` gets it, and so does the first save of an instance. |
+| `GET /api/strata/image` | Says which image is `installed`, and while none is, which `image` toolchest would get for this machine's GPU and how large that download is (`download_bytes`, left out when the registry does not say). `pulling`, `line` and `error` tell how a pull goes. |
+| `POST /api/strata/image` | Gets that image, and answers `202` at once. Read `GET /api/strata/image` until `pulling` is `false`. Then toolchest looks at the model files by itself. |
 | `GET /api/strata/instances` | Lists the instances with their `status`. A failed one also has `last_log`, the end of its log. |
 | `POST /api/strata/instances` | Adds an instance. |
 | `PUT /api/strata/instances/{id}` | Replaces an instance's settings. Another `id` in the body renames it. |
@@ -296,7 +298,7 @@ An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` 
 | `setup_args` | More options for Strata's setup, as one line, such as `--vram-reserve-mib 1024`. |
 | `env` | More environment variables for the server, as a list of `STRATA_NAME=value`. |
 
-A save does more than store the settings. It pulls the image when it is not there, lets Strata look at the files, and then lets it prepare the model, which writes files next to your models that can take several GB. That can last minutes the first time. Later instances of the same model use the same prepared files. A model that Strata cannot start, a missing file or an option it does not know gives HTTP `400` with Strata's own words and changes nothing; so does a disk that would have less than 5 GB left. A running instance goes on until the end of the save and then starts again when the change needs it, and `message` says so. A change of the name for requests, `auto_start` or `idle_stop_min` is stored at once. An instance takes one save at a time: a second one gets `409`.
+A save does more than store the settings. It pulls the image when it is not there, lets Strata look at the files, and then lets it prepare the model, which writes files next to your models that can take several GB. That can last minutes the first time. Later instances of the same model use the same prepared files. A model that Strata cannot start, a missing file or an option it does not know gives HTTP `400` with Strata's own words and changes nothing; so does a disk that would have less than 5 GB left. When the draft model is wanted and Strata found none for the file, the save works and `message` says so. A running instance goes on until the end of the save and then starts again when the change needs it, and `message` says so. A change of the name for requests, `auto_start` or `idle_stop_min` is stored at once. An instance takes one save at a time: a second one gets `409`.
 
 A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. Large models take a while to load, so a request that wakes an instance waits up to 5 minutes. After that it gets `503` with a `Retry-After` header, and the model goes on loading.
 

@@ -36,6 +36,9 @@ const (
 	managedSaveFailed  = "failed"
 )
 
+// managedOutputLines is how many lines of its output a save keeps.
+const managedOutputLines = 2000
+
 const (
 	// managedTagsWait is how long a dialog waits for the list of the
 	// published versions, and managedUpdateWait how long an update does.
@@ -48,8 +51,10 @@ type managedSave[I any] struct {
 	mu sync.Mutex
 	// Phase is what the save does now.
 	Phase string
-	// Line is the last line of the image pull or of the engine's own work.
-	Line string
+	// Line is the last line of the image pull or of the engine's own work,
+	// and Output has all of them.
+	Line   string
+	Output []string
 	// Err is why the save failed. The stored instance is then as before.
 	Err error
 	// Saved is set at the end of a save that did not fail.
@@ -68,10 +73,11 @@ type managedSave[I any] struct {
 // managedSaved is the result of a save.
 type managedSaved[I any] struct {
 	Inst I
-	// Message says how the change was applied. NotStarted is set when an
-	// instance that ran did not start again; Message has the reason.
-	Message    string
-	NotStarted bool
+	// Message says how the change was applied. Stay keeps the dialog open
+	// with it: the user must read that the instance did not start again, for
+	// example.
+	Message string
+	Stay    bool
 }
 
 // ended is when the save ended, the zero time while it runs.
@@ -92,7 +98,11 @@ func (j *managedSave[I]) setPhase(phase string) {
 }
 
 func (j *managedSave[I]) setLine(line string) {
-	j.update(func() { j.Line = line })
+	j.update(func() {
+		j.Line = line
+		j.Output = append(j.Output, line)
+		j.Output = j.Output[max(0, len(j.Output)-managedOutputLines):]
+	})
 }
 
 // --- the save ---
@@ -265,7 +275,7 @@ func (e *managedEngine[I]) savedAndRestarted(ctx context.Context, inst I) manage
 	}
 	if err != nil {
 		slog.Warn("a "+e.kind.Name+" instance did not start again after a change", "instance", id, "error", err)
-		return managedSaved[I]{Inst: inst, Message: "Saved, but the instance did not start again: " + err.Error(), NotStarted: true}
+		return managedSaved[I]{Inst: inst, Message: "Saved, but the instance did not start again: " + err.Error(), Stay: true}
 	}
 	return managedSaved[I]{Inst: inst, Message: "Saved. The instance starts again with the change."}
 }

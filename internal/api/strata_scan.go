@@ -17,7 +17,7 @@ import (
 // one.
 
 // errNoStrataImage is the result of a scan before the first image is there.
-var errNoStrataImage = errors.New("No Strata image is on this machine yet. The first save of an instance gets it.")
+var errNoStrataImage = errors.New("No Strata image is on this machine yet. Get it on the Strata tab of the Server page.")
 
 // strataLibrary is what the last scan found.
 type strataLibrary struct {
@@ -99,6 +99,12 @@ type strataLibraryJSON struct {
 	Error     string     `json:"error,omitempty"`
 }
 
+// neverSeen reports whether Strata has not looked at the files yet. err is
+// from the last scan.
+func (v strataLibraryJSON) neverSeen(err error) bool {
+	return v.ScannedAt == nil || errors.Is(err, errNoStrataImage)
+}
+
 func (l *strataLibrary) json() (out strataLibraryJSON, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -115,12 +121,18 @@ func (l *strataLibrary) json() (out strataLibraryJSON, err error) {
 	return out, l.err
 }
 
-// handleStrataLibrary answers with what the last scan found.
+// handleStrataLibrary answers with what the last scan found; for htmx, the
+// model field of the dialog.
 func (s *Server) handleStrataLibrary(w http.ResponseWriter, r *http.Request) {
-	if s.strataEngine.apiReady(w, r) {
-		out, _ := s.strataLibrary.json()
-		respondJSON(w, out)
+	if !s.strataEngine.apiReady(w, r) {
+		return
 	}
+	if s.strataEngine.forPage(r) {
+		s.renderStrataModels(w, r)
+		return
+	}
+	out, _ := s.strataLibrary.json()
+	respondJSON(w, out)
 }
 
 // handleStrataLibraryScan scans now, and answers at the end.
@@ -136,6 +148,10 @@ func (s *Server) handleStrataLibraryScan(w http.ResponseWriter, r *http.Request)
 	out, err := s.strataLibrary.json()
 	if err != nil {
 		writeInstanceError(w, r, conflictf("%s", capitalize(err.Error())))
+		return
+	}
+	if s.strataEngine.forPage(r) {
+		s.renderStrataModels(w, r)
 		return
 	}
 	respondJSON(w, out)

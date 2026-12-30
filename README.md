@@ -11,6 +11,7 @@ It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp)
 - **Curated llama.cpp forks** that are much faster than upstream for the models they were tuned for.
 - **[Radiance](https://git.radiance.stilldeadco.de/radiance/radiance-ro)**, an inference server for AMD GPUs with its own model format (experimental).
 - **[Basalt](https://github.com/jesdga95/basalt)**, an inference server for NVIDIA Blackwell GPUs (RTX 50 series) with its own model format (experimental).
+- **[Strata](https://github.com/Niko1221/Strata)**, an inference server for chosen models on NVIDIA RTX 20 to 50 and AMD RX 7000 and RX 9000 GPUs, and the fast engine for RTX 40 cards (experimental).
 - **[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)** for image and video generation, image editing and upscaling.
 - **[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)** for music.
 - **[ACE Music](https://acemusic.ai)** v1 Flash for music on AMD and NVIDIA GPUs, run in a container and served through `/v1/music/jobs`.
@@ -32,9 +33,10 @@ The engines share the GPUs. Toolchest decides what can load, what has to make ro
 - **Curated llama.cpp forks (experimental)** — Build and run hand-picked forks of llama.cpp for the models each is tuned for, next to the normal router. [Avalon](https://github.com/freriadoc/Avalon) runs Qwen3.8-Flash-Next on a single RDNA3 card, and [llamAmpere](https://github.com/JakeATX/llamAmpere) runs Qwen3.8 27B, Inkling 2 Mini and Qwen4-35B-A3B on RTX 30-series cards. See [llama.cpp forks](#llamacpp-forks-experimental).
 - **Radiance (experimental)** — On AMD GPUs, run Radiance instances in their own containers on whole GPUs, with curated models and a Hugging Face search for community `.rad` models. On one R9700 it generated text 3 to 8 times faster than llama.cpp on Inkling 2 Mini. See [Radiance](https://tmac1973.github.io/llama-toolchest/guides/radiance/) in the docs.
 - **Basalt (experimental)** — On NVIDIA Blackwell GPUs, run Basalt instances in their own containers, with tested models and a Hugging Face search. It runs mixture-of-experts models that are larger than the GPU's memory: on a 16 GB RTX 5080, Qwen4-35B-A3B answers a chat at about 290 tokens per second. See [Basalt](https://tmac1973.github.io/llama-toolchest/guides/basalt/) in the docs.
+- **Strata (experimental)** — Run Strata instances in their own containers without internet access, with the GGUF files you already have. Strata itself says which of them it can run. On an RTX 4090 it wrote about 1.5 times as fast as llama.cpp with the same Qwen4-35B-A3B file. See [Strata](https://tmac1973.github.io/llama-toolchest/guides/strata/) in the docs.
 - **Image, video and music generation** — Run stable-diffusion.cpp and acestep.cpp next to your LLMs, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, image edit, video, video upscale and music endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes. See [Image, video and music](https://tmac1973.github.io/llama-toolchest/guides/generation/) in the docs.
 - **External endpoints** — Route chosen model names to another OpenAI-compatible server. Clients keep one address and one API key, and the endpoint's models show in `/v1/models` next to the local ones.
-- **Shared GPUs** — LLMs, generation backends, forks, Radiance and Basalt take turns on the same cards. A per-GPU memory margin, measured reservations and an allocation map show what fits where. See [How toolchest shares a GPU](https://tmac1973.github.io/llama-toolchest/gpu/).
+- **Shared GPUs** — LLMs, generation backends, forks, Radiance, Basalt and Strata take turns on the same cards. A per-GPU memory margin, measured reservations and an allocation map show what fits where. See [How toolchest shares a GPU](https://tmac1973.github.io/llama-toolchest/gpu/).
 
 ### Models
 
@@ -370,7 +372,7 @@ A few things to know:
 
 ## Architecture
 
-A single Go binary serves the web UI and the `/v1` proxy, and supervises the engines: the llama-server router, fork instances, and the sd-server, ace-server and audiocpp_server generation backends run as subprocesses; Radiance, Basalt and ACE Music instances run in containers that toolchest starts through the container engine. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
+A single Go binary serves the web UI and the `/v1` proxy, and supervises the engines: the llama-server router, fork instances, and the sd-server, ace-server and audiocpp_server generation backends run as subprocesses; Radiance, Basalt, Strata and ACE Music instances run in containers that toolchest starts through the container engine. Server-rendered HTML with [htmx](https://htmx.org/) and [Pico CSS](https://picocss.com/) — no JS build step.
 
 ```
 cmd/
@@ -393,6 +395,7 @@ internal/
   monitor/           GPU/CPU/memory metrics (ROCm + NVIDIA)
   process/           llama-server router lifecycle
   radiance/          Radiance instances in their own containers
+  strata/            Strata instances: settings, model files, preparation and container
 web/                 Templates + static assets (htmx, Pico CSS)
 docs/                Documentation site (Zensical, built with `make docs`)
 scripts/             API smoke tests (test-api, test-embeddings, test-rerank, test-tools, etc.)

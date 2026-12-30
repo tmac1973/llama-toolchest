@@ -1,22 +1,10 @@
 // The Basalt dialog on the Server page (partials/basalt_instances.html):
-// it opens and closes, model rows are added from a <template> and removed,
-// and a tested model file fills in the settings it was tested with.
+// model rows are added from a <template> and removed, and a tested model
+// file fills in the settings it was tested with. managed-form.js opens and
+// closes the dialog.
 window.basaltForm = (function () {
+    var shared = managedForm('basalt');
     function byId(id) { return document.getElementById(id); }
-
-    function show() {
-        var dialog = byId('basalt-form-dialog');
-        if (!dialog.open) dialog.showModal();
-    }
-
-    // open shows the dialog after htmx loaded its form, or the progress of
-    // an update. ev is the htmx:afterRequest event of the button that asked
-    // for it.
-    function open(ev, title) {
-        if (!ev.detail.successful) return;
-        byId('basalt-form-title').textContent = title;
-        show();
-    }
 
     // openFromAddress opens the dialog for a link from the Models page:
     // ?basalt_file= is the model to add, and ?basalt_instance= the instance
@@ -35,21 +23,12 @@ window.basaltForm = (function () {
         if (id) query.set('id', id);
         var form = byId('basalt-form');
         form.addEventListener('htmx:afterRequest', function (ev) {
-            open(ev, id ? 'Edit Basalt instance' : 'Add Basalt instance');
+            shared.open(ev, id ? 'Edit Basalt instance' : 'Add Basalt instance');
             // The new model is the last one, below the others.
             var names = form.querySelectorAll('[name="model_name"]');
             if (names.length) names[names.length - 1].focus();
         }, { once: true });
         htmx.ajax('GET', '/api/basalt/instances/form?' + query, { source: form, target: form, swap: 'innerHTML' });
-    }
-
-    // imageChanged shows the field for another image while the select says
-    // so.
-    function imageChanged(select) {
-        var other = select.parentElement.querySelector('[name="image_other"]');
-        other.hidden = select.value !== 'other';
-        other.required = !other.hidden;
-        if (!other.hidden) other.focus();
     }
 
     function addEntry() {
@@ -78,10 +57,5 @@ window.basaltForm = (function () {
         field('model_vision').value = tested.vision;
     }
 
-    // done closes the dialog after a save. A save that failed shows it
-    // again, for a user who closed it while the save ran.
-    function done() { byId('basalt-form-dialog').close(); }
-    function failed() { show(); }
-
-    return { open: open, openFromAddress: openFromAddress, imageChanged: imageChanged, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged, done: done, failed: failed };
+    return Object.assign({}, shared, { openFromAddress: openFromAddress, addEntry: addEntry, removeEntry: removeEntry, fileChanged: fileChanged });
 })();

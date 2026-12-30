@@ -570,6 +570,8 @@
         .engine-badge-fork { --engine-color: #2a9d8f; }
         /* A row's actions on the Server page and in the Basalt tab of the
            Models page: a button and a menu, which web/static/instance-logs.js closes. */
+        /* The output is new at each poll of a save, and must not move then. */
+        .strata-output summary, .strata-output summary::after { transition: none !important; }
         .instance-actions { display: flex; gap: 0.4rem; align-items: center; justify-content: flex-end; }
         .instance-menu { margin: 0; }
         .instance-menu > summary {

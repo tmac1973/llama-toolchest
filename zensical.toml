@@ -4,7 +4,7 @@
 
 [project]
 site_name = "llama-toolchest"
-site_description = "Run llama.cpp, its forks, Radiance, Basalt, and image, video and music generation on your own GPUs, behind one OpenAI-compatible API."
+site_description = "Run llama.cpp, its forks, Radiance, Basalt, Strata, and image, video and music generation on your own GPUs, behind one OpenAI-compatible API."
 site_url = "https://tmac1973.github.io/llama-toolchest/"
 repo_url = "https://github.com/tmac1973/llama-toolchest"
 repo_name = "tmac1973/llama-toolchest"
@@ -43,6 +43,7 @@ nav = [
     { "Radiance" = "guides/radiance.md" },
     { "Radiance Converter" = "guides/radiance-convert.md" },
     { "Basalt" = "guides/basalt.md" },
+    { "Strata" = "guides/strata.md" },
     { "Settings" = "guides/settings.md" },
   ] },
   { "API" = "api.md" },

@@ -110,12 +110,13 @@ type managedKind[I any] struct {
 	SaveForm func(w http.ResponseWriter, r *http.Request, old I)
 	// JSON is an instance as the API shows it, without its key.
 	JSON func(I, managedJSON) any
-	// Section and Form are the data of the tab and of the dialog. problem
-	// is what the dialog shows at the top.
+	// Section is the data of the tab, and Form that of the dialog after a
+	// save that failed: problem is why, and output are the lines of the save.
 	Section func(context.Context) any
-	Form    func(inst I, originalID, problem string) any
-	// CheckText is what a save shows during Prepare.
-	CheckText string
+	Form    func(inst I, originalID, problem string, output []string) any
+	// CheckText is what a save shows while the engine checks the instance,
+	// and PrepareText while it makes files from the model.
+	CheckText, PrepareText string
 }
 
 // managedServed is a model of an instance, as the instance's settings
@@ -134,12 +135,14 @@ type managedServed struct {
 // managedTest changes how tests run the instances of an engine: url is the
 // address of every one, poll is the time between two health checks,
 // keepOwner leaves the owner of an instance's folder as it is, which only
-// root can change, and tags replaces the tag list of the registry.
+// root can change, and tags and imageSize replace the answers of the
+// registry.
 type managedTest struct {
 	url       string
 	poll      time.Duration
 	keepOwner bool
 	tags      func(ctx context.Context, repo string) ([]string, error)
+	imageSize func(ctx context.Context, repo, tag string) (int64, error)
 }
 
 // managedEngine runs the instances of one engine.

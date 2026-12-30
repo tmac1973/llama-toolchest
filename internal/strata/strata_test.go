@@ -2,6 +2,7 @@ package strata
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
@@ -225,6 +226,30 @@ func TestFlavorFor(t *testing.T) {
 	}
 	if got := Image(TestedVersion, FlavorCUDA); got != "ghcr.io/niko1221/strata:0.2.44-cuda13" || Releases(FlavorCUDA).ImageVersion(got) != "0.2.44-cuda13" {
 		t.Errorf("image %s, version %q", got, Releases(FlavorCUDA).ImageVersion(got))
+	}
+}
+
+// The tags of the registry on 2026-12-30: each card gets the versions of its
+// own images only.
+func TestVersionsOfRealTags(t *testing.T) {
+	data, err := os.ReadFile("testdata/tags.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tags []string
+	if err := json.Unmarshal(data, &tags); err != nil {
+		t.Fatal(err)
+	}
+	for _, flavor := range []string{FlavorCUDA, FlavorRDNA4, FlavorRDNA3} {
+		got := Releases(flavor).Versions(tags)
+		if len(got) < 20 || got[0] != "0.2.46-"+flavor || !slices.Contains(got, TestedVersion+"-"+flavor) {
+			t.Errorf("%s: %d versions: %v", flavor, len(got), got)
+		}
+		for _, tag := range got {
+			if strings.Count(tag, ".") != 2 || !strings.HasSuffix(tag, "-"+flavor) || strings.Contains(tag, "inkling") {
+				t.Errorf("%s has the version %s", flavor, tag)
+			}
+		}
 	}
 }
 

@@ -4,13 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
@@ -273,51 +271,15 @@ func (s *Server) handleBasaltForm(w http.ResponseWriter, r *http.Request) {
 // are the texts of the context fields. The instance has what could be read
 // also when there is an error.
 func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, err error) {
-	if err := r.ParseForm(); err != nil {
-		return inst, nil, err
-	}
-	text := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	f := newFormReader(r)
 	inst = basalt.Instance{
-		ID:        text(r.FormValue("id")),
-		Image:     text(r.FormValue("image")),
-		AutoStart: r.FormValue("auto_start") == "on",
-		ExtraJSON: text(r.FormValue("extra_json")),
+		ID: f.text("id"), Image: f.image(), GPU: f.gpu(), Port: f.number("port", "port"),
+		AutoStart: f.on("auto_start"), IdleStopMin: f.idleStop(), ExtraJSON: f.text("extra_json"),
 	}
-	// The first problem is the one to show.
-	keep := func(e error) {
-		if err == nil {
-			err = e
-		}
-	}
-	number := func(name, what string) int {
-		raw := text(r.FormValue(name))
-		if raw == "" {
-			return 0
-		}
-		n, e := strconv.Atoi(raw)
-		if e != nil {
-			keep(fmt.Errorf("%s %q is not a number", what, raw))
-		}
-		return n
-	}
-	if inst.Image == managedOtherImage {
-		if inst.Image = text(r.FormValue("image_other")); inst.Image == "" {
-			keep(errors.New("type the name of the other image"))
-		}
-	}
-	if text(r.FormValue("gpu")) == "" {
-		keep(errors.New("choose a GPU"))
-	}
-	inst.GPU = number("gpu", "GPU")
-	inst.Port = number("port", "port")
-	idle, e := idleStopFromForm(r.FormValue("idle_stop_min"))
-	inst.IdleStopMin = idle
-	keep(e)
-
 	for i := range r.Form["model_name"] {
 		field := func(name string) string {
 			if vals := r.Form[name]; i < len(vals) {
-				return text(vals[i])
+				return formText(vals[i])
 			}
 			return ""
 		}
@@ -328,13 +290,13 @@ func basaltFromForm(r *http.Request) (inst basalt.Instance, contexts []string, e
 		context := field("model_context_k")
 		n, e := parseContextK(context)
 		if e != nil {
-			keep(fmt.Errorf("model %s: %w", m.Name, e))
+			f.keep(fmt.Errorf("model %s: %w", m.Name, e))
 		}
 		m.MaxContext = n
 		inst.Models = append(inst.Models, m)
 		contexts = append(contexts, context)
 	}
-	return inst, contexts, err
+	return inst, contexts, f.err
 }
 
 // saveBasaltFromForm checks the dialog, then saves in the background and
@@ -350,8 +312,7 @@ func (s *Server) saveBasaltFromForm(w http.ResponseWriter, r *http.Request, old 
 	}
 	if err != nil {
 		v := s.basaltFormData(inst, old.ID)
-		v.Error = capitalize(err.Error())
-		v.Port, v.IdleStop = r.FormValue("port"), r.FormValue("idle_stop_min")
+		v.refused(r, err)
 		for i := range contexts {
 			v.Entries[i].Context = contexts[i]
 		}

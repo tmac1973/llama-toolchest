@@ -429,6 +429,19 @@
                  hx-trigger="load, every 5s [engineTabs.isOpen('basalt') &amp;&amp; !this.querySelector('.instance-menu[open]')], basaltInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
             {{template "instance_log_panel" .}}
         </div>
+        {{- else if eq .Kind "strata"}}
+        <div role="tabpanel" id="panel-strata" aria-labelledby="strata" class="engine-panel" hidden>
+            <div class="engine-panel-head">
+                <small title="Strata inference servers, each in its own container without internet access, with one model on one whole GPU.">Strata (experimental). Clients reach a Strata instance's model through the normal API address, with the model name as the model. <a href="{{docsURL "guides/strata"}}" target="_blank" rel="noopener">More in the docs</a></small>
+                <button type="button" class="outline"
+                        hx-get="/api/strata/instances/form" hx-target="#strata-form" hx-swap="innerHTML"
+                        hx-on::after-request="strataForm.open(event, 'Add Strata instance')"
+                        data-error-label="Form not loaded">Add instance</button>
+            </div>
+            <div id="strata-instances" hx-get="/api/strata/instances"
+                 hx-trigger="load, every 5s [engineTabs.isOpen('strata') &amp;&amp; !this.querySelector('.instance-menu[open]')], strataInstancesChanged from:body, engine-tab-shown from:closest [role=tabpanel]" hx-swap="innerHTML">Loading…</div>
+            {{template "instance_log_panel" .}}
+        </div>
         {{- else if eq .Kind "fork"}}
         <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
             <div class="engine-panel-head">
@@ -772,11 +785,30 @@ function openRadianceLog(id) {
         <div id="basalt-form"></div>
     </article>
 </dialog>
+<script src="/static/managed-form.js"></script>
 <script src="/static/basalt-form.js"></script>
 <script>
 document.body.addEventListener('basaltFormDone', basaltForm.done);
 document.body.addEventListener('basaltSaveFailed', basaltForm.failed);
 document.addEventListener('DOMContentLoaded', basaltForm.openFromAddress);
+</script>
+{{end}}
+
+{{if .StrataOn}}
+<dialog id="strata-form-dialog" style="max-width:860px;width:95vw;">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            <span id="strata-form-title">Add Strata instance</span>
+        </header>
+        <div id="strata-form" hx-on::after-swap="strataForm.loaded(this)"></div>
+    </article>
+</dialog>
+{{if not .BasaltOn}}<script src="/static/managed-form.js"></script>{{end}}
+<script src="/static/strata-form.js"></script>
+<script>
+document.body.addEventListener('strataFormDone', strataForm.done);
+document.body.addEventListener('strataSaveFailed', strataForm.failed);
 </script>
 {{end}}
 
@@ -1296,10 +1328,10 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
     }
 });
 
-// Each Generation, Radiance, Basalt and fork tab has a log panel for one of its
-// instances (instance-logs.js).
+// Each Generation, Radiance, Basalt, Strata and fork tab has a log panel for
+// one of its instances (instance-logs.js).
 document.querySelectorAll('.instance-log').forEach(function(panel) {
-    var base = {generation: '/api/gen/instances/', radiance: '/api/radiance/instances/', basalt: '/api/basalt/instances/', fork: '/api/forks/instances/'}[panel.dataset.engine];
+    var base = {generation: '/api/gen/instances/', radiance: '/api/radiance/instances/', basalt: '/api/basalt/instances/', strata: '/api/strata/instances/', fork: '/api/forks/instances/'}[panel.dataset.engine];
     instanceLogs.attach(panel, function(id) { return base + encodeURIComponent(id) + '/logs'; });
 });
 

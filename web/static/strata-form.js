@@ -1,0 +1,65 @@
+// The Strata dialog on the Server page (partials/strata_instances.html):
+// the chosen model shows what Strata says about it and fills in its name,
+// and the output of a save stays open while its progress is polled.
+window.strataForm = (function () {
+    var shared = managedForm('strata');
+
+    // imageInput allows image input only for a model that has its image file.
+    function imageInput(form, reads) {
+        var vision = form.querySelector('[name="vision"]');
+        Array.from(vision.options).forEach(function (o) { o.disabled = o.value !== 'no' && !reads; });
+        if (!reads) vision.value = 'no';
+        return vision;
+    }
+
+    function chosen(select) {
+        var option = select.options[select.selectedIndex];
+        return option ? option.dataset : {};
+    }
+
+    // modelChanged shows what Strata says about the chosen model. A name that
+    // the user typed stays; one that came from another model does not.
+    function modelChanged(select) {
+        var form = select.closest('form');
+        form.querySelectorAll('.strata-model-about').forEach(function (about) {
+            about.hidden = about.dataset.model !== select.value;
+        });
+        var model = chosen(select);
+        var name = form.querySelector('[name="model_name"]');
+        if (!name.value.trim() || name.value === name.dataset.filled) {
+            name.value = name.dataset.filled = model.name || '';
+        }
+        var reads = model.images === 'true';
+        imageInput(form, reads).value = reads ? 'gpu' : 'no';
+    }
+
+    // modelsLoaded follows a scan, which replaces the list of models: the
+    // image file of the chosen one can be new, or gone.
+    function modelsLoaded(field) {
+        imageInput(field.closest('form'), chosen(field.querySelector('[name="model"]')).images === 'true');
+    }
+
+    // Each poll of a save replaces its output. output is how the user left
+    // it: open or not, and how far it is scrolled, null for the end.
+    var output = { open: false, top: null };
+    function outputToggled(details) { output.open = details.open; if (details.open) scroll(details.querySelector('pre')); }
+    function outputScrolled(pre) {
+        output.top = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4 ? null : pre.scrollTop;
+    }
+    function scroll(pre) { pre.scrollTop = output.top === null ? pre.scrollHeight : output.top; }
+
+    // loaded follows each new content of the dialog.
+    function loaded(root) {
+        var details = root.querySelector('.strata-output');
+        if (!details || !output.open) return;
+        details.open = true;
+        scroll(details.querySelector('pre'));
+    }
+
+    function open(ev, title) {
+        output = { open: false, top: null };
+        shared.open(ev, title);
+    }
+
+    return Object.assign({}, shared, { open: open, modelChanged: modelChanged, modelsLoaded: modelsLoaded, outputToggled: outputToggled, outputScrolled: outputScrolled, loaded: loaded });
+})();
