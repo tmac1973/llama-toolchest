@@ -3282,8 +3282,8 @@ recover_models_dir_from_container() {
 # install should not switch features on.
 #
 # --yes takes the DEFAULT rather than always answering yes, which is what makes
-# a default-no question safe to automate. Every existing caller defaults to
-# yes, so this is unchanged for them.
+# a default-no question safe to automate. A question that deletes user data
+# (settings, models, builds) must always use "no".
 prompt_confirm() {
     local prompt="$1" default="${2:-yes}" hint="[Y/n]"
     if [[ "$default" == "no" ]]; then
@@ -3459,7 +3459,10 @@ Non-interactive:
 
 Lifecycle:
   install     Detect, install prerequisites, build, and start
-  uninstall   Stop and remove (container or host install)
+  uninstall   Stop and remove (container or host install). Settings, models
+              and builds are kept, also with --yes. A host uninstall asks
+              whether to delete them too (default: no); for a container it
+              prints the command that removes the volume.
   migrate     Move state between container and host installs. Takes
               one of --to-host / --to-container. Snapshots the
               registry, brings up the destination, restores the
@@ -3550,7 +3553,7 @@ Examples:
   ./setup.sh migrate --to-host          # snapshot container state, install on host
   ./setup.sh migrate --to-container     # opposite direction
   ./setup.sh status --host              # show host install status
-  ./setup.sh uninstall --host           # remove host install
+  ./setup.sh uninstall --host           # remove host install, keep settings and models
   ./setup.sh status                     # container dry run
   ./setup.sh quick                      # fast container rebuild
   GPU=cpu ./setup.sh install            # force CPU-only backend (container)

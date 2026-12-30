@@ -1410,6 +1410,110 @@ test_detect_install_mode() (
     check_eq "detect: host and container" "both" "$(mode true true true false)"
 )
 
+# A host uninstall keeps the config and data folders unless the answer is an
+# explicit yes. Everything here is in a temporary HOME, and the commands that
+# reach the system are replaced, so this machine's own install is never touched.
+test_host_uninstall_keeps_data() (
+    load_setup_fns prompt_confirm
+    local home="${TMP_ROOT}/un install" out
+    HOME="$home" XDG_CONFIG_HOME="$home/cfg" XDG_DATA_HOME="$home/data"
+    local cfg="$home/cfg/llama-toolchest" data="$home/data/llama-toolchest"
+    BOLD="" NC=""
+    SCOPE=user
+    service_scope() { echo "$SCOPE"; }
+    systemctl() { :; }
+    rpm() { return 1; }
+    dpkg() { return 1; }
+    sudo() { fail "host uninstall: called sudo $*"; return 1; }
+    log() { echo "$*"; }
+    ok()  { echo "$*"; }
+    if [[ "$(host_config_dir)" != "$cfg" || "$(host_data_dir)" != "$data" ]]; then
+        fail "host uninstall: the folders are not the temporary ones"
+        return 1
+    fi
+
+    reset() {
+        rm -rf "$home"
+        mkdir -p "$cfg" "$data/models" "$home/.local/bin"
+        echo 'listen_addr: ":3000"' > "$cfg/llama-toolchest.yaml"
+        echo weights > "$data/models/a.gguf"
+        echo binary > "$home/.local/bin/llama-toolchest"
+    }
+    # uninstall <answer> runs with set -e, as setup.sh does.
+    uninstall() { out="$(set -e; host_uninstall <<<"$1" 2>&1)"; }
+    kept() { [[ -f "$cfg/llama-toolchest.yaml" && -f "$data/models/a.gguf" ]]; }
+    says() { grep -qF -- "$1" <<<"$out"; }
+    local by_hand="rm -rf ${TMP_ROOT}/un\\ install/cfg/llama-toolchest ${TMP_ROOT}/un\\ install/data/llama-toolchest"
+
+    INTERACTIVE=false ASSUME_YES=true
+    reset; uninstall ""
+    check_true "host uninstall --yes: folders stay" kept
+    check_true "host uninstall --yes: says so" says "Kept these folders"
+    check_true "host uninstall --yes: prints how to delete them" says "$by_hand"
+    check_false "host uninstall --yes: binary removed" test -e "$home/.local/bin/llama-toolchest"
+    check_true "host uninstall --yes: runs to the end" says "Host uninstall complete."
+
+    INTERACTIVE=true ASSUME_YES=false
+    reset; uninstall ""
+    check_true "host uninstall, Enter: folders stay" kept
+    check_true "host uninstall, Enter: says so" says "Kept these folders"
+    reset; uninstall n
+    check_true "host uninstall, n: folders stay" kept
+
+    reset; uninstall y
+    check_false "host uninstall, y: config folder deleted" test -e "$cfg"
+    check_false "host uninstall, y: data folder deleted" test -e "$data"
+    check_true "host uninstall, y: only its own folders" test -d "$home/data"
+    check_false "host uninstall, y: does not say kept" says "Kept"
+    check_true "host uninstall, y: runs to the end" says "Host uninstall complete."
+
+    # Only the folders that exist are named, and without any there is no question.
+    reset; rm -rf "$cfg"; uninstall ""
+    check_false "host uninstall, no config folder: not named" says "$cfg"
+    check_true "host uninstall, no config folder: data named" says "$data"
+    rm -rf "$data"; uninstall y
+    check_false "host uninstall, no folders: no question" says "These folders hold"
+    check_true "host uninstall, no folders: runs to the end" says "Host uninstall complete."
+
+    # A system install's folders belong to root.
+    reset
+    host_config_dir() { echo "$cfg"; }
+    host_data_dir() { echo "$data"; }
+    SCOPE=system ASSUME_YES=true
+    out="$(host_offer_data_removal)"
+    check_true "host uninstall, system scope: folders stay" kept
+    check_true "host uninstall, system scope: sudo in the command" says "sudo $by_hand"
+)
+
+# An uninstall keeps the config file, so migrate --to-host must not send the
+# user back to an uninstall that is already done.
+test_migrate_check_no_host_install() (
+    HOME="${TMP_ROOT}/migrate-check"
+    unset XDG_CONFIG_HOME XDG_DATA_HOME
+    service_scope() { echo user; }
+    rpm() { return 1; }
+    dpkg() { return 1; }
+    host_is_installed() { [[ "$INSTALLED" == true ]]; }
+    log() { echo "$*"; }
+    err() { echo "$*"; }
+    local out cfg; cfg="$(host_config_path)"
+    mkdir -p "$(dirname "$cfg")"
+
+    INSTALLED=false
+    check_true "migrate check: no host install" migrate_check_no_host_install
+
+    echo 'listen_addr: ":3000"' > "$cfg"
+    out="$(migrate_check_no_host_install)"
+    check_eq "migrate check: kept settings stop it" "1" "$?"
+    check_true "migrate check: names the kept file" grep -qF "$cfg" <<<"$out"
+    check_false "migrate check: no advice to uninstall again" grep -q "setup.sh uninstall" <<<"$out"
+
+    INSTALLED=true
+    out="$(migrate_check_no_host_install)"
+    check_eq "migrate check: host install stops it" "1" "$?"
+    check_true "migrate check: advice to uninstall" grep -q "setup.sh uninstall --host" <<<"$out"
+)
+
 # setup.sh quick offers a full rebuild when the latest release raises the
 # image revision above the running image's, and stops when the local
 # Dockerfile is too old to build the new image.
@@ -2041,6 +2145,8 @@ for t in \
     test_label_for_build_mount \
     test_quick_needs_rebuild \
     test_detect_install_mode \
+    test_host_uninstall_keeps_data \
+    test_migrate_check_no_host_install \
     test_secure_custom_ports \
     test_migrate_legacy_config_name \
     test_pnpm \

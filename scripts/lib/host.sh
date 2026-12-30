@@ -1953,15 +1953,36 @@ host_uninstall() {
         log "Removed: $bin"
     fi
 
-    local data_dir; data_dir="$(host_data_dir)"
-    local cfg_dir; cfg_dir="$(host_config_dir)"
-    log "Config dir ($cfg_dir) and data dir ($data_dir) preserved (contains your models and builds)."
-    if prompt_confirm "Also remove config and data dirs? This DELETES all downloaded models and llama.cpp builds."; then
-        rm -rf "$cfg_dir" "$data_dir"
-        log "Removed config and data dirs."
-    fi
+    host_offer_data_removal
 
     ok "Host uninstall complete."
+}
+
+# Ask whether to delete the config and data dirs too. The default is no, so
+# --yes and a plain Enter keep them: they hold the settings, the downloaded
+# models and the llama.cpp builds. The container uninstall keeps its volume
+# in the same way.
+host_offer_data_removal() {
+    local dir
+    local -a dirs=()
+    for dir in "$(host_config_dir)" "$(host_data_dir)"; do
+        [[ -d "$dir" ]] && dirs+=("$dir")
+    done
+    [[ ${#dirs[@]} -eq 0 ]] && return 0
+
+    echo ""
+    echo "  These folders hold your settings, downloaded models and llama.cpp builds:"
+    printf '    %s\n' "${dirs[@]}"
+    if prompt_confirm "Delete them too? This cannot be undone." "no"; then
+        rm -rf "${dirs[@]}"
+        log "Deleted: ${dirs[*]}"
+        return 0
+    fi
+
+    local sudo_prefix=""
+    [[ "$(service_scope)" == "system" ]] && sudo_prefix="sudo "
+    log "Kept these folders. To delete them by hand:"
+    echo "    ${sudo_prefix}rm -rf$(printf ' %q' "${dirs[@]}")"
 }
 
 # Returns 0 if a host install is present (binary on disk, either the

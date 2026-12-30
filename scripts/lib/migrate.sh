@@ -24,11 +24,20 @@
 # clobber config or merge state in surprising ways.
 
 migrate_check_no_host_install() {
+    local cfg_path; cfg_path="$(host_config_path)"
     if dpkg -s llama-toolchest >/dev/null 2>&1 \
        || rpm -q llama-toolchest >/dev/null 2>&1 \
-       || [[ -f "$(host_config_path)" ]]; then
+       || { [[ -f "$cfg_path" ]] && host_is_installed; }; then
         err "A host install is already present."
         log "Run './setup.sh uninstall --host' first if you want to redo the migration."
+        return 1
+    fi
+    # An uninstall keeps the config and data dirs, so the config file can be
+    # there without an install. Running the uninstall again would not help.
+    if [[ -f "$cfg_path" ]]; then
+        err "The settings of an earlier host install are still here: $cfg_path"
+        log "The migration replaces that file, and the model list and benchmarks in $(host_data_dir)/config."
+        log "Copy what you want to keep, delete the file, and run the migration again. Downloaded models can stay."
         return 1
     fi
 }

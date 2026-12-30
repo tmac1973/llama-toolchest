@@ -115,9 +115,13 @@ For multi-GPU SDK installs, prefer the additive flags over `GPU=`.
 ./setup.sh migrate --to-container    # host → container
 ```
 
-Migration refuses to run if the destination side is already populated — uninstall the unwanted side first (`./setup.sh uninstall` or `./setup.sh uninstall --host`). The source's snapshot is kept at `~/llt-migrate-<timestamp>` as a safety net.
+Migration refuses to run if the destination side is already populated — uninstall the unwanted side first (`./setup.sh uninstall` or `./setup.sh uninstall --host`). An uninstall keeps your settings and models, so what it leaves behind can also stop a migration; the script then names the file or volume to remove. The source's snapshot is kept at `~/llt-migrate-<timestamp>` as a safety net.
 
 `builds.json` is wiped during migration: container-built `llama-server` binaries don't run on the host (different glibc/CUDA/ROCm runtime) and vice versa. Open the **Builds** page after migration and rebuild.
+
+### Uninstalling
+
+`./setup.sh uninstall` removes the program and keeps your settings, downloaded models and llama.cpp builds, also with `--yes`. For a container install they stay in the data volume, and the script prints the command that removes it. For a host install (`--host`) the script asks whether to delete the settings and data folders too; the default answer is no, and it then prints the command to delete them by hand. See [Uninstall](https://tmac1973.github.io/llama-toolchest/manual-install/#uninstall) in the docs for where the folders are.
 
 ### Setup script reference
 
@@ -126,7 +130,8 @@ Migration refuses to run if the destination side is already populated — uninst
 
 Lifecycle:
   install     Detect environment, install prerequisites, build & start
-  uninstall   Stop, disable auto-start, remove container + image (or host package)
+  uninstall   Stop, disable auto-start, remove container + image (or host package).
+              Keeps settings, models and builds
   migrate     Move state between container and host installs
               (--to-host or --to-container required)
   quick       Container only: pull the latest released package and reinstall
