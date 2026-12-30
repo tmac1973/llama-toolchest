@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/coredump"
 )
 
 // fakeEngine is a Docker Engine API on a unix socket. Each test adds the
@@ -291,7 +292,7 @@ func TestCreateBody(t *testing.T) {
 	got, _ := json.Marshal(req.Body)
 	for _, want := range []string{
 		`"RestartPolicy":{"Name":"no"}`,
-		`"Ulimits":[{"Hard":-1,"Name":"memlock","Soft":-1}]`,
+		`"Ulimits":[{"Hard":-1,"Name":"memlock","Soft":-1},{"Hard":0,"Name":"core","Soft":0}]`,
 		`"VolumeOptions":{"Subpath":"radiance/rad0"}`,
 		`{"ReadOnly":true,"Source":"/home/tim/llm","Target":"/data/models","Type":"bind"}`,
 		`"NetworkMode":"llama-toolchest-radiance"`,
@@ -321,7 +322,7 @@ func TestCreateBodyLimits(t *testing.T) {
 		Mounts:      []Mount{{Type: "bind", Source: "/m", Target: "/models", ReadOnly: true}},
 		StopTimeout: 60,
 	}
-	const before = `{"Cmd":["--config","/c.yaml"],"HostConfig":{"Devices":[{"CgroupPermissions":"rwm","PathInContainer":"/dev/kfd","PathOnHost":"/dev/kfd"}],"GroupAdd":["105"],"Init":true,"Mounts":[{"ReadOnly":true,"Source":"/m","Target":"/models","Type":"bind"}],"NetworkMode":"net","RestartPolicy":{"Name":"no"},"SecurityOpt":["label=disable"],"Ulimits":[{"Hard":-1,"Name":"memlock","Soft":-1}]},"Image":"radiance:2","StopTimeout":60,"User":"1000:1000"}`
+	const before = `{"Cmd":["--config","/c.yaml"],"HostConfig":{"Devices":[{"CgroupPermissions":"rwm","PathInContainer":"/dev/kfd","PathOnHost":"/dev/kfd"}],"GroupAdd":["105"],"Init":true,"Mounts":[{"ReadOnly":true,"Source":"/m","Target":"/models","Type":"bind"}],"NetworkMode":"net","RestartPolicy":{"Name":"no"},"SecurityOpt":["label=disable"],"Ulimits":[{"Hard":-1,"Name":"memlock","Soft":-1},{"Hard":0,"Name":"core","Soft":0}]},"Image":"radiance:2","StopTimeout":60,"User":"1000:1000"}`
 	if got, _ := json.Marshal(spec.createBody()); string(got) != before {
 		t.Errorf("without limits:\n%s\nwant\n%s", got, before)
 	}
@@ -338,15 +339,31 @@ func TestCreateBodyLimits(t *testing.T) {
 	}
 }
 
+// A container gets no core dumps, unless the user turned them on: then the
+// container engine's own limit applies.
+func TestCreateBodyCoreDumps(t *testing.T) {
+	const none = `"Ulimits":[{"Hard":0,"Name":"core","Soft":0}]`
+	if got, _ := json.Marshal(CreateSpec{Image: "i"}.createBody()); !strings.Contains(string(got), none) {
+		t.Errorf("dumps off: the body lacks %s:\n%s", none, got)
+	}
+	t.Cleanup(func() { coredump.Allow(false) })
+	if err := coredump.Allow(true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(CreateSpec{Image: "i"}.createBody()); strings.Contains(string(got), "Ulimits") {
+		t.Errorf("dumps on: the body sets a limit:\n%s", got)
+	}
+}
+
 // CDI devices go in one device request of the "cdi" driver; a spec with
 // none sends no device requests.
 func TestCreateBodyShmAndWorkingDir(t *testing.T) {
 	plain, _ := json.Marshal(CreateSpec{Image: "a:1"}.createBody())
-	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"}},"Image":"a:1"}`; string(plain) != want {
+	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"},"Ulimits":[{"Hard":0,"Name":"core","Soft":0}]},"Image":"a:1"}`; string(plain) != want {
 		t.Errorf("without the options: %s\nwant %s", plain, want)
 	}
 	got, _ := json.Marshal(CreateSpec{Image: "a:1", ShmSizeBytes: 8 << 30, WorkingDir: "/work"}.createBody())
-	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"},"ShmSize":8589934592},"Image":"a:1","WorkingDir":"/work"}`; string(got) != want {
+	if want := `{"HostConfig":{"Init":false,"RestartPolicy":{"Name":"no"},"ShmSize":8589934592,"Ulimits":[{"Hard":0,"Name":"core","Soft":0}]},"Image":"a:1","WorkingDir":"/work"}`; string(got) != want {
 		t.Errorf("with the options: %s\nwant %s", got, want)
 	}
 }

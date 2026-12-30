@@ -17,6 +17,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/api"
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/coredump"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
 )
 
@@ -63,6 +64,11 @@ func main() {
 	if err != nil {
 		slog.Error("failed to open the port; llama-toolchest may be running already", "addr", cfg.ListenAddr, "error", err)
 		os.Exit(1)
+	}
+
+	// Before NewServer, which starts engines: they inherit the limit.
+	if err := coredump.Allow(cfg.CoreDumps); err != nil {
+		slog.Warn("failed to set the core dump limit", "allow", cfg.CoreDumps, "error", err)
 	}
 
 	if err := initDataDir(cfg); err != nil {

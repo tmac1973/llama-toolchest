@@ -72,6 +72,8 @@ type Settings struct {
 	AutoStart    *bool `json:"auto_start,omitempty"`
 	// UIAgent is config.UIAgent, the Llama Chat agent mode.
 	UIAgent *bool `json:"ui_agent,omitempty"`
+	// CoreDumps is config.CoreDumps, core dumps of crashed engines.
+	CoreDumps *bool `json:"core_dumps,omitempty"`
 	// VRAMMarginMiB and VRAMMarginByGPU are the GPU memory margin
 	// (config.VRAMMarginMiB). The per-GPU values go by GPU index, so on
 	// other hardware they may land on another card; the topology warning
@@ -143,6 +145,7 @@ func Assemble(cfg *config.Config, b *builder.Builder, reg *models.Registry, gpus
 		Eviction:         ptr(cfg.Eviction),
 		AutoStart:        ptr(cfg.AutoStart),
 		UIAgent:          ptr(cfg.UIAgent),
+		CoreDumps:        ptr(cfg.CoreDumps),
 		LogLevel:         ptr(cfg.LogLevel),
 		VRAMMarginMiB:    ptr(cfg.VRAMMarginAll()),
 		VRAMMarginByGPU:  maps.Clone(cfg.VRAMMarginByGPU),

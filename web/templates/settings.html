@@ -288,6 +288,26 @@
             <header>External endpoints</header>
             <p aria-busy="true">Loading…</p>
         </article>
+        <article id="crash-dumps">
+            <header>Crash dumps</header>
+            <p>When an engine crashes, Linux can save a copy of its memory to a
+               file (a core dump). One dump can be more than 20 GB, and toolchest
+               does not delete it. Turn this on only to debug a crash.
+               <a href="{{docsURL "guides/settings#crash-dumps"}}" target="_blank" rel="noopener">More in the docs</a></p>
+            <form hx-put="/api/settings"
+                  hx-target="#crash-dumps-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change">
+                <input type="hidden" name="core_dumps_touched" value="1">
+                <label title="Applies to each engine the next time it starts. Engine notes record each crash with this on or off.">
+                    <input type="checkbox" role="switch" name="core_dumps"
+                           {{if .CoreDumps}}checked{{end}}>
+                    Let engines write crash dumps
+                </label>
+            </form>
+            <small>Applies to each engine the next time it starts.</small>
+            <div id="crash-dumps-status"></div>
+        </article>
     </div>
 
     <div role="tabpanel" id="panel-llama-server" aria-labelledby="llama-server" class="engine-panel settings-panel" data-tab-label="llama-server" hidden>

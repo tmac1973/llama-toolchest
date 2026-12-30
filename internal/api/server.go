@@ -25,6 +25,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/coredump"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/enginenotes"
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
@@ -1750,6 +1751,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		UIAgent         bool
 		UIAgentOption   bool
 		UIAgentIgnored  bool
+		CoreDumps       bool
 		RuntimeEnvOpts  []config.RuntimeEnvOption
 		RuntimeEnv      map[string]string
 		RuntimeEnvExtra string
@@ -1793,6 +1795,7 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 		UIAgent:          cfg.UIAgent,
 		UIAgentOption:    s.activeTarget().UIAgentOption(),
 		UIAgentIgnored:   s.activeTarget().UIAgentIgnored(),
+		CoreDumps:        cfg.CoreDumps,
 		RuntimeEnvOpts:   config.RuntimeEnvOptions(),
 		RuntimeEnv:       cfg.RuntimeEnv,
 		RuntimeEnvExtra:  config.MaskEnvText(cfg.RuntimeEnvExtra),
@@ -2061,6 +2064,14 @@ func (s *Server) applySourceCredentialsLocked() {
 	s.presets.SetToken(s.cfg.HFToken)
 	s.downloader.SetProviderToken(modelsource.SourceHuggingFace, s.cfg.HFToken)
 	s.downloader.SetProviderToken(modelsource.SourceModelScope, s.cfg.MSToken)
+}
+
+// applyCoreDumpsLocked puts the core dump setting into force, for the
+// engines that start from now on. Callers must hold cfgMu.
+func (s *Server) applyCoreDumpsLocked() {
+	if err := coredump.Allow(s.cfg.CoreDumps); err != nil {
+		slog.Warn("failed to set the core dump limit", "allow", s.cfg.CoreDumps, "error", err)
+	}
 }
 
 // requestSource resolves which model source a browse request is aimed
