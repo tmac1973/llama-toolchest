@@ -43,7 +43,7 @@ func (s *Server) strataKind() managedKind[strata.Instance] {
 		},
 
 		EngineNeeded: strataEngineNeeded,
-		Place:        strataPlace,
+		Place:        s.strataPlace,
 		CheckGPU: func(g monitor.GPUInfo) error {
 			if _, err := strata.FlavorFor(g); err != nil {
 				return fmt.Errorf("GPU %d: %w", g.Index, err)
@@ -139,13 +139,33 @@ func (s *Server) strataSwitched(was, now bool) {
 	}
 }
 
-// strataPlace is where Strata's containers run.
-func strataPlace(p radiance.Placement) (managed.Place, error) {
+// strataPlace is where Strata's containers run. It refuses a container engine
+// that can run none of them.
+func (s *Server) strataPlace(p radiance.Placement) (managed.Place, error) {
 	place := managed.NewPlace(p)
 	if strata.Direct(place) && p.Rootless {
 		return managed.Place{}, conflictf("Strata needs rootful Docker or Podman on a host install, because rootless Docker cannot give access to a container without internet.")
 	}
+	if s.strataNVIDIAOnly() {
+		if err := p.CheckNVIDIA(); err != nil {
+			return managed.Place{}, conflictf("%v.", err)
+		}
+	}
 	return place, nil
+}
+
+// strataNVIDIAOnly reports whether each GPU that Strata runs on here is an
+// NVIDIA GPU.
+func (s *Server) strataNVIDIAOnly() (only bool) {
+	for _, gpu := range s.gpuReadings() {
+		if flavor, err := strata.FlavorFor(gpu); err == nil {
+			if flavor != strata.FlavorCUDA {
+				return false
+			}
+			only = true
+		}
+	}
+	return only
 }
 
 // strataGPU is the reading of an instance's GPU. ok is false when this host

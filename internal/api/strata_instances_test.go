@@ -684,6 +684,14 @@ func TestStrataStartRefusals(t *testing.T) {
 
 	r.eng.VersionInfo = containerapi.Version{Engine: "podman", Version: "4.9.3"}
 	r.call("POST", "/instances", strataJSON("b", 1, "b", "g/glimmer.gguf", "", ""), http.StatusConflict, "Podman 4.9.3 cannot give an NVIDIA GPU")
+	// Without an AMD GPU next to it, the image is a large download for nothing.
+	gpus := r.gpuReadings()
+	r.testGPUReadings = func() []monitor.GPUInfo { return gpus[:1] }
+	pulls := r.eng.Called("pull ")
+	r.call("POST", "/image", "", http.StatusConflict, "Podman 4.9.3 cannot give an NVIDIA GPU")
+	if r.eng.Called("pull ") != pulls {
+		t.Error("an image was pulled")
+	}
 	r.cfg.StrataEnabled = false
 	r.call("GET", "/instances", "", http.StatusConflict, "Strata is switched off; switch it on in Settings.")
 	r.call("GET", "/library", "", http.StatusConflict, "Strata is switched off")
