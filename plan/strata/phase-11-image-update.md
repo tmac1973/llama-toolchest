@@ -47,3 +47,15 @@ Toolchest shows when Strata has published a newer version. Update pulls it and p
 ## Rollback
 
 Revert the commit. The image can still be chosen in the dialog.
+
+## What changed while building
+
+- **Most of steps 4 to 7 was there already.** Phase 07 made the update and the roll back a save that changes only the image, and the save scans the library with the new image. New here are the buttons, the questions, the size of new prepared files in the progress, the tested version and the old images.
+- **The change to the tested version is an action of its own**, `POST /api/strata/instances/{id}/tested`. Basalt has none: its images come from this repo, one at a time.
+- **The API for the old images** is `DELETE /api/strata/image/old`, and `GET /api/strata/image` lists them. `web/apidocs/openapi.yaml` stays as it is, because it has only the public routes.
+- **An image is old by its ID, not by its name.** An instance can name an image by a digest, or by a name that the user gave it.
+- **No removal during a save.** A save has a new image for minutes before the instance names it.
+- **The size is "up to".** The engines count the parts that images share for each image.
+- **The row does not offer a roll back to an image for another kind of GPU**, which a move of the instance to another card leaves behind. The save would refuse it.
+
+Strata published 0.2.45 to 0.2.47 after the tested 0.2.44. Its scan has the same form in 0.2.47: of the 384 community models from phase 10, 380 have the same answer, and 4 more can start. The setup has the same options and one new one.

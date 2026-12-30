@@ -44,7 +44,7 @@
     </thead>
     <tbody>
     {{- range .Rows}}
-        {{- $row := .Shared}}{{$id := .ID}}
+        {{- $r := .}}{{$row := .Shared}}{{$id := .ID}}
         <tr {{template "instance_row_attrs" $row}}>
             <td><strong>{{.ID}}</strong>{{template "instance_auto_start" $row}}{{template "instance_idle" $row}}</td>
             <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
@@ -54,7 +54,13 @@
                     {{- if .Draft}}<span title="{{.DraftTip}}">Draft model {{.Draft}}</span>{{end}}
                     {{- if .VRAMMiB}}{{if .Draft}} · {{end}}<span title="What the whole GPU has in use now.">{{printf "%.1f" .VRAMGiB}} GiB VRAM</span>{{end}}
                 </small>{{end}}</td>
-            <td data-label="Version"><kbd>{{.ImageLabel}}</kbd></td>
+            <td data-label="Version"><kbd>{{.ImageLabel}}</kbd>
+                {{- with .Update}} <button type="button" class="outline" style="margin:0;padding:0.05rem 0.45rem;font-size:0.75rem;width:auto;"
+                        hx-post="/api/strata/instances/{{$id}}/update" hx-target="#strata-form" hx-swap="innerHTML"
+                        {{- with $r.UpdateAsk}} hx-confirm="{{.}}"{{end}}
+                        hx-on::after-request="strataForm.open(event, 'Update Strata instance')"
+                        title="Gets Strata {{.}} and prepares the model with it. If Strata refuses something, nothing changes. Roll back, in the menu, returns to the version of now."
+                        data-error-label="Not updated">Update to {{.}}</button>{{end}}</td>
             <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
                 {{- template "instance_state" $row}}
                 {{- if .NoAnswer}}<small style="display:block;color:var(--pico-del-color);" title="The container runs, but Strata does not answer. The log can say why.">no answer</small>{{end}}
@@ -68,6 +74,23 @@
                         <li><button type="button" class="menu-item" data-id="{{$id}}" onclick="instanceLogs.show('strata', this.dataset.id)">Logs</button></li>
                 {{- template "instance_lock_item" $row}}
                         <li><button type="button" class="menu-item" hx-get="/api/strata/instances/form?id={{$id}}" hx-target="#strata-form" hx-swap="innerHTML" hx-on::after-request="strataForm.open(event, 'Edit Strata instance')" data-error-label="Form not loaded">Edit</button></li>
+                {{- with .Tested}}
+                        <li><button type="button" class="menu-item" hx-post="/api/strata/instances/{{$id}}/tested" hx-target="#strata-form" hx-swap="innerHTML"
+                                {{- with $r.TestedAsk}} hx-confirm="{{.}}"{{end}}
+                                hx-on::after-request="strataForm.open(event, 'Update Strata instance')"
+                                title="Change to {{.}}, the version that llama-toolchest was tested with. Strata prepares the model with it first." data-error-label="Not changed">Change to the tested version</button></li>
+                {{- end}}
+                {{- with .PrevLabel}}
+                        <li><button type="button" class="menu-item" hx-post="/api/strata/instances/{{$id}}/rollback" hx-target="#strata-form" hx-swap="innerHTML"
+                                {{- with $r.RollBackAsk}} hx-confirm="{{.}}"{{end}}
+                                hx-on::after-request="strataForm.open(event, 'Roll back Strata instance')"
+                                title="Go back to the version before the last change: {{.}}. Strata prepares the model with it first." data-error-label="Not rolled back">Roll back</button></li>
+                {{- end}}
+                {{- with $.Old}}
+                        <li><button type="button" class="menu-item" hx-delete="/api/strata/image/old" hx-target="#strata-instances" hx-swap="innerHTML"
+                                hx-confirm="Remove {{.Versions}}? No Strata instance needs {{if eq (len .Images) 1}}this image{{else}}these images{{end}}, also not for Roll back. This frees up to {{fmtBytes .Bytes}}."
+                                title="Deletes the images of Strata that no instance uses. The image of each instance stays, and the one that Roll back returns to." data-error-label="Old images not removed">Remove old images ({{fmtBytes .Bytes}})</button></li>
+                {{- end}}
                 {{- template "instance_delete_item" $row}}
                 {{- template "instance_menu_close"}}
                 </span>

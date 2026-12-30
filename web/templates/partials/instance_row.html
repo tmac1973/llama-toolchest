@@ -64,6 +64,7 @@
     <p aria-busy="true">{{.CheckText}}</p>
     {{- else if eq .Phase "prepare"}}
     <p aria-busy="true">{{.PrepareText}}</p>
+    {{- with .Note}}<p><small>{{.}}</small></p>{{end}}
     {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
     {{- else}}
     <p aria-busy="true">Saving…</p>

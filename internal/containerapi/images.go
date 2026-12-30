@@ -78,6 +78,17 @@ func (c *Client) ListImages(ctx context.Context, repo string) ([]LocalImage, err
 	return out, nil
 }
 
+// RemoveImage deletes the image with a name. When the image has other names
+// too, only this one goes. The engine refuses it while a container uses the
+// image, also a stopped one. An image that is not there is no error.
+func (c *Client) RemoveImage(ctx context.Context, ref string) error {
+	err := c.doJSON(ctx, http.MethodDelete, "/images/"+url.PathEscape(ref), nil, nil, nil)
+	if IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
 // PullProgress is one progress line of an image pull.
 type PullProgress struct {
 	// ID is the layer, "" for lines about the whole image.

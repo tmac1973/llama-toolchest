@@ -18,6 +18,7 @@ type Engine interface {
 	ListImages(ctx context.Context, repo string) ([]containerapi.LocalImage, error)
 	InspectImage(ctx context.Context, ref string) (containerapi.ImageInspect, error)
 	PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error
+	RemoveImage(ctx context.Context, ref string) error
 
 	Create(ctx context.Context, spec containerapi.CreateSpec) (string, error)
 	Start(ctx context.Context, id string) error

@@ -68,6 +68,9 @@ type managedSave[I any] struct {
 	// ImageOnly is set for an update and a roll back: of Asked, only the
 	// image counts. The rest is as the store has it when the pull is done.
 	ImageOnly bool
+	// Note is what the user should know during the engine's own work, "" for
+	// nothing.
+	Note string
 }
 
 // managedSaved is the result of a save.
@@ -347,12 +350,21 @@ func (e *managedEngine[I]) versions(releases managed.Releases, wait time.Duratio
 	return releases.Versions(tags), err
 }
 
+// hasReleases refuses an instance whose image is not a release: toolchest
+// does not know what is newer than that.
+func (e *managedEngine[I]) hasReleases(inst I) error {
+	if v := e.kind.View(inst); e.kind.Releases(inst).ImageVersion(v.Image) == "" {
+		return conflictf("%s uses the image %s, which toolchest cannot update. Edit the instance to choose another image.", e.name(v.ID), v.Image)
+	}
+	return nil
+}
+
 // newerImage is the newest image for the instance, or why there is none to
 // update to. code is the HTTP status of the refusal.
 func (e *managedEngine[I]) newerImage(inst I) (image string, code int, err error) {
 	v, releases := e.kind.View(inst), e.kind.Releases(inst)
-	if releases.ImageVersion(v.Image) == "" {
-		return "", http.StatusConflict, conflictf("%s uses the image %s, which toolchest cannot update. Edit the instance to choose another image.", e.name(v.ID), v.Image)
+	if err := e.hasReleases(inst); err != nil {
+		return "", http.StatusConflict, err
 	}
 	versions, err := e.versions(releases, managedUpdateWait)
 	if err != nil {
@@ -366,10 +378,7 @@ func (e *managedEngine[I]) newerImage(inst I) (image string, code int, err error
 }
 
 // changeImage moves an instance to the newest version of its image, or with
-// rollback to the image it had before. Both are saves that change only the
-// image: it is pulled and checked before anything stops. The page follows
-// the save in the dialog, which shows a refusal with the settings to
-// change. Without htmx it runs to the end, as an edit does.
+// rollback to the image it had before.
 func (e *managedEngine[I]) changeImage(w http.ResponseWriter, r *http.Request, old I, rollback bool) {
 	v := e.kind.View(old)
 	image := v.PrevImage
@@ -385,12 +394,20 @@ func (e *managedEngine[I]) changeImage(w http.ResponseWriter, r *http.Request, o
 		}
 		image = newer
 	}
+	e.moveTo(w, r, old, image)
+}
+
+// moveTo gives an instance another image. It is a save that changes nothing
+// else: the image is pulled and checked before anything stops. The page
+// follows the save in the dialog, which shows a refusal with the settings to
+// change. Without htmx it runs to the end, as an edit does.
+func (e *managedEngine[I]) moveTo(w http.ResponseWriter, r *http.Request, old I, image string) {
 	asked := e.withImage(old, image)
 	if _, err := e.complete(asked, old); err != nil {
 		writeInstanceError(w, r, err)
 		return
 	}
-	job := &managedSave[I]{Phase: managedSaveImage, Asked: asked, OriginalID: v.ID, ImageOnly: true}
+	job := &managedSave[I]{Phase: managedSaveImage, Asked: asked, OriginalID: e.kind.View(old).ID, ImageOnly: true}
 	if e.forPage(r) {
 		e.followSave(w, job, old)
 		return

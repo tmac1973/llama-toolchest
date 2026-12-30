@@ -1263,10 +1263,12 @@ func (s *Server) buildRouter() chi.Router {
 			r.Put("/{id}", s.strataEngine.handleEdit)
 			r.Delete("/{id}", s.strataEngine.handleDelete)
 			r.Get("/{id}/logs", s.strataEngine.handleLogs)
+			r.Post("/{id}/tested", s.handleStrataTested)
 			r.Post("/{id}/{action}", s.strataEngine.handleAction)
 		})
 		r.Get("/strata/image", s.handleStrataImage)
 		r.Post("/strata/image", s.handleStrataImagePull)
+		r.Delete("/strata/image/old", s.handleStrataOldImagesDelete)
 		r.Get("/strata/library", s.handleStrataLibrary)
 		r.Post("/strata/library/scan", s.handleStrataLibraryScan)
 		r.Route("/strata/models", func(r chi.Router) {

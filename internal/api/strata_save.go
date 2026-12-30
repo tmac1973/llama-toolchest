@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+	"github.com/tmac1973/llama-toolchest/internal/evaluate"
 	"github.com/tmac1973/llama-toolchest/internal/strata"
 )
 
@@ -156,9 +157,26 @@ func (s *Server) makeStrataFiles(ctx context.Context, job *managedSave[strata.In
 	defer unlock()
 	inst.Model.Prepared, err = strata.Prepare(ctx, s.engine, *inst, p, strata.PrepareOptions{
 		GPU: gpus[0], OnLine: job.setLine, Claim: work.claim,
-		NeedSpace: func() error { return s.checkSpace(build.NeedBytes(), "preparation of the model") },
+		NeedSpace: func() error {
+			job.update(func() { job.Note = s.strataNewFilesNote(build.NeedBytes(), old.Model.Prepared) })
+			return s.checkSpace(build.NeedBytes(), "preparation of the model")
+		},
 	})
 	return err == nil, err
+}
+
+// strataNewFilesNote says that Strata makes a new prepared folder, which can
+// be large. before is the folder that the instance has.
+func (s *Server) strataNewFilesNote(size int64, before string) string {
+	note := "Strata makes new prepared files now."
+	if size > 0 {
+		note = "Strata makes new prepared files now, about " + evaluate.FormatBytes(size) + "."
+	}
+	cfg := s.cfgCopy()
+	if strata.PreparedBytes(cfg.ModelsPath(), before) > 0 {
+		note += " The old ones go at the end, when no instance uses them."
+	}
+	return note
 }
 
 // applyStrataFiles puts the new folder of an instance in place and stores the

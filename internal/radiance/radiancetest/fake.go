@@ -35,6 +35,8 @@ type FakeEngine struct {
 	CheckEnv []string
 	// ImageIDs maps image refs to inspect IDs; default is "sha256:" + ref.
 	ImageIDs map[string]string
+	// ImageSize is the size that ListImages gives each image.
+	ImageSize int64
 	// OnStart, when set, runs inside Start for custom throwaway containers
 	// (such as radconvert probes or jobs) and may return exit code + logs.
 	// One that is not handled prints the logs and goes on running.
@@ -137,10 +139,34 @@ func (f *FakeEngine) ListImages(_ context.Context, repo string) ([]containerapi.
 	var out []containerapi.LocalImage
 	for ref, there := range f.Images {
 		if tag, ok := strings.CutPrefix(ref, repo+":"); ok && there {
-			out = append(out, containerapi.LocalImage{ID: "sha256:" + tag, Tags: []string{tag}})
+			out = append(out, containerapi.LocalImage{ID: f.imageID(ref), Tags: []string{tag}, Size: f.ImageSize})
 		}
 	}
 	return out, nil
+}
+
+func (f *FakeEngine) imageID(ref string) string {
+	if id := f.ImageIDs[ref]; id != "" {
+		return id
+	}
+	return "sha256:" + strings.NewReplacer(":", "_", "/", "_").Replace(ref)
+}
+
+// RemoveImage records "rmi <ref>". Like the engines, it refuses an image that
+// a container uses.
+func (f *FakeEngine) RemoveImage(ctx context.Context, ref string) error {
+	if err := f.call(ctx, "rmi "+ref); err != nil {
+		return err
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	for _, c := range f.Ctrs {
+		if c.spec.Image == ref {
+			return &containerapi.APIError{Status: http.StatusConflict, Message: "image is in use by the container " + c.name}
+		}
+	}
+	delete(f.Images, ref)
+	return nil
 }
 
 func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.ImageInspect, error) {
@@ -149,10 +175,7 @@ func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.I
 	if !f.Images[ref] {
 		return containerapi.ImageInspect{}, &containerapi.APIError{Status: http.StatusNotFound, Message: "no such image"}
 	}
-	id := "sha256:" + strings.NewReplacer(":", "_", "/", "_").Replace(ref)
-	if custom, ok := f.ImageIDs[ref]; ok && custom != "" {
-		id = custom
-	}
+	id := f.imageID(ref)
 	return containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}, nil
 }
 

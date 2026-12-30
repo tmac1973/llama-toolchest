@@ -746,6 +746,38 @@ func TestListImages(t *testing.T) {
 	}
 }
 
+func TestRemoveImage(t *testing.T) {
+	f := newFakeEngine(t)
+	var asked []string
+	f.mux.HandleFunc("DELETE /v1.44/images/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		ref := r.PathValue("ref")
+		asked = append(asked, ref+"?"+r.URL.RawQuery)
+		switch ref {
+		case "gone:1":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"message":"no such image"}`)
+		case "used:1":
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"message":"image is being used by stopped container 1a2b"}`)
+		default:
+			io.WriteString(w, `[{"Untagged":"`+ref+`"},{"Deleted":"sha256:a"}]`)
+		}
+	})
+	c := New(f.socket)
+	for _, ref := range []string{"ghcr.io/niko1221/strata:0.2.44-cuda13", "gone:1"} {
+		if err := c.RemoveImage(context.Background(), ref); err != nil {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+	if err := c.RemoveImage(context.Background(), "used:1"); err == nil || !strings.Contains(err.Error(), "used by stopped container") {
+		t.Errorf("an image in use: %v", err)
+	}
+	// Never by force.
+	if want := []string{"ghcr.io/niko1221/strata:0.2.44-cuda13?", "gone:1?", "used:1?"}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v", asked)
+	}
+}
+
 func TestHubTags(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v2/repositories/stilldeadcode/radiance/tags" {
