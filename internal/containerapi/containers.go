@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/coredump"
 )
 
 // Mount is one mount of a container.
@@ -99,7 +101,8 @@ type CreateSpec struct {
 	StopTimeout int
 }
 
-// createBody is the JSON of POST /containers/create.
+// createBody is the JSON of POST /containers/create. The core dump limit
+// is not in the spec: it is the same for every container (coredump.Allow).
 func (s CreateSpec) createBody() map[string]any {
 	host := map[string]any{
 		"RestartPolicy": map[string]any{"Name": "no"},
@@ -127,8 +130,15 @@ func (s CreateSpec) createBody() map[string]any {
 	if len(s.Annotations) > 0 {
 		host["Annotations"] = s.Annotations
 	}
+	var ulimits []map[string]any
 	if s.MemlockUnlimited {
-		host["Ulimits"] = []map[string]any{{"Name": "memlock", "Soft": -1, "Hard": -1}}
+		ulimits = append(ulimits, map[string]any{"Name": "memlock", "Soft": -1, "Hard": -1})
+	}
+	if !coredump.Allowed() {
+		ulimits = append(ulimits, map[string]any{"Name": "core", "Soft": 0, "Hard": 0})
+	}
+	if len(ulimits) > 0 {
+		host["Ulimits"] = ulimits
 	}
 	if s.ReadOnlyRootfs {
 		host["ReadonlyRootfs"] = true

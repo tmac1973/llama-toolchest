@@ -373,6 +373,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if r.Form.Has("ui_agent_touched") {
 			s.cfg.UIAgent = r.FormValue("ui_agent") == "on"
 		}
+		if r.Form.Has("core_dumps_touched") {
+			s.cfg.CoreDumps = r.FormValue("core_dumps") == "on"
+		}
 		if r.Form.Has("generation_touched") {
 			s.cfg.GenerationEnabled = r.FormValue("generation_enabled") == "on"
 		}
@@ -440,6 +443,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// take effect on the next restart while the page cheerfully reports
 	// it as set.
 	s.applySourceCredentialsLocked()
+	s.applyCoreDumpsLocked()
 	// In the background: each stop can wait for a backend to exit, and
 	// each start for a health check.
 	switch {

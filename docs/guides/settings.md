@@ -5,7 +5,7 @@ The Settings page has one tab for each group of settings:
 | Tab | Settings |
 |---|---|
 | General | [Auto-start](#auto-start), [Server URL](#server-url), [Theme](#theme), [Models directory](#models-directory) |
-| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [Basalt](#basalt), [External endpoints](#external-endpoints) |
+| Engines | [Generation backends](#generation-backends), [llama.cpp forks](forks.md), [Radiance](#radiance), [Basalt](#basalt), [External endpoints](#external-endpoints), [Crash dumps](#crash-dumps) |
 | llama-server | [Runtime environment](#runtime-environment), [Built-in chat](#llama-chat) |
 | GPU memory | [Eviction](#eviction), [GPU memory margin](#gpu-memory-margin) |
 | API & access | The proxy address, [API Key](#api-key), [Default model](#default-model) |
@@ -68,6 +68,28 @@ Turns on image, video and music generation. See [Image, video and music generati
 ## External endpoints { #external-endpoints }
 
 Sends requests for some model names to an OpenAI-compatible server that llama-toolchest does not run, such as a Radiance container. Each endpoint has a base URL, an optional API key and its model names. The endpoints are kept in `<data>/config/endpoints.json`, not in the config file, and the backup does not include them yet. See [External endpoints](endpoints.md).
+
+## Crash dumps { #crash-dumps }
+
+When a program crashes, Linux can save a copy of its memory to a file, called a core dump. For an engine with a model loaded that file is often several gigabytes, and it can be more than 20 GB. Toolchest never deletes dumps, so they are off by default. [Engine notes](server.md#engine-notes) record every crash with its cause and last log lines, whether dumps are on or off.
+
+Turn on *Let engines write crash dumps* when you want to look at a crash with a debugger, or when an engine's developers ask for a dump. It applies to each engine the next time it starts. Turn it off again afterwards. The config file calls it `core_dumps`.
+
+Your system decides where a dump goes. `cat /proc/sys/kernel/core_pattern` on the host shows how:
+
+- **A plain name, such as `core`** (the Debian default): the dump lands in the folder the engine runs in, as `core.<process ID>`. For a generation instance that is `gen-instances/<instance>` in the data folder. llama-server runs in `/` in a container install, so its dumps are lost when the container is rebuilt.
+- **A line that starts with `|`**: a crash handler on the host gets the dump. With systemd (Fedora, Arch), `coredumpctl list` shows them.
+
+A dump needs the exact build that crashed, so read it before you delete that build. To find and delete old dumps in a container install:
+
+```bash
+docker exec llama-toolchest find /data/gen-instances -name 'core.[0-9]*' -size +1M
+docker exec llama-toolchest find /data/gen-instances -name 'core.[0-9]*' -size +1M -delete
+```
+
+Radiance, Basalt and ACE Music run in containers of their own. A dump they write inside the container goes when toolchest removes the container.
+
+Versions before this setting left the limit to Docker, which has none, so an older install can still hold dumps.
 
 ## Radiance { #radiance }
 
