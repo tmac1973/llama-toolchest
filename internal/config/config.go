@@ -50,6 +50,10 @@ type Config struct {
 	// Chat) with --ui-agent: its tools and MCP servers run in the
 	// browser. Builds before b12724 do not have the option.
 	UIAgent bool `yaml:"ui_agent,omitempty"`
+	// CoreDumps lets an engine that crashes leave a core dump, to debug
+	// the crash. Off by default, because a dump is many gigabytes and
+	// nothing removes it; see package coredump.
+	CoreDumps bool `yaml:"core_dumps,omitempty"`
 	// VRAMMarginMiB is the memory kept free on each GPU when toolchest
 	// plans a model or checks a load, and the router's margin when it
 	// decides by memory. nil is the default, DefaultVRAMMarginMiB; 0

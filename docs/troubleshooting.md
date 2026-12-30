@@ -12,7 +12,7 @@ There is no successful build. Build llama.cpp on Builds.
 
 ## Model will not load, or llama-server crashes { #model-will-not-load-or-llama-server-crashes }
 
-Check Server Logs. The Server Logs start again with each router start, so for an earlier crash use [Engine notes](guides/server.md#engine-notes): it keeps each crash with its error lines. If you use tensor parallelism, try a layer-split GPU Assignment.
+Check Server Logs. The Server Logs start again with each router start, so for an earlier crash use [Engine notes](guides/server.md#engine-notes): it keeps each crash with its error lines. To look at a crash with a debugger, turn on [crash dumps](guides/settings.md#crash-dumps) first; they are off by default. If you use tensor parallelism, try a layer-split GPU Assignment.
 
 ## Model missing from `/v1/models` { #model-missing-from-v1models }
 

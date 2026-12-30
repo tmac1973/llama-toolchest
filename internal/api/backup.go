@@ -180,6 +180,10 @@ func (s *Server) restoreDeps() backup.Deps {
 				s.cfg.UIAgent = *in.UIAgent
 				changed = append(changed, "ui_agent")
 			}
+			if in.CoreDumps != nil && s.cfg.CoreDumps != *in.CoreDumps {
+				s.cfg.CoreDumps = *in.CoreDumps
+				changed = append(changed, "core_dumps")
+			}
 			if in.LogLevel != nil && *in.LogLevel != "" && s.cfg.LogLevel != *in.LogLevel {
 				s.cfg.LogLevel = *in.LogLevel
 				changed = append(changed, "log_level")
@@ -218,6 +222,7 @@ func (s *Server) restoreDeps() backup.Deps {
 				if err := s.saveConfigLocked(); err != nil {
 					return nil, err
 				}
+				s.applyCoreDumpsLocked()
 			}
 			return changed, nil
 		},

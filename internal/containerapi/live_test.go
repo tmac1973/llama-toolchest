@@ -27,6 +27,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/coredump"
 )
 
 func TestLiveEngine(t *testing.T) {
@@ -157,7 +159,8 @@ func TestLiveLimits(t *testing.T) {
 touch /tmp/probe 2>/dev/null && echo tmp: writable || echo tmp: read-only
 grep -q " /tmp tmpfs " /proc/mounts && echo tmp: in RAM || echo tmp: on disk
 grep CapEff /proc/self/status
-echo pids: $(cat /sys/fs/cgroup/pids.max)`
+echo pids: $(cat /sys/fs/cgroup/pids.max)
+echo core: $(ulimit -c)`
 	base := CreateSpec{
 		Name: "llama-toolchest-livelimits", Image: image, User: "0:0", Init: true, NetworkMode: "none",
 		Entrypoint: []string{"sh", "-c", script}, Labels: map[string]string{"llama-toolchest.livetest": "1"},
@@ -190,8 +193,13 @@ echo pids: $(cat /sys/fs/cgroup/pids.max)`
 		}
 		return strings.Join(out, "\n")
 	}
-	limits := []string{"root: read-only", "tmp: writable", "tmp: in RAM", "CapEff:\t0000000000000000", "pids: 1000"}
+	limits := []string{"root: read-only", "tmp: writable", "tmp: in RAM", "CapEff:\t0000000000000000", "pids: 1000", "core: 0"}
+	// Core dumps are off for every container, so the one without limits
+	// needs them turned on.
+	defer coredump.Allow(false)
+	coredump.Allow(true)
 	free := run(base)
+	coredump.Allow(false)
 	t.Logf("no limits:\n%s", free)
 	for _, l := range limits {
 		if l != "tmp: writable" && strings.Contains(free, l) {

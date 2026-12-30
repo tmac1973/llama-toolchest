@@ -177,6 +177,7 @@ func TestSettingsPageGenerationSection(t *testing.T) {
 			UIAgent           bool
 			UIAgentOption     bool
 			UIAgentIgnored    bool
+			CoreDumps         bool
 			RuntimeEnvOpts    []config.RuntimeEnvOption
 			RuntimeEnv        map[string]string
 			RuntimeEnvExtra   string
