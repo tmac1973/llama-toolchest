@@ -284,6 +284,31 @@
             <div id="basalt-status"></div>
         </article>
         {{end}}
+        {{if .Strata.Show}}
+        <article id="strata">
+            <header>Strata</header>
+            <p>Runs Strata, an inference server for NVIDIA RTX 20 to 50 and AMD
+               RX 7000 and RX 9000 GPUs, in its own containers without internet
+               access. It is a good choice for RTX 40 cards, such as the RTX 4090.
+               This version has only the switch: you cannot add instances yet.
+               <a href="{{docsURL "guides/settings#strata"}}" target="_blank" rel="noopener">More in the docs</a>.</p>
+            {{with .Strata.Note}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">{{.}}</div>{{end}}
+            {{if .Strata.Untested}}<div class="callout" style="font-size:0.85rem;padding:0.4rem 0.6rem;">Not tested on RX 7000 yet.</div>{{end}}
+            <form hx-put="/api/settings"
+                  hx-target="#strata-status"
+                  hx-swap="innerHTML"
+                  hx-trigger="change"
+                  hx-on::before-request="history.replaceState(null, '', '#strata')">
+                <input type="hidden" name="strata_touched" value="1">
+                <label title="Run Strata instances in containers. Each instance uses one GPU. With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
+                    <input type="checkbox" role="switch" name="strata_enabled"
+                           {{if .Strata.Enabled}}checked{{end}}>
+                    Strata (experimental)
+                </label>
+            </form>
+            <div id="strata-status"></div>
+        </article>
+        {{end}}
         <article id="endpoints" hx-get="/api/endpoints" hx-trigger="load" hx-swap="outerHTML">
             <header>External endpoints</header>
             <p aria-busy="true">Loading…</p>

@@ -104,6 +104,11 @@ type Config struct {
 	// by default; while off, nothing about them is shown or run.
 	BasaltEnabled bool `yaml:"basalt_enabled,omitempty"`
 
+	// StrataEnabled turns on Strata instances: Strata inference servers in
+	// their own containers without internet access, each on one GPU (#1046).
+	// Off by default; while off, nothing about them is shown or run.
+	StrataEnabled bool `yaml:"strata_enabled,omitempty"`
+
 	// DefaultModel is the virtual model name clients can send instead of
 	// a real one; see DefaultModelConfig.
 	DefaultModel DefaultModelConfig `yaml:"default_model,omitempty"`
@@ -267,10 +272,10 @@ const (
 
 // HoldsVRAMOutsideRouter reports whether a switched-on feature runs
 // servers that hold GPU memory the router cannot see: generation
-// backends, llama.cpp forks, Radiance or Basalt instances. The router cannot
-// decide what to unload while it does (EffectiveEviction).
+// backends, llama.cpp forks, Radiance, Basalt or Strata instances. The
+// router cannot decide what to unload while it does (EffectiveEviction).
 func (c *Config) HoldsVRAMOutsideRouter() bool {
-	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled || c.BasaltEnabled
+	return c.GenerationEnabled || c.ForksEnabled || c.RadianceEnabled || c.BasaltEnabled || c.StrataEnabled
 }
 
 // ForkOn reports whether the curated fork with this ID is on: forks are
@@ -298,9 +303,9 @@ func ValidEviction(v string) bool {
 }
 
 // EffectiveEviction is the eviction mode a router start uses. llama.cpp
-// gives way to toolchest while generation backends, forks, Radiance or
-// Basalt are on, because the router cannot see their reservations; the saved
-// choice stays. The build check (llama.cpp too old for the router option) is
+// gives way to toolchest while generation backends, forks, Radiance, Basalt
+// or Strata are on, because the router cannot see their reservations; the
+// saved choice stays. The build check (llama.cpp too old for the router option) is
 // the caller's, since the config does not know the build.
 func (c *Config) EffectiveEviction() string {
 	switch {

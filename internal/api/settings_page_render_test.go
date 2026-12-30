@@ -54,6 +54,7 @@ func TestSettingsPageRendersEnvSection(t *testing.T) {
 		RadianceSupported bool
 		RadianceNote      string
 		Basalt            basaltCard
+		Strata            strataCard
 		Eviction          evictionView
 		GenPortStart      int
 		GenPortEnd        int

@@ -9,7 +9,7 @@ llama-toolchest can run Basalt for you, in containers of its own, next to the ro
 - **An NVIDIA Blackwell GPU.** An instance uses one GPU. Other GPUs in the same machine do not matter.
 - **NVIDIA driver 580 or newer**, and the NVIDIA Container Toolkit with its CDI file. `nvidia-ctk cdi list` shows the GPUs that containers can use.
 - **Docker 25 or newer, or Podman 5.4 or newer.** Older versions cannot give an NVIDIA GPU to a container that toolchest starts, so an instance does not start there. Ubuntu 24.04 and Debian 12 have an older Podman; use Docker on them.
-- **Access to that container engine.** It is the same access Radiance and ACE Music use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows. If toolchest is installed on the host, see also [Host installs](#host-install).
+- **Access to that container engine.** It is the same access Radiance, ACE Music and Strata use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows. If toolchest is installed on the host, see also [Host installs](#host-install).
 - **RAM for the experts.** What does not fit on the GPU goes to RAM: about 17 GiB for Qwen4-35B-A3B on a 16 GB card. A model that is larger than both still runs, but slower; see [Models larger than memory](#larger-than-memory).
 - **About 6 GB of disk** for the image, and room for the model files.
 

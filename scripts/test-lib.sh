@@ -1190,7 +1190,7 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     DOCKER_HOST=unix:///run/user/1000/docker.sock prompt_radiance_socket
     check_eq "radiance rootless docker: socket" "/run/user/1000/docker.sock true" "$ENGINE_SOCKET_HOST $ENGINE_ROOTLESS"
 
-    # ACE Music and Basalt run on NVIDIA: the socket is kept on a CUDA
+    # ACE Music, Basalt and Strata run on NVIDIA: the socket is kept on a CUDA
     # install; a CPU install never gets it, even with the flag.
     GPU_VENDOR=cuda RADIANCE_SOCKET=true RADIANCE_SOCKET_EXPLICIT=true
     prompt_radiance_socket
@@ -1265,20 +1265,23 @@ Environment=HOST_VIDEO_GID=39" "$(generate_quadlet_app | grep -E '^Environment=H
     prompt_confirm() { offered="$1 [$2]"; return 1; }
 
     # The question names what the GPUs of the install can run: Basalt on
-    # NVIDIA only, with the GPU it needs, and Radiance on AMD only.
+    # NVIDIA only, Radiance on AMD only and Strata on both, each with the
+    # GPU it needs.
     local text
     INSTALL_MODE=container CONTAINER_CMD=docker GPU_VENDOR=cuda sockets="/var/run/docker.sock"
     INTERACTIVE=true ASSUME_YES=false RADIANCE_SOCKET=false RADIANCE_SOCKET_EXPLICIT=false
     prompt_radiance_socket > "${TMP_ROOT}/socket-text"
     text="$(cat "${TMP_ROOT}/socket-text")"
-    check_eq "engine socket: question on CUDA" "Let llama-toolchest start ACE Music and Basalt containers? [no]" "$offered"
+    check_eq "engine socket: question on CUDA" "Let llama-toolchest start ACE Music, Basalt and Strata containers? [no]" "$offered"
     check_true "engine socket: CUDA text names Basalt's GPU" grep -q "Basalt needs an RTX 50-series" <<<"$text"
+    check_true "engine socket: CUDA text names Strata's GPU" grep -q "Strata needs an RTX 20-series" <<<"$text"
     check_false "engine socket: CUDA text leaves Radiance out" grep -q "Radiance" <<<"$text"
     GPU_VENDOR=rocm AMD_GFX_TARGET=gfx1201
     prompt_radiance_socket > "${TMP_ROOT}/socket-text"
     text="$(cat "${TMP_ROOT}/socket-text")"
-    check_eq "engine socket: question on ROCm" "Let llama-toolchest start Radiance and ACE Music containers? [no]" "$offered"
+    check_eq "engine socket: question on ROCm" "Let llama-toolchest start Radiance, ACE Music and Strata containers? [no]" "$offered"
     check_false "engine socket: ROCm text leaves Basalt out" grep -q "Basalt" <<<"$text"
+    check_true "engine socket: ROCm text names Strata's GPUs" grep -q "RX 7000 and RX 9000" <<<"$text"
     offered=""
 
     install_host_podman() { installed="yes"; return 0; }

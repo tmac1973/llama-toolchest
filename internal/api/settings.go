@@ -36,6 +36,7 @@ type settingsResponse struct {
 	ForksOff           []string `json:"forks_off,omitempty"`
 	RadianceEnabled    bool     `json:"radiance_enabled"`
 	BasaltEnabled      bool     `json:"basalt_enabled"`
+	StrataEnabled      bool     `json:"strata_enabled"`
 	GenEvict           bool     `json:"gen_evict"`
 	GenKeepPromptCache bool     `json:"gen_keep_prompt_cache"`
 	GenPortStart       int      `json:"gen_port_start"`
@@ -108,6 +109,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, cfg *conf
 		ForksOff:           cfg.ForksOff,
 		RadianceEnabled:    cfg.RadianceEnabled,
 		BasaltEnabled:      cfg.BasaltEnabled,
+		StrataEnabled:      cfg.StrataEnabled,
 		Eviction:           cfg.Eviction,
 		EvictionEffective:  cfg.EffectiveEviction(),
 		ModelsMax:          cfg.ModelsMax,
@@ -155,6 +157,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	wasForkOn := forkSwitches(s.cfg)
 	wasRadianceEnabled := s.cfg.RadianceEnabled
 	wasBasaltEnabled := s.cfg.BasaltEnabled
+	wasStrataEnabled := s.cfg.StrataEnabled
 	// eviction is the eviction mode as this request sets it, nil when it
 	// does not; applied once the rest is (applyEvictionLocked).
 	var eviction *string
@@ -178,6 +181,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			ForksOff           *[]string `json:"forks_off,omitempty"`
 			RadianceEnabled    *bool     `json:"radiance_enabled,omitempty"`
 			BasaltEnabled      *bool     `json:"basalt_enabled,omitempty"`
+			StrataEnabled      *bool     `json:"strata_enabled,omitempty"`
 			GenEvict           *bool     `json:"gen_evict,omitempty"`
 			GenKeepPromptCache *bool     `json:"gen_keep_prompt_cache,omitempty"`
 			GenPortStart       *int      `json:"gen_port_start,omitempty"`
@@ -261,6 +265,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if update.BasaltEnabled != nil {
 			s.cfg.BasaltEnabled = *update.BasaltEnabled
+		}
+		if update.StrataEnabled != nil {
+			s.cfg.StrataEnabled = *update.StrataEnabled
 		}
 		if update.GenEvict != nil {
 			s.cfg.GenEvict = *update.GenEvict
@@ -400,6 +407,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if r.Form.Has("basalt_touched") {
 			s.cfg.BasaltEnabled = r.FormValue("basalt_enabled") == "on"
 		}
+		if r.Form.Has("strata_touched") {
+			s.cfg.StrataEnabled = r.FormValue("strata_enabled") == "on"
+		}
 		if r.Form.Has("gen_evict_touched") {
 			s.cfg.GenEvict = r.FormValue("gen_evict") == "on"
 		}
@@ -471,7 +481,8 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	if isHTMX(r) {
 		if wasGenerationEnabled != s.cfg.GenerationEnabled || !maps.Equal(wasForkOn, nowForkOn) ||
-			wasRadianceEnabled != s.cfg.RadianceEnabled || wasBasaltEnabled != s.cfg.BasaltEnabled {
+			wasRadianceEnabled != s.cfg.RadianceEnabled || wasBasaltEnabled != s.cfg.BasaltEnabled ||
+			wasStrataEnabled != s.cfg.StrataEnabled {
 			// The Settings page shows some generation settings only
 			// while generation is on, and draws them
 			// once, server-side. Reload it so they appear or go at once;
