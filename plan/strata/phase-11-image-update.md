@@ -59,3 +59,7 @@ Revert the commit. The image can still be chosen in the dialog.
 - **The row does not offer a roll back to an image for another kind of GPU**, which a move of the instance to another card leaves behind. The save would refuse it.
 
 Strata published 0.2.45 to 0.2.47 after the tested 0.2.44. Its scan has the same form in 0.2.47: of the 384 community models from phase 10, 380 have the same answer, and 4 more can start. The setup has the same options and one new one.
+
+The live test on asmodean ([field-test.md](field-test.md)) added four fixes: the engine's slow answers are kept for a minute (`containerapi.Cached`), a refresh of a table leaves a row alone that is in use, the version field of the dialog waits for its list, and the log hides the API key. The first two are for all engines with containers.
+
+The test also found that **image input does not work in Strata 0.2.47** with Qwen4 on a Radeon AI PRO R9700. So 0.2.47 cannot become the tested version. The script of phase 01 has a request with a picture, so it finds this.

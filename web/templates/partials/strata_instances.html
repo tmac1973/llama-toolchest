@@ -121,7 +121,7 @@
             <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
         </label>
         <label title="Strata uses the whole GPU while it runs. You can choose a GPU that is in use, but the instance starts only when it is free.">GPU
-            <select name="gpu" required hx-get="/api/strata/instances/form/image" hx-include="#strata-image-field" hx-target="#strata-image-field" hx-swap="innerHTML" data-error-label="Versions not loaded">
+            <select name="gpu" required hx-get="/api/strata/instances/form/image" hx-include="#strata-image-field" hx-target="#strata-image-field" hx-swap="innerHTML" hx-disabled-elt="#strata-image-field select, #strata-edit-form button[type=submit]" data-error-label="Versions not loaded">
                 {{- range .GPUs}}<option value="{{.Index}}"{{if .Checked}} selected{{end}}>{{.Index}}{{if .Gone}} (not found){{else}}: {{.Name}}{{end}}{{with .Holds}} (in use by {{.}}){{end}}{{with .Idle}} (a start unloads {{.}}){{end}}</option>{{end}}
             </select>
         </label>
@@ -191,7 +191,8 @@
 {{end}}
 
 {{define "strata_image_field"}}
-{{- /* The versions of the image for the chosen GPU. Another GPU loads it again. */}}
+{{- /* The versions of the image for the chosen GPU. Another GPU loads it again,
+and the field is off until then: the answer would replace a new choice. */}}
 <label title="The version of Strata for the chosen GPU. The tested one was tested with this version of llama-toolchest. Another image takes the full name of any image.">Version
     <select name="image" required onchange="strataForm.imageChanged(this)">
         {{- range .Images}}<option value="{{.Image}}"{{if .Checked}} selected{{end}}>{{.Version}}{{if .Default}} (tested){{end}}</option>{{end}}

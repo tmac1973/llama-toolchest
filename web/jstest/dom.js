@@ -30,6 +30,7 @@ class El {
   contains(n){ while(n){ if(n===this) return true; n=n.parent; } return false; }
   setAttribute(k,v){ this.attrs[k]=String(v); }
   getAttribute(k){ return k in this.attrs ? this.attrs[k] : null; }
+  hasAttribute(k){ return this.getAttribute(k)!==null; }
   removeAttribute(k){ delete this.attrs[k]; }
   addEventListener(t,f){ (this.listeners[t]=this.listeners[t]||[]).push(f); }
   // dispatch calls the listeners for type with ev (default: an event with

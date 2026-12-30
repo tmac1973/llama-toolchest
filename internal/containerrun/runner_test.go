@@ -455,3 +455,28 @@ func TestRunnerInInstances(t *testing.T) {
 		t.Error("still active after StopAll")
 	}
 }
+
+// TestRunnerHidesKeys takes the API keys of a container out of its log.
+func TestRunnerHidesKeys(t *testing.T) {
+	eng := newFakeEngine(false)
+	eng.lines = []string{"switches=STRATA_API_KEY=secret-1 STRATA_THREADS=8", "the key is secret-1.", "no key here"}
+	var healthy atomic.Bool
+	healthy.Store(true)
+	cfg := testConfig(testutil.HealthServer(t, &healthy), &exits{}, &atomic.Int32{})
+	cfg.Spec.Env = []string{"STRATA_API_KEY=secret-1", "API_KEY=secret-1", "OTHER_API_KEY=", "STRATA_THREADS=8", "NAME"}
+	r := New("Strata", eng, 50)
+	if err := r.Start(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	logs := func() string { return strings.Join(r.RecentLogs(), "\n") }
+	testutil.WaitFor(t, "the log", func() bool { return strings.Contains(logs(), "no key here") })
+	for _, want := range []string{"switches=STRATA_API_KEY=(hidden) STRATA_THREADS=8\n", "the key is (hidden).\n"} {
+		if !strings.Contains(logs(), want) {
+			t.Errorf("the log has no %q:\n%s", want, logs())
+		}
+	}
+	if strings.Contains(logs(), "secret-1") {
+		t.Errorf("the log has the key:\n%s", logs())
+	}
+}

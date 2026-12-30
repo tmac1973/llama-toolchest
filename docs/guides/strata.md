@@ -102,14 +102,14 @@ Each instance stays on its version of Strata until you change it. When Strata ha
 
 If the new version refuses something, nothing changes. The dialog opens with Strata's reason, and **Show output** has the rest. Change the settings there and save, or close the dialog to stay on the old version.
 
-Strata publishes often, sometimes several times a week, and toolchest offers every version. It was tested with only one of them, which the dialog marks as *tested*. Before an update to another version, the page tells you so. Two items in the **⋯** menu lead back:
+Strata publishes often, sometimes several times a week, and toolchest offers every version. It was tested with only one of them, which the dialog marks as *tested*. Before an update to another version, the page tells you so. Toolchest notices when a new version refuses the model, but not when the model starts and then fails at something, such as pictures. So after an update, try what you use. Two items in the **⋯** menu lead back:
 
 - **Roll back** returns to the version before the last change, in the same careful way. It changes only the version, so settings you changed in the meantime stay. Roll back again to go forward.
 - **Change to the tested version** is there when your instance is older than the tested version and an even newer one is published.
 
 You can also edit the instance and choose any version under **Version**. An instance with an image from somewhere else gets no Update button. An update does not change the version of new instances, which comes with toolchest.
 
-**Prepared files.** Most versions use the prepared files that are there. A version that needs others makes its own folder next to the old one, so for a while the disk needs room for both. The progress shows about how large the new files will be. The old ones go at the end, when no instance uses them. Without enough space the update stops, and nothing changes.
+**Prepared files.** Most versions use the prepared files that are there. A version that needs others makes its own folder next to the old one, so for a while the disk needs room for both. The progress shows about how large the new files will be, as far as Strata says it. The old ones go at the end, when no instance uses them, so a roll back can have to make them again. Without enough space the update stops, and nothing changes.
 
 **Old images.** They stay on the disk, at several GB each. When there are images of Strata that no instance needs, the **⋯** menu of each row has **Remove old images**, with their size. It keeps the image of every instance, and the one that Roll back returns to. It removes nothing but Strata's own published images. Images can share parts, so you may get back less than the size says.
 

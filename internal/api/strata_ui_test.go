@@ -499,7 +499,10 @@ func TestStrataFormGPUsAndVersions(t *testing.T) {
 	r.add(strataMain)
 	r.start("main")
 	// GPU 0 is in use, so a new instance gets the next one.
-	body := r.pageText("/instances/form", "in use by main (Strata)", `<option value="1" selected>`)
+	// Another GPU loads the versions again, and nothing may change them until
+	// then.
+	body := r.pageText("/instances/form", "in use by main (Strata)", `<option value="1" selected>`,
+		`hx-disabled-elt="#strata-image-field select, #strata-edit-form button[type=submit]"`, `<form id="strata-edit-form"`, `<div id="strata-image-field">`)
 	r.without(t, body, `<option value="3"`)
 	versions := func(body string) string {
 		_, rest, _ := strings.Cut(body, `<select name="image"`)

@@ -142,6 +142,19 @@ func New(label string, eng Engine, logHistory int) *Runner {
 
 func (r *Runner) noun() string { return strings.ToLower(r.label) }
 
+// hideKeys takes the API keys in a container's environment out of its log.
+// Strata writes its settings, with the key, into the log when its engine
+// stops, and a user can copy the log into a bug report.
+func hideKeys(env []string) *strings.Replacer {
+	var pairs []string
+	for _, e := range env {
+		if name, value, _ := strings.Cut(e, "="); strings.HasSuffix(name, "API_KEY") && value != "" {
+			pairs = append(pairs, value, "(hidden)")
+		}
+	}
+	return strings.NewReplacer(pairs...)
+}
+
 func (r *Runner) broadcast(line string) { r.logs.Broadcast(line) }
 
 // Start pulls the image if needed and starts the container, in the
@@ -200,8 +213,9 @@ func (r *Runner) launch(cur *run) {
 	if ch, lerr := r.eng.Logs(cur.ctx, id, true, time.Time{}); lerr == nil {
 		go func() {
 			defer close(logsDone)
+			hide := hideKeys(spec.Env)
 			for line := range ch {
-				r.broadcast(line)
+				r.broadcast(hide.Replace(line))
 			}
 		}()
 	} else {

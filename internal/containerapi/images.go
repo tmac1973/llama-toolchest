@@ -55,14 +55,28 @@ type LocalImage struct {
 // docker.io in a tag, also in what its own filter compares, and Podman
 // does not.
 func (c *Client) ListImages(ctx context.Context, repo string) ([]LocalImage, error) {
-	var all []struct {
-		ID       string   `json:"Id"`
-		RepoTags []string `json:"RepoTags"`
-		Size     int64    `json:"Size"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, "/images/json", nil, nil, &all); err != nil {
+	all, err := c.taggedImages(ctx)
+	if err != nil {
 		return nil, err
 	}
+	return imagesOf(all, repo), nil
+}
+
+// taggedImage is an image in the engine's list, with its full names.
+type taggedImage struct {
+	ID       string   `json:"Id"`
+	RepoTags []string `json:"RepoTags"`
+	Size     int64    `json:"Size"`
+}
+
+// taggedImages reads GET /images/json.
+func (c *Client) taggedImages(ctx context.Context) (all []taggedImage, err error) {
+	err = c.doJSON(ctx, http.MethodGet, "/images/json", nil, nil, &all)
+	return all, err
+}
+
+// imagesOf returns the images of a repository, in a list of its own.
+func imagesOf(all []taggedImage, repo string) []LocalImage {
 	var out []LocalImage
 	for _, raw := range all {
 		img := LocalImage{ID: raw.ID, Size: raw.Size}
@@ -75,7 +89,7 @@ func (c *Client) ListImages(ctx context.Context, repo string) ([]LocalImage, err
 			out = append(out, img)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // RemoveImage deletes the image with a name. When the image has other names
