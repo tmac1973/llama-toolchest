@@ -8,12 +8,11 @@ package api
 // every image model.
 //
 // The edit route can take init_image only inside the prompt's
-// <sd_cpp_extra_args> block, and sd-server reads that block with a
-// std::regex that recurses once per character: a picture as base64
-// there overflows its stack and sd-server crashes (SIGSEGV). So a
-// masked edit goes to sd-server's /sdapi/v1/img2img route instead, which
-// takes the picture, the mask and the strength as JSON fields, and its
-// answer is given back in the OpenAI shape.
+// <sd_cpp_extra_args> block, and a picture there is long enough to crash
+// sd-server (gen_extra_args.go). So a masked edit goes to sd-server's
+// /sdapi/v1/img2img route instead, which takes the picture, the mask and
+// the strength as JSON fields, and its answer is given back in the OpenAI
+// shape.
 
 import (
 	"bytes"
@@ -119,22 +118,6 @@ func img2imgRequest(contentType string, body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return js, true
-}
-
-// callerExtraArgs is the JSON object in the prompt's first
-// <sd_cpp_extra_args> block, or nil when there is none or it is not an
-// object (sd-server then refuses the block itself).
-func callerExtraArgs(prompt string) map[string]any {
-	const open, end = "<sd_cpp_extra_args>", "</sd_cpp_extra_args>"
-	m := extraArgsRE.FindString(prompt)
-	if m == "" {
-		return nil
-	}
-	var args map[string]any
-	if json.Unmarshal([]byte(m[len(open):len(m)-len(end)]), &args) != nil {
-		return nil
-	}
-	return args
 }
 
 // forwardImg2Img sends a masked edit, as img2img JSON, to an sd-server
