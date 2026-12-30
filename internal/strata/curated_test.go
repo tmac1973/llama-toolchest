@@ -21,6 +21,9 @@ func TestCuratedBuilds(t *testing.T) {
 			t.Errorf("build %d: %+v", i, c)
 		}
 		ids[c.ID] = true
+		if c.Family == qwen4Family && !slices.Equal(c.ReasoningEfforts, []string{"low", "high", "xhigh"}) {
+			t.Errorf("%s: thinking levels %v", c.ID, c.ReasoningEfforts)
+		}
 		var files []File
 		var tokens []string
 		for _, f := range c.Files {

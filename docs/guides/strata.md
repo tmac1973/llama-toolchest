@@ -10,7 +10,7 @@ llama-toolchest runs Strata's own published images, in containers without intern
 - **Docker 25 or newer, or Podman 5.4 or newer**, for an NVIDIA GPU. Older versions cannot give one to a container that toolchest starts. The NVIDIA Container Toolkit must be there too, with its CDI file: `nvidia-ctk cdi list` shows the GPUs that containers can use.
 - **Access to that container engine.** It is the same access Radiance, ACE Music and Basalt use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
 - **Podman on a host install.** If toolchest is [installed on the host](../manual-install.md#radiance-instances), Strata does not work with Docker yet.
-- **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.
+- **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Compact with an RTX 5080 took about 11 GiB. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.
 - **Disk space** for the image and for [prepared files](#prepared). The image is a download of about 4 GB for NVIDIA cards and 2 to 3 GB for AMD cards, and takes more than that on the disk.
 
 Then turn Strata on in [Settings](settings.md#strata). The switch shows only on a machine with a GPU that can run it.
@@ -21,13 +21,13 @@ An instance uses one whole GPU. Other GPUs in the same machine do not matter.
 
 | GPU | Tested with toolchest |
 | --- | --- |
-| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On a rented RTX 4090 only |
+| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080. On a rented RTX 4090 without toolchest |
 | AMD RX 9000 series, Radeon AI PRO R9700 | On an R9700 |
 | AMD RX 7000 series | Not yet |
 
 Toolchest picks the image for the GPU that you choose. If you run Strata on a card that is not tested, please [tell us](https://github.com/tmac1973/llama-toolchest/issues/1046) how it went.
 
-These are tokens per second for Qwen4-35B-A3B, one request at a time, from the same GGUF file on both engines:
+These are tokens per second for Qwen4-35B-A3B, one request at a time. The first two GPUs ran the same GGUF file on both engines. Compact is a format of Strata's own, which llama.cpp cannot read:
 
 | GPU, build | Engine | Prose | Code | Reading a prompt of 38K |
 | --- | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ These are tokens per second for Qwen4-35B-A3B, one request at a time, from the s
 | | llama.cpp | 172 | 252 | 8,800 |
 | R9700, UD-Q4_K_XL | Strata 0.2.44 | 122 | 170 | 8,260 |
 | | llama.cpp | 80 | 129 | 3,290 |
+| RTX 5080, Compact | Strata 0.2.44 | 169 | 178 | 8,670 |
 
 llama.cpp is the standard build here, with its draft model on and the KV cache in `q8_0`.
 
@@ -90,7 +91,7 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 
 When you save, toolchest gets the image if it is not there, and Strata checks the settings and [prepares the model](#prepared). The first time for a model this can take several minutes. **Show output** has everything that Strata prints meanwhile, and you can close the dialog while it works. If Strata refuses something, the dialog comes back with your input and with Strata's own words, and nothing is saved.
 
-Then press **Start** in the new row. Strata loads the whole model before it answers, which takes between half a minute and a little more than a minute for a model of 36 GB on a fast disk.
+Then press **Start** in the new row. Strata loads the whole model before it answers, which takes between half a minute and a little more than a minute for a model of 36 GB on a fast disk, and about 15 seconds for Compact.
 
 ### The list { #list }
 

@@ -203,7 +203,7 @@ def download(url, dest, size):
 
 def cmd_files(a):
     """Gets the files of a build and makes the folder of links to them. A file
-    in --have with the same name and size is used where it is."""
+    in --have with the same name, here or in the repo, and size is used where it is."""
     build, store = BUILDS[a.build], os.path.join(a.work, "files")
     links = os.path.join(a.work, "links", a.build)
     os.makedirs(store, exist_ok=True)
@@ -233,7 +233,8 @@ def cmd_files(a):
     found, missing = {}, []
     for name, url, size, sha in build["files"]:
         own = os.path.join(store, name)
-        places = [own, by_sha.get(sha)] + have.get(os.path.basename(name), [])
+        # Its name in the repo can be another one: llama-toolchest keeps that one.
+        places = [own, by_sha.get(sha)] + [p for n in dict.fromkeys((os.path.basename(name), os.path.basename(url))) for p in have.get(n, [])]
         for p in filter(None, places):
             if os.path.isfile(p) and os.path.getsize(p) == size and verified(p, sha):
                 found[name] = p

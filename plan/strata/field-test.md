@@ -6,7 +6,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 | --- | --- | --- |
 | asmodean | Radeon AI PRO R9700, 32 GB | UD-Q4_K_XL passes all checks. Compact crashes with long prompts |
 | compute2 | RTX A4000, 16 GB | Not run yet |
-| baphomet | RTX 5080, 16 GB | Not run yet |
+| baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
 | Rented | RTX 4090, 24 GB | Fast enough by the rule. One check fails with the two GGUF builds |
 
@@ -223,3 +223,61 @@ Four faults of toolchest, all fixed:
 - **The dialog did not open once**, although the change ran. A refresh of the table had removed the button before its answer came. A refresh now leaves the rows alone while one of their menus is open or such a button waits.
 - **The version could go back to the tested one** when it was chosen while the dialog still loaded the versions for another GPU. The field and the save button are off until then.
 - **Strata 0.2.47 writes the API key of the instance into its log** when its engine stops. Toolchest now hides the key in the log that it shows. The log in the container engine still has it. This was tested only with a fake engine.
+
+## baphomet, RTX 5080 with Docker, 2026-12-30
+
+RTX 5080 (16,303 MiB, PCIe 4.0 x16, driver 595.112.07), 62 GB of RAM, Ubuntu 24.04, Docker 29.10.2. A container install of toolchest at `3820b654`, and later with the fixes below. The build was Qwen4-35B-A3B Compact with the values of the dialog: 64K, image input on the GPU, the draft model on. This is the first test of the whole way on NVIDIA and on Docker.
+
+### Through toolchest, 0.2.44
+
+| Step | Result |
+| --- | --- |
+| **Download** on the Download Models page | 28.1 GB in under 5 minutes, together with the image (4.2 GB). The page marks Compact as the best for this machine |
+| **Add instance** | 75 s, with 5.9 GB of prepared files. Basalt ran on the card at the same time and was not disturbed |
+| Start while Basalt holds the card | Refused, with its name |
+| **Start** | 12 to 14 s until it is ready. 14.7 GiB of VRAM, about 13 GB of RAM |
+| `/v1/models` | Name, 64K, `text` and `image`, `parallel` 1, and `loaded` or `unloaded` |
+| Chat, stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, picture, tool call | All correct |
+| Speed | Prose 169 to 179 tokens/s, code 237. A prompt of 46,046 tokens in 5.2 s (8,990 tokens/s), and the fact in it was found |
+| Thinking levels | `none` and `minimal` do not think. With one question, `low` used 38 tokens to think, and `medium` to `max` all used 115 to 120 |
+| Live Performance | The timings of Strata are in the table |
+| **While it runs:** Basalt, a llama.cpp model, a generation instance, Measure | All refused, with the name of the instance. Strata was not disturbed |
+| **While it is stopped:** the same | All work. An idle llama.cpp model is unloaded for the next start. A generation instance that is stopped keeps its reservation, and the refusal says what to do |
+| **Idle stop** at 1 minute | Stopped after 79 s, and the card was empty. The next request had its first token after 12.6 s |
+| **Restart of toolchest** with Strata running | 3 s, no container is left, and Strata is ready again after 14 s. When Basalt and Strata both start automatically on this card, Basalt wins, and the log says why Strata did not start |
+| **Update to 0.2.47** while it runs | 5.5 minutes with the pull. It makes prepared files of its own. 0.2.44 answers in that time, and the gap for clients is 14 s |
+| **0.2.47** | Everything passes, also pictures. Prose 198 tokens/s, code 288, and 10,340 for a long prompt. So its fault with pictures on the R9700 is not a general one |
+| **Roll back** | 135 s, with a gap of 14 s. Pictures work after it |
+
+### The check script, 0.2.44
+
+`run.sh --build compact --no-llama` at three contexts. All 22 checks pass at each of them, also the one that fails with the GGUF builds on the RTX 4090 (the same run config while the card is in use).
+
+Tokens per second, the median of three runs, one request at a time:
+
+| Context | Prose | Code | Read 9K | Read 38K | Read 120K | Two requests at once | Longest prompt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 64K | 164 | 183 | 7,840 | 8,690 | - | 94 + 90 | 50,677 tokens in 6 s |
+| 128K | 169 | 178 | 7,840 | 8,670 | 7,750 | 86 + 80 | 102,492 tokens in 12 s |
+| 256K | 167 | 167 | 7,600 | 8,580 | 7,730 | 42 + 41 | 205,416 tokens in 28 s |
+
+- With one request at a time, a large context costs almost nothing. With two, each has 256K of its own, and both are half as fast as at 128K.
+- By the rule of phase 12, Compact would get a stored context of 256K. It stays at 64K for now: Compact is also the build for Radeon cards with 16 GB, and on the R9700 it crashed at 98K and 120K tokens (Strata issue 11524). The workaround needs a test on asmodean first.
+- The script now finds a model file in `--have` by its name in the repo too. Before, it downloaded the 15 GB of Compact again.
+
+### No internet
+
+From inside the container: no name can be looked up, and there is no route to an address on the internet, to the router, to the machine itself or to another machine.
+
+**One way was open.** Toolchest's container is on the same network, and toolchest answered there on port 3000 with its full API. Through it, a container could have asked toolchest for a download, for example. Phase 03 closed the address of the host and missed this one. Toolchest now drops each connection that arrives at its address on this network. After the fix, the container gets no answer there, and requests from the local network work as before.
+
+llama.cpp's server, fork instances and generation backends still answer on that network while they run, because each of them has only one setting for its address. The guide says so.
+
+### Other faults of toolchest, fixed
+
+- The best build for this machine was the last of six in the list. It is now the first.
+- The progress of an image showed "Downloading … 100%" for a minute while Docker unpacked a layer. It now says "Extracting".
+
+### Not a fault of toolchest
+
+Preparing the model next to a running instance can take minutes longer. NumPy asks the kernel for huge pages, and with much of the RAM locked, the kernel tries for a long time to make them. One step took 135 s in the first update, 45 s in the rollback, and 20 s with no instance. With `NUMPY_MADVISE_HUGEPAGE=0` it took 29 s, but the other steps were slower, so toolchest does not set it.
