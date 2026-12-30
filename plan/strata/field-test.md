@@ -128,3 +128,28 @@ Balanced: 22 of 22 pass. UD-IQ4_XS and UD-IQ3_XXS: 21 of 22 pass, and the same c
 5. **Prepare must see the total memory of an NVIDIA card** (Phase 05). An update or an edit prepares while the old server still runs, and Strata then plans for the free memory. The prepare container gets the script in front of `nvidia-smi` that is described above. The other way is to stop the old server first, but then every update has a longer pause.
 6. **The model for 24 GB** (Phases 09 and 12). UD-IQ4_XS is faster than Balanced on the RTX 4090, and it fits completely. The list has only Balanced and Glimmer for 24 GB, so it needs UD-IQ4_XS too, as the first choice. We measured speed only, not the quality of the answers.
 7. **The benchmark** (Phase 13) must say when llama.cpp has a part of the model on the CPU, else the comparison is not fair.
+
+## asmodean, the Server page, 2026-12-30
+
+The first Strata containers that toolchest itself started for a user: everything through the page, with Strata 0.2.44 on one R9700 (Podman 6.2.1, container install). The model was Qwen4-35B-A3B UD-Q4_K_XL from the library, without a download.
+
+| Step | Result |
+| --- | --- |
+| Turn Strata on in Settings | **Failed, fixed.** Every page hung until a restart: the scan after the switch waited for the lock that the save of the settings held |
+| Get Strata (2.1 GiB) | 39 s |
+| Scan of the library | 4 models ready, 28 unknown, each with a reason |
+| Add the instance | 62 s, 23.8 GiB of prepared files (Strata had said 22.5) |
+| Start | 28 s, 26 s and about 70 s until ready; 28.6 GiB of VRAM |
+| Chat, stream, image input, tool call | All work; 122 tokens/s in the stream |
+| Internet and local network from the container | Not reachable, by address or by name |
+| Edit the context while it runs | The old instance ran on for 28 s while Strata checked the files, then restarted. Nothing was prepared again |
+| Idle stop of 1 minute, then a request | Stopped; the request started it and had its answer after 26.6 s |
+| Restart of toolchest while the instance runs | The container goes, the instance stays |
+| Stop and delete | The container, the folder and the prepared files are gone; disk, RAM and VRAM as before |
+
+Two more faults, both fixed:
+
+- The dialog said that Glimmer has no draft model, although the library had found one with another quantization.
+- The image's own health check reads the key from `API_KEY`. Without it, Docker calls the container unhealthy after 2 hours, although it works.
+
+Good to know: the machine used about 36 GiB more RAM while the model ran. The `model` field of an answer has Strata's own name of the build, not the name that the client sent. The guide says both.

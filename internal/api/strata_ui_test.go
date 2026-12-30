@@ -223,6 +223,27 @@ func TestStrataFormShowsRefusals(t *testing.T) {
 	r.page("GET", "/instances/save/0123", nil, http.StatusNotFound, "no longer known")
 }
 
+// A draft model with another quantization than the one Strata names is
+// enough, so the dialog does not call it missing.
+func TestStrataMissingTexts(t *testing.T) {
+	c := strataModelChoice{Build: strata.Build{
+		Files:   []strata.File{{Path: "g/glimmer.gguf", Role: strata.RoleModel}, {Path: "g/dflash-Q4_K_M.gguf", Role: strata.RoleDraft}},
+		Missing: []strata.MissingFile{{Name: "dflash-Q4_K.gguf", Role: strata.RoleDraft, Optional: true}, {Name: "mmproj.gguf", Role: strata.RoleImage, Optional: true}},
+	}}
+	if got, want := c.MissingTexts(), []string{"No image input: mmproj.gguf is not there."}; !slices.Equal(got, want) {
+		t.Errorf("with another draft model: %q, want %q", got, want)
+	}
+	c.Files = c.Files[:1]
+	if got := c.MissingTexts(); len(got) != 2 || !strings.HasPrefix(got[0], "No draft model: dflash-Q4_K.gguf") {
+		t.Errorf("without a draft model: %q", got)
+	}
+	// A file that Strata needs is always named.
+	c.Missing = []strata.MissingFile{{Name: "part2.gguf", Role: strata.RoleModel}}
+	if got := c.MissingTexts(); len(got) != 1 || !strings.HasPrefix(got[0], "Missing: part2.gguf") {
+		t.Errorf("a second model file: %q", got)
+	}
+}
+
 // The dialog says what Strata says of each model.
 func TestStrataFormModels(t *testing.T) {
 	r := newStrataRig(t)
@@ -242,7 +263,7 @@ func TestStrataFormModels(t *testing.T) {
 		}
 	}
 	body := r.pageText("/instances/form")
-	about(body, qwenKey, " hidden", "q/qwen.gguf", "Strata writes 100 B of prepared files, once for this model.")
+	about(body, qwenKey, " hidden", "q/qwen.gguf", "Strata writes about 100 B of prepared files, once for this model.")
 	about(body, noTableKey, "Missing: table.gguf (3.0 GiB) from Hugging Face o/r. Strata cannot start the model without it.")
 	about(body, noDraftKey, "No draft model: draft.gguf (100 B) is not there. Strata writes more slowly without it.")
 	about(body, nemoKey, "Strata writes about 400 B of prepared files")

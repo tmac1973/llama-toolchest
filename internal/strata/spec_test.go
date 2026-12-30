@@ -19,7 +19,7 @@ func served(inst Instance, env ...string) containerapi.CreateSpec {
 		Entrypoint: []string{"/usr/bin/tini", "--"},
 		Cmd: []string{"/opt/strata/terminal/bin/strata", "serve", "--profile", "/data/install/strata-qwen4.json",
 			"--host", "0.0.0.0", "--port", "8080", "--offline", "--parallel", "2"},
-		Env:            append([]string{"STRATA_GDN_TC=1", "STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY=secret"}, env...),
+		Env:            append([]string{"STRATA_GDN_TC=1", "STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY=secret", "API_KEY=secret"}, env...),
 		Labels:         map[string]string{"llama-toolchest.strata-instance": "main", "llama-toolchest.image": inst.Image},
 		ReadOnlyRootfs: true, Tmpfs: map[string]string{"/tmp": "", "/run": "size=16m,mode=1777"},
 		CapDrop: []string{"ALL"}, PidsLimit: 2048, SecurityOpt: []string{"no-new-privileges"},

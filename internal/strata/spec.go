@@ -131,9 +131,11 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 	spec.Cmd = []string{strataProgram, "serve", "--profile", containerData + "/install/" + profile,
 		"--host", "0.0.0.0", "--port", strconv.Itoa(ContainerPort), "--offline", "--parallel", strconv.Itoa(inst.Parallel())}
 	// The instance's own variables come first, so the ones toolchest sets win
-	// even in a store edited by hand.
+	// even in a store edited by hand. Strata reads STRATA_API_KEY; the health
+	// check of its image reads API_KEY, and without it the engine calls a
+	// container unhealthy that works.
 	spec.Env = append(slices.Clone(inst.Env),
-		"STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY="+inst.APIKey)
+		"STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY="+inst.APIKey, "API_KEY="+inst.APIKey)
 	spec.Labels = map[string]string{LabelInstance: inst.ID, LabelImage: inst.Image}
 	spec.Mounts = mounts
 	spec.NetworkMode = Network

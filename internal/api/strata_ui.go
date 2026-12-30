@@ -276,10 +276,15 @@ func needsFiles(b strata.Build) bool {
 	return slices.ContainsFunc(b.Missing, func(f strata.MissingFile) bool { return !f.Optional })
 }
 
-// MissingTexts has a sentence for each file that is not there.
+// MissingTexts has a sentence for each file that is not there. Strata's scan
+// also names a file as missing when the build has another one for the same
+// use, such as a draft model with another quantization: that one needs none.
 func (c strataModelChoice) MissingTexts() []string {
 	var out []string
 	for _, f := range c.Missing {
+		if f.Optional && slices.ContainsFunc(c.Files, func(o strata.File) bool { return o.Role == f.Role }) {
+			continue
+		}
 		file := f.Name
 		if f.Size > 0 {
 			file += " (" + evaluate.FormatBytes(f.Size) + ")"
@@ -411,11 +416,7 @@ func (s *Server) strataPreparedText(b strata.Build, originalID string) string {
 	if size == 0 {
 		return "Strata writes prepared files, once for this model."
 	}
-	about := ""
-	if b.PreparedBytes == 0 {
-		about = "about "
-	}
-	return "Strata writes " + about + evaluate.FormatBytes(size) + " of prepared files, once for this model."
+	return "Strata writes about " + evaluate.FormatBytes(size) + " of prepared files, once for this model."
 }
 
 func (s *Server) strataFormData(inst strata.Instance, originalID string) strataFormView {
