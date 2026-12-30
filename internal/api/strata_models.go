@@ -313,7 +313,8 @@ func (s *Server) strataMachineGB() int {
 type strataCatalogRow struct {
 	strata.Curated
 	Get strataDownloadView
-	// Best marks the first build for the largest GPU of this machine.
+	// Best marks the first build for the largest GPU of this machine. It is
+	// the first row.
 	Best bool
 }
 
@@ -337,6 +338,16 @@ func (s *Server) strataCatalog() strataCatalogView {
 	for _, c := range strata.CuratedBuilds() {
 		v.Rows = append(v.Rows, strataCatalogRow{Curated: c, Get: s.strataDownloadView(strataTarget{Build: c.ID}, have), Best: c.ID == best.ID})
 	}
+	// The best one first: on a small GPU it is the last of the others.
+	slices.SortStableFunc(v.Rows, func(a, b strataCatalogRow) int {
+		switch {
+		case a.Best == b.Best:
+			return 0
+		case a.Best:
+			return -1
+		}
+		return 1
+	})
 	return v
 }
 

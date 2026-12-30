@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
@@ -184,7 +185,8 @@ func (s *Server) checkStrataAccess(inst strata.Instance, p managed.Place) error 
 }
 
 // joinStrataNetwork makes the network of the servers, which has no internet
-// access. On a container install, toolchest's own container joins it.
+// access. On a container install, toolchest's own container joins it, and
+// stops to answer there: toolchest has internet access.
 func (s *Server) joinStrataNetwork(ctx context.Context, _ strata.Instance, p managed.Place) error {
 	if err := s.engine.EnsureInternalNetwork(ctx, strata.Network, false); err != nil {
 		return fmt.Errorf("the network for Strata: %w", err)
@@ -195,5 +197,14 @@ func (s *Server) joinStrataNetwork(ctx context.Context, _ strata.Instance, p man
 	if err := s.engine.ConnectNetwork(ctx, strata.Network, p.SelfName); err != nil {
 		return fmt.Errorf("connect %s to the network %s: %w", p.SelfName, strata.Network, err)
 	}
+	self, err := s.engine.Inspect(ctx, p.SelfName)
+	if err != nil {
+		return fmt.Errorf("look for the address of %s on the network %s: %w", p.SelfName, strata.Network, err)
+	}
+	ip := net.ParseIP(self.Addresses[strata.Network])
+	if ip == nil {
+		return fmt.Errorf("the container engine gives no address of %s on the network %s", p.SelfName, strata.Network)
+	}
+	s.closedAddrs.close(strata.Network, ip)
 	return nil
 }

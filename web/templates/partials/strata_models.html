@@ -37,7 +37,7 @@
     {{- range .Rows}}
     <div class="rec-card">
         <div class="rec-card-main">
-            <span>{{.Title}} <small title="All files of the model.">{{fmtBytes .Size}}</small>{{if .Best}} <small><mark title="The first model in this list for the memory of your largest GPU. It is a suggestion. Speed and quality were not measured on this machine.">Best for this machine</mark></small>{{end}}</span>
+            <span>{{.Title}} <small title="All files of the model.">{{fmtBytes .Size}}</small>{{if .Best}} <small><mark title="Our suggestion for the memory of your largest GPU. Speed and quality were not measured on this machine.">Best for this machine</mark></small>{{end}}</span>
             <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · <span title="On a smaller GPU, Strata keeps more of the model in RAM. This is slower.">for a GPU with {{.VRAMGB}} GB</span> · <span title="The instance dialog fills in this context.">context {{.ContextShort}}</span>{{if .ReadsImages}} · reads images{{end}}</small>
         </div>
         {{template "model_download" .Get.Download}}

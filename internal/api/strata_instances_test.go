@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -376,6 +377,9 @@ func TestStrataRoutesAndHoldsItsGPU(t *testing.T) {
 	if r.eng.Called("isolated network "+strata.Network) != 1 || r.eng.Called("isolated network "+strata.Network+" (host)") != 0 ||
 		r.eng.Called("connect "+strata.Network+" llama-toolchest") != 1 {
 		t.Errorf("the network: %v", r.eng.Calls)
+	}
+	if !r.closedAddrs.has(&net.TCPAddr{IP: net.ParseIP(radiancetest.JoinedAddress), Port: 3000}) {
+		t.Error("toolchest answers on the network of the containers")
 	}
 
 	// Each API goes to the instance with its own key, never the client's, and
