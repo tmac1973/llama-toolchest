@@ -255,9 +255,11 @@ func (c *Client) Wait(ctx context.Context, id string) (int, error) {
 }
 
 // Remove deletes a container; force stops a running one first. A
-// container that is already gone is not an error.
+// container that is already gone is not an error. Its unnamed volumes go
+// with it: an image that declares a volume, as Strata's does, gets one for
+// each container, and nothing uses it afterwards. Named volumes stay.
 func (c *Client) Remove(ctx context.Context, id string, force bool) error {
-	q := url.Values{"force": {strconv.FormatBool(force)}}
+	q := url.Values{"force": {strconv.FormatBool(force)}, "v": {"true"}}
 	err := c.doJSON(ctx, http.MethodDelete, "/containers/"+url.PathEscape(id), q, nil, nil)
 	if IsNotFound(err) {
 		return nil

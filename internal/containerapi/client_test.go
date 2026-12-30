@@ -472,7 +472,7 @@ func TestStopWaitRemove(t *testing.T) {
 	if err := c.Remove(ctx, "c1", true); err != nil {
 		t.Errorf("remove of a gone container: %v", err)
 	}
-	if q := f.last("/v1.44/containers/c1").Query; q != "force=true" {
+	if q := f.last("/v1.44/containers/c1").Query; q != "force=true&v=true" {
 		t.Errorf("remove query = %q", q)
 	}
 }
