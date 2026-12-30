@@ -34,6 +34,9 @@ type GPUInfo struct {
 	FanPercent int    `json:"fan_percent,omitempty"`
 	FanRPM     int    `json:"fan_rpm,omitempty"`
 	Arch       string `json:"arch,omitempty"` // gfx target (ROCm) or sm_XY (NVIDIA)
+	// Driver is the version of the NVIDIA driver ("595.112.13"); "" when it
+	// is not known, and on other vendors.
+	Driver string `json:"driver,omitempty"`
 	// UniqueID is an AMD GPU's unique ID from the KFD topology, as 16
 	// lower-case hex digits ("076bfd618766e98c"); "" when the GPU has
 	// none (integrated GPUs) and on other vendors. ROCrDevice uses it.

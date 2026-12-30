@@ -113,7 +113,7 @@ Put these in the same layout. Toolchest reads the GGUF to find out whether it is
 
 ## Folders the scan skips { #skipped-folders }
 
-Four folders directly inside the models folder belong to other parts of toolchest. The scan does not look in them, and Upload Model does not accept them as a model folder:
+Five folders directly inside the models folder belong to other parts of toolchest. The scan does not look in them, and Upload Model does not accept them as a model folder:
 
 | Folder | Holds |
 |---|---|
@@ -121,6 +121,7 @@ Four folders directly inside the models folder belong to other parts of toolches
 | `fork-models/` | Model sets for the [llama.cpp forks](forks.md) |
 | `rad/` | [Radiance](radiance.md) models |
 | `basalt/` | [Basalt](basalt.md#files) models |
+| `strata/` | Strata models |
 
 Do not put chat models there, and do not copy files into them by hand unless the matching page tells you to.
 

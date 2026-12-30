@@ -1424,16 +1424,22 @@ const RadModelsDirName = "rad"
 // Basalt's models (#1010): .basalt files, which only Basalt loads.
 const BasaltModelsDirName = "basalt"
 
+// StrataModelsDirName is the folder under the models directory that holds
+// what toolchest downloads for Strata (#1046), and the files that Strata
+// makes from models.
+const StrataModelsDirName = "strata"
+
 // isAppModelsDir reports whether path is one of the folders directly
 // under the walk root that hold models the router does not run: the
-// generation, fork, Radiance and Basalt model folders.
+// generation, fork, Radiance, Basalt and Strata model folders.
 func isAppModelsDir(walkRoot, path string, info os.FileInfo) bool {
 	if info == nil || !info.IsDir() {
 		return false
 	}
 	switch path {
 	case filepath.Join(walkRoot, GenModelsDirName), filepath.Join(walkRoot, ForkModelsDirName),
-		filepath.Join(walkRoot, RadModelsDirName), filepath.Join(walkRoot, BasaltModelsDirName):
+		filepath.Join(walkRoot, RadModelsDirName), filepath.Join(walkRoot, BasaltModelsDirName),
+		filepath.Join(walkRoot, StrataModelsDirName):
 		return true
 	}
 	return false
@@ -2070,9 +2076,9 @@ func ShardPart(filename string) (base string, part, total int, ok bool) {
 
 // IsAppModelsDirName reports whether name is one of the folders directly
 // under the models directory that belong to other parts of toolchest
-// (generation, fork, Radiance and Basalt models), compared without case.
+// (generation, fork, Radiance, Basalt and Strata models), compared without case.
 func IsAppModelsDirName(name string) bool {
-	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName, BasaltModelsDirName} {
+	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName, BasaltModelsDirName, StrataModelsDirName} {
 		if strings.EqualFold(name, d) {
 			return true
 		}
@@ -2087,6 +2093,13 @@ func isNonFirstShard(filename string) bool {
 		return false
 	}
 	return m[1] != "00001"
+}
+
+// ShardFiles returns the paths of all the files of a model: its shards in
+// order when path is one part of a split model, else path alone. It does
+// not look whether they exist.
+func ShardFiles(path string) []string {
+	return findShards(filepath.Dir(path), filepath.Base(path))
 }
 
 // findShards returns all shard file paths if filename is part of a multi-part set.

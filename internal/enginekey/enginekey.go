@@ -13,6 +13,8 @@ const (
 	Radiance = "radiance:"
 	// Basalt is a Basalt instance.
 	Basalt = "basalt:"
+	// Strata is a Strata instance.
+	Strata = "strata:"
 	// Endpoint is an external endpoint.
 	Endpoint = "endpoint:"
 	// Gen is a generation instance (sd.cpp, acestep.cpp).
