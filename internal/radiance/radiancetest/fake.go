@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -16,7 +17,8 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 )
 
-// JoinedAddress is the address that a container of ConnectNetwork gets.
+// JoinedAddress is the address that a container of ConnectNetwork gets. It is
+// alone in the subnet of an isolated network, unless FakeEngine.Subnet is set.
 const JoinedAddress = "127.0.0.2"
 
 // FakeEngine is an in-memory container engine.
@@ -26,12 +28,17 @@ type FakeEngine struct {
 	Rootless    bool
 	SelfInfo    containerapi.SelfInfo
 	// SelfOK false makes Self report no container (a host install).
-	SelfOK  bool
+	SelfOK bool
+	// Subnet is that of an isolated network. A container on it that starts
+	// gets the next address from 127.0.0.3 on.
+	Subnet  netip.Prefix
 	Images  map[string]bool
 	PullErr error
 	n       int
-	Ctrs    map[string]*fakeCtr
-	Calls   []string
+	// addresses counts the starts on an isolated network.
+	addresses int
+	Ctrs      map[string]*fakeCtr
+	Calls     []string
 	// joined are the addresses of the containers of ConnectNetwork, by
 	// container and network.
 	joined map[string]map[string]string
@@ -63,6 +70,8 @@ type fakeCtr struct {
 	exit     chan int
 	logs     chan string
 	history  []string
+	// address is that on an isolated network.
+	address string
 }
 
 // NewFakeEngine returns an engine whose own container (Podman 6.2) has
@@ -236,6 +245,10 @@ func (f *FakeEngine) Start(ctx context.Context, id string) error {
 		return notFound()
 	}
 	c.running, c.started = true, time.Now()
+	if strings.Contains(c.spec.NetworkMode, "isolated") {
+		f.addresses++
+		c.address = fmt.Sprintf("127.0.0.%d", 2+f.addresses)
+	}
 	if c.spec.Labels["llama-toolchest.check"] != "" {
 		f.CheckEnv = c.spec.Env
 		c.history = f.CheckLogs
@@ -336,7 +349,11 @@ func (f *FakeEngine) Inspect(_ context.Context, id string) (containerapi.Contain
 	if c == nil {
 		return containerapi.ContainerInfo{}, notFound()
 	}
-	return containerapi.ContainerInfo{ID: c.id, Name: c.name, Image: c.spec.Image, Labels: c.spec.Labels, Running: c.running, StartedAt: c.started}, nil
+	info := containerapi.ContainerInfo{ID: c.id, Name: c.name, Image: c.spec.Image, Labels: c.spec.Labels, Running: c.running, StartedAt: c.started}
+	if c.running && c.address != "" {
+		info.Addresses = map[string]string{c.spec.NetworkMode: c.address}
+	}
+	return info, nil
 }
 
 func (f *FakeEngine) List(_ context.Context, key string) ([]containerapi.ContainerSummary, error) {
@@ -389,12 +406,20 @@ func (f *FakeEngine) EnsureNetwork(ctx context.Context, name string) error {
 
 // EnsureInternalNetwork records "isolated network <name>", with " (host)" when
 // the host can reach its containers.
-func (f *FakeEngine) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error {
+func (f *FakeEngine) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) ([]netip.Prefix, error) {
 	call := "isolated network " + name
 	if hostAccess {
 		call += " (host)"
 	}
-	return f.call(ctx, call)
+	if err := f.call(ctx, call); err != nil {
+		return nil, err
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if f.Subnet.IsValid() {
+		return []netip.Prefix{f.Subnet}, nil
+	}
+	return []netip.Prefix{netip.MustParsePrefix(JoinedAddress + "/32")}, nil
 }
 
 func (f *FakeEngine) ConnectNetwork(ctx context.Context, network, container string) error {

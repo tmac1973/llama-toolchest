@@ -181,7 +181,8 @@ type managedForm struct {
 	// per line.
 	Error string
 	// HostInstall shows the Port field: on a host install each instance
-	// has its own port, from PortStart to PortEnd.
+	// has its own port, from PortStart to PortEnd. It is not set when the
+	// instances need none (managedKind.Direct).
 	HostInstall        bool
 	PortStart, PortEnd int
 	// Images are the versions of the engine's usual image. OtherImage is
@@ -233,7 +234,7 @@ func (e *managedEngine[I]) form(inst I, originalID string) managedForm {
 	if v.IdleStopMin != 0 {
 		f.IdleStop = strconv.Itoa(v.IdleStopMin)
 	}
-	if !e.s.inContainer() {
+	if !e.s.inContainer() && !e.direct() {
 		cfg := e.s.cfgCopy()
 		start, count := cfg.GenPorts(false)
 		f.HostInstall, f.PortStart, f.PortEnd = true, start, start+count-1

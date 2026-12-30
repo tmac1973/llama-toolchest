@@ -163,6 +163,63 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	}
 }
 
+// Started gives the health check its address once the container has started.
+// An error ends the start, and one after a stop does not count.
+func TestRunnerStarted(t *testing.T) {
+	var healthy atomic.Bool
+	healthy.Store(true)
+	url := testutil.HealthServer(t, &healthy)
+	var ex exits
+	var readyCalls atomic.Int32
+	start := func(started func(ctx context.Context, id string) (string, error)) (*fakeEngine, *Runner) {
+		t.Helper()
+		eng := newFakeEngine(true)
+		r := New("Strata", eng, 50)
+		cfg := testConfig("http://127.0.0.1:1", &ex, &readyCalls)
+		cfg.Started = started
+		if err := r.Start(cfg); err != nil {
+			t.Fatal(err)
+		}
+		return eng, r
+	}
+
+	var eng *fakeEngine
+	ids := make(chan string, 1)
+	eng, r := start(func(_ context.Context, id string) (string, error) { ids <- id; return url, nil })
+	if err := r.WaitRunning(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if id := receive(t, ids, "the hook"); !slices.Contains(eng.snapshot().started, id) {
+		t.Errorf("container %q had not started: %v", id, eng.snapshot().started)
+	}
+	if err := r.Stop(); err != nil {
+		t.Error(err)
+	}
+
+	eng, r = start(func(context.Context, string) (string, error) { return "", errors.New("no address") })
+	if err := r.WaitRunning(t.Context()); err == nil || !strings.Contains(err.Error(), "no address") {
+		t.Errorf("a hook that fails: %v", err)
+	}
+	testutil.WaitFor(t, "the container to go", func() bool { return len(eng.snapshot().removed) > 0 })
+	if st := r.GetStatus(); st.State != process.StateFailed || st.Error != "no address" {
+		t.Errorf("status %+v", st)
+	}
+
+	entered := make(chan struct{})
+	_, r = start(func(ctx context.Context, _ string) (string, error) {
+		close(entered)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	receive(t, entered, "the hook")
+	if err := r.Stop(); err != nil {
+		t.Error(err)
+	}
+	if st := r.GetStatus(); st.State != process.StateStopped || st.Error != "" {
+		t.Errorf("after a stop: %+v", st)
+	}
+}
+
 // A start pulls a missing image, removes a leftover container of the
 // same name, creates and starts the container, and turns running once the
 // health check passes. Stop ends it, removes it and reports a stop.

@@ -66,6 +66,13 @@ type managedKind[I any] struct {
 	BeforeLaunch func(context.Context, I, managed.Place) error
 	// Spec is the container on gpus, which are in the order of View.
 	Spec func(inst I, p managed.Place, gpus []monitor.GPUInfo) (containerapi.CreateSpec, error)
+	// Direct reports whether toolchest calls the containers at their own
+	// addresses on a host install, so the instances have no port there. nil
+	// for an engine whose containers always publish one.
+	Direct func(managed.Place) bool
+	// Started, when set, is called when the container id of an instance has
+	// started. BaseURL is asked for the health check after it.
+	Started func(ctx context.Context, inst I, p managed.Place, id string) error
 	// BaseURL is where toolchest reaches the instance's server.
 	BaseURL func(inst I, inContainer bool) string
 	// HealthReady reads the answer of /health (containerrun.Config).
@@ -300,11 +307,23 @@ func (e *managedEngine[I]) placement(ctx context.Context) (managed.Place, error)
 	return place, nil
 }
 
+// direct reports whether the instances have no port on this host install
+// (managedKind.Direct).
+func (e *managedEngine[I]) direct() bool {
+	if e.kind.Direct == nil || e.s.inContainer() {
+		return false
+	}
+	p, err := e.placement(context.Background())
+	return err == nil && e.kind.Direct(p)
+}
+
 // givePort gives inst its port on a host install (instancePort). skipID is
 // the stored instance that is being changed.
 func (e *managedEngine[I]) givePort(inst *I, raw, skipID string) error {
 	v := e.kind.View(*inst)
-	if err := e.s.instancePort(&v.Port, raw, func() map[int]string { return e.s.portHolders(e.key(skipID)) }); err != nil {
+	if e.direct() {
+		v.Port = 0
+	} else if err := e.s.instancePort(&v.Port, raw, func() map[int]string { return e.s.portHolders(e.key(skipID)) }); err != nil {
 		return err
 	}
 	e.kind.Set(inst, v)
@@ -355,9 +374,9 @@ func (e *managedEngine[I]) startLocked(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if p.Mode == radiance.PlaceHost {
+	if p.Mode == radiance.PlaceHost && (e.kind.Direct == nil || !e.kind.Direct(p)) {
 		if e.kind.View(inst).Port == 0 {
-			// Added on a container install.
+			// Added on a container install, or with Docker.
 			if err := e.givePort(&inst, "", id); err != nil {
 				return err
 			}
@@ -410,6 +429,12 @@ func (e *managedEngine[I]) launch(ctx context.Context, id string, inst I, p mana
 		// The list of the run before is no longer true.
 		OnReady: func() { e.s.endpointProber.Forget(e.key(id)) },
 		OnExit:  func(info process.ExitInfo) { e.logExit(id, info) },
+	}
+	if e.kind.Started != nil {
+		cfg.Started = func(ctx context.Context, containerID string) (string, error) {
+			err := e.kind.Started(ctx, inst, p, containerID)
+			return e.baseURLOf(inst) + "/health", err
+		}
 	}
 	eng := e.s.engine
 	return process.StartWith(e.procs, id, func() process.Starter[containerrun.Config] {
@@ -478,8 +503,8 @@ func (e *managedEngine[I]) switched(was, now bool) {
 // --- routing and model lists ---
 
 // baseURLOf is where toolchest reaches an instance's server: its
-// container's name on a shared network, or its port of 127.0.0.1 on a host
-// install.
+// container's name on a shared network, or on a host install its port of
+// 127.0.0.1 or its container's address (managedKind.Direct).
 func (e *managedEngine[I]) baseURLOf(inst I) string {
 	if e.test.url != "" {
 		return e.test.url

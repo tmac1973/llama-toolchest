@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
@@ -65,7 +64,9 @@ func (s *Server) strataKind() managedKind[strata.Instance] {
 		Spec: func(inst strata.Instance, p managed.Place, gpus []monitor.GPUInfo) (containerapi.CreateSpec, error) {
 			return strata.Spec(inst, p, gpus[0])
 		},
-		BaseURL:      strata.BaseURL,
+		Direct:       strata.Direct,
+		Started:      s.findStrata,
+		BaseURL:      s.strataBaseURL,
 		HealthReady:  strata.Ready,
 		StartTimeout: strata.StartTimeout,
 		StopTimeout:  strata.StopTimeout,
@@ -140,10 +141,11 @@ func (s *Server) strataSwitched(was, now bool) {
 
 // strataPlace is where Strata's containers run.
 func strataPlace(p radiance.Placement) (managed.Place, error) {
-	if p.Mode == radiance.PlaceHost && p.Engine.Engine != "podman" {
-		return managed.Place{}, conflictf("Strata does not run with Docker on a host install yet. Use Podman, or run llama-toolchest in a container.")
+	place := managed.NewPlace(p)
+	if strata.Direct(place) && p.Rootless {
+		return managed.Place{}, conflictf("Strata needs rootful Docker or Podman on a host install, because rootless Docker cannot give access to a container without internet.")
 	}
-	return managed.NewPlace(p), nil
+	return place, nil
 }
 
 // strataGPU is the reading of an instance's GPU. ok is false when this host
@@ -185,26 +187,63 @@ func (s *Server) checkStrataAccess(inst strata.Instance, p managed.Place) error 
 }
 
 // joinStrataNetwork makes the network of the servers, which has no internet
-// access. On a container install, toolchest's own container joins it, and
-// stops to answer there: toolchest has internet access.
-func (s *Server) joinStrataNetwork(ctx context.Context, _ strata.Instance, p managed.Place) error {
-	if err := s.engine.EnsureInternalNetwork(ctx, strata.Network, false); err != nil {
+// access, and stops to answer there: toolchest has internet access. On a
+// container install, toolchest's own container then joins the network.
+func (s *Server) joinStrataNetwork(ctx context.Context, inst strata.Instance, p managed.Place) error {
+	network, direct := strata.NetworkOf(p), strata.Direct(p)
+	subnets, err := s.engine.EnsureInternalNetwork(ctx, network, direct)
+	if err != nil {
 		return fmt.Errorf("the network for Strata: %w", err)
 	}
-	if p.Mode != radiance.PlaceContainer {
+	if len(subnets) == 0 {
+		return fmt.Errorf("the container engine gives no subnet of the network %s", network)
+	}
+	if direct && !hostIsOn(subnets) {
+		return conflictf("This machine has no address on the network %s, so llama-toolchest cannot reach Strata there. A host install needs Docker Engine on this machine, not Docker Desktop. Podman works too.", network)
+	}
+	if direct {
+		s.strataURLs.Set(inst.ID, "") // until the container has started
+	} else {
+		s.strataURLs.Delete(inst.ID)
+	}
+	container := p.Mode == radiance.PlaceContainer
+	if container || !p.Rootless { // the host has no address on a network of a rootless engine
+		s.closedNets.close(network, subnets)
+	}
+	if container {
+		if err := s.engine.ConnectNetwork(ctx, network, p.SelfName); err != nil {
+			return fmt.Errorf("connect %s to the network %s: %w", p.SelfName, network, err)
+		}
+	}
+	return nil
+}
+
+// findStrata reads the address of an instance's container, when toolchest
+// calls it there. It can be another one after each start.
+func (s *Server) findStrata(ctx context.Context, inst strata.Instance, p managed.Place, id string) error {
+	if !strata.Direct(p) {
 		return nil
 	}
-	if err := s.engine.ConnectNetwork(ctx, strata.Network, p.SelfName); err != nil {
-		return fmt.Errorf("connect %s to the network %s: %w", p.SelfName, strata.Network, err)
+	info, err := s.engine.Inspect(ctx, id)
+	if containerapi.IsNotFound(err) || (err == nil && !info.Running) {
+		return nil // it ended already, and its exit status says why
 	}
-	self, err := s.engine.Inspect(ctx, p.SelfName)
 	if err != nil {
-		return fmt.Errorf("look for the address of %s on the network %s: %w", p.SelfName, strata.Network, err)
+		return fmt.Errorf("look for the address of the container: %w", err)
 	}
-	ip := net.ParseIP(self.Addresses[strata.Network])
-	if ip == nil {
-		return fmt.Errorf("the container engine gives no address of %s on the network %s", p.SelfName, strata.Network)
+	address := info.Addresses[strata.NetworkOf(p)]
+	if address == "" {
+		return fmt.Errorf("Docker gives the container no address on the network %s", strata.NetworkOf(p))
 	}
-	s.closedAddrs.close(strata.Network, ip)
+	s.strataURLs.Set(inst.ID, strata.DirectURL(address))
 	return nil
+}
+
+// strataBaseURL is where toolchest reaches an instance's server. It is
+// empty while a container that has no port is not there yet.
+func (s *Server) strataBaseURL(inst strata.Instance, inContainer bool) string {
+	if url, ok := s.strataURLs.Get(inst.ID); ok {
+		return url
+	}
+	return strata.BaseURL(inst, inContainer)
 }

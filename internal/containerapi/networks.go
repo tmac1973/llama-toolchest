@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -38,7 +39,8 @@ func (c *Client) createNetwork(ctx context.Context, name string, options map[str
 var gatewayMode = []string{"com.docker.network.bridge.gateway_mode_ipv4", "com.docker.network.bridge.gateway_mode_ipv6"}
 
 // EnsureInternalNetwork is EnsureNetwork for a network without internet:
-// containers on it reach each other by name.
+// containers on it reach each other by name. It returns the network's
+// subnets.
 //
 // Docker gives the host an address on such a network, where every program of
 // the host that listens on all addresses answers. Without hostAccess the
@@ -48,12 +50,12 @@ var gatewayMode = []string{"com.docker.network.bridge.gateway_mode_ipv4", "com.d
 // An existing network of that name is never changed or removed. One that has
 // internet access is an error. One where the host has an address, made by an
 // older Docker, is used with a warning in the log.
-func (c *Client) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error {
+func (c *Client) EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) ([]netip.Prefix, error) {
 	closed := false
 	if !hostAccess {
 		ver, err := c.Version(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		closed = ver.SupportsIsolatedGateway
 	}
@@ -71,26 +73,43 @@ func (c *Client) EnsureInternalNetwork(ctx context.Context, name string, hostAcc
 			options["Options"] = mode
 		}
 		if err := c.createNetwork(ctx, name, options); err != nil {
-			return err
+			return nil, err
 		}
 		// Read back what the engine made, or what somebody else did.
 		have, err = c.inspectNetwork(ctx, name)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !have.Internal {
-		return fmt.Errorf("The network %s exists and has internet access. Remove it, and llama-toolchest makes it again.", name)
+		return nil, fmt.Errorf("The network %s exists and has internet access. Remove it, and llama-toolchest makes it again.", name)
 	}
 	if closed && have.Options[gatewayMode[0]] != "isolated" {
 		slog.Warn("containers on this network can reach programs of the host; remove the network, and llama-toolchest makes it again without that", "network", name)
 	}
-	return nil
+	return have.subnets()
 }
 
 type networkInfo struct {
 	Internal bool              `json:"Internal"`
 	Options  map[string]string `json:"Options"`
+	IPAM     struct {
+		Config []struct {
+			Subnet string `json:"Subnet"`
+		} `json:"Config"`
+	} `json:"IPAM"`
+}
+
+func (n networkInfo) subnets() ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, c := range n.IPAM.Config {
+		subnet, err := netip.ParsePrefix(c.Subnet)
+		if err != nil {
+			return nil, fmt.Errorf("the container engine gives a network an unknown subnet: %w", err)
+		}
+		out = append(out, subnet)
+	}
+	return out, nil
 }
 
 func (c *Client) inspectNetwork(ctx context.Context, name string) (networkInfo, error) {

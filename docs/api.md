@@ -285,7 +285,7 @@ An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` 
 | `id` | The instance's name. |
 | `gpus` | A list with the number of its GPU. |
 | `image` | The container image. Left out, a new instance gets the one this version of toolchest was made for, in the build for its GPU, and an edit keeps the old one. |
-| `port` | On a host install only: the port on 127.0.0.1. Left out, toolchest takes a free one of the generation port range. |
+| `port` | On a host install with Podman only: the port on 127.0.0.1. Left out, toolchest takes a free one of the generation port range. With Docker the instance has none. |
 | `api_key` | The key toolchest uses with the server. Left out, a new instance gets a random one and an edit keeps the old one. No answer contains it. |
 | `idle_stop_min` | Stops the instance after this many minutes without a request. The next request starts it again. 0 or left out: never. |
 | `auto_start` | Starts the instance with toolchest. |
@@ -304,7 +304,7 @@ A save does more than store the settings. It pulls the image when it is not ther
 
 A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. Large models take a while to load, so a request that wakes an instance waits up to 5 minutes. After that it gets `503` with a `Retry-After` header, and the model goes on loading.
 
-On a host install, Strata needs Podman for now: with Docker, a save and a start answer `409`.
+On a host install, a save and a start answer `409` with rootless Docker, and a start does with Docker Desktop: toolchest cannot reach [the containers](guides/strata.md#host-install) there.
 
 ### Strata models { #strata-models-api }
 
