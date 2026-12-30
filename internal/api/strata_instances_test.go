@@ -378,7 +378,7 @@ func TestStrataRoutesAndHoldsItsGPU(t *testing.T) {
 		r.eng.Called("connect "+strata.Network+" llama-toolchest") != 1 {
 		t.Errorf("the network: %v", r.eng.Calls)
 	}
-	if !r.closedAddrs.has(&net.TCPAddr{IP: net.ParseIP(radiancetest.JoinedAddress), Port: 3000}) {
+	if !r.closedAddrs.has(net.ParseIP(radiancetest.JoinedAddress)) {
 		t.Error("toolchest answers on the network of the containers")
 	}
 
