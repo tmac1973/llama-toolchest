@@ -27,7 +27,8 @@ const testImage = ImageRepo + ":" + TestedVersion + "-" + FlavorRDNA4
 
 // scanRig is a host install and an engine whose container answers as Strata
 // 0.2.44 did. The answers in testdata/scan come from its own scan code, run
-// on files with the published names and sizes.
+// on files with the published names and sizes. Only custom.json is written by
+// hand, after its code and a scan of the real model.
 type scanRig struct {
 	eng     *radiancetest.FakeEngine
 	place   managed.Place
@@ -286,6 +287,17 @@ func TestScanTokenizerFilesOnce(t *testing.T) {
 	}
 	if b := r.scan(t, g[:3])[0].Builds[0]; b.CanStart || len(b.Missing) != 1 || b.Missing[0].Name != "tekken.json" {
 		t.Errorf("without tekken.json: %s", short(b))
+	}
+}
+
+// A model that Strata does not publish runs as the build closest to it.
+func TestScanCustom(t *testing.T) {
+	r := newScanRig(t)
+	g := r.put(t, "custom", "u/s")
+	g[0].Role, g[1].Role = RoleModel, RoleImage
+	b := r.scan(t, g)[0].Builds[0]
+	if want := "inkling-2-mini/SQ-20 custom model=u/s/Swift-Inkling-2-Mini-Q4_K_M.gguf image=u/s/mmproj-Swift-Inkling-2-Mini-BF16.gguf"; short(b) != want {
+		t.Errorf("build %q, want %q", short(b), want)
 	}
 }
 

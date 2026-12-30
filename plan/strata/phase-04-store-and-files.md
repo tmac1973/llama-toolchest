@@ -67,6 +67,18 @@
 - Scan with a fake engine: answers of Strata 0.2.44 for Qwen4, Glimmer with a missing draft model, Qwen3.6, a custom build and an unknown model. A `.strata` build with its tokenizer files, and one without them. Also text that is not JSON, and a timeout.
 - The cache: no second container for unchanged files, and a new one for one new file.
 - The registry does not list a GGUF below `<models>/strata/`.
+- Live test (build tag `live`) with the real image and a real library. It needs no GPU.
+
+## Results of the live test
+
+asmodean, Podman 6.2.1 rootless, SELinux enforcing, image `0.2.44-rocm-gfx120x`, 34 models in the registry:
+
+- The first scan took 13 seconds, with one container for all models. The second scan used the saved results.
+- Strata can start four models: Qwen4 UD-Q4_K_XL, Muse Glimmer UD-Q4_K_XL, Qwen3.6 35B-A3B UD-Q4_K_XL, and Swift Inkling 2 Mini as a custom build closest to `SQ-20`. It names the Glimmer draft model as a missing file that is optional.
+- It does not know the other 29. One of them is NemoChonk UD-Q4_K_XL, because Strata runs only its own builds of that model.
+- No container was left, and the models folder did not change.
+
+Not tested with real files: Strata's own `.strata` builds, and Docker.
 
 ## Commit
 
