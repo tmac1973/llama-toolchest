@@ -75,8 +75,10 @@ asmodean, Podman 6.2.1 rootless, SELinux enforcing, image `0.2.44-rocm-gfx120x`,
 
 - The first scan took 13 seconds, with one container for all models. The second scan used the saved results.
 - Strata can start four models: Qwen4 UD-Q4_K_XL, Muse Glimmer UD-Q4_K_XL, Qwen3.6 35B-A3B UD-Q4_K_XL, and Swift Inkling 2 Mini as a custom build closest to `SQ-20`. It names the Glimmer draft model as a missing file that is optional.
-- It does not know the other 29. One of them is NemoChonk UD-Q4_K_XL, because Strata runs only its own builds of that model.
+- It does not know the other 29. One of them is Unsloth's NemoChonk UD-Q4_K_XL. Strata's documentation has speeds for this file, but its test `test_nemochonk_gguf_import.py` says that the released engine refuses GGUF files of NemoChonk from other makers.
 - No container was left, and the models folder did not change.
+
+A limit: `strata scan` gives `can_start: false` for a custom model that is split into several files, so toolchest lists it as not known. A custom model in one file works. Strata has another command for such sets, `strata models import`, which was not tested.
 
 Not tested with real files: Strata's own `.strata` builds, and Docker.
 
