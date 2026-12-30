@@ -95,6 +95,13 @@
         Models <span class="engine-badge engine-badge-basalt">Basalt</span>
     </button>
     {{- end}}
+    {{- if .StrataOn}}
+    <button type="button" role="tab" id="strata" aria-controls="strata-catalog" aria-selected="false" tabindex="-1"
+            data-error-label="Strata models not loaded"
+            title="Tested models for Strata instances.">
+        Models <span class="engine-badge engine-badge-strata">Strata</span>
+    </button>
+    {{- end}}
     {{- if .ForksOn}}
     <button type="button" role="tab" id="forks" aria-controls="fork-catalog" aria-selected="false" tabindex="-1"
             data-error-label="Fork models not loaded"
@@ -153,6 +160,9 @@
 {{- if .BasaltOn}}
 <div role="tabpanel" id="basalt-catalog" aria-labelledby="basalt" hidden></div>
 {{- end}}
+{{- if .StrataOn}}
+<div role="tabpanel" id="strata-catalog" aria-labelledby="strata" hidden></div>
+{{- end}}
 {{- if .ForksOn}}
 <div role="tabpanel" id="fork-catalog" aria-labelledby="forks" class="fork-model-sets" hidden></div>
 {{- end}}
@@ -186,6 +196,7 @@
         generation: '/api/gen/models/catalog',
         radiance: '/api/radiance/models/catalog',
         basalt: '/api/basalt/models/catalog',
+        strata: '/api/strata/models/catalog',
         forks: '/api/forks/models?view=download',
     };
     var root = document.getElementById('dl-tabs');

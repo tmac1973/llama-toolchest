@@ -130,6 +130,9 @@ type managedServed struct {
 	// Parallel is how many requests it answers at once, each with the whole
 	// context.
 	Parallel int
+	// Efforts are the thinking levels that it accepts, from the lowest, when
+	// they are known and the server does not list them.
+	Efforts []string
 }
 
 // managedTest changes how tests run the instances of an engine: url is the
@@ -515,6 +518,9 @@ func (e *managedEngine[I]) models(ctx context.Context) []endpointModel {
 			if rm.MaxModelLen <= 0 {
 				rm.MaxModelLen = m.Context
 				rm.Capabilities.Image = rm.Capabilities.Image || m.Image
+			}
+			if c := &rm.Capabilities; !c.ReasoningKnown && len(m.Efforts) > 0 {
+				c.ReasoningKnown, c.Reasoning, c.ReasoningEfforts = true, true, m.Efforts
 			}
 			out = append(out, endpointModel{Name: m.Name, Kind: e.kind.kind(), Remote: rm, Listed: listed,
 				Managed: managedModel{ID: v.ID, GPUs: v.GPUs, Parallel: m.Parallel}})

@@ -224,6 +224,9 @@ type Server struct {
 	strataLibrary strataLibrary
 	strataFiles   strataFiles
 	strataImage   strataImagePull
+	// strataDLs are the downloads for Strata started since start, by
+	// strataTarget.Key.
+	strataDLs syncmap.Map[string, strataDownload]
 	// testBasalt and testStrata change how tests run those instances, and
 	// testManaged adds engines to the managed ones.
 	testBasalt  managedTest
@@ -1263,6 +1266,15 @@ func (s *Server) buildRouter() chi.Router {
 		r.Post("/strata/image", s.handleStrataImagePull)
 		r.Get("/strata/library", s.handleStrataLibrary)
 		r.Post("/strata/library/scan", s.handleStrataLibraryScan)
+		r.Route("/strata/models", func(r chi.Router) {
+			r.Get("/", s.handleStrataModels)
+			r.Delete("/", s.handleStrataModelDelete)
+			r.Delete("/prepared", s.handleStrataPreparedDelete)
+			r.Get("/catalog", s.handleStrataModelCatalog)
+			r.Get("/find", s.handleStrataModelFind)
+			r.Get("/status", s.handleStrataModelStatus)
+			r.Post("/download", s.handleStrataModelDownload)
+		})
 		r.Route("/radiance/models", func(r chi.Router) {
 			r.Get("/", s.handleRadianceModels)
 			r.Delete("/", s.handleRadianceModelDelete)
@@ -1647,12 +1659,13 @@ func (s *Server) handleBenchmarksPage(w http.ResponseWriter, r *http.Request) {
 type browsePageData struct {
 	pageData
 	DefaultSource string
-	// GenerationEnabled shows the "Model sets" tab, RadianceOn and
-	// BasaltOn the "Models" tabs of these engines, and ForksOn the fork
+	// GenerationEnabled shows the "Model sets" tab, RadianceOn, BasaltOn and
+	// StrataOn the "Models" tabs of these engines, and ForksOn the fork
 	// "Model sets" tab while any fork is switched on.
 	GenerationEnabled bool
 	RadianceOn        bool
 	BasaltOn          bool
+	StrataOn          bool
 	ForksOn           bool
 }
 
@@ -1664,6 +1677,7 @@ func (s *Server) handleModelsBrowsePage(w http.ResponseWriter, r *http.Request) 
 		GenerationEnabled: cfg.GenerationEnabled,
 		RadianceOn:        s.radianceOn(),
 		BasaltOn:          s.basaltOn() && s.basaltEnabled(),
+		StrataOn:          s.strataOn() && s.strataEngine.enabled(),
 		ForksOn:           s.forks != nil && len(s.onForks()) > 0,
 	})
 }

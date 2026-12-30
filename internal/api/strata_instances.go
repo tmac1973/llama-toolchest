@@ -37,8 +37,9 @@ func (s *Server) strataKind() managedKind[strata.Instance] {
 		},
 		Validate: strata.ValidateAsked,
 		Served: func(inst strata.Instance) []managedServed {
+			tested, _ := strata.CuratedFor(inst.Model.Family, inst.Model.Build, inst.Model.Files)
 			return []managedServed{{Name: inst.Model.Name, Context: inst.Model.Context,
-				Image: inst.Model.ReadsImages(), Parallel: inst.Parallel()}}
+				Image: inst.Model.ReadsImages(), Parallel: inst.Parallel(), Efforts: tested.ReasoningEfforts}}
 		},
 
 		EngineNeeded: strataEngineNeeded,

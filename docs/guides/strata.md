@@ -43,7 +43,8 @@ llama.cpp is the standard build here, with its draft model on and the KV cache i
 Run by hand, Strata downloads engines, models and updates by itself. Under toolchest it cannot. Its containers are on a network of their own, `llama-toolchest-isolated`, which has no way out. That is true while Strata looks at your files, while it prepares a model and while it serves. Toolchest reaches the containers through that network, and it is toolchest that downloads things:
 
 - the image, from GitHub's registry `ghcr.io`, when you ask for it or save an instance that needs it;
-- the list of published versions, from the same place.
+- the list of published versions, from the same place;
+- [model files](#files), from Hugging Face, when you ask for them.
 
 A container also gets no more rights than it needs. It cannot change the image's files or your models: it can read the models folder, but write only to the folders of its own instance.
 
@@ -67,9 +68,9 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 
 - **Name**: the instance's name, with lowercase letters, digits, `.`, `_` and `-`. Clients do not use it.
 - **GPU**: the list has the GPUs that Strata supports, and says what uses each one now. You can choose a GPU that is in use, but the instance starts only when it is free.
-- **Model**: the models on your disk that Strata knows. *Ready* ones have all their files. Under *Files missing* are models that Strata knows but cannot start yet; the dialog names each file and where it comes from. **Scan again** looks at the files again.
+- **Model**: the models on your disk that Strata knows. *Ready* ones have all their files. Under *Files missing* are models that Strata knows but cannot start yet. The dialog names each file that is not there and offers to [download it](#missing). **Scan again** looks at the files again.
 - **Name for clients**: what clients send as `model`. The dialog suggests one. No other model, instance or endpoint may use it.
-- **Context**: the longest prompt and reply together. A larger one needs more VRAM, and Strata then keeps more of the model in RAM, which is slower.
+- **Context**: the longest prompt and reply together. A larger one needs more VRAM, and Strata then keeps more of the model in RAM, which is slower. A tested build fills in the context it is meant for, until you choose one yourself.
 - **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM.
 - **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
 - **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
@@ -101,11 +102,40 @@ Strata runs some models only, such as Qwen4-35B-A3B, Muse Glimmer 1.5 and Inklin
 
 Files come from three places:
 
-- **GGUF files** that you got on the [Download Models](download-models.md) page. llama.cpp and Strata can use the same file. If you gave a model an image file (`mmproj`) on the Models page, Strata gets that one.
-- **Strata's own builds**, `.strata` files, from Hugging Face. Toolchest does not download these yet. Make a folder for the build inside `strata/` in the models folder, put the `.strata` file there together with the other files that its page lists, and press **Scan again**.
+- **The tested builds**, on the [Download Models](download-models.md) page. See [below](#tested).
+- **GGUF files** that you have already. llama.cpp and Strata can use the same file. If you gave a model an image file (`mmproj`) on the Models page, Strata gets that one.
 - **Files you made yourself**, such as a fine-tune. If Strata knows the model but does not publish the build, the dialog says **Custom** and names the published build whose settings it uses.
 
 If a model is not in the list, look at the line below it, *Strata cannot use … other models*. Open it to see the reason for each file.
+
+### Tested builds { #tested }
+
+With Strata on, the Download Models page has a **Strata** tab with a short list of builds:
+
+| Build | For a GPU with | Files |
+| --- | ---: | ---: |
+| Qwen4-35B-A3B Ultra | 32 GB | 38.1 GiB |
+| Qwen4-35B-A3B UD-Q4_K_XL (GGUF) | 32 GB | 34.6 GiB |
+| Qwen4-35B-A3B UD-IQ4_XS (GGUF) | 24 GB | 30.7 GiB |
+| Qwen4-35B-A3B Balanced | 24 GB | 35.1 GiB |
+| Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S (GGUF) | 24 GB | 16.0 GiB |
+| Qwen4-35B-A3B Compact | 16 GB | 26.1 GiB |
+
+One of them can have the mark **Best for this machine**: the first in the list that is meant for a GPU no larger than yours. It is a place to start, not a promise. Nothing was measured on your machine, and a build for a larger GPU can work too, with more of it in RAM.
+
+A download gets everything the build needs: the model, its draft model, the file for images and the tokenizer. Files that you have already are left out, wherever they are in your library. If you run UD-Q4_K_XL with llama.cpp, for example, only the image file can be missing. Ultra, Balanced and Compact share all files but the model, so a second one is a smaller download than the table says.
+
+Each file comes from a fixed version of its repo, and toolchest compares it with the published checksum. A file that does not match is deleted, and the page says so. If toolchest stops during a download, the download goes on after the next start.
+
+### Missing files { #missing }
+
+Strata sometimes knows a model but needs one more file, or can start without it and lose something: the draft model makes it write faster, and the image file lets it read images. The dialog lists each of these with a **Download** button. When the download is complete, Strata looks at the files again and the dialog shows the result.
+
+The button is there when toolchest can find the file: in the tested builds, or in the Hugging Face repo that Strata names, by its checksum. If not, the dialog has only the name of the file. Then get it yourself, put it in a folder inside `strata/` in the models folder without changing its name, and press **Scan again**.
+
+### Files on the disk { #on-disk }
+
+Downloads go to `strata/<owner>--<repo>/` in the models folder. The **Strata** tab of the Models page lists them with their size and the instances that use them, and can delete them. A file that an instance uses stays: delete the instance first, or give it another model. The same is true for a GGUF model on the llama.cpp tab that a Strata instance uses.
 
 ### Prepared files { #prepared }
 
@@ -113,7 +143,7 @@ Before Strata can serve a model, it writes files of its own: a copy of parts of 
 
 - They are in `strata/prepared/` in the models folder. Do not put files of your own there.
 - Strata makes them once for each model. Instances with the same model share them, also with different settings.
-- They go when you delete the last instance that uses them.
+- They go when you delete the last instance that uses them. The Strata tab of the Models page lists them too, and can delete the ones that no instance uses, such as those of an install that is gone.
 - A save stops when it would leave less than 5 GB free on the disk.
 
 If you run two installs of llama-toolchest that both use Strata, give each its own models folder. One install does not know the instances of the other, so it can delete prepared files that the other one needs.
@@ -155,7 +185,9 @@ Then start the instance again.
 
 **My model is not in the list.** Strata does not know it, or the file came after the last scan. Press **Scan again**, then open the line below the list to read the reason.
 
-**A model needs a file that I do not have.** The dialog names the file and the Hugging Face repo it comes from. Download it to a folder inside `strata/` in the models folder, keep its name, and press **Scan again**. Strata then finds it there, also for a model in another folder.
+**A model needs a file that I do not have.** Press **Download** next to its name in the dialog. If there is no button, see [Missing files](#missing).
+
+**A download fails with "does not match the repository's checksum".** The file arrived damaged, or it was changed at the source. Toolchest deleted it. Press **Retry**. If it happens again, please [tell us](https://github.com/tmac1973/llama-toolchest/issues/1046).
 
 **A save fails.** Read the message, then open **Show output**: the last lines say what Strata was doing. A message about an option comes from the fields under **More**.
 

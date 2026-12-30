@@ -288,7 +288,7 @@ func (p *preparer) makeDirs(files string, isNew bool) error {
 			return err
 		}
 	}
-	return WriteLinks(filepath.Join(p.dir, linksDir), p.place.ModelsDir, p.inst.Model.Files)
+	return WriteLinks(filepath.Join(p.dir, linksDir), p.place.ModelsDir, p.inst.Model.Files, linkName)
 }
 
 // mkdirs makes the folder dir and folders in it for the container's user.

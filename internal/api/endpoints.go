@@ -306,7 +306,7 @@ func endpointV1Model(m endpointModel) map[string]any {
 	meta["capabilities"] = caps
 	meta["architecture"] = map[string]any{"input_modalities": in, "output_modalities": []string{"text"}}
 	// The reasoning_effort values the model takes, as for a local model;
-	// only Radiance and Basalt list them.
+	// only Radiance, Basalt and the tested builds of Strata have them.
 	if r := endpointReasoning(m); r != nil {
 		meta["reasoning_effort_levels"] = r.EffortLevels
 	}
@@ -344,12 +344,13 @@ func endpointCapabilities(m endpointModel) map[string]any {
 // Radiance instance and a Basalt server (managed, or an endpoint) say: both read
 // chat_template_kwargs.enable_thinking (false turns thinking off for any
 // template) and take reasoning_effort, at the top level or in
-// chat_template_kwargs, from the levels they list. nil when the endpoint
-// does not say, when it is another server, whose switch is not known, or
-// when a model was never listed in full.
+// chat_template_kwargs, from the levels they list. Strata reads both too, but
+// it does not list the levels: a tested build has them (strata.Curated). nil
+// when the endpoint does not say, when it is another server, whose switch is
+// not known, or when a model was never listed in full.
 func endpointReasoning(m endpointModel) *models.ReasoningCapability {
 	c := m.Remote.Capabilities
-	says := m.Kind == upstreamRadiance || m.Kind == upstreamBasalt || m.Remote.OwnedBy == "basalt"
+	says := m.Kind == upstreamRadiance || m.Kind == upstreamBasalt || m.Kind == upstreamStrata || m.Remote.OwnedBy == "basalt"
 	if !says || !c.ReasoningKnown {
 		return nil
 	}

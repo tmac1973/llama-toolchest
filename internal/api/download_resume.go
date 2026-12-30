@@ -32,6 +32,8 @@ const (
 	ownerRadianceUpdate = "radiance-update"
 	// ownerBasalt: a file of a Basalt model download (Basalt).
 	ownerBasalt = "basalt"
+	// ownerStrata: a file of a download for Strata (Strata).
+	ownerStrata = "strata"
 )
 
 // downloadOwner is the note a download keeps of who gets its file.
@@ -42,6 +44,7 @@ type downloadOwner struct {
 	Model  string          `json:"model,omitempty"`
 	Target *radianceTarget `json:"target,omitempty"`
 	Basalt *basaltTarget   `json:"basalt,omitempty"`
+	Strata *strataTarget   `json:"strata,omitempty"`
 }
 
 func encodeDownloadOwner(o downloadOwner) string {
@@ -79,7 +82,7 @@ var resumeDelay = 5 * time.Second
 // resumeInterruptedDownloads starts again the downloads that were running
 // when toolchest stopped.
 //
-// A set's download (generation, fork, Radiance, Basalt) starts again
+// A set's download (generation, fork, Radiance, Basalt, Strata) starts again
 // through the set's own start, once per set: it checks what is already in
 // place, and the set's progress is tracked as for any start. A model download,
 // a projector and a Radiance update file start again from what the
@@ -99,6 +102,7 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 	var forkSets []forkKey
 	var radTargets []radianceTarget
 	var basaltTargets []basaltTarget
+	var strataTargets []strataTarget
 	radUpdates := map[string]*radianceDownload{}
 
 	for _, rec := range recs {
@@ -128,6 +132,10 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 			case ownerBasalt:
 				if o.Basalt != nil && !slices.Contains(basaltTargets, *o.Basalt) {
 					basaltTargets = append(basaltTargets, *o.Basalt)
+				}
+			case ownerStrata:
+				if o.Strata != nil && !slices.ContainsFunc(strataTargets, func(t strataTarget) bool { return t.Key() == o.Strata.Key() }) {
+					strataTargets = append(strataTargets, *o.Strata)
 				}
 			case ownerProjector:
 				model := o.Model
@@ -196,6 +204,14 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 		}
 		if err := s.startBasaltDownload(context.Background(), t); err != nil {
 			slog.Warn("Basalt model download could not start again", "repo", t.Repo, "file", t.File, "error", err)
+		}
+	}
+	for _, t := range strataTargets {
+		if !s.strataEngine.enabled() {
+			break
+		}
+		if err := s.startStrataDownload(context.Background(), t); err != nil {
+			slog.Warn("Strata download could not start again", "target", t.Key(), "error", err)
 		}
 	}
 }

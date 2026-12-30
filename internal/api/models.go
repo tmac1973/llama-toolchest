@@ -508,6 +508,10 @@ func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("keep_files") == "true" {
 		err = s.registry.Remove(id)
 	} else {
+		if users := s.strataModelUsers(id); len(users) > 0 {
+			http.Error(w, fmt.Sprintf("The Strata instance %s uses the files of this model. Delete the instance, or give it another model.", joinAnd(users)), http.StatusConflict)
+			return
+		}
 		err = s.registry.Delete(id)
 	}
 	if err != nil {
@@ -517,6 +521,8 @@ func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request) {
 	if err := s.registry.RemoveNgramCacheFile(id); err != nil {
 		slog.Warn("failed to remove the learned n-gram file", "model", id, "error", err)
 	}
+
+	s.scanStrataLibrary()
 
 	// Regenerate preset INI so the router doesn't reference a deleted model
 	if _, err := s.registry.WritePresetINI(s.activeTarget()); err != nil {

@@ -69,7 +69,7 @@ func TestWriteLinks(t *testing.T) {
 		{Path: "o/r/Q4/m-00001-of-00002.gguf", Role: RoleModel}, {Path: "o/r/Q4/m-00002-of-00002.gguf", Role: RoleModel},
 		{Path: "o/r/mmproj.gguf", Role: RoleImage}, {Path: "inside.gguf", Role: RoleDraft},
 		{Path: "strata/x/tokenizer/tokenizer.json", Role: RoleTokenizer},
-	})
+	}, linkName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,14 +102,14 @@ func TestWriteLinks(t *testing.T) {
 		"folder":          {[]File{{Path: "o/r"}}, "o/r is not a file"},
 	} {
 		dir := filepath.Join(root, "refused")
-		if err := WriteLinks(dir, modelsDir, tc.files); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := WriteLinks(dir, modelsDir, tc.files, linkName); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 		if _, err := os.Lstat(dir); err == nil {
 			t.Errorf("%s: a refused folder is there", name)
 		}
 	}
-	if err := WriteLinks(dir, modelsDir, []File{{Path: "o/r/mmproj.gguf"}}); err == nil {
+	if err := WriteLinks(dir, modelsDir, []File{{Path: "o/r/mmproj.gguf"}}, linkName); err == nil {
 		t.Error("an existing folder was changed")
 	}
 }

@@ -28,7 +28,7 @@
 <p><small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Strata could not look at the model files: {{.}}</small></p>
 {{- end}}
 {{- if .NoModels}}
-<p><small>Strata can start none of the models on this machine. It runs only some models, and it knows them by their files. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+<p><small>Strata can start none of the models on this machine. It runs only some models, and it knows them by their files. <a href="/models/browse#strata">Get a tested model</a>. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
 {{- end}}
 {{- if .Rows}}
 <table role="grid" class="phone-rows">
@@ -104,7 +104,8 @@
         </label>
     </div>
 
-    <div id="strata-model-field" hx-on::after-swap="strataForm.modelsLoaded(this)">{{template "strata_model_field" .Models}}</div>
+    {{- /* A finished download of a missing file reports strataFilesChanged. */}}
+    <div id="strata-model-field" hx-post="/api/strata/library/scan" hx-trigger="strataFilesChanged" hx-target="this" hx-swap="innerHTML" hx-on::after-swap="strataForm.modelsLoaded(this)" data-error-label="Model files not read">{{template "strata_model_field" .Models}}</div>
     {{- $images := false}}{{with .Models.Chosen}}{{$images = .ReadsImages}}{{end}}
 
     <div class="grid">
@@ -112,7 +113,7 @@
             <input type="text" name="model_name" required value="{{.Inst.Model.Name}}" placeholder="e.g. qwen4-35b-a3b">
         </label>
         <label title="A larger context needs more VRAM. Strata then keeps more of the model in RAM, which is slower.">Context
-            <select name="context">
+            <select name="context" data-usual="{{.UsualContext}}">
                 {{- range .Contexts}}<option value="{{.Tokens}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}
             </select>
         </label>
@@ -189,12 +190,12 @@
 {{- else if .Error}}
 <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);overflow-wrap:anywhere;">Strata could not look at the model files: {{.Error}}</small></p>
 {{- else if not .All}}
-<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Strata can start none of the models on this machine. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Strata can start none of the models on this machine. <a href="/models/browse#strata">Get a tested model</a>. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
 {{- end}}
 <label title="The models on this machine that Strata knows. Strata looks at the files, not at their names." style="margin-bottom:0.25rem;">Model
     <select name="model" required onchange="strataForm.modelChanged(this)" style="margin-bottom:0.25rem;">
         {{- if not .Chosen}}<option value="" selected>Choose a model…</option>{{end}}
-        {{- with .Own}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}" selected>{{.Title}}{{if .Absent}} (not found){{end}}</option>{{end}}
+        {{- with .Own}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}" data-context="{{.Context}}" selected>{{.Title}}{{if .Absent}} (not found){{end}}</option>{{end}}
         {{- with .Ready}}<optgroup label="Ready">{{range .}}{{template "strata_model_option" .}}{{end}}</optgroup>{{end}}
         {{- with .Missing}}<optgroup label="Files missing">{{range .}}{{template "strata_model_option" .}}{{end}}</optgroup>{{end}}
     </select>
@@ -203,7 +204,10 @@
 <div class="strata-model-about" data-model="{{.Key}}"{{if not .Checked}} hidden{{end}} style="margin:0 0 0.5rem;font-size:0.85rem;overflow-wrap:anywhere;">
     <code>{{.File}}</code>
     {{- if .Custom}}<br><span title="Strata does not publish this build. It uses the settings of the published build that is closest.">Custom: runs as {{.Build.Build}}.</span>{{end}}
-    {{- range .MissingTexts}}<br><span style="color:#cba76a;">{{.}}</span>{{end}}
+    {{- range .Needs}}<br><span style="color:#cba76a;">{{.Text}}</span>
+    {{- if .Get}} {{template "model_download" .Get.Download}}
+    {{- else if .Find}} <span hx-get="{{.Find}}" hx-trigger="intersect once" hx-target="this" hx-swap="outerHTML"><small aria-busy="true">Looking for a download</small></span>{{end}}
+    {{- end}}
     <br><span title="Strata makes these files from the model, such as a copy of it in another order. The instances with the same model share them.">{{.Prepared}}</span>
 </div>
 {{- end}}
@@ -218,7 +222,7 @@
 </div>
 {{end}}
 
-{{define "strata_model_option"}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}"{{if .Checked}} selected{{end}}>{{.Title}} ({{fmtBytes .Size}})</option>{{end}}
+{{define "strata_model_option"}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}" data-context="{{.Context}}"{{if .Checked}} selected{{end}}>{{.Title}} ({{fmtBytes .Size}})</option>{{end}}
 
 {{define "strata_output"}}
 {{- with .}}

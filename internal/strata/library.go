@@ -107,7 +107,7 @@ func elsewhere(f Found, g Group, have []File) []File {
 			if m.Size == 0 || m.Role == RoleTokenizer {
 				continue
 			}
-			sameName := func(o File) bool { return path.Base(o.Path) == m.Name }
+			sameName := func(o File) bool { return SameFile(o.Path, m.Name) }
 			if slices.ContainsFunc(g, sameName) || slices.ContainsFunc(out, sameName) {
 				continue
 			}
@@ -128,6 +128,10 @@ func elsewhere(f Found, g Group, have []File) []File {
 	return out
 }
 
+// SameFile reports whether two files have the same name for Strata, wherever
+// they are.
+func SameFile(a, b string) bool { return setupName(a) == setupName(b) }
+
 // withoutQuant is a GGUF file's name without its quantization.
 func withoutQuant(name string) string {
 	name = strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
@@ -137,6 +141,13 @@ func withoutQuant(name string) string {
 // libraryGroups returns the groups that a scan of the library looks at, and
 // all the files that can complete one.
 func libraryGroups(modelsDir string, reg *models.Registry) (groups []Group, have []File) {
+	groups, have = registryGroups(modelsDir, reg)
+	own, more := downloadGroups(modelsDir, models.StrataModelsDirName)
+	return append(groups, own...), append(have, more...)
+}
+
+// registryGroups is libraryGroups for the models of the registry.
+func registryGroups(modelsDir string, reg *models.Registry) (groups []Group, have []File) {
 	for _, m := range reg.ListServing() {
 		files, ok := modelFiles(modelsDir, m.FilePath)
 		if !ok {
@@ -155,8 +166,7 @@ func libraryGroups(modelsDir string, reg *models.Registry) (groups []Group, have
 			groups = append(groups, files)
 		}
 	}
-	own, more := downloadGroups(modelsDir, models.StrataModelsDirName)
-	return append(groups, own...), append(have, more...)
+	return groups, have
 }
 
 // downloadGroups is libraryGroups for the folder rel of the models folder
@@ -173,7 +183,7 @@ func downloadGroups(modelsDir, rel string) (groups []Group, have []File) {
 	var packs Group
 	for _, e := range entries {
 		p := path.Join(rel, e.Name())
-		if strings.HasPrefix(e.Name(), ".") || p == path.Join(models.StrataModelsDirName, PreparedDirName) {
+		if notDownloads(p) {
 			continue
 		}
 		if e.IsDir() {
@@ -246,6 +256,16 @@ func modelFiles(modelsDir, first string) (files []File, ok bool) {
 		files = append(files, f)
 	}
 	return files, true
+}
+
+// LibraryFiles are the paths below the models folder that a model of the
+// registry has, with each shard, as an instance names them (File.Path).
+func LibraryFiles(modelsDir, first string) []string {
+	rel, err := filepath.Rel(modelsDir, first)
+	if err != nil {
+		return nil
+	}
+	return models.ExpandShards(filepath.ToSlash(rel))
 }
 
 // fileAt is the file at an absolute path below the models folder.

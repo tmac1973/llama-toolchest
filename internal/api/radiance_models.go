@@ -167,7 +167,7 @@ func (s *Server) startRadianceDownload(ctx context.Context, t radianceTarget) er
 	if err != nil {
 		return err
 	}
-	ids, err := s.startRepoFiles(s.radModelsDir(), t.Repo, files, downloadOwner{Kind: ownerRadiance, Target: &t}, "radiance")
+	ids, err := s.startRepoFiles(s.radModelsDir(), wantedFiles(t.Repo, files), downloadOwner{Kind: ownerRadiance, Target: &t}, "radiance", nil)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (s *Server) radianceDownloadView(t radianceTarget) radianceDLView {
 	v := radianceDLView{Target: t, State: downloadMissing, SizeBytes: t.Size}
 	root := s.radModelsDir()
 	if dl, ok := s.radianceDLs.get(t.Key()); ok {
-		st := s.repoFilesState(root, t.Repo, dl.Files, dl.IDs)
+		st := s.repoFilesState(root, wantedFiles(t.Repo, dl.Files), dl.IDs)
 		v.Error, v.SizeBytes, v.Percent = st.Error, st.Total, st.Percent()
 		if st.Stopped && v.Error == "" {
 			v.Error = "The download was stopped."

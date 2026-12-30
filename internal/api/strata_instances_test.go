@@ -63,6 +63,9 @@ type strataRig struct {
 	// they take.
 	needs         map[string]string
 	preparedBytes int64
+	// missing are more files that the scan calls missing, by the name of a
+	// file of the model.
+	missing map[string][]map[string]any
 	// setup and scan count the containers. setupFails is why the setup
 	// fails, and onSetup runs in it without the lock.
 	setups, scans int
@@ -206,6 +209,8 @@ func (r *strataRig) scan(spec containerapi.CreateSpec) (lines []string) {
 			switch {
 			case strings.HasPrefix(name, "mmproj"):
 				role = "mmproj"
+			case strings.HasPrefix(name, "draft"):
+				role = "mtp"
 			case name == "unknown.gguf":
 				answer["problems"] = []string{"Strata does not support the architecture mystery."}
 				build = nil
@@ -220,6 +225,12 @@ func (r *strataRig) scan(spec containerapi.CreateSpec) (lines []string) {
 				build["family"], build["model"], build["title"], build["prepared"] = "nemochonk", "Compact", "NemoChonk Compact", nil
 			}
 			files = append(files, file{"role": role, "name": name})
+			for _, m := range r.missing[name] {
+				if _, err := os.Lstat(filepath.Join(root, folder.Name(), m["name"].(string))); err != nil {
+					missing = append(missing, m)
+					build["can_start"] = m["optional"]
+				}
+			}
 		}
 		if build != nil {
 			build["files"], build["missing"] = files, missing

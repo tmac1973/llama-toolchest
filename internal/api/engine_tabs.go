@@ -3,13 +3,13 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/strata"
 )
 
 // Engine states, for the status dot of an engine in the Engines card and
@@ -116,8 +116,6 @@ func (s *Server) engineTabBarData() engineTabBar {
 // every set can be deleted.
 func (s *Server) modelsTabBar() engineTabBar {
 	bar := engineTabBar{Page: "models", Tabs: s.engineTabsWith(s.modelsForkTabs())}
-	// The page has no list of Strata's files yet.
-	bar.Tabs = slices.DeleteFunc(bar.Tabs, func(t engineTab) bool { return t.Kind == tabStrata })
 	for i := range bar.Tabs {
 		t := &bar.Tabs[i]
 		switch t.Kind {
@@ -129,6 +127,9 @@ func (s *Server) modelsTabBar() engineTabBar {
 			t.Count = count(len(s.radianceModelsView()), "model", "models")
 		case tabBasalt:
 			t.Count = count(len(s.basaltFileRows()), "model", "models")
+		case tabStrata:
+			cfg := s.cfgCopy()
+			t.Count = count(len(strata.Downloads(cfg.ModelsPath())), "file", "files")
 		case tabFork:
 			// Every set the tab lists, part-downloaded ones too.
 			n := 0

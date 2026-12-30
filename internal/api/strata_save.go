@@ -39,6 +39,7 @@ func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata
 	asked.Model.Prepared = old.Model.Prepared
 	cfg := s.cfgCopy()
 	asked.Model.Files = strata.CompleteFiles(cfg.ModelsPath(), asked.Model.Files)
+	work.uses(asked.Model.Files)
 	inst, err := e.complete(asked, old)
 	if err != nil {
 		return fail(err)
@@ -141,6 +142,7 @@ func (s *Server) makeStrataFiles(ctx context.Context, job *managedSave[strata.In
 	if err != nil {
 		return false, err
 	}
+	work.uses(model.Files)
 	if inst.Model = model; !s.strataNeedsFiles(old, *inst) {
 		return false, nil
 	}
@@ -226,8 +228,10 @@ type strataFiles struct {
 	// ones, and those that their last instance left. The last save that uses
 	// one deletes it, unless an instance names it then.
 	loose map[string]bool
-	// saving are the instances with a save in progress, by ID.
+	// saving are the instances with a save in progress, by ID, and models are
+	// the model files that each save uses.
 	saving map[string]bool
+	models map[*strataWork][]strata.File
 	// making are the keys of the files that a save makes now. The channel is
 	// closed at the end.
 	making map[string]chan struct{}
@@ -282,6 +286,7 @@ func (s *Server) beginStrataWork(id, oldID string) (*strataWork, error) {
 	}
 	if f.saving == nil {
 		f.saving, f.claims, f.loose = map[string]bool{}, map[string]int{}, map[string]bool{}
+		f.models = map[*strataWork][]strata.File{}
 	}
 	w := &strataWork{s: s, id: id, oldID: oldID}
 	for _, id := range w.ids() {
@@ -294,6 +299,14 @@ func (s *Server) beginStrataWork(id, oldID string) (*strataWork, error) {
 // refused later.
 func (w *strataWork) ids() []string {
 	return slices.DeleteFunc([]string{w.id, w.oldID}, func(id string) bool { return id == "" })
+}
+
+// uses keeps model files until the end of the save.
+func (w *strataWork) uses(files []strata.File) {
+	f := &w.s.strataFiles
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.models[w] = files
 }
 
 // claim keeps a prepared folder until the end of the save.
@@ -322,6 +335,7 @@ func (w *strataWork) end() {
 	for _, id := range w.ids() {
 		delete(f.saving, id)
 	}
+	delete(f.models, w)
 	names := []string{w.leaves}
 	for _, name := range w.claims {
 		if f.claims[name]--; f.claims[name] == 0 {

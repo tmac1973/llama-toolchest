@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -225,22 +226,66 @@ func TestStrataFormShowsRefusals(t *testing.T) {
 
 // A draft model with another quantization than the one Strata names is
 // enough, so the dialog does not call it missing.
-func TestStrataMissingTexts(t *testing.T) {
-	c := strataModelChoice{Build: strata.Build{
+func TestStrataMissingRows(t *testing.T) {
+	b := strata.Build{
 		Files:   []strata.File{{Path: "g/glimmer.gguf", Role: strata.RoleModel}, {Path: "g/dflash-Q4_K_M.gguf", Role: strata.RoleDraft}},
 		Missing: []strata.MissingFile{{Name: "dflash-Q4_K.gguf", Role: strata.RoleDraft, Optional: true}, {Name: "mmproj.gguf", Role: strata.RoleImage, Optional: true}},
-	}}
-	if got, want := c.MissingTexts(), []string{"No image input: mmproj.gguf is not there."}; !slices.Equal(got, want) {
+	}
+	texts := func() (out []string) {
+		for _, row := range strataMissingRows(b) {
+			out = append(out, row.Text)
+		}
+		return out
+	}
+	if got, want := texts(), []string{"No image input: mmproj.gguf is not there."}; !slices.Equal(got, want) {
 		t.Errorf("with another draft model: %q, want %q", got, want)
 	}
-	c.Files = c.Files[:1]
-	if got := c.MissingTexts(); len(got) != 2 || !strings.HasPrefix(got[0], "No draft model: dflash-Q4_K.gguf") {
+	b.Files = b.Files[:1]
+	if got := texts(); len(got) != 2 || !strings.HasPrefix(got[0], "No draft model: dflash-Q4_K.gguf") {
 		t.Errorf("without a draft model: %q", got)
 	}
 	// A file that Strata needs is always named.
-	c.Missing = []strata.MissingFile{{Name: "part2.gguf", Role: strata.RoleModel}}
-	if got := c.MissingTexts(); len(got) != 1 || !strings.HasPrefix(got[0], "Missing: part2.gguf") {
+	b.Missing = []strata.MissingFile{{Name: "part2.gguf", Role: strata.RoleModel}}
+	if got := texts(); len(got) != 1 || !strings.HasPrefix(got[0], "Missing: part2.gguf") {
 		t.Errorf("a second model file: %q", got)
+	}
+
+	// Where each file can come from: a tested build, the repo that Strata
+	// names, or nowhere. The tokenizer files of a tested build are one row.
+	ultra := strata.CuratedBuilds()[0]
+	b.Missing = nil
+	for _, f := range ultra.Files[1:] {
+		b.Missing = append(b.Missing, strata.MissingFile{Name: path.Base(f.Path), Size: f.Size, SHA256: f.SHA256, Source: strata.HubSource + "another/repo", Role: f.Role, Optional: f.Optional})
+	}
+	b.Missing = append(b.Missing,
+		strata.MissingFile{Name: "x.gguf", SHA256: "ab", Source: strata.HubSource + "o/r", Role: "other", Optional: true},
+		strata.MissingFile{Name: "y.gguf", Source: strata.HubSource + "o/r", Role: "other", Optional: true},
+		strata.MissingFile{Name: "z.gguf", SHA256: "cd", Source: "https://x.test/o/r", Role: "other", Optional: true},
+		strata.MissingFile{Name: "tekken.json", Role: strata.RoleTokenizer})
+	var got []string
+	for _, row := range strataMissingRows(b) {
+		line, _, _ := strings.Cut(row.Text, " from ")
+		if row.Get != nil {
+			line += " | " + row.Get.Target.Repo + " " + strings.Join(row.Get.Target.Files, " ")
+		}
+		if row.Find != "" {
+			line += " | " + row.Find
+		}
+		got = append(got, line)
+	}
+	const own = "Qwen4-35B-A3B-"
+	want := []string{
+		"Missing: " + own + "PLE-Q4.gguf (10.7 GiB) | " + ultra.Files[0].Repo + " " + own + "PLE-Q4.gguf",
+		"No image input: " + own + "Vision.strata (851.8 MiB) | " + ultra.Files[0].Repo + " " + own + "Vision.strata",
+		"No draft model: " + own + "MTP-ptq-e45bb9529f2e.strata (357.8 MiB) | " + ultra.Files[0].Repo + " " + own + "MTP-ptq-e45bb9529f2e.strata",
+		"Not there: x.gguf | /api/strata/models/find?repo=o%2Fr&sha256=ab",
+		"Not there: y.gguf",
+		"Not there: z.gguf",
+		"Missing: tekken.json. Strata cannot start the model without it.",
+		"Missing: the tokenizer (12.7 MiB) | " + ultra.Files[0].Repo + " tokenizer/tokenizer.json tokenizer/tokenizer_config.json tokenizer/chat_template.jinja tokenizer/generation_config.json",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -289,7 +334,7 @@ func TestStrataFormModels(t *testing.T) {
 	body = r.pageText("/instances/form", `data-name="qwen3.6-35b-a3b-ud-q4"`)
 	about(body, qwenKey, "The instance one has the prepared files of this model already.")
 	// Its own form offers its own name.
-	body = r.pageText("/instances/form?id=one", `<option value="`+qwenKey+`" data-name="qwen3.6-35b-a3b" data-images="false" selected>`)
+	body = r.pageText("/instances/form?id=one", `<option value="`+qwenKey+`" data-name="qwen3.6-35b-a3b" data-images="false" data-context="65536" selected>`)
 	if about(body, qwenKey, "This instance has the prepared files"); strings.Contains(body, `data-model="`+qwenKey+`" hidden`) {
 		t.Error("what Strata says of the chosen model is hidden")
 	}
@@ -573,10 +618,6 @@ func TestStrataTab(t *testing.T) {
 		if strings.Count(page, part) != 1 {
 			t.Errorf("the Server page has %d of %s", strings.Count(page, part), part)
 		}
-	}
-	// The Models page has no panel for it yet.
-	if got := tabIDs(r.modelsTabBar().Tabs); slices.Contains(got, tabStrata) {
-		t.Errorf("the Models page has the tabs %v", got)
 	}
 
 	// Its model is in Available Models. One that idle stop stopped has a
