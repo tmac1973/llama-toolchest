@@ -121,12 +121,12 @@ var qwen4Efforts = []string{"low", "high", "xhigh"}
 // does not.
 var curatedBuilds = []Curated{
 	{
-		ID: "qwen4-35b-a3b-ultra", Title: "Qwen4-35B-A3B Ultra", Family: qwen4Family, Build: "Ultra", VRAMGB: 32, Context: 65536,
+		ID: "qwen4-35b-a3b-ultra", Title: "Qwen4-35B-A3B Ultra", Family: qwen4Family, Build: "Ultra", VRAMGB: 32, Context: 262144,
 		ReasoningEfforts: qwen4Efforts,
 		Files:            ownBuild(strataFile("Qwen4-35B-A3B-Ultra.strata", RoleModel, false, 28_078_309_376, "63c6473c4e561457590e9b209ad6b0366011a60fdec12f6d74781e2bb2205438")),
 	},
 	{
-		ID: "qwen4-35b-a3b-ud-q4_k_xl", Title: "Qwen4-35B-A3B UD-Q4_K_XL (GGUF)", Family: qwen4Family, Build: "UD-Q4_K_XL", VRAMGB: 32, Context: 65536,
+		ID: "qwen4-35b-a3b-ud-q4_k_xl", Title: "Qwen4-35B-A3B UD-Q4_K_XL (GGUF)", Family: qwen4Family, Build: "UD-Q4_K_XL", VRAMGB: 32, Context: 262144,
 		ReasoningEfforts: qwen4Efforts,
 		Files:            unslothBuild("UD-Q4_K_XL", 24_719_106_144, "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"),
 	},
@@ -142,6 +142,8 @@ var curatedBuilds = []Curated{
 	},
 	{
 		ID: "glimmer-1.5-30b-gsq-rco-iq3_s", Title: "Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S (GGUF)", Family: "glimmer", Build: "GSQ-RCO-IQ3_S", VRAMGB: 24, Context: 65536,
+		// It always thinks: Strata takes "none" as "low", and "max" as "xhigh".
+		ReasoningEfforts: []string{"low", "medium", "high", "xhigh"},
 		Files: []HubFile{
 			glimmerFile("Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf", RoleModel, false, 13_442_362_880, "646f88d3fc5837a5d1c2a5e698c26669c800ca3a693ad069301708849ea984a5"),
 			glimmerFile("dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf", RoleDraft, true, 1_645_665_280, "c3e5501f312c505bd77debe4094e45a192aa7b06ec0d7e3a7a3ce0492b15d076"),
@@ -149,9 +151,7 @@ var curatedBuilds = []Curated{
 		},
 	},
 	{
-		// 256K passes on an RTX 5080. But on a Radeon card (gfx1201), prompts
-		// from 98K tokens stopped the engine of Strata 0.2.44.
-		ID: "qwen4-35b-a3b-compact", Title: "Qwen4-35B-A3B Compact", Family: qwen4Family, Build: "Compact", VRAMGB: 16, Context: 65536,
+		ID: "qwen4-35b-a3b-compact", Title: "Qwen4-35B-A3B Compact", Family: qwen4Family, Build: "Compact", VRAMGB: 16, Context: 262144,
 		ReasoningEfforts: qwen4Efforts,
 		Files:            ownBuild(strataFile("Qwen4-35B-A3B-Compact-v3.strata", RoleModel, false, 15_262_613_504, "8719b8a8062958b26345759020c6f72317ef1a1acd83df2387ca032cf226cbf7")),
 	},

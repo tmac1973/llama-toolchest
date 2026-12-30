@@ -110,6 +110,10 @@ func TestSpecContainerInstall(t *testing.T) {
 	if got, err := Spec(inst, place, radeon1); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("AMD on Docker: %v\n%+v\nwant\n%+v", err, got, want)
 	}
+	inst.Image = Image(TestedVersion, FlavorRDNA4)
+	if got, err := Spec(inst, place, radeon1); err != nil || !slices.Contains(got.Env, "STRATA_R9700_Q4_PF_SEL_H16=0") {
+		t.Errorf("without the workaround: %v, %v", got.Env, err)
+	}
 	if u := BaseURL(inst, true); u != "http://llama-toolchest-strata-main:8080" {
 		t.Errorf("BaseURL = %s", u)
 	}
@@ -129,6 +133,30 @@ func TestReady(t *testing.T) {
 	} {
 		if ready, err := Ready([]byte(c.body)); ready != c.ready || (err != nil) != c.fails {
 			t.Errorf("%s: %v, %v", c.body, ready, err)
+		}
+	}
+}
+
+func TestFaultEnv(t *testing.T) {
+	off := []string{"STRATA_R9700_Q4_PF_SEL_H16=0"}
+	for _, c := range []struct {
+		name, family, image string
+		env, want           []string
+	}{
+		{"the tested version", qwen4Family, Image(TestedVersion, FlavorRDNA4), nil, off},
+		{"with other variables", qwen4Family, Image("0.2.43", FlavorRDNA4), []string{"STRATA_GDN_TC=1"}, off},
+		{"the fixed version", qwen4Family, Image("0.2.45", FlavorRDNA4), nil, nil},
+		{"a later version", qwen4Family, Image("0.3.0", FlavorRDNA4), nil, nil},
+		{"RX 7000", qwen4Family, Image("0.2.44", FlavorRDNA3), nil, nil},
+		{"NVIDIA", qwen4Family, Image("0.2.44", FlavorCUDA), nil, nil},
+		{"another image", qwen4Family, "localhost/strata:0.2.44-" + FlavorRDNA4, nil, nil},
+		{"another model", "glimmer", Image("0.2.44", FlavorRDNA4), nil, nil},
+		{"set by the user", qwen4Family, Image("0.2.44", FlavorRDNA4), []string{"STRATA_R9700_Q4_PF_SEL_H16=1"}, nil},
+	} {
+		inst := testInstance()
+		inst.Model.Family, inst.Image, inst.Env = c.family, c.image, c.env
+		if got := faultEnv(inst); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

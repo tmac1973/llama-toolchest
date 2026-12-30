@@ -23,8 +23,10 @@ func TestGuardListener(t *testing.T) {
 	go srv.Serve(s.GuardListener(ln))
 	t.Cleanup(func() { srv.Close() })
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	get := func(ip string) string {
+	getFrom := func(from net.Addr, ip string) string {
+		client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+			DisableKeepAlives: true, DialContext: (&net.Dialer{LocalAddr: from}).DialContext,
+		}}
 		resp, err := client.Get("http://" + net.JoinHostPort(ip, port))
 		if err != nil {
 			return "no answer"
@@ -33,6 +35,7 @@ func TestGuardListener(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return string(body)
 	}
+	get := func(ip string) string { return getFrom(&net.TCPAddr{IP: net.ParseIP("127.0.0.1")}, ip) }
 	const closed = radiancetest.JoinedAddress
 	if got := get(closed); got != "toolchest" {
 		t.Skipf("this system has no address %s: %s", closed, got)
@@ -45,6 +48,11 @@ func TestGuardListener(t *testing.T) {
 		if got := get("127.0.0.1"); got != "toolchest" {
 			t.Errorf("the other address: %q", got)
 		}
+	}
+	// Rootless Podman passes on the published port from inside the container,
+	// so both ends have the closed address.
+	if got := getFrom(&net.TCPAddr{IP: net.ParseIP(closed)}, closed); got != "toolchest" {
+		t.Errorf("a request through the published port: %q", got)
 	}
 	// After a restart, toolchest can have another address on the network.
 	s.closedAddrs.close("isolated", net.ParseIP("127.0.0.3"))

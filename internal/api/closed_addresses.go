@@ -3,6 +3,7 @@ package api
 import (
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 )
 
@@ -27,18 +28,31 @@ func (c *closedAddresses) close(network string, ip net.IP) {
 	c.ips[network] = ips
 }
 
-func (c *closedAddresses) has(addr net.Addr) bool {
-	tcp, ok := addr.(*net.TCPAddr)
+// refuses reports whether a connection comes from another container on a
+// closed network.
+//
+// One whose two ends have the same address comes from inside toolchest's own
+// container. Rootless Podman passes on the published port that way, and it
+// can use any of the container's addresses, so these connections are the
+// user's. No other container can send from this address: the kernel drops a
+// packet from outside that claims to come from one of its own.
+func (c *closedAddresses) refuses(conn net.Conn) bool {
+	to, ok := conn.LocalAddr().(*net.TCPAddr)
 	if !ok {
 		return false
 	}
+	if from, ok := conn.RemoteAddr().(*net.TCPAddr); ok && from.IP.Equal(to.IP) {
+		return false
+	}
+	return c.has(to.IP)
+}
+
+func (c *closedAddresses) has(ip net.IP) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, ips := range c.ips {
-		for _, ip := range ips {
-			if ip.Equal(tcp.IP) {
-				return true
-			}
+		if slices.ContainsFunc(ips, ip.Equal) {
+			return true
 		}
 	}
 	return false
@@ -70,7 +84,7 @@ func interfaceIPs(ip net.IP) []net.IP {
 	return nil
 }
 
-// closedListener drops the connections that arrive at a closed address.
+// closedListener drops the connections of containers to a closed address.
 type closedListener struct {
 	net.Listener
 	closed *closedAddresses
@@ -89,7 +103,7 @@ func (l *closedListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !l.closed.has(conn.LocalAddr()) {
+		if !l.closed.refuses(conn) {
 			return conn, nil
 		}
 		l.warn.Do(func() {

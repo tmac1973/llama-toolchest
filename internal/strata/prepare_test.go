@@ -445,6 +445,7 @@ func TestPrepareFailures(t *testing.T) {
 func TestPrepareSpec(t *testing.T) {
 	r := newPrepareRig(t)
 	key := r.mustPrepare()
+	r.opts.RAMLocked = true
 	r.mustPrepare()
 	dir, root := r.folder(), preparedRoot(r.place.ModelsDir)
 	setup := []string{"/opt/strata/terminal/python/bin/python3", "setup.py", "--yes", "--no-start",
@@ -460,7 +461,7 @@ func TestPrepareSpec(t *testing.T) {
 		Name: "llama-toolchest-prepare-strata-main", Image: r.inst.Image, User: r.place.User,
 		Entrypoint: []string{"/usr/bin/tini", "--"}, Cmd: setup, WorkingDir: "/opt/strata/terminal",
 		Env: []string{"STRATA_GDN_TC=1", "STRATA_CONTROL_INSTALL=1", "STRATA_NEED_ENGINE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0",
-			"PYTHONNOUSERSITE=1", "PYTHONPATH=/opt/strata/terminal", "NUMPY_MADVISE_HUGEPAGE=0"},
+			"PYTHONNOUSERSITE=1", "PYTHONPATH=/opt/strata/terminal"},
 		Labels:         map[string]string{"llama-toolchest.strata-prepare": "main"},
 		NetworkMode:    "none",
 		ReadOnlyRootfs: true, Tmpfs: map[string]string{"/tmp": "", "/run": "size=16m,mode=1777"},
@@ -476,6 +477,8 @@ func TestPrepareSpec(t *testing.T) {
 	if !reflect.DeepEqual(r.specs[0], want) {
 		t.Errorf("first run\n%+v\nwant\n%+v", r.specs[0], want)
 	}
+	// The second one ran next to an instance.
+	want.Env = append(want.Env, "NUMPY_MADVISE_HUGEPAGE=0")
 	want.Mounts = slices.Clone(mounts)
 	for _, part := range []string{"models", "packs", "mtp"} {
 		want.Mounts = append(want.Mounts, containerapi.Mount{Type: "bind", Source: filepath.Join(root, key, part), Target: "/data/Strata-data/" + part, ReadOnly: true})
