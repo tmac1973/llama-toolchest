@@ -72,10 +72,11 @@ func newScanRig(t *testing.T) *scanRig {
 			var names []string
 			entries, _ := os.ReadDir(filepath.Join(spec.Mounts[0].Source, folder.Name()))
 			for _, e := range entries {
-				if e.Type()&fs.ModeSymlink != 0 {
+				if e.Type()&fs.ModeSymlink != 0 || e.Type().IsRegular() {
 					names = append(names, e.Name())
 				}
 			}
+			slices.Sort(names)
 			key := strings.Join(names, " ")
 			seen = append(seen, key)
 			if line, ok := r.answers[key]; ok {
@@ -526,13 +527,14 @@ func TestLibrary(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(r.place.ModelsDir, "strata")); err != nil {
 		t.Fatal(err)
 	}
-	if lib := library(); len(lib.Builds) != 2 || before != 5 || answers() != 3 {
-		t.Errorf("%d builds, %d answers before and %d after; want 2, 5 and 3", len(lib.Builds), before, answers())
+	if lib := library(); len(lib.Builds) != 2 || before != 6 || answers() != 3 {
+		t.Errorf("%d builds, %d answers before and %d after; want 2, 6 and 3", len(lib.Builds), before, answers())
 	}
 }
 
 // A download folder with GGUF models: each is looked at with the companion
-// files, and never with another model.
+// files, and never with another model. A model in a folder of the repo gets
+// the companion files of the repo too.
 func TestDownloadGroups(t *testing.T) {
 	r := newScanRig(t)
 	const dir = "strata/o--r/"
@@ -547,8 +549,9 @@ func TestDownloadGroups(t *testing.T) {
 	putFile(t, r.place.ModelsDir, dir+"broken.gguf", 9)
 	putFile(t, r.place.ModelsDir, dir+"README.md", 9)
 	putFile(t, r.place.ModelsDir, dir+"sub/x.strata", 9)
+	putFile(t, r.place.ModelsDir, dir+"sub/x-v3.strata", 10)
 
-	groups, have := downloadGroups(r.place.ModelsDir, "strata")
+	groups, have := downloadGroups(r.place.ModelsDir)
 	var got []string
 	for _, g := range groups {
 		var names []string
@@ -558,13 +561,14 @@ func TestDownloadGroups(t *testing.T) {
 		got = append(got, strings.Join(names, " "))
 	}
 	slices.Sort(got)
-	const with = " draft.gguf:draft:500 mmproj-a.gguf:image:400 table.gguf::600"
-	want := []string{"a-Q4.gguf:model:100" + with, "a-Q8.gguf:model:200" + with, "b-00001-of-00002.gguf:model:300 b-00002-of-00002.gguf:model:301" + with, "broken.gguf:model:9" + with, "sub/x.strata::9"}
+	const with = " table.gguf::600 draft.gguf:draft:500 mmproj-a.gguf:image:400"
+	want := []string{"a-Q4.gguf:model:100" + with, "a-Q8.gguf:model:200" + with, "b-00001-of-00002.gguf:model:300 b-00002-of-00002.gguf:model:301" + with, "broken.gguf:model:9" + with,
+		"sub/x-v3.strata::10 table.gguf::600 draft.gguf::500 mmproj-a.gguf::400", "sub/x.strata::9 table.gguf::600 draft.gguf::500 mmproj-a.gguf::400"}
 	if !slices.Equal(got, want) {
 		t.Errorf("groups\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if len(have) != 10 {
-		t.Errorf("%d files can complete a model, want 10: %+v", len(have), have)
+	if len(have) != 11 {
+		t.Errorf("%d files can complete a model, want 11: %+v", len(have), have)
 	}
 }
 

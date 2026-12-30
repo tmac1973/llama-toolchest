@@ -155,7 +155,7 @@ func (s *Scanner) Scan(ctx context.Context, eng containerrun.Engine, place manag
 
 // cacheVersion is the form of the answers in the cache file. A file with
 // another one is not used.
-const cacheVersion = 1
+const cacheVersion = 2
 
 // scanCache is the cache file.
 type scanCache struct {
@@ -214,7 +214,9 @@ func (c *scanCache) scan(ctx context.Context, eng containerrun.Engine, place man
 		found[i], c.used[keys[i]] = answer, true
 	}
 	if len(ask) > 0 {
-		answers, err := runScan(ctx, eng, place, image, groups, ask)
+		answers, err := runScan(ctx, eng, place, image, groups, ask, func(dir string, g Group) error {
+			return WriteLinks(dir, place.ModelsDir, g, scanName)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -261,8 +263,9 @@ type answer struct {
 	final bool
 }
 
-// runScan runs the container for the groups with the indexes ask.
-func runScan(ctx context.Context, eng containerrun.Engine, place managed.Place, image string, groups []Group, ask []int) (map[int]answer, error) {
+// runScan runs the container for the groups with the indexes ask. write makes
+// the folder with the files of a group.
+func runScan(ctx context.Context, eng containerrun.Engine, place managed.Place, image string, groups []Group, ask []int, write func(dir string, g Group) error) (map[int]answer, error) {
 	dir := Folders.Dir(place.DataDir, scanDir)
 	defer os.RemoveAll(dir)
 	// A killed toolchest can leave the folder.
@@ -276,15 +279,15 @@ func runScan(ctx context.Context, eng containerrun.Engine, place managed.Place, 
 		return nil, err
 	}
 	answers := map[int]answer{}
-	linked := 0
+	written := 0
 	for _, i := range ask {
-		if err := WriteLinks(filepath.Join(dir, strconv.Itoa(i)), place.ModelsDir, groups[i], scanName); err != nil {
+		if err := write(filepath.Join(dir, strconv.Itoa(i)), groups[i]); err != nil {
 			answers[i] = answer{found: Found{Reason: err.Error()}}
 			continue
 		}
-		linked++
+		written++
 	}
-	if linked == 0 {
+	if written == 0 {
 		return answers, nil
 	}
 	spec, err := scanSpec(place, image, dir)
@@ -345,7 +348,13 @@ func scanSpec(place managed.Place, image, dir string) (containerapi.CreateSpec, 
 type scanAnswer struct {
 	OK       *bool    `json:"ok"`
 	Problems []string `json:"problems"`
-	Builds   []struct {
+	// Files are all the files that Strata looked at. PinnedName is the
+	// published file that one is, by its size, or by its name.
+	Files []struct {
+		Name       string `json:"name"`
+		PinnedName string `json:"pinned_name"`
+	} `json:"files"`
+	Builds []struct {
 		Family   string `json:"family"`
 		Model    string `json:"model"`
 		Title    string `json:"title"`
@@ -398,19 +407,30 @@ func readAnswer(text string, g Group) answer {
 	if len(got.Builds) == 0 {
 		return answer{found: Found{Reason: reason}, final: true}
 	}
+	published := map[string]string{}
+	for _, f := range got.Files {
+		published[f.Name] = f.PinnedName
+	}
 	var found Found
 	for _, b := range got.Builds {
 		build := Build{Family: b.Family, Build: b.Model, Custom: b.Custom, Title: cmp.Or(b.Title, b.Model), CanStart: b.CanStart}
 		add := func(f File, role string) {
 			if role != "" && !slices.ContainsFunc(build.Files, func(o File) bool { return o.Path == f.Path }) {
 				f.Role = role
+				build.setName(&f, published[scanName(f)])
 				build.Files = append(build.Files, f)
 			}
 		}
 		for _, f := range b.Files {
-			if i := slices.IndexFunc(g, func(o File) bool { return scanName(o) == f.Name }); i >= 0 {
-				add(g[i], roleOf(f.Role))
+			i := slices.IndexFunc(g, func(o File) bool { return scanName(o) == f.Name })
+			if i < 0 {
+				continue
 			}
+			role := roleOf(f.Role)
+			if role == RoleModel && KindOf(published[f.Name]) == RoleDraft {
+				role = RoleDraft // of HY-4 Flash, which Strata lists as a model
+			}
+			add(g[i], role)
 		}
 		for _, f := range g {
 			add(f, f.Role)
@@ -425,12 +445,33 @@ func readAnswer(text string, g Group) answer {
 		for _, p := range b.Prepared {
 			build.PreparedBytes += p.Bytes
 		}
+		if build.Family == "" {
+			// A split model that Strata does not know. It may still name
+			// shards as missing, even those that are there.
+			build.CanStart, build.Missing = false, nil
+		}
 		if !build.CanStart && !build.needsFiles() {
 			build.Reason = reason
 		}
 		found.Builds = append(found.Builds, build)
 	}
 	return answer{found: found, final: true}
+}
+
+// setName gives a file the name that Strata's setup looks for. published is
+// the name of the published file that Strata takes it for, "" for none.
+//
+// A model in Strata's own format is an exception. Under the published name,
+// setup refuses a file with other contents, such as a fine-tune. Under its
+// own name, as a custom build, it takes any file.
+func (b *Build) setName(f *File, published string) {
+	switch {
+	case !isFileName(published) || published == setupName(f.Path) || f.Role == RoleTokenizer:
+	case f.Role == RoleModel && strings.HasSuffix(f.Path, packSuffix):
+		b.Custom = true
+	default:
+		f.Name = published
+	}
 }
 
 func btoi(b bool) int {

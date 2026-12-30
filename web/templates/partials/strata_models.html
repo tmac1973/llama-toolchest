@@ -1,17 +1,37 @@
 {{/* Strata downloads (#1046). Data types are in
-     internal/api/strata_models.go. */}}
+     internal/api/strata_models.go and strata_search.go. */}}
 
 {{/* The Download Models page's Strata tab (handleStrataModelCatalog). */}}
 {{define "strata_catalog"}}
-{{- /* The builds share files, so after a download the others need less. */}}
-<article class="dl-card" hx-get="/api/strata/models/catalog" hx-trigger="strataFilesChanged" hx-target="#strata-catalog" hx-swap="innerHTML" data-error-label="Strata models not loaded">
+<article class="dl-card">
     <div class="rec-head">
         <div>
             <strong>Strata models</strong><br>
-            <small class="rec-muted">Models for Strata instances. Strata runs only some models, and these are the tested ones. After a download, add an instance with the model on the <a href="/server#strata">Server</a> page. Strata can also start some of the GGUF models that you have already.</small>
+            <small class="rec-muted">Models for Strata instances. Strata runs only the builds that it knows, and fine-tunes with the same layout. After a download, add an instance with the model on the <a href="/server#strata">Server</a> page. Strata can also start some of the GGUF models that you have already.</small>
         </div>
         <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('strata', false)">Hide</button></div>
     </div>
+    {{- /* The builds share files, so after a download the others need less. */}}
+    <div hx-get="/api/strata/models/catalog?part=tested" hx-trigger="strataFilesChanged from:closest article" hx-target="this" hx-swap="innerHTML" data-error-label="Strata models not loaded">
+        {{- template "strata_tested" .}}
+    </div>
+    <p style="margin:1rem 0 0.25rem;"><small><strong>Community builds</strong> <span class="rec-muted">· Hugging Face repos tagged strata. They are not tested with llama-toolchest. Strata checks the names and sizes of the files before the download, and the files after it.</span></small></p>
+    <form hx-get="/api/strata/models/search" hx-target="#strata-search-results" hx-swap="innerHTML" hx-trigger="submit, change from:#strata-search-sort" data-error-label="Hugging Face not searched">
+        <fieldset role="group" style="margin-bottom:0.5rem;">
+            <input type="search" name="q" placeholder="Name, e.g. qwen4, or Owner/name" aria-label="Search Strata builds" autocomplete="off" style="flex:3 1 12rem;min-width:8rem;" title="Part of a name, or the full name of a repo. A full name also finds a repo without the tag.">
+            <button type="submit" style="white-space:nowrap;width:auto;" title="Search Hugging Face for repos tagged strata.">Search</button>
+        </fieldset>
+        <select name="sort" id="strata-search-sort" aria-label="Sort" style="width:auto;margin:0 0 0.5rem;" title="The order of the results.">
+            <option value="downloads">Most downloaded</option>
+            <option value="likes">Most liked</option>
+            <option value="lastModified">Newest</option>
+        </select>
+    </form>
+    <div id="strata-search-results" hx-get="/api/strata/models/search" hx-trigger="load" hx-swap="innerHTML" data-error-label="Hugging Face not searched"><small class="rec-muted">Searching Hugging Face…</small></div>
+</article>
+{{end}}
+
+{{define "strata_tested"}}
     <p style="margin-bottom:0.25rem;"><small><strong>Tested models</strong> <span class="rec-muted">· files that are on this machine already are not downloaded again</span></small>
         {{- if .VRAMGB}}<br><small class="rec-muted" title="The largest GPU here that Strata runs on. An instance uses one GPU.">This machine has a GPU with {{.VRAMGB}} GB for Strata.</small>{{end}}</p>
     {{- range .Rows}}
@@ -23,7 +43,108 @@
         {{template "model_download" .Get.Download}}
     </div>
     {{- end}}
-</article>
+{{end}}
+
+{{/* Hugging Face repos tagged strata (handleStrataModelSearch). */}}
+{{define "strata_search_results"}}
+{{- if .Rows}}
+<div style="max-height:36rem;overflow-y:auto;">
+{{- range $i, $r := .Rows}}{{with $r}}
+<div class="rec-card" style="align-items:flex-start;">
+    <div class="rec-card-main" style="flex:1;min-width:0;">
+        <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Tested}} <small class="rec-muted">· has a tested model</small>{{end}}</span>
+        {{- if .Typed}}
+        <small class="rec-muted">The search did not find this repo. It can still have models for Strata.</small>
+        {{- else}}
+        <small class="rec-muted">{{if eq .License ""}}<span title="The repo does not state a license. Look at its page before you use the model.">license not given</span>{{else if eq .License "other"}}<span title="The repo has a license of its own. Read it on the repo's page.">own license</span>{{else}}{{.License}}{{end}} · {{template "hub_row_stats" .}}</small>
+        {{- template "hub_row_gated" .}}
+        {{- end}}
+        {{template "hub_row_files" (.FilesButton $i)}}
+    </div>
+    {{template "hub_row_button" (.FilesButton $i)}}
+</div>
+{{- end}}{{end}}
+</div>
+{{- if .Full}}<p><small class="rec-muted">Hugging Face has more repos than one search reads ({{.Limit}}). Type a name to find the others.</small></p>{{end}}
+{{- else}}
+<p><small>No repos tagged strata{{with .Query}} match “{{.}}”. To list a repo without the tag, type its full name, Owner/name{{end}}.</small></p>
+{{- end}}
+{{end}}
+
+{{/* The models of one repo (handleStrataRepo). */}}
+{{define "strata_repo"}}
+{{- if .Models}}
+{{- with .Unchecked}}
+<p style="margin:0.35rem 0;"><small style="color:#cba76a;overflow-wrap:anywhere;">{{.}}</small></p>
+{{- end}}
+{{- range .Models}}
+<details class="strata-repo-model" style="margin:0.35rem 0 0;">
+    <summary style="overflow-wrap:anywhere;font-size:0.85rem;"><code>{{.Path}}</code> <small>{{fmtBytes .Size}}{{if gt (len .Files) 1}} in {{len .Files}} files{{end}}</small>
+        {{- if .Build}} <small title="{{if .Build.Custom}}Strata does not publish this file. It has the layout of this build, so Strata uses the settings of that build.{{else}}By their names and sizes, these files are this build of Strata.{{end}}">· Strata knows it: {{.Build.Title}}</small>
+        {{- else if .Checked}} <small style="color:#cba76a;" title="Strata starts only the builds that it knows, and files with exactly their size.">· Strata does not know it</small>{{end}}</summary>
+    <div style="padding:0.25rem 0 0.5rem 1.1rem;font-size:0.85rem;">
+        {{- if and .Checked (not .Build)}}
+        <p style="margin:0 0 0.35rem;color:#cba76a;">Strata probably cannot start this model.</p>
+        {{- end}}
+        {{- range .Needs}}
+        <p style="margin:0 0 0.35rem;color:#cba76a;overflow-wrap:anywhere;">It also needs <code>{{.Name}}</code>{{if .Size}} ({{fmtBytes .Size}}){{end}}. That file is not in this download. After the download, this page looks for it.</p>
+        {{- end}}
+        {{- if .Companions}}
+        {{- $model := .}}
+        <form hx-get="/api/strata/models/choice" hx-trigger="change" hx-target="next .strata-choice" hx-swap="outerHTML" onsubmit="return false" style="margin:0 0 0.35rem;" data-error-label="Files not changed">
+            <input type="hidden" name="repo" value="{{.Choice.Repo}}"><input type="hidden" name="model" value="{{.Path}}">
+            {{- range .Companions}}
+            <label style="margin:0;overflow-wrap:anywhere;"><input type="checkbox" name="with" value="{{.Path}}"{{if .Use}} checked{{end}}> <span title="{{$model.KindTip .Role}}">{{$model.Kind .Role}}</span>: <code>{{.Path}}</code> <small>{{fmtBytes .Size}}</small></label>
+            {{- end}}
+        </form>
+        {{- end}}
+        {{template "strata_choice" .Choice}}
+    </div>
+</details>
+{{- end}}
+{{- else}}
+<p><small>This repo has no <code>.strata</code> or <code>.gguf</code> file with a model.</small></p>
+{{- end}}
+{{end}}
+
+{{/* The download of a model of a repo, and then what Strata says of it
+     (handleStrataModelChoice). Data: strataRepoChoice. */}}
+{{define "strata_choice"}}
+<div class="strata-choice" hx-get="{{.URL}}" hx-trigger="strataFilesChanged, strataImageAsked" hx-target="this" hx-swap="outerHTML" data-error-label="Strata not asked">
+    {{- template "model_download" .Get.Download}}
+    {{- with .Check}}
+    {{- if or .Looking (and .Image .Image.Pulling)}}
+    <div hx-get="{{$.URL}}" hx-trigger="load delay:1500ms" hx-target="closest .strata-choice" hx-swap="outerHTML"></div>
+    {{- end}}
+    <div style="overflow-wrap:anywhere;">
+    {{- if .Looking}}<small aria-busy="true">Strata looks at the files…</small>
+    {{- else if .Image}}
+        {{- if .Image.Pulling}}<small aria-busy="true">Getting Strata… {{.Image.Line}}</small>
+        {{- else if .Image.Image}}
+        {{- with .Image.Error}}<small style="color:var(--pico-del-color);">Strata not downloaded: {{.}}</small><br>{{end}}
+        <small>Get Strata to check this build.</small>
+        <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" title="Downloads Strata {{.Image.Version}}. Strata then says if it can start this build."
+                hx-post="/api/strata/image" hx-swap="none" hx-on::after-request="if (event.detail.successful) htmx.trigger(this, 'strataImageAsked')"
+                data-error-label="Strata not downloaded">Get Strata{{with .Image.DownloadBytes}} ({{fmtBytes .}}){{end}}</button>
+        {{- else}}<small>Strata does not run on a GPU of this machine, so nothing can check this build.</small>{{end}}
+    {{- else if .Error}}<small style="color:var(--pico-del-color);">Strata could not look at the files: {{.Error}}</small>
+    {{- else if .Refused}}<small style="color:var(--pico-del-color);">Strata cannot run this build. {{.Refused}}</small>
+        {{- if .Delete}}
+        <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;" title="Delete the model file from the disk. The Models page has the other files."
+                hx-delete="/api/strata/models?path={{.Delete}}" hx-swap="none" hx-confirm="Delete {{.Delete}}? This does not delete its other files, such as a draft model."
+                data-error-label="Not deleted">Delete</button>
+        {{- end}}
+    {{- else if .Build}}
+        {{- if .Build.CanStart}}<small>Ready: Strata can start it as {{.Build.Title}}.</small> <a href="{{.AddURL}}" style="font-size:0.85rem;" title="Opens the settings of a new Strata instance with this model.">Add an instance</a>
+        {{- else}}<small>Files missing. Strata cannot start it yet.</small>{{end}}
+        {{- range .Needs}}<br><small style="color:#cba76a;">{{.Text}}</small>
+        {{- if .Get}} {{template "model_download" .Get.Download}}
+        {{- else if .Find}} <span hx-get="{{.Find}}" hx-trigger="intersect once" hx-target="this" hx-swap="outerHTML"><small aria-busy="true">Looking for a download</small></span>{{end}}
+        {{- end}}
+    {{- end}}
+    </div>
+    {{- end}}
+</div>
 {{end}}
 
 {{/* A missing file with no download. Data: the reason. */}}

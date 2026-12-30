@@ -36,7 +36,7 @@ func linkName(f File) string {
 	if f.Role == RoleTokenizer {
 		return path.Join(tokenizerDir, path.Base(f.Path))
 	}
-	return setupName(f.Path)
+	return cmp.Or(f.Name, setupName(f.Path))
 }
 
 // scanName is the place of a file in a folder of links for a scan. The files

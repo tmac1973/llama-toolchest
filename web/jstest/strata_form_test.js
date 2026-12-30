@@ -119,6 +119,27 @@ strataForm.outputToggled(now.details);
 strataForm.open({ detail: { successful: true } }, 'Edit Strata instance');
 assert.ok(!poll(600).details.open, 'another dialog starts with it closed');
 
+// A link from the Download Models page opens the dialog with the file, once:
+// the address loses it, so that a reload does not open it again.
+{
+  const asked = [], urls = [];
+  global.htmx = { ajax: (method, url, opts) => { assert.ok(opts.source === root && opts.target === root); asked.push(method + ' ' + url); } };
+  global.history = { replaceState: (_, __, url) => urls.push(url) };
+  const visit = search => {
+    strataForm.done();
+    root.listeners = {};
+    global.location = { search, pathname: '/server', hash: '#strata' };
+    strataForm.openFromAddress();
+    root.dispatch('htmx:afterRequest', { detail: { successful: true } });
+  };
+  visit('?strata_file=strata%2Fa--b%2Fq+%26+4.gguf&x=1');
+  assert.ok(dialog.open && title.textContent === 'Add Strata instance');
+  visit('?x=1');
+  assert.ok(!dialog.open);
+  assert.deepStrictEqual(asked, ['GET /api/strata/instances/form?file=strata%2Fa--b%2Fq+%26+4.gguf']);
+  assert.deepStrictEqual(urls, ['/server?x=1#strata']);
+}
+
 strataForm.done();
 assert.ok(!dialog.open);
 strataForm.failed();

@@ -96,6 +96,7 @@ func TestValidate(t *testing.T) {
 		"file outside":    {func(i *Instance) { i.Model.Files[0].Path = "../m.gguf" }, "not a path inside"},
 		"absolute file":   {func(i *Instance) { i.Model.Files[0].Path = "/m.gguf" }, "not a path inside"},
 		"path not clean":  {func(i *Instance) { i.Model.Files[0].Path = "a//m.gguf" }, "not a path inside"},
+		"name for setup":  {func(i *Instance) { i.Model.Files[1].Name = "../m.gguf" }, "not a file name"},
 		"same name twice": {func(i *Instance) { i.Model.Files[2].Path = "other/m-00001-of-00002.gguf" }, "same name"},
 		"no family":       {func(i *Instance) { i.Model.Family = "" }, "Strata's name"},
 		"context":         {func(i *Instance) { i.Model.Context = -1 }, "context"},

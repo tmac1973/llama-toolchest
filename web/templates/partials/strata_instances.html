@@ -192,7 +192,7 @@
 {{- else if not .All}}
 <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Strata can start none of the models on this machine. <a href="/models/browse#strata">Get a tested model</a>. <a href="{{docsURL "guides/strata#files"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
 {{- end}}
-<label title="The models on this machine that Strata knows. Strata looks at the files, not at their names." style="margin-bottom:0.25rem;">Model
+<label title="The models on this machine that Strata knows. Strata knows a model mainly by the size of its files, not by their names." style="margin-bottom:0.25rem;">Model
     <select name="model" required onchange="strataForm.modelChanged(this)" style="margin-bottom:0.25rem;">
         {{- if not .Chosen}}<option value="" selected>Choose a model…</option>{{end}}
         {{- with .Own}}<option value="{{.Key}}" data-name="{{.Name}}" data-images="{{.ReadsImages}}" data-context="{{.Context}}" selected>{{.Title}}{{if .Absent}} (not found){{end}}</option>{{end}}

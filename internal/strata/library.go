@@ -3,6 +3,7 @@ package strata
 import (
 	"cmp"
 	"context"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -142,7 +143,7 @@ func withoutQuant(name string) string {
 // all the files that can complete one.
 func libraryGroups(modelsDir string, reg *models.Registry) (groups []Group, have []File) {
 	groups, have = registryGroups(modelsDir, reg)
-	own, more := downloadGroups(modelsDir, models.StrataModelsDirName)
+	own, more := downloadGroups(modelsDir)
 	return append(groups, own...), append(have, more...)
 }
 
@@ -169,80 +170,83 @@ func registryGroups(modelsDir string, reg *models.Registry) (groups []Group, hav
 	return groups, have
 }
 
-// downloadGroups is libraryGroups for the folder rel of the models folder
-// and the folders in it. The registry does not know these files.
-func downloadGroups(modelsDir, rel string) (groups []Group, have []File) {
-	entries, err := os.ReadDir(filepath.Join(modelsDir, rel))
-	if err != nil {
-		return nil, nil
-	}
-	// The files that are no model by themselves go with each model of their
-	// folder. packs are all the files, since only Strata knows which of its
-	// own files is a model, and they can need a GGUF file too.
-	var firsts, companions []File
-	var packs Group
-	for _, e := range entries {
-		p := path.Join(rel, e.Name())
-		if notDownloads(p) {
-			continue
-		}
-		if e.IsDir() {
-			g, h := downloadGroups(modelsDir, p)
-			groups, have = append(groups, g...), append(have, h...)
-			continue
-		}
-		f, ok := fileAt(modelsDir, filepath.Join(modelsDir, p), "")
-		if !ok {
-			continue
-		}
+// downloadGroups is libraryGroups for ModelsDir. The registry does not know
+// these files.
+func downloadGroups(modelsDir string) (groups []Group, have []File) {
+	// The files of each repo, with what each file is. A repo has a folder in
+	// ModelsDir. Files that lie in ModelsDir itself are together too.
+	repos := map[string][]File{}
+	walkDownloads(modelsDir, models.StrataModelsDirName, func(p string, size int64) {
+		f := File{Path: p, Size: size}
 		switch path.Ext(p) {
 		case packSuffix:
-			packs = append(packs, f)
+			f.Role = KindOf(p)
 		case ggufSuffix:
-			if _, part, _, ok := models.ShardPart(e.Name()); ok && part > 1 {
-				break // it goes with the first shard
-			}
-			if role, isModel := ggufRole(filepath.Join(modelsDir, p)); isModel {
-				firsts = append(firsts, f)
-			} else {
-				companions = append(companions, File{Path: p, Size: f.Size, Role: role})
-			}
+			f.Role = ggufKind(filepath.Join(modelsDir, filepath.FromSlash(p)))
 		default:
-			continue
+			return
 		}
-		have = append(have, f)
-	}
-	for _, first := range firsts {
-		if files, ok := modelFiles(modelsDir, filepath.Join(modelsDir, first.Path)); ok {
-			groups = append(groups, slices.Concat(files, companions))
+		have = append(have, File{Path: p, Size: size})
+		if _, part, _, ok := models.ShardPart(path.Base(p)); ok && part > 1 {
+			return // it goes with the first shard
 		}
-	}
-	if len(packs) > 0 {
-		for _, f := range companions {
-			packs = append(packs, File{Path: f.Path, Size: f.Size})
+		repo, _, inside := strings.Cut(strings.TrimPrefix(p, models.StrataModelsDirName+"/"), "/")
+		if !inside {
+			repo = ""
 		}
-		groups = append(groups, packs)
+		repos[repo] = append(repos[repo], f)
+	})
+	for _, repo := range slices.Sorted(maps.Keys(repos)) {
+		for _, dir := range modelFolders(repos[repo]) {
+			groups = append(groups, folderGroups(modelsDir, dir, repos[repo])...)
+		}
 	}
 	return groups, have
 }
 
-// ggufRole says what a GGUF file is, by its name and its header. A file that
-// is no model by itself has a role, or "" when only Strata can tell. A file
-// that cannot be read counts as a model, so that Strata says what is wrong.
-func ggufRole(file string) (role string, isModel bool) {
+// folderGroups are the groups of one folder of a repo: one for each model, as
+// in RepoGroups.
+func folderGroups(modelsDir, dir string, repo []File) (groups []Group) {
+	with := Companions(dir, repo)
+	for i, f := range with {
+		// Only Strata knows which builds these are for.
+		if f.Role == RoleTable || path.Ext(f.Path) == packSuffix {
+			with[i].Role = ""
+		}
+	}
+	for _, f := range repo {
+		switch {
+		case path.Dir(f.Path) != dir || f.Role != RoleModel:
+		case path.Ext(f.Path) == packSuffix:
+			g := Group{{Path: f.Path, Size: f.Size}}
+			for _, c := range with {
+				g = append(g, File{Path: c.Path, Size: c.Size})
+			}
+			groups = append(groups, g)
+		default:
+			if shards, ok := modelFiles(modelsDir, filepath.Join(modelsDir, filepath.FromSlash(f.Path))); ok {
+				groups = append(groups, slices.Concat(shards, with))
+			}
+		}
+	}
+	return groups
+}
+
+// ggufKind is KindOf for a GGUF file on the disk, from its header. A file that
+// cannot be read counts as a model, so that Strata says what is wrong.
+func ggufKind(file string) string {
 	if models.IsMMProjFile(filepath.Base(file)) {
-		return RoleImage, false
+		return RoleImage
 	}
 	meta, err := models.ParseGGUFMeta(file)
 	switch _, _, _, split := models.ShardPart(filepath.Base(file)); {
 	case err != nil:
-		return RoleModel, true
 	case meta.IsMTPHead() || meta.DraftHeadKind() != "":
-		return RoleDraft, false
+		return RoleDraft
 	case !split && meta.PLEBytes > 0 && !meta.HasBlockTensors:
-		return "", false // a table of per-layer embeddings, for some builds
+		return RoleTable // for some builds
 	}
-	return RoleModel, true
+	return RoleModel
 }
 
 // modelFiles are the file or the shards of a model. ok is false when one is
