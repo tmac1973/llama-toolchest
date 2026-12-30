@@ -460,7 +460,7 @@ func TestPrepareSpec(t *testing.T) {
 		Name: "llama-toolchest-prepare-strata-main", Image: r.inst.Image, User: r.place.User,
 		Entrypoint: []string{"/usr/bin/tini", "--"}, Cmd: setup, WorkingDir: "/opt/strata/terminal",
 		Env: []string{"STRATA_GDN_TC=1", "STRATA_CONTROL_INSTALL=1", "STRATA_NEED_ENGINE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0",
-			"PYTHONNOUSERSITE=1", "PYTHONPATH=/opt/strata/terminal"},
+			"PYTHONNOUSERSITE=1", "PYTHONPATH=/opt/strata/terminal", "NUMPY_MADVISE_HUGEPAGE=0"},
 		Labels:         map[string]string{"llama-toolchest.strata-prepare": "main"},
 		NetworkMode:    "none",
 		ReadOnlyRootfs: true, Tmpfs: map[string]string{"/tmp": "", "/run": "size=16m,mode=1777"},

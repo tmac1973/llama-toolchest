@@ -355,8 +355,12 @@ func (p *preparer) spec(files string, isNew bool, draft []string) (containerapi.
 	spec := limitedSpec(p.place, "llama-toolchest-prepare-strata-"+p.inst.ID, p.inst.Image, gpu)
 	spec.Cmd = setup
 	spec.WorkingDir = strataRoot
+	// NumPy asks the kernel for huge pages. An update prepares while the
+	// instance runs, which has much of the RAM locked. The kernel then moves
+	// memory around to make them, and Compact took 328 s instead of 112 s.
 	spec.Env = append(slices.Clone(p.inst.Env), "STRATA_CONTROL_INSTALL=1", "STRATA_NEED_ENGINE=1",
-		"STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "PYTHONNOUSERSITE=1", "PYTHONPATH="+strataRoot)
+		"STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "PYTHONNOUSERSITE=1", "PYTHONPATH="+strataRoot,
+		"NUMPY_MADVISE_HUGEPAGE=0")
 	spec.Labels = map[string]string{LabelPrepare: p.inst.ID}
 	spec.Mounts = mounts
 	spec.NetworkMode = "none"
