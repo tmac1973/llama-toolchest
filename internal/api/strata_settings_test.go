@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 func TestStrataOnNeedsSupport(t *testing.T) {
@@ -84,6 +86,34 @@ func TestStrataSwitchSavesAndReloads(t *testing.T) {
 	s.handleGetSettings(rec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
 	if !s.cfg.StrataEnabled || !strings.Contains(rec.Body.String(), `"strata_enabled":true`) {
 		t.Errorf("JSON: strata %v, GET %s", s.cfg.StrataEnabled, rec.Body)
+	}
+}
+
+// The request that turns Strata on ends, although it holds the lock of the
+// settings, which the scan of the library that follows it takes too.
+func TestStrataSwitchScans(t *testing.T) {
+	r := setupStrata(t, newSettingsServer(t, &config.Config{LlamaPort: 8080, ListenAddr: ":3000"}))
+	r.cfg.StrataEnabled = false
+	r.registry.Add(&models.Model{ID: "g", ModelID: "o/g", Filename: "glimmer.gguf", FilePath: r.cfg.ModelsPath() + "/g/glimmer.gguf", Arch: "x"})
+	turn := func(body string) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			req := httptest.NewRequest("PUT", "/api/settings", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			r.handleUpdateSettings(httptest.NewRecorder(), req)
+		}()
+		await(t, done)
+	}
+	turn(`{"strata_enabled":true}`)
+	testutil.Eventually(t, func() bool {
+		lib, err := r.strataLibrary.json()
+		return err == nil && len(lib.Builds) == 1
+	}, "the scan after the switch")
+	turn(`{"strata_enabled":false}`)
+	if r.strataEngine.enabled() {
+		t.Error("still on")
 	}
 }
 

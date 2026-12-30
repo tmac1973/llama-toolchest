@@ -127,11 +127,12 @@ func (s *Server) initStrata(dataDir string) {
 }
 
 // strataSwitched follows the switch (managedEngine.switched), and looks at
-// the library when Strata is on now.
+// the library when Strata is on now. The caller holds cfgMu, which a scan
+// takes too, so the scan starts in the background.
 func (s *Server) strataSwitched(was, now bool) {
 	s.strataEngine.switched(was, now)
 	if now && !was {
-		s.scanStrataLibrary()
+		go s.scanStrataLibrary()
 	}
 }
 

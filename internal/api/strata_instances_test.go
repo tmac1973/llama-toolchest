@@ -735,10 +735,14 @@ func TestStrataLeftoversAndSwitch(t *testing.T) {
 		t.Error(err)
 	}
 
-	r.cfg.StrataEnabled = true
-	r.strataSwitched(false, true)
+	turn := func(on bool) { // as a save of the settings does
+		r.cfgMu.Lock()
+		defer r.cfgMu.Unlock()
+		r.cfg.StrataEnabled = on
+		r.strataSwitched(!on, on)
+	}
+	turn(true)
 	r.wait("main", process.StateRunning)
-	r.cfg.StrataEnabled = false
-	r.strataSwitched(true, false)
+	turn(false)
 	r.wait("main", process.StateStopped)
 }
