@@ -98,6 +98,23 @@ func profileName(dir string) (string, error) {
 	return name, nil
 }
 
+// faultEnv are variables that avoid a known fault of the instance's version
+// of Strata. A variable that the instance sets itself is left alone.
+//
+// Before 0.2.45, reading a prompt with Qwen4 on an RX 9000 card can stop the
+// engine with a memory fault (Strata issue 11524). It happened from 18K
+// tokens on, and more often with longer prompts. The variable takes the
+// older way of reading, which is a little slower.
+func faultEnv(inst Instance) []string {
+	const name = "STRATA_R9700_Q4_PF_SEL_H16"
+	fixed := []string{"0.2.45-" + FlavorRDNA4}
+	if inst.Model.Family != qwen4Family || Releases(FlavorRDNA4).NewerVersion(inst.Image, fixed) == "" ||
+		slices.ContainsFunc(inst.Env, func(v string) bool { return strings.HasPrefix(v, name+"=") }) {
+		return nil
+	}
+	return []string{name + "=0"}
+}
+
 // Spec returns the container that serves an instance on a GPU. Prepare and
 // Commit must have made the instance's folder. The caller makes the network
 // Network, without internet access.
@@ -134,7 +151,7 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 	// even in a store edited by hand. Strata reads STRATA_API_KEY; the health
 	// check of its image reads API_KEY, and without it the engine calls a
 	// container unhealthy that works.
-	spec.Env = append(slices.Clone(inst.Env),
+	spec.Env = append(append(slices.Clone(inst.Env), faultEnv(inst)...),
 		"STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY="+inst.APIKey, "API_KEY="+inst.APIKey)
 	spec.Labels = map[string]string{LabelInstance: inst.ID, LabelImage: inst.Image}
 	spec.Mounts = mounts

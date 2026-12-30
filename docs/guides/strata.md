@@ -39,6 +39,8 @@ These are tokens per second for Qwen4-35B-A3B, one request at a time. The first 
 
 llama.cpp is the standard build here, with its draft model on and the KV cache in `q8_0`.
 
+On RX 9000 cards, versions of Strata before 0.2.45 have a fault: a long prompt for Qwen4 can stop the engine, which then has to load the model again. Toolchest avoids it by setting `STRATA_R9700_Q4_PF_SEL_H16=0` for these versions. That makes reading a prompt about 8% slower, and writing is as fast as before. If you set the variable yourself, under **More** in the instance's dialog, toolchest leaves yours alone.
+
 ### No internet access { #network }
 
 Run by hand, Strata downloads engines, models and updates by itself. Under toolchest it cannot. Its containers are on a network of their own, `llama-toolchest-isolated`, which has no way out. That is true while Strata looks at your files, while it prepares a model and while it serves. Toolchest reaches the containers through that network, and it is toolchest that downloads things:
