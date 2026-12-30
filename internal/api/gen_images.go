@@ -179,26 +179,42 @@ func (s *Server) editRefusal(inst generation.Instance, images int) *requestError
 }
 
 // handleGenImages serves /v1/images/generations and /v1/images/edits: it
-// picks the sd-server instance for the request's model, waits its turn in
+// picks the sd-server instance for the request's model, refuses what that
+// instance cannot take (editRefusal, extraArgsRefusal), waits its turn in
 // that GPU's queue, and forwards the request unchanged.
 func (s *Server) handleGenImages(w http.ResponseWriter, r *http.Request) {
 	if s.serveImagesUpstream(w, r) {
 		return
 	}
-	var check func(generation.Instance, string, []byte) *requestError
-	if strings.HasSuffix(r.URL.Path, "/edits") {
-		check = func(inst generation.Instance, contentType string, body []byte) *requestError {
-			images := 0
-			if isMultipartType(contentType) {
-				var err error
-				if _, images, err = readEditForm(contentType, body); err != nil {
-					return &requestError{http.StatusBadRequest, "bad_request", err.Error()}
-				}
-			}
-			return s.editRefusal(inst, images)
+	edit := strings.HasSuffix(r.URL.Path, "/edits")
+	check := func(inst generation.Instance, contentType string, body []byte) *requestError {
+		prompt, images, err := imagePrompt(contentType, body)
+		if err != nil {
+			return badRequest("bad_request", "%v", err)
 		}
+		if edit {
+			if pe := s.editRefusal(inst, images); pe != nil {
+				return pe
+			}
+		}
+		return extraArgsRefusal(prompt)
 	}
 	s.serveGenSync(w, r, generation.KindSD, r.URL.Path, check)
+}
+
+// imagePrompt is the prompt of an image request and, for a form, how many
+// images it sends (readEditForm). A JSON field of the wrong type is no
+// error here: sd-server answers for it.
+func imagePrompt(contentType string, body []byte) (string, int, error) {
+	if isMultipartType(contentType) {
+		f, images, err := readEditForm(contentType, body, "prompt")
+		return f["prompt"], images, err
+	}
+	var req struct {
+		Prompt string `json:"prompt"`
+	}
+	_ = json.Unmarshal(body, &req) // requestModel has refused a body that is not JSON
+	return req.Prompt, 0, nil
 }
 
 // serveImagesUpstream sends an image request whose model is routed to an

@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -53,9 +52,6 @@ type imageJobRequest struct {
 	// images is how many reference images an edit sends.
 	images int
 }
-
-// extraArgsRE matches sd-server's <sd_cpp_extra_args> block in a prompt.
-var extraArgsRE = regexp.MustCompile(`(?s)<sd_cpp_extra_args>.*?</sd_cpp_extra_args>`)
 
 // imageJobImage is one finished image of a job.
 type imageJobImage struct {
@@ -313,10 +309,14 @@ func (s *Server) handleImageJobCreate(w http.ResponseWriter, r *http.Request) {
 		openAIError(w, http.StatusBadRequest, "invalid_request_error", "bad_request", err.Error())
 		return
 	}
+	argsRefusal := extraArgsRefusal(req.Prompt)
 	req.Prompt = strings.TrimSpace(extraArgsRE.ReplaceAllString(req.Prompt, ""))
 	inst, pe := s.pickInstance(req.Model, generation.KindSD)
 	if pe == nil && req.Edit {
 		pe = s.editRefusal(inst, req.images)
+	}
+	if pe == nil {
+		pe = argsRefusal
 	}
 	if pe != nil {
 		writeRequestError(w, pe)

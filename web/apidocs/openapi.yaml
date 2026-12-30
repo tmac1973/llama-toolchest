@@ -585,7 +585,9 @@ paths:
 
         sd-server's own settings (for example `init_image` and `strength`)
         can go in a `<sd_cpp_extra_args>{...}</sd_cpp_extra_args>` block
-        at the start of the prompt.
+        at the start of the prompt. The block may be 32,768 bytes long; a
+        longer one can crash sd-server and gives HTTP 400
+        `extra_args_too_long`.
 
         A model of a Radiance or Basalt instance or an external endpoint goes
         there instead: the body unchanged, with that server's own key. Basalt
@@ -639,7 +641,8 @@ paths:
         `edit`; other sets give HTTP 400 `edits_not_supported`. An edit
         with more `image[]` files than the instance's
         `meta.max_edit_images` gives HTTP 400 `too_many_images`. The form
-        is sent to sd-server unchanged.
+        is sent to sd-server unchanged. An `<sd_cpp_extra_args>` block in
+        the prompt has the same limit as for `generations`.
       requestBody:
         required: true
         content:
@@ -654,7 +657,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ImagesResponse"
         "400":
-          description: "`bad_request`, `model_required`, `edits_not_supported` or `too_many_images`."
+          description: "`bad_request`, `model_required`, `edits_not_supported`, `too_many_images` or `extra_args_too_long`."
           content:
             application/json:
               schema:
@@ -800,7 +803,8 @@ paths:
         model set with the `edit` capability, and no more `image[]` files
         than `meta.max_edit_images`. The job's `request` shows
         only `model`, `prompt`, `size`, `n` and `edit`; an
-        `<sd_cpp_extra_args>` block is left out.
+        `<sd_cpp_extra_args>` block is left out. The block has the same
+        limit as for `/v1/images/generations`.
       requestBody:
         required: true
         content:
@@ -818,7 +822,7 @@ paths:
         "202":
           $ref: "#/components/responses/JobAccepted"
         "400":
-          description: "`bad_request`, `model_required`, `edits_not_supported` or `too_many_images`."
+          description: "`bad_request`, `model_required`, `edits_not_supported`, `too_many_images` or `extra_args_too_long`."
           content:
             application/json:
               schema:
@@ -1953,7 +1957,7 @@ components:
                   type:
                     const: auth_error
     BadRequest:
-      description: "`bad_request` (the body cannot be read) or `model_required` (several instances could take the job; the message lists them)."
+      description: "`bad_request` (the body cannot be read), `model_required` (several instances could take the job; the message lists them), or `extra_args_too_long` (the prompt's `<sd_cpp_extra_args>` block is over 32,768 bytes)."
       content:
         application/json:
           schema:
