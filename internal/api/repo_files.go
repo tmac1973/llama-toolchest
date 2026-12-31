@@ -163,6 +163,9 @@ type repoFilesState struct {
 	Error   string
 	// Done and Total are bytes.
 	Done, Total int64
+	// Status is the downloader's status of each ID, "" for one that it does
+	// not know.
+	Status map[string]string
 }
 
 // Percent is how much is done.
@@ -175,8 +178,14 @@ func (st repoFilesState) Percent() int {
 
 // repoFilesState looks up the downloads that startRepoFiles started: ids
 // has the downloader's ID for each file.
+//
+// A caller that also looks for the files on the disk must do that after this
+// call. The downloader puts a file in place first and then says that it is
+// complete, so a file that is complete here is on the disk. In the other
+// order, a file that arrives between the two is missing on the disk and not
+// downloading either.
 func (s *Server) repoFilesState(root string, files []wantedFile, ids []string) repoFilesState {
-	var out repoFilesState
+	out := repoFilesState{Status: map[string]string{}}
 	// A set of shards has one download, which counts the bytes of all.
 	sets := map[string]int64{}
 	for i, f := range files {
@@ -190,6 +199,7 @@ func (s *Server) repoFilesState(root string, files []wantedFile, ids []string) r
 		if ids[i] != "" {
 			st, _ = s.downloader.Status(ids[i])
 			status = st.Status
+			out.Status[ids[i]] = status
 		}
 		switch {
 		case status == "downloading":
