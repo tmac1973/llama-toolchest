@@ -16,10 +16,11 @@ An engine is a program that runs models. Apart from llama.cpp, each one is off u
 | [stable-diffusion.cpp](guides/generation.md) | Images, video and upscaling | A build | Instances |
 | [acestep.cpp](guides/generation.md) | Music | A build | Instances |
 | [audio.cpp](guides/sound-effects.md) | Sound effects | A build | Instances |
+| [trellis.cpp](guides/3d-models.md) | 3D models from a picture | A build | Instances |
 | [ACE Music](guides/acemusic.md) | Music | A container image | Instances |
 | [External endpoints](guides/endpoints.md) | Whatever the server offers | You | A server that you start yourself |
 
-stable-diffusion.cpp, acestep.cpp, audio.cpp and ACE Music are the *generation backends*. One switch in Settings turns them all on.
+stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp and ACE Music are the *generation backends*. One switch in Settings turns them all on.
 
 ### Builds and container images { #builds-and-images }
 

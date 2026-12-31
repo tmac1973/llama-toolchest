@@ -195,7 +195,7 @@ the browser chat UI — not for programmatic clients.
   app's own copy of the range is on loopback only, at `127.0.0.1:18081`
   onwards, and its loopback debug port moves from
   `8081` to `18080` so it doesn't clash. The installer prints that move. With
-  no (the default) none of this is added. The image, video, music and sound APIs work
+  no (the default) none of this is added. The image, video, music, sound and 3D APIs work
   either way, because they go through `443`.
 - **`ExternalURL`.** The installer sets `LLAMA_TOOLCHEST_EXTERNAL_URL=https://…`
   so the UI's chat/API links render with the externally reachable URL. If you

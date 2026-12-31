@@ -117,7 +117,7 @@ Five folders directly inside the models folder belong to other parts of toolches
 
 | Folder | Holds |
 |---|---|
-| `gen-models/` | Image, video, music and sound-effect model files ([Image, video and music](generation.md)) |
+| `gen-models/` | Image, video, music, sound-effect and 3D model files ([Image, video and music](generation.md)) |
 | `fork-models/` | Model sets for the [llama.cpp forks](forks.md) |
 | `rad/` | [Radiance](radiance.md) models |
 | `basalt/` | [Basalt](basalt.md#files) models |

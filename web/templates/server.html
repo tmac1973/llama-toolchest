@@ -390,7 +390,7 @@
         {{- else if eq .Kind "generation"}}
         <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
             <div class="engine-panel-head">
-                <small>Image, video, music and sound-effect servers (stable-diffusion.cpp, acestep.cpp, audio.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small>
+                <small>Image, video, music, sound-effect and 3D servers (stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small>
                 <a href="/models#generation" role="button" class="outline" title="Opens the Generation tab on the Models page. Press New instance next to a model set there.">Add instance</a>
             </div>
             <div id="engine-notes-generation" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=generation"
@@ -1461,6 +1461,8 @@ document.body.addEventListener('forkInstancesChanged', function(e) {
 <script src="/static/traffic.js"></script>
 {{template "sound_try_dialog"}}
 <script src="/static/sound-try.js"></script>
+{{template "model3d_try_dialog"}}
+<script src="/static/model3d-try.js"></script>
 {{if .RadianceOn}}
 <script>
 (function() {

@@ -1,0 +1,93 @@
+{{define "model3d_try_dialog"}}
+<dialog id="model3d-try-dialog">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            Try <span id="model3d-try-name"></span>
+        </header>
+        <form id="model3d-try-form" onsubmit="event.preventDefault(); model3dTry.submit();">
+            <div class="model3d-try-picture">
+                <label title="PNG, JPEG or WebP. Show one object, all of it in view, on a plain or transparent background. You can also drop a file on this window.">Picture
+                    <input type="file" id="model3d-try-file" accept="image/png,image/jpeg,image/webp" onchange="model3dTry.pictureChosen()">
+                </label>
+                <img id="model3d-try-preview" alt="The chosen picture" hidden>
+            </div>
+            <fieldset id="model3d-try-resolutions" onchange="model3dTry.resolutionChosen()">
+                <legend title="A higher resolution gives more detail. It needs more time and memory.">Resolution</legend>
+                <label><input type="radio" name="model3d-try-resolution" value="512"> 512</label>
+                <label><input type="radio" name="model3d-try-resolution" value="1024"> 1024</label>
+                <label><input type="radio" name="model3d-try-resolution" value="1536"> 1536</label>
+            </fieldset>
+            <div class="grid">
+                <label title="The most triangles the model may have. 5,000 to 25,000 suits most game props. Empty: the number shown.">Faces
+                    <input type="number" id="model3d-try-faces" min="1000" max="500000" step="1">
+                </label>
+                <label title="Empty: a random seed. The same seed, picture and settings make the same model.">Seed
+                    <input type="number" id="model3d-try-seed" min="0" max="2147483647" step="1" placeholder="random">
+                </label>
+            </div>
+            <details>
+                <summary>More options</summary>
+                <div class="grid">
+                    <label title="Width and height of the texture in pixels. A larger one is sharper and makes a larger file.">Texture size
+                        <select id="model3d-try-texture-size">
+                            <option value="">Default</option>
+                            <option value="512">512</option>
+                            <option value="1024">1024</option>
+                            <option value="2048">2048</option>
+                            <option value="4096">4096</option>
+                        </select>
+                    </label>
+                    <label title="WebP makes a smaller file. The program that opens the model must know the glTF extension EXT_texture_webp.">Texture format
+                        <select id="model3d-try-texture-format">
+                            <option value="png">PNG</option>
+                            <option value="webp">WebP</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="grid">
+                    <label title="How the background is taken out. Automatic keeps the picture's own transparency, or uses the BiRefNet model when it has none. White background only works on a plain white background.">Background
+                        <select id="model3d-try-bg-removal">
+                            <option value="auto">Automatic</option>
+                            <option value="birefnet">Always BiRefNet</option>
+                            <option value="threshold">White background</option>
+                        </select>
+                    </label>
+                    <label title="How the texture is laid out on the model. Box is faster, but uses the texture less well.">UV layout
+                        <select id="model3d-try-uv">
+                            <option value="xatlas">xatlas</option>
+                            <option value="box">Box</option>
+                        </select>
+                    </label>
+                </div>
+                <label title="Adds a texture with the small bumps of the surface. A model with few faces then looks more detailed.">
+                    <input type="checkbox" id="model3d-try-normal-map"> Normal map
+                </label>
+            </details>
+        </form>
+        <p><small>On a Radeon AI PRO R9700, a model takes about 1.5 minutes at 512 and 2 to 7 minutes at 1024. Complex objects take the longest. The image encoder has its own license: <a href="https://ai.meta.com/resources/models-and-libraries/dinov3-license" target="_blank" rel="noopener">DINOv3 License</a>. <a class="help-more" href="{{docsURL "guides/3d-models"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+        <p id="model3d-try-status" aria-live="polite"></p>
+        <div id="model3d-try-result" hidden>
+            <div id="model3d-try-viewer"></div>
+            <p><small id="model3d-try-facts"></small> <a id="model3d-try-download" title="Saves the model as a GLB file, with its textures inside.">Download GLB</a></p>
+        </div>
+        <footer>
+            <button type="button" class="secondary" id="model3d-try-cancel" hidden onclick="model3dTry.cancel()" title="Stops the job. A job that has begun needs a restart of the instance, which takes a few seconds.">Cancel job</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close();" title="Closes the dialog. A running job goes on.">Close</button>
+            <button type="submit" form="model3d-try-form" id="model3d-try-make">Make 3D model</button>
+        </footer>
+    </article>
+</dialog>
+<style>
+#model3d-try-dialog article { width:min(760px, 100%); max-width:760px; }
+#model3d-try-dialog.model3d-drop article { outline:2px dashed var(--pico-primary); outline-offset:-6px; }
+#model3d-try-dialog .model3d-try-picture { display:flex; align-items:flex-start; gap:1rem; }
+#model3d-try-dialog .model3d-try-picture label { flex:1 1 auto; min-width:0; }
+#model3d-try-preview { width:96px; height:96px; object-fit:contain; background:#8a8a8a; border-radius:var(--pico-border-radius); }
+#model3d-try-resolutions label { display:inline-block; margin-right:1.5rem; }
+#model3d-try-resolutions label:has(input:disabled) { opacity:0.5; }
+#model3d-try-status:empty { display:none; }
+#model3d-try-make { width:auto; margin-bottom:0; }
+#model3d-try-viewer model-viewer { display:block; width:100%; height:min(420px, 60vh); background-color:#8a8a8a; border-radius:var(--pico-border-radius); margin-bottom:0.5rem; }
+</style>
+{{end}}

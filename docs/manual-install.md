@@ -89,8 +89,8 @@ The package doesn't pull GPU SDKs — install them yourself for the backend you 
 
 ## Generation backends { #image-and-music-generation-backends }
 
-These make images, video, music and sound effects, and are optional (Settings →
-Generation backends). Four things matter for a host install:
+These make images, video, music, sound effects and 3D models, and are optional
+(Settings → Generation backends). Four things matter for a host install:
 
 - **Ports.** Each backend instance keeps its own port, from a range that
   starts at 8081 and holds 8 ports by default, up to 64 (`gen_port_start` and
@@ -103,7 +103,7 @@ Generation backends). Four things matter for a host install:
   clients already use. The range must not include
   the UI port or `llama_port`. Open the range in your firewall if you want
   to reach the backends' own web pages from other machines; the image,
-  video, music and sound APIs go through the UI port and don't need it.
+  video, music, sound and 3D APIs go through the UI port and don't need it.
 - **The sd-server web UI.** Building stable-diffusion.cpp with its built-in
   web UI needs Node.js 20 or newer and `pnpm` on `PATH`. The package only
   recommends `nodejs`; install pnpm with `sudo npm install -g pnpm@10.34.10`

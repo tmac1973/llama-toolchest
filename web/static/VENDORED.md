@@ -11,6 +11,7 @@ file, and check it against the published package (unpkg or jsDelivr).
 | `htmx-sse.js` | [htmx-ext-sse](https://www.npmjs.com/package/htmx-ext-sse) `sse.js` | 2.2.4 |
 | `pico.min.css` | [@picocss/pico](https://www.npmjs.com/package/@picocss/pico) `css/pico.min.css` | 2.1.1 |
 | `plotly.min.js` | [plotly.js](https://github.com/plotly/plotly.js) `dist/plotly.min.js` | 4.4.0 |
+| `model-viewer.min.js` | [@google/model-viewer](https://www.npmjs.com/package/@google/model-viewer) `dist/model-viewer.min.js` (Apache-2.0) | 4.4.0 |
 | `scalar/standalone.js` | [@scalar/api-reference](https://www.npmjs.com/package/@scalar/api-reference) | see `scalar/README.md` |
 | `fonts/ibm-plex-mono-<weight>.woff2` | [@fontsource/ibm-plex-mono](https://www.npmjs.com/package/@fontsource/ibm-plex-mono) `files/ibm-plex-mono-latin-<weight>-normal.woff2` | 5.2.7 (font 2.3, Google Fonts v20) |
 | `fonts/ibm-plex-sans.woff2` | [@fontsource-variable/ibm-plex-sans](https://www.npmjs.com/package/@fontsource-variable/ibm-plex-sans) `files/ibm-plex-sans-latin-wght-normal.woff2` | 5.2.7 (font 3.201, Google Fonts v23) |

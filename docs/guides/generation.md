@@ -1,6 +1,6 @@
 # Image, video and music generation
 
-Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. [3D models](#models-3d) made from a picture (`trellis-server` of trellis.cpp) work through the API; their page in the app is still to come. All of these are off until you turn them on.
+Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp), sound effects (`audiocpp_server` of audio.cpp) and 3D models (`trellis-server` of trellis.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. All of these are off until you turn them on.
 
 1. **Turn on** *Generation backends* in Settings (`/settings`).
 2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, audio.cpp for sound effects, or trellis.cpp for 3D models. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
@@ -131,44 +131,9 @@ A measured instance has a *Try it* button on the Server page for making, playing
 
 ## 3D models { #models-3d }
 
-[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). [Build trellis.cpp](builds.md#trellis), download a set, add an instance and measure it. Then send your pictures to [`/v1/3d/jobs`](../api.md#generation-api). There is no page in the app for it yet.
+[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). You build it on Builds (`/builds`) like the others. The catalog has two sets, tagged *image* and *GLB*: **TRELLIS.2 4B Q8**, the one to start with, and **TRELLIS.2 4B F16**. 3D sets come only from the catalog.
 
-The catalog has two sets, tagged *image* and *GLB*. They come only from the catalog, and they share two of their ten files, so having both takes less disk space than the two sizes added together.
-
-| Set | Download | Peak VRAM at resolution 1024 |
-| --- | --- | --- |
-| **TRELLIS.2 4B Q8** | 10.0 GB | 5.6 GiB |
-| **TRELLIS.2 4B F16** | 16.5 GB | about 6.4 GiB |
-
-We measured the peaks with a detailed character on a Radeon AI PRO R9700. Each set took about 6 minutes for it; simpler objects need less time and less memory. The Q8 figures on this page come from *Measure*. The F16 ones are the use of the whole card in a test outside toolchest, so they can be a little high.
-
-### Measure { #models-3d-measure }
-
-*Measure* asks for a resolution: 512, 1024 or 1536. A higher one gives a more detailed model and needs more time and memory. Toolchest then makes one model from a test picture, a character with many small parts, with nothing else on the GPU, and reserves the peak plus 10%. The row shows the result as *measured for up to 1024*, for example. That is the highest resolution the instance takes; to allow more, measure again at a higher one. An instance whose reservation you typed in by hand takes 512 only.
-
-| Resolution | Time on an R9700 | Peak VRAM, Q8 set | Peak VRAM, F16 set |
-| --- | --- | --- | --- |
-| 512 | about 1.5 minutes | 2.4 GiB | about 3.6 GiB |
-| 1024 | about 6.5 minutes | 5.6 GiB | about 6.4 GiB |
-| 1536 | about 15 minutes | not measured | about 13.4 GiB |
-
-`trellis-server` has no setting that limits its memory. Toolchest watches the test instead, and stops it when it needs more than the card can give the instance. The memory a model takes depends on the picture as well as the resolution, so an object even more complex than the test character can go past the reservation.
-
-Each instance keeps its temporary files in a folder of its own, `gen-instances/<instance>/tmp` in the data folder, which toolchest empties at each start. Deleting the instance deletes that folder too.
-
-### Jobs { #models-3d-jobs }
-
-A job takes one picture and gives back one GLB file. There is no prompt, so to start from text, make the picture with an image model first. PNG, JPEG and WebP pictures all work, and toolchest checks the picture before the job joins the queue, so a damaged file gets a clear error at once instead of a failure some minutes later.
-
-- **One object, all of it in view.** Use a plain or a transparent background. If the picture has no transparency, the BiRefNet model takes the background out.
-- **Save it upright.** Phone pictures often carry a mark that says how to turn them, and trellis.cpp does not read it.
-- **Set `faces` for games.** The default is up to 300,000 triangles. 5,000 to 25,000 suits most props, and `normal_map` brings back some of the lost detail.
-
-`trellis-server` cannot stop a model once it has begun. When you cancel a running job, toolchest therefore restarts the instance's server, and the next job starts as soon as the server answers again.
-
-### License { #models-3d-license }
-
-The models are under the MIT license, except for the DINOv3 image encoder, which has Meta's [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license). That license rules out some uses, such as weapons, so read it before you use the models in a product.
+A measured instance has a *Try it* button on the Server page for making a model, turning it around and downloading it, and clients use [`/v1/3d/jobs`](../api.md#generation-api). [3D models](3d-models.md) has the setup, the dialog, tips for the picture, models for games and the licenses.
 
 ## Video upscaling { #video-upscaling }
 

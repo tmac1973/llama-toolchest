@@ -7,7 +7,7 @@ The top of the page is shared by every engine: [Available Models](#available-mod
 There is one tab for each engine that is on:
 
 - **llama.cpp** is always there. It holds the [Server card](#server-card), the [Engine notes](#engine-notes) and the [Server Logs](#server-logs).
-- **Generation** lists the [generation instances](generation.md) (image, video, music, sound effects and upscaling). Its **Add instance** button opens the Generation tab of the Models page, where each model set has a *New instance* button.
+- **Generation** lists the [generation instances](generation.md) (image, video, music, sound effects, 3D models and upscaling). Its **Add instance** button opens the Generation tab of the Models page, where each model set has a *New instance* button.
 - **Radiance** lists the [Radiance instances](radiance.md#instances).
 - **Basalt** lists the [Basalt instances](basalt.md#instances).
 - **Strata** lists the [Strata instances](strata.md#instances).
@@ -29,7 +29,7 @@ On the llama.cpp tab. State, the build to run (*Auto* picks the newest), the evi
 
 Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding, reranking, speech (text-to-speech, called at `/tts`) and decision (called at `/v1/systemone`) models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
 
-- **Generation**: each enabled and measured instance, with its kind (image, video, music, sound, upscale, or vupscale for video). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
+- **Generation**: each enabled and measured instance, with its kind (image, video, music, sound, 3d, upscale, or vupscale for video). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
 - **Radiance**: the models of each running instance, with the state Radiance reports. Radiance loads and parks its models itself.
 - **Basalt**: the models of each instance that runs, or that a request starts again. An instance has one model loaded at a time. The load icon of another one loads it now, and unloads the first.
 - **Strata**: the model of each instance that runs, or that a request starts again. The load icon of a stopped one starts its instance.
@@ -56,7 +56,7 @@ Average generation and prompt speed per model, taken from real chat requests to 
 
 - **Engine** names what served the requests: `llama.cpp` for the router, the fork's name and the instance (for example `Avalon · qwen-next`), `Radiance · <instance>`, `Basalt · <instance>`, `Strata · <instance>`, or `Endpoint · <id>`. A row is one model on one engine, so the same model name served by two engines has two rows. A fork instance's row is under its instance name, the name clients send as the model. A llama.cpp row shows the model's public name, as Available Models does.
 
-- **Generation instances** have a row each, under the engine `Generation · <instance>`, once a job succeeds. In place of tokens per second, the row shows the average time per output, for example `6.0 s / image`: the total job time divided by the images, videos, songs, sounds or upscales made. Requests shows the number of jobs. Only successful jobs count. The time starts when the backend begins the work, so time in the queue and the backend's start are left out. A synchronous image request counts the images it asked for (`n`, 1 when not set).
+- **Generation instances** have a row each, under the engine `Generation · <instance>`, once a job succeeds. In place of tokens per second, the row shows the average time per output, for example `6.0 s / image`: the total job time divided by the images, videos, songs, sounds, 3D models or upscales made. Requests shows the number of jobs. Only successful jobs count. The time starts when the backend begins the work, so time in the queue and the backend's start are left out. A synchronous image request counts the images it asked for (`n`, 1 when not set).
 - **Cache** shows how much of the prompt llama-server took from its prompt cache instead of processing it again, for example `92% · 14/15`. The percentage is the part of all prompt tokens that came from the cache. The count is how many requests reused the cache at all, out of the requests that reported it. The first request of a conversation always misses, which is why the count can be lower than the number of requests.
 - A chat client sends the whole conversation on every turn, and llama-server reuses the part it already processed. So on a model that serves conversations, later turns should come almost entirely from the cache. **A low percentage means the prompt changes near the start** from turn to turn: a date or time in the system prompt, a client that rewrites or shortens the history, or tools sent in a different order. Each turn then processes the whole conversation again. To find what changes, open [Live traffic](#live-traffic) and use *Show rendered prompt* on two turns in a row.
 - An engine that does not report its cache use shows `—`.
@@ -84,7 +84,7 @@ Each engine tab that records notes has its own line: the one beside the Server c
 
 - A **crash** is a model that stopped with an error and nobody asked it to stop. An unload, an eviction, or a stop that had to be forced is not a crash. A **failed load** is a model that stopped before it finished loading.
 - Each crash shows the time, the program that failed (llama-server or a generation backend), the model or instance, the cause, the exit status, the build, the GPUs, and the error lines from the log. *What llama-server wrote* (or the name of the backend) shows the last lines of that program's output.
-- The **generation instances** are recorded too: sd-server for images and video, ace-server and ACE Music for music, and audiocpp_server for sound effects. Each start that passes its health check counts as a load, each stop you or toolchest asked for as an unload, an exit with an error as a crash, and an exit before the health check passes as a failed start. Their table shows starts, failed starts, crashes, stops, time running and average start time. Generation requests are not counted. When the same failure happens several times in a row, it shows once, with the number of times and the time range.
+- The **generation instances** are recorded too: sd-server for images and video, ace-server and ACE Music for music, audiocpp_server for sound effects, and trellis-server for 3D models. Each start that passes its health check counts as a load, each stop you or toolchest asked for as an unload, an exit with an error as a crash, and an exit before the health check passes as a failed start. Their table shows starts, failed starts, crashes, stops, time running and average start time. Generation requests are not counted. When the same failure happens several times in a row, it shows once, with the number of times and the time range.
 - The **cause** comes from the error lines:
 
     | Cause | What the log says | What it means |

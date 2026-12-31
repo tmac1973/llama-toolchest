@@ -63,7 +63,7 @@ The *Now* line under the form says where requests go at the moment and why. If y
 
 ## Generation backends { #generation-backends }
 
-Turns on image, video, music and sound-effect generation. See [Image, video and music generation](generation.md).
+Turns on image, video, music, sound-effect and 3D generation. See [Image, video and music generation](generation.md).
 
 ## External endpoints { #external-endpoints }
 

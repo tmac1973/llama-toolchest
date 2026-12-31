@@ -7,7 +7,7 @@ A GPU has a fixed amount of VRAM. LLMs, generation backends, the desktop and oth
 Toolchest starts and stops four kinds of program that use the GPUs.
 
 - **llama-server** runs the LLMs: chat models, embedding models and reranking models. Its router loads a model on the first request for it, and unloads models to make room.
-- **Generation backends** make images, videos, music and sound effects: `sd-server` of stable-diffusion.cpp, `ace-server` of acestep.cpp, `audiocpp_server` of audio.cpp, and [ACE Music](../guides/acemusic.md) in a container. Each instance is one backend with one model set, on one GPU.
+- **Generation backends** make images, videos, music, sound effects and 3D models: `sd-server` of stable-diffusion.cpp, `ace-server` of acestep.cpp, `audiocpp_server` of audio.cpp, `trellis-server` of trellis.cpp, and [ACE Music](../guides/acemusic.md) in a container. Each instance is one backend with one model set, on one GPU.
 - **llama.cpp forks** run one model each, on one or two whole GPUs. They are experimental.
 - **Radiance, Basalt and Strata** run their models in containers, on whole GPUs. They are experimental too.
 
