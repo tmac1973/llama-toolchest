@@ -349,6 +349,23 @@ func TestStrataFormModels(t *testing.T) {
 	form.Del("draft")
 	r.save("POST", "", form, "<p style=\"overflow-wrap:anywhere;\">Saved.</p>")
 
+	// Strata has the files, but does not use them.
+	r.writeModel("o/draft.gguf", 100)
+	r.noImages = true
+	for file, cfg := range map[string]*models.ModelConfig{
+		"o/no-draft.gguf": {MtpPath: filepath.Join(r.cfg.ModelsPath(), "o/draft.gguf")},
+		"q/qwen.gguf":     {MmprojPath: filepath.Join(r.cfg.ModelsPath(), "q/mmproj-F16.gguf")},
+	} {
+		if err := r.registry.SetConfig(file, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.library()
+	r.save("POST", "", r.addForm("five", noDraftKey, "five"), "Saved. Strata leaves the draft model off on this GPU")
+	form = r.addForm("six", qwenKey, "six")
+	form.Set("vision", strata.VisionGPU)
+	r.save("POST", "", form, "Saved. Strata cannot use the image file of this model, so the model does not read images.")
+
 	// A custom build: it runs as another one.
 	r.strataLibrary.mu.Lock()
 	for i := range r.strataLibrary.lib.Builds {

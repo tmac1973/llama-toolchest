@@ -21,7 +21,7 @@ An instance uses one whole GPU, or [several](#several-gpus) for a model that is 
 
 | GPU | Tested with toolchest |
 | --- | --- |
-| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080. On a rented RTX 4090 without toolchest |
+| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080, and on one to three RTX A4000. On a rented RTX 4090 without toolchest |
 | AMD RX 9000 series, Radeon AI PRO R9700 | On an R9700 |
 | AMD RX 7000 series | Not yet |
 
@@ -104,8 +104,8 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 - **Name for clients**: what clients send as `model`. The dialog suggests one. No other model, instance or endpoint may use it.
 - **Context**: the longest prompt and reply together. A larger one needs more VRAM, and Strata then keeps more of the model in RAM, which is slower. A tested build fills in the context it is meant for, until you choose one yourself.
 - **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM. With several GPUs, it is always 1.
-- **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
-- **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
+- **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it, and Strata does not take every one: see [Troubleshooting](#troubleshooting).
+- **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, or leaves it off because the GPU is too small for it, the dialog says so after the save.
 - **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image. See [Updates and roll back](#updates).
 - **Port** (host installs with Podman only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
 - **Start with llama-toolchest** and **Idle stop**: see [Sharing the GPU](#sharing).
@@ -124,9 +124,13 @@ Then press **Start** in the new row. Strata loads the whole model before it answ
 
 Several GPUs make room for a larger model, or for a larger context. They do not make a small model faster: when the model fits on one GPU, one is often the better choice. On our test machine, Muse Glimmer UD-Q4_K_XL wrote 45 tokens per second (prose) and 132 (code) on two R9700 cards, and 52 and 146 on one.
 
+It is another matter when the model does not fit. On one RTX A4000 with 16 GB, part of the same Muse Glimmer goes into RAM and Strata leaves the draft model off: it wrote 15 tokens per second (prose) and 16 (code), and read a prompt of 18K at 129. On two A4000 it wrote 37 and 108, and read at 715.
+
+More cards can also be slower, even then. For Qwen3.6-35B-A3B, Strata uses the second card only as a helper. Two A4000 read a prompt of 25K at 138 tokens per second, and one read it at 337. If speed matters to you, try both.
+
 Strata decides itself which part of the model goes on which card. One card is the **Main card**. It holds the last layers and the draft model, so choose your fastest one. Toolchest suggests the card with the most VRAM.
 
-- **Not every model can be split.** Strata says so only after it has prepared the model, which can take several minutes. The save then fails with "Strata runs this model on one GPU only", nothing is saved, and the new files are deleted. With version 0.2.44 on R9700 cards, Muse Glimmer and Inkling 2 Mini run on two, and Qwen4-35B-A3B only on one.
+- **Not every model can be split.** Strata says so only after it has prepared the model, which can take several minutes. The save then fails with "Strata runs this model on one GPU only", nothing is saved, and the new files are deleted. With version 0.2.44, Muse Glimmer and Inkling 2 Mini run on two cards of either maker, and Inkling 2 Mini also on three NVIDIA cards. Qwen4-35B-A3B ran only on one R9700.
 - **The GPUs must be of one kind**, because an image of Strata has the code for one kind only: NVIDIA cards, RX 9000 cards or RX 7000 cards.
 - **The model answers one request at a time.** Others wait.
 - **Each GPU is used whole.** The instance starts only when all of them are free.
@@ -297,6 +301,8 @@ docker start llama-toolchest
 **An update is refused.** The new version does not accept the model or one of the settings. The instance stays on its old version and keeps running. See [Updates and roll back](#updates).
 
 **"not enough free disk space"** in the output of a save. Strata writes [prepared files](#prepared) for each model, and stops when too little space would be left. Delete models that you do not need, or prepared files that no instance uses, on the Strata tab of the Models page. Then save again.
+
+**"Strata cannot use the image file … for this model."** For some models Strata takes only one image file, the one that it knows. For Qwen3.6-35B-A3B that is `mmproj-F16.gguf` from `unsloth/Qwen3.6-35B-A3B-MTP-GGUF`, and not the `BF16` file of the same repo. Choose the right file for the model on the Models page, then press **Scan again** in the dialog. You can also turn **Image input** off. Inkling 2 Mini does not take an `mmproj` file at all: the save works, and the dialog says that the model does not read images.
 
 **"Strata runs this model on one GPU only."** Strata cannot split this model. Choose one GPU, and a smaller build or context if the model does not fit. See [Several GPUs](#several-gpus).
 

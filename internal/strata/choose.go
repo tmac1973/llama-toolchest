@@ -139,6 +139,10 @@ func (m Model) hasFile(role string) bool {
 	return slices.ContainsFunc(m.Files, func(f File) bool { return f.Role == role })
 }
 
+// HasDraftFile reports whether the draft model of the model is a file of its
+// own.
+func (m Model) HasDraftFile() bool { return m.hasFile(RoleDraft) }
+
 // ReadsImages reports whether the model takes images: only with its image
 // file, wherever that runs.
 func (m Model) ReadsImages() bool { return m.Vision != VisionOff && m.hasFile(RoleImage) }

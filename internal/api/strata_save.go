@@ -76,17 +76,31 @@ func (s *Server) saveStrata(job *managedSave[strata.Instance], asked, old strata
 	if err != nil {
 		return saved, errors.Join(err, strata.Discard(cfg.DataDir, cfg.ModelsPath(), work.id))
 	}
-	// Only the run config says for certain if there is a draft model.
-	if on, known := s.strataDraft(saved.Inst); known && !on && !saved.Inst.Model.NoDraft && !saved.Stay {
-		saved.Message += " " + strataNoDraft
-		saved.Stay = true
+	// Only the run config says for certain what Strata turned on.
+	if !saved.Stay {
+		var notes []string
+		if on, known := s.strataDraft(saved.Inst); known && !on && !saved.Inst.Model.NoDraft {
+			notes = append(notes, strataNoDraft(saved.Inst.Model))
+		}
+		if on, err := strata.ImageState(strata.Folders.Dir(cfg.DataDir, saved.Inst.ID)); err == nil && !on && saved.Inst.Model.ReadsImages() {
+			notes = append(notes, "Strata cannot use the image file of this model, so the model does not read images.")
+		}
+		if len(notes) > 0 {
+			saved.Message += " " + strings.Join(notes, " ")
+			saved.Stay = true
+		}
 	}
 	return saved, nil
 }
 
-// strataNoDraft ends the message of a save of a model that has no draft
-// model, when the user wants one.
-const strataNoDraft = "Strata found no draft model for this file, so it writes more slowly."
+// strataNoDraft says why a model runs without a draft model when the user
+// wants one.
+func strataNoDraft(m strata.Model) string {
+	if m.HasDraftFile() {
+		return "Strata leaves the draft model off on this GPU, probably because the GPU has too little VRAM for it. So it writes more slowly."
+	}
+	return "Strata found no draft model for this file, so it writes more slowly."
+}
 
 // strataDraft reports whether the draft model is on in the run config of an
 // instance. known is false when there is no config.
