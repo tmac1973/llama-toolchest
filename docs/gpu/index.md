@@ -4,11 +4,14 @@ A GPU has a fixed amount of VRAM. LLMs, generation backends, the desktop and oth
 
 ## The parts { #parts }
 
-Three kinds of program use the GPUs. Toolchest starts and stops all of them.
+Toolchest starts and stops four kinds of program that use the GPUs.
 
 - **llama-server** runs the LLMs: chat models, embedding models and reranking models. Its router loads a model on the first request for it, and unloads models to make room.
-- **Generation backends** make images, videos and music: `sd-server` of stable-diffusion.cpp and `ace-server` of acestep.cpp. Each instance is one backend process with one model set, on one GPU.
-- **llama.cpp forks** run one model each, next to the router. They are experimental.
+- **Generation backends** make images, videos, music and sound effects: `sd-server` of stable-diffusion.cpp, `ace-server` of acestep.cpp, `audiocpp_server` of audio.cpp, and [ACE Music](../guides/acemusic.md) in a container. Each instance is one backend with one model set, on one GPU.
+- **llama.cpp forks** run one model each, on one or two whole GPUs. They are experimental.
+- **Radiance, Basalt and Strata** run their models in containers, on whole GPUs. They are experimental too.
+
+The diagram shows the first two, which can share a GPU:
 
 ```mermaid
 flowchart LR
@@ -33,7 +36,7 @@ flowchart LR
     R -. "sees only its own LLMs" .-> L1
 ```
 
-The router sees only the memory of its own LLMs. It cannot see the generation backends or the forks. Toolchest sees all of them, and the memory that the GPU driver reports. This is why toolchest, not the router, must decide when generation backends are on. See [When llama.cpp gives way](eviction.md#gives-way).
+The router sees only the memory of its own LLMs. It cannot see the generation backends, the forks, or Radiance, Basalt and Strata instances. Toolchest sees all of them, and the memory that the GPU driver reports. This is why toolchest, not the router, must decide when any of these is on. See [When llama.cpp gives way](eviction.md#gives-way).
 
 ## What fills a GPU { #what-fills }
 
@@ -42,6 +45,7 @@ When toolchest plans a load, it counts these parts on each GPU:
 - **Desktop and other programs:** the use that the GPU reports, apart from toolchest's own programs.
 - **LLMs:** for each loaded model, its weights, its KV cache and its buffers.
 - **Generation reservations:** the VRAM that each generation instance needs for a job. Toolchest keeps this room free, also while the backend waits. See [Generation reservations](reservations.md).
+- **Whole-GPU instances:** a Radiance, Basalt, Strata or fork instance takes all of each GPU it uses, while it runs or while it is locked.
 - **The GPU memory margin:** VRAM that toolchest does not plan models into, because llama.cpp's working memory and the driver use it. See [GPU memory margin](memory-margin.md).
 
 A new model can load when its estimate fits in what is left. When it does not fit, [eviction](eviction.md) decides what makes room.

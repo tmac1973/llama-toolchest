@@ -19,7 +19,7 @@ The package installs:
 - `/usr/bin/llama-toolchest` — the binary
 - `/usr/lib/systemd/{system,user}/llama-toolchest.service` — systemd unit (not enabled by default)
 - `/etc/llama-toolchest/llama-toolchest.yaml.example` — example config
-- Hard deps on the build toolchain (`cmake`, `ninja-build`, `git`, etc.) so llama.cpp can compile inside the UI
+- Hard deps on the build toolchain (`cmake`, `ninja-build`, `git`, etc.) so llama.cpp and the other engines that are built from source can compile inside the UI
 
 After install, configure and start the service yourself.
 
@@ -72,7 +72,7 @@ sudo systemctl edit llama-toolchest    # add under [Service]:
 
 The package doesn't pull GPU SDKs — install them yourself for the backend you want to compile against:
 
-- **ROCm** — `rocm-hip-devel` (Fedora) / `rocm-dev` (Debian/Ubuntu)
+- **ROCm** — `rocm-hip-devel rocblas-devel hipblas-devel rocm-cmake` (Fedora) / `rocm-dev` (Debian/Ubuntu)
   - The minimal Debian/Ubuntu set, if `rocm-dev` pulls more than you want:
     `hipcc libamdhip64-dev librocblas-dev libhipblas-dev rocm-cmake`
   - Or AMD's ROCm 10.1, from `stable.repo.amd.com` (see AMD's
@@ -87,21 +87,23 @@ The package doesn't pull GPU SDKs — install them yourself for the backend you 
 - **CUDA** — `cuda-toolkit` (Fedora/Debian via NVIDIA's repo)
 - **Vulkan** — see [Vulkan section in README](https://github.com/tmac1973/llama-toolchest/blob/main/README.md#vulkan)
 
-## Image and music generation backends { #image-and-music-generation-backends }
+## Generation backends { #image-and-music-generation-backends }
 
-These are optional (Settings → Generation backends). Two things matter for a
-host install:
+These make images, video, music and sound effects, and are optional (Settings →
+Generation backends). Four things matter for a host install:
 
 - **Ports.** Each backend instance keeps its own port, from a range that
   starts at 8081 and holds 8 ports by default, up to 64 (`gen_port_start` and
   `gen_port_count` in the config, or Settings). Stopped instances keep their
-  ports too, so the number of ports is the most instances you can create. A
+  ports too, so the number of ports is the most instances you can create. Fork,
+  Radiance and Basalt instances take ports from the same range, and so do
+  Strata instances with Podman. A
   new instance gets the lowest free port unless you pick one in the range when
   you create or edit it, which lets a re-created instance keep the port its
   clients already use. The range must not include
   the UI port or `llama_port`. Open the range in your firewall if you want
-  to reach the backends' own web pages from other machines; the image and
-  music APIs go through the UI port and don't need it.
+  to reach the backends' own web pages from other machines; the image,
+  video, music and sound APIs go through the UI port and don't need it.
 - **The sd-server web UI.** Building stable-diffusion.cpp with its built-in
   web UI needs Node.js 20 or newer and `pnpm` on `PATH`. The package only
   recommends `nodejs`; install pnpm with `sudo npm install -g pnpm@10.34.10`
@@ -115,8 +117,8 @@ host install:
   GPU with it, so a ROCm build of audio.cpp (sound effects) or trellis.cpp
   (3D models) stops at "'hipcub/hipcub.hpp' file not found" without the
   headers. On Fedora install `hipcub-devel` and `rocprim-devel`; on other
-  distros, the hipCUB and rocPRIM development packages. The container images
-  already have them.
+  distros, the hipCUB and rocPRIM development packages. The ROCm 10
+  container image already has them.
 - **ffmpeg, for videos with sound.** LTX and Wan2.2 S2V write a WebM with
   sound through `ffmpeg` with the `libvpx-vp9` and `libopus` encoders. The
   package recommends `ffmpeg` (`ffmpeg-free` on Fedora), `./setup.sh install
@@ -124,9 +126,9 @@ host install:
   Without it those jobs are refused before they start; see
   [Videos with sound need ffmpeg](guides/generation.md#ffmpeg).
 
-## Radiance, Basalt and Strata instances { #radiance-instances }
+## Engines that run in containers { #radiance-instances }
 
-[Radiance](guides/radiance.md), [Basalt](guides/basalt.md) and [Strata](guides/strata.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+[Radiance](guides/radiance.md), [Basalt](guides/basalt.md), [Strata](guides/strata.md) and [ACE Music](guides/acemusic.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
 
 ```ini
 [Service]
@@ -161,7 +163,7 @@ systemctl --user disable --now llama-toolchest    # system-scope: sudo systemctl
 sudo dnf remove llama-toolchest                   # Debian/Ubuntu: sudo apt-get remove llama-toolchest
 ```
 
-Either way, your settings, downloaded models and llama.cpp builds stay, and a later install uses them again:
+Either way, your settings, downloaded models and builds stay, and a later install uses them again:
 
 | | User-scope | System-scope |
 |---|---|---|

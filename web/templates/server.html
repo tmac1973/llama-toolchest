@@ -445,7 +445,7 @@
         {{- else if eq .Kind "fork"}}
         <div role="tabpanel" id="panel-{{.ID}}" aria-labelledby="{{.ID}}" class="engine-panel" hidden>
             <div class="engine-panel-head">
-                <small title="Curated llama.cpp forks, each run as its own llama-server for the model it is made for. A fork instance uses one whole GPU.">{{.Label}}, a curated llama.cpp fork. Clients reach a fork instance through the normal API address, with the instance name as the model. Autotune, Autoconfigure and benchmarks do not cover fork instances.</small>
+                <small title="Curated llama.cpp forks, each run as its own llama-server for the model it is made for. A fork instance uses one whole GPU, or two if the fork can use two.">{{.Label}}, a curated llama.cpp fork. Clients reach a fork instance through the normal API address, with the instance name as the model. Autotune and Autoconfigure do not cover fork instances.</small>
                 <button type="button" class="outline" onclick="openForkForm('{{.ForkID}}')">Add instance</button>
             </div>
             <div class="fork-instances" data-fork="{{.ForkID}}" hx-get="/api/forks/instances?fork={{.ForkID}}"

@@ -8,15 +8,20 @@ Changing the port is not a way to run two copies of llama-toolchest side by side
 
 ## Start does nothing, or "no compiled build available" { #start-does-nothing-or-no-compiled-build-available }
 
-There is no successful build. Build llama.cpp on Builds.
+There is no successful build. Build llama.cpp on Builds. For a generation or fork instance, build the project that the message names. Radiance, Basalt, Strata and ACE Music need no build: they run from a container image.
 
 ## Model will not load, or llama-server crashes { #model-will-not-load-or-llama-server-crashes }
 
-Check Server Logs. The Server Logs start again with each router start, so for an earlier crash use [Engine notes](guides/server.md#engine-notes): it keeps each crash with its error lines. To look at a crash with a debugger, turn on [crash dumps](guides/settings.md#crash-dumps) first; they are off by default. If you use tensor parallelism, try a layer-split GPU Assignment.
+Check Server Logs. (For another engine, open *Logs* in the **⋯** menu of the instance.) The Server Logs start again with each router start, so for an earlier crash use [Engine notes](guides/server.md#engine-notes): it keeps each crash with its error lines. To look at a crash with a debugger, turn on [crash dumps](guides/settings.md#crash-dumps) first; they are off by default. If you use tensor parallelism, try a layer-split GPU Assignment.
 
 ## Model missing from `/v1/models` { #model-missing-from-v1models }
 
-Check its *On* switch, then restart the server.
+For a llama.cpp model, check its *On* switch, then restart the server. For the other engines:
+
+- A generation instance must be enabled and measured.
+- A fork or Radiance instance must run. A stopped one is not in the list, even when it has an idle stop and a request would start it.
+- A Basalt or Strata instance must run, or have an idle stop that lets a request start it. One that you stopped yourself is not in the list.
+- An external endpoint must answer.
 
 ## Stuck on "loading" { #stuck-on-loading }
 
