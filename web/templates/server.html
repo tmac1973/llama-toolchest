@@ -432,7 +432,7 @@
         {{- else if eq .Kind "strata"}}
         <div role="tabpanel" id="panel-strata" aria-labelledby="strata" class="engine-panel" hidden>
             <div class="engine-panel-head">
-                <small title="Strata inference servers, each in its own container without internet access, with one model on one whole GPU.">Strata (experimental). Clients reach a Strata instance's model through the normal API address, with the model name as the model. <a href="{{docsURL "guides/strata"}}" target="_blank" rel="noopener">More in the docs</a></small>
+                <small title="Strata inference servers, each in its own container without internet access, with one model on whole GPUs.">Strata (experimental). Clients reach a Strata instance's model through the normal API address, with the model name as the model. <a href="{{docsURL "guides/strata"}}" target="_blank" rel="noopener">More in the docs</a></small>
                 <button type="button" class="outline"
                         hx-get="/api/strata/instances/form" hx-target="#strata-form" hx-swap="innerHTML"
                         hx-on::after-request="strataForm.open(event, 'Add Strata instance')"

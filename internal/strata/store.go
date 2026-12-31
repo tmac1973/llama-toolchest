@@ -46,21 +46,16 @@ func (inst Instance) Serves(name string) bool { return name != "" && inst.Model.
 // Parallel is how many requests the model answers at once.
 func (inst Instance) Parallel() int { return max(1, inst.Model.Parallel) }
 
-// Validate checks what the store can check alone. A GPU that exists and is
-// free, a free port, and names that other kinds of models use depend on the
+// Validate checks what the store can check alone. GPUs that exist, are
+// free and use the same image, a free port, and names that other kinds of models use depend on the
 // host and are the caller's. Settings that only Strata knows are checked by
 // Strata itself.
 func Validate(inst Instance) error {
 	if err := instancestore.ValidateID(inst.ID); err != nil {
 		return err
 	}
-	switch {
-	case len(inst.GPUs) == 0:
-		return errors.New("choose a GPU")
-	case len(inst.GPUs) > 1:
-		return errors.New("a Strata instance can have one GPU only")
-	case inst.GPUs[0] < 0:
-		return fmt.Errorf("GPU %d does not exist", inst.GPUs[0])
+	if err := validateGPUs(inst); err != nil {
+		return err
 	}
 	if err := instancestore.ValidateSettings(inst.Port, inst.IdleStopMin, inst.Image); err != nil {
 		return err
@@ -76,6 +71,28 @@ func Validate(inst Instance) error {
 	}
 	if err := checkEnv(inst.Env); err != nil {
 		return fmt.Errorf("variables: %w", err)
+	}
+	return nil
+}
+
+func validateGPUs(inst Instance) error {
+	switch {
+	case len(inst.GPUs) == 0:
+		return errors.New("choose a GPU")
+	case len(inst.GPUs) > MaxGPUs:
+		return fmt.Errorf("choose %d GPUs at most", MaxGPUs)
+	}
+	for i, gpu := range inst.GPUs {
+		if gpu < 0 {
+			return fmt.Errorf("GPU %d does not exist", gpu)
+		}
+		if slices.Contains(inst.GPUs[:i], gpu) {
+			return fmt.Errorf("GPU %d is in the list twice", gpu)
+		}
+	}
+	// Strata's setup accepts more, but some engines then end at the start.
+	if len(inst.GPUs) > 1 && inst.Parallel() > 1 {
+		return errors.New("a model on several GPUs answers one request at a time, so set the requests at the same time to 1")
 	}
 	return nil
 }

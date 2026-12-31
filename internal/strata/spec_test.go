@@ -9,6 +9,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/managed"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
@@ -30,7 +31,7 @@ func served(inst Instance, env ...string) containerapi.CreateSpec {
 func TestSpecHostInstall(t *testing.T) {
 	r := newPrepareRig(t)
 	r.inst.APIKey, r.inst.Port = "secret", 8095
-	if _, err := Spec(r.inst, r.place, radeon1); err == nil || !strings.Contains(err.Error(), "not prepared") {
+	if _, err := Spec(r.inst, r.place, []monitor.GPUInfo{radeon1}); err == nil || !strings.Contains(err.Error(), "not prepared") {
 		t.Errorf("without a prepare: %v", err)
 	}
 	r.inst.Model.Prepared = r.mustPrepare()
@@ -51,14 +52,14 @@ func TestSpecHostInstall(t *testing.T) {
 	amd := want
 	amd.Devices = []string{"/dev/kfd", "/dev/dri"}
 	amd.Annotations = map[string]string{"run.oci.keep_original_groups": "1"}
-	if got, err := Spec(r.inst, r.place, radeon1); err != nil || !reflect.DeepEqual(got, amd) {
+	if got, err := Spec(r.inst, r.place, []monitor.GPUInfo{radeon1}); err != nil || !reflect.DeepEqual(got, amd) {
 		t.Errorf("AMD on Podman: %v\n%+v\nwant\n%+v", err, got, amd)
 	}
 	nvidia := want
 	nvidia.Env = slices.DeleteFunc(slices.Clone(want.Env), func(e string) bool { return strings.HasPrefix(e, "ROCR") })
 	nvidia.CDIDevices = []string{"nvidia.com/gpu=1"}
 	nvidia.ReadOnlyRootfs = false // crun and the NVIDIA hooks
-	if got, err := Spec(r.inst, r.place, rtx1); err != nil || !reflect.DeepEqual(got, nvidia) {
+	if got, err := Spec(r.inst, r.place, []monitor.GPUInfo{rtx1}); err != nil || !reflect.DeepEqual(got, nvidia) {
 		t.Errorf("NVIDIA on Podman: %v\n%+v\nwant\n%+v", err, got, nvidia)
 	}
 	docker := r.place
@@ -66,7 +67,7 @@ func TestSpecHostInstall(t *testing.T) {
 	nvidia.ReadOnlyRootfs = true
 	nvidia.NetworkMode, nvidia.Ports = "llama-toolchest-isolated-host", nil
 	r.inst.Port = 0 // toolchest calls the container's own address
-	if got, err := Spec(r.inst, docker, rtx1); err != nil || !reflect.DeepEqual(got, nvidia) {
+	if got, err := Spec(r.inst, docker, []monitor.GPUInfo{rtx1}); err != nil || !reflect.DeepEqual(got, nvidia) {
 		t.Errorf("NVIDIA on Docker: %v\n%+v\nwant\n%+v", err, got, nvidia)
 	}
 	if u := DirectURL("172.19.0.2"); u != "http://172.19.0.2:8080" {
@@ -79,18 +80,18 @@ func TestSpecHostInstall(t *testing.T) {
 
 	noPort := r.inst
 	noPort.Port = 0
-	if _, err := Spec(noPort, r.place, radeon1); err == nil || !strings.Contains(err.Error(), "no port") {
+	if _, err := Spec(noPort, r.place, []monitor.GPUInfo{radeon1}); err == nil || !strings.Contains(err.Error(), "no port") {
 		t.Errorf("without a port: %v", err)
 	}
 	for _, name := range []string{"", ".."} {
 		other := r.inst
 		other.Model.Prepared = name
-		if _, err := Spec(other, r.place, radeon1); err == nil || !strings.Contains(err.Error(), "prepared files") {
+		if _, err := Spec(other, r.place, []monitor.GPUInfo{radeon1}); err == nil || !strings.Contains(err.Error(), "prepared files") {
 			t.Errorf("prepared folder %q: %v", name, err)
 		}
 	}
 	putFile(t, dir, "install/profile", 6, []byte("../x.json")[:6]...)
-	if _, err := Spec(r.inst, r.place, radeon1); err == nil {
+	if _, err := Spec(r.inst, r.place, []monitor.GPUInfo{radeon1}); err == nil {
 		t.Error("a run config outside the folder is accepted")
 	}
 }
@@ -114,11 +115,11 @@ func TestSpecContainerInstall(t *testing.T) {
 		{Type: "volume", Source: "tcdata", Target: "/data/Strata-data", Subpath: "models/strata/prepared/q-b-0123456789ab", ReadOnly: true},
 		{Type: "volume", Source: "tcdata", Target: "/model", Subpath: "strata/main/model", ReadOnly: true},
 	}
-	if got, err := Spec(inst, place, radeon1); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := Spec(inst, place, []monitor.GPUInfo{radeon1}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("AMD on Docker: %v\n%+v\nwant\n%+v", err, got, want)
 	}
 	inst.Image = Image(TestedVersion, FlavorRDNA4)
-	if got, err := Spec(inst, place, radeon1); err != nil || !slices.Contains(got.Env, "STRATA_R9700_Q4_PF_SEL_H16=0") {
+	if got, err := Spec(inst, place, []monitor.GPUInfo{radeon1}); err != nil || !slices.Contains(got.Env, "STRATA_R9700_Q4_PF_SEL_H16=0") {
 		t.Errorf("without the workaround: %v, %v", got.Env, err)
 	}
 	if u := BaseURL(inst, true); u != "http://llama-toolchest-strata-main:8080" {

@@ -57,7 +57,8 @@ func ContainerName(id string) string { return "llama-toolchest-strata-" + id }
 func isNVIDIA(gpu monitor.GPUInfo) bool { return strings.HasPrefix(gpu.Arch, "sm_") }
 
 // limitedSpec is a container of an instance's image, with the limits that the
-// server and the prepare have.
+// server and the prepare have. gpu is one of its GPUs, which are all of the
+// same make.
 func limitedSpec(place managed.Place, name, image string, gpu monitor.GPUInfo) containerapi.CreateSpec {
 	spec := place.LimitedSpec(name, image)
 	spec.Init = false // the image has tini
@@ -133,10 +134,10 @@ func NetworkOf(place managed.Place) string {
 	return Network
 }
 
-// Spec returns the container that serves an instance on a GPU. Prepare and
-// Commit must have made the instance's folder. The caller makes the network
-// NetworkOf(place), without internet access.
-func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi.CreateSpec, error) {
+// Spec returns the container that serves an instance. gpus are the readings
+// of its GPUs. Prepare and Commit must have made the instance's folder. The
+// caller makes the network NetworkOf(place), without internet access.
+func Spec(inst Instance, place managed.Place, gpus []monitor.GPUInfo) (containerapi.CreateSpec, error) {
 	var none containerapi.CreateSpec
 	publish := place.Mode == radiance.PlaceHost && !Direct(place)
 	if publish && inst.Port == 0 {
@@ -162,7 +163,7 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 		}
 		mounts = append(mounts, mount)
 	}
-	spec := limitedSpec(place, ContainerName(inst.ID), inst.Image, gpu)
+	spec := limitedSpec(place, ContainerName(inst.ID), inst.Image, gpus[0])
 	spec.Cmd = []string{strataProgram, "serve", "--profile", containerData + "/install/" + profile,
 		"--host", "0.0.0.0", "--port", strconv.Itoa(ContainerPort), "--offline", "--parallel", strconv.Itoa(inst.Parallel())}
 	// The instance's own variables come first, so the ones toolchest sets win
@@ -177,11 +178,9 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 	if publish {
 		spec.Ports = []containerapi.PortBinding{{HostIP: "127.0.0.1", HostPort: inst.Port, ContainerPort: ContainerPort}}
 	}
-	if isNVIDIA(gpu) {
-		place.NVIDIAAccess(gpu.CDIDevice())(&spec)
-	} else {
-		place.GPUAccess(&spec)
-		spec.Env = append(spec.Env, "ROCR_VISIBLE_DEVICES="+gpu.ROCrDevice())
+	giveGPUs(&spec, place, gpus)
+	if !isNVIDIA(gpus[0]) {
+		spec.Env = append(spec.Env, "ROCR_VISIBLE_DEVICES="+visibleRadeons(gpus))
 	}
 	return spec, nil
 }

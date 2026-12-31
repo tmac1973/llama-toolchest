@@ -47,7 +47,7 @@ func (s *Server) offerVersions(row *strataRow) {
 	inst, releases := row.Instance, s.strataEngine.kind.Releases(row.Instance)
 	// An instance that moved to a GPU of another kind has an image before
 	// that does not run there.
-	if gpu, ok := s.strataGPU(inst); ok && strata.CheckImage(inst.PrevImage, gpu) != nil {
+	if strata.CheckImage(inst.PrevImage, s.strataGPUs(inst)) != nil {
 		row.PrevLabel = ""
 	}
 	tested := releases.ImageVersion(s.strataTested(inst))

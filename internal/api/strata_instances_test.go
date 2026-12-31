@@ -76,6 +76,8 @@ type strataRig struct {
 	setupEnv      []string
 	setupFails    string
 	onSetup       func(id string)
+	// oneGPU is a model that Strata's setup does not split.
+	oneGPU bool
 }
 
 func newStrataRig(t *testing.T) *strataRig {
@@ -285,7 +287,11 @@ func (r *strataRig) setup(spec containerapi.CreateSpec) (int, []string) {
 	if _, err := os.Lstat(filepath.Join(links, "no-draft.gguf")); err == nil || strings.Contains(strings.Join(spec.Cmd, " "), "--mtp off") {
 		args = ""
 	}
-	if err := os.WriteFile(filepath.Join(data, "install", "strata-model.json"), []byte(`{"exe":"component:strata-engine","gpu":0,"args":[`+args+`]}`), 0o644); err != nil {
+	gpu := "0"
+	if i := slices.Index(spec.Cmd, "--gpus"); i >= 0 && !r.oneGPU {
+		gpu = "[" + spec.Cmd[i+1] + "]"
+	}
+	if err := os.WriteFile(filepath.Join(data, "install", "strata-model.json"), []byte(`{"exe":"component:strata-engine","gpu":`+gpu+`,"args":[`+args+`]}`), 0o644); err != nil {
 		r.t.Error(err)
 	}
 	return 0, []string{"  [OK] model files", "All set."}

@@ -1,7 +1,7 @@
 // The Strata dialog on the Server page (partials/strata_instances.html):
 // the chosen model shows what Strata says about it and fills in its name and
-// its context, and the output of a save stays open while its progress is
-// polled.
+// its context, several GPUs need a Main card, and the output of a save stays
+// open while its progress is polled.
 window.strataForm = (function () {
     var shared = managedForm('strata');
 
@@ -56,6 +56,33 @@ window.strataForm = (function () {
         imageInput(form, reads).value = reads ? 'gpu' : 'no';
     }
 
+    // gpusChanged follows a change of the chosen GPUs. With more than one, the
+    // dialog asks for the Main card, and the model answers one request at a
+    // time. The user's own choice of the Main card stays while it is one of
+    // the GPUs. Else it is the best one of them, which comes first.
+    function gpusChanged(field) {
+        var form = field.closest('form');
+        var on = Array.from(form.querySelectorAll('[name="gpu"]')).filter(function (box) { return box.checked; })
+            .map(function (box) { return box.value; });
+        var main = form.querySelector('[name="main_gpu"]');
+        Array.from(main.options).forEach(function (o) { o.disabled = o.hidden = on.indexOf(o.value) < 0; });
+        if (!main.dataset.chosen || on.indexOf(main.value) < 0) {
+            delete main.dataset.chosen;
+            var best = Array.from(main.options).find(function (o) { return !o.disabled; });
+            if (best) main.value = best.value;
+        }
+        var several = on.length > 1;
+        document.getElementById('strata-several').hidden = !several;
+        var parallel = form.querySelector('[name="parallel"]');
+        if (several && !parallel.readOnly) {
+            parallel.dataset.before = parallel.value;
+            parallel.value = '1';
+        } else if (!several && parallel.readOnly) {
+            parallel.value = parallel.dataset.before || '1';
+        }
+        parallel.readOnly = several;
+    }
+
     // modelsLoaded follows a scan, which replaces the list of models: the
     // image file of the chosen one can be new, or gone. With a new one, image
     // input goes on, as for a model that had it from the start.
@@ -89,5 +116,5 @@ window.strataForm = (function () {
         shared.open(ev, title);
     }
 
-    return Object.assign({}, shared, { open: open, openFromAddress: openFromAddress, modelChanged: modelChanged, modelsLoaded: modelsLoaded, outputToggled: outputToggled, outputScrolled: outputScrolled, loaded: loaded });
+    return Object.assign({}, shared, { open: open, openFromAddress: openFromAddress, modelChanged: modelChanged, gpusChanged: gpusChanged, modelsLoaded: modelsLoaded, outputToggled: outputToggled, outputScrolled: outputScrolled, loaded: loaded });
 })();

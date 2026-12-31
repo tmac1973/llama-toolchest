@@ -4,7 +4,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 
 | Machine | Card | Result |
 | --- | --- | --- |
-| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too. Benchmarks against llama.cpp pass |
+| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too. Benchmarks against llama.cpp pass. Two models pass on two cards at once |
 | compute2 | RTX A4000, 16 GB | Not run yet |
 | baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest, on a container install and on a host install |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
@@ -325,7 +325,7 @@ Speeds are tokens per second. "Save" is the time until the instance is stored: S
 - **Ultra has almost all of its experts on the card** (99.5% of the requests for one), and is still slower than UD-Q4_K_XL, which is the GGUF format.
 - **Muse Glimmer always thinks.** With a limit of 60 tokens, the three answers to a prompt of 27K were empty. With 3,000, the same prompt and two of 103K passed. It reads much slower than Qwen4, and the draft helps with code (591 of 2,039 tokens used) but little with prose (347 of 5,218).
 - **Its thinking levels are real.** Three questions, one answer for each level, all correct. Low, medium, high and xhigh gave 113, 489, 543 and 611 thinking tokens for the first question, and more characters of thinking with each level for the two others. None and minimal count as low.
-- Not tested here: Muse Glimmer UD-Q4_K_XL from the user's library, step 4 of Phase 12.
+- Not tested here: Muse Glimmer UD-Q4_K_XL from the user's library, step 4 of Phase 12. It is in [the test on two cards](#asmodean-one-model-on-two-cards-2026-12-30).
 
 ### Release 2.80.0 after a newer build
 
@@ -450,3 +450,26 @@ All speeds are in tokens per second.
 - The job table, the detail, the comparison, the CSV and JSON files and both forms show the engine, the image and the quant.
 
 **Fixed after the first run.** llama.cpp took the first 13 tokens of most prompts, the start of the chat template, from its cache, and toolchest used the rest as the length of the prompt. So the same prompt had 420 tokens on one engine and 433 on the other, and the comparison said that the runs had measured different prompts. Results are now grouped by the whole prompt.
+
+## asmodean, one model on two cards, 2026-12-30
+
+Phase 15 at `c0249db6`, on two R9700 cards with rootless Podman and Strata 0.2.44. The model was Muse Glimmer 1.5 30B UD-Q4_K_XL from the user's library, with a context of 128K, the draft model and the image file on the GPU.
+
+| Cards | VRAM | Prose | Code | Read 18K | Read 72K | Save | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both | 10.5 + 11.2 GiB | 45 | 132 | 1,280 | 1,010 | 4 s | 16 to 22 s, the first time 66 s |
+| One | 20.1 GiB | 52 | 146 | 1,250 | 985 | 3 s | 14 s |
+
+Speeds are tokens per second at temperature 0. So one card writes 10 to 15% faster when the model fits, and both read a prompt at the same speed.
+
+- **The Main card is the chosen one.** With card 1 as the Main card, card 0 had 10.5 GiB and card 1 had 11.2 GiB. With card 0 as the Main card, it was the other way round. The run configs had `[0, 1]` and `[1, 0]`, with `"gpu_order": "as_given"`.
+- On both cards, the model answered a chat, a stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, a question about a picture, a tool call and two long prompts correctly.
+- **Changes on a running instance**: another Main card, from two cards to one, and from one card to two. Each one restarted it with the right cards.
+- **Swift Inkling 2 Mini Q4_K_M runs on two cards too**, with 8.4 and 11.7 GiB, at 57 tokens per second without a draft model. Strata puts half of its experts on each card.
+- **Qwen4-35B-A3B UD-Q4_K_XL is refused** with "Strata runs this model on one GPU only. Choose one GPU." That took 70 s, next to another preparation. The new files, about 24 GB, were gone afterwards, and nothing was stored.
+- Two requests at the same time on two cards are refused before anything is prepared.
+- **Holds.** With another instance on card 0, the start is refused with "GPU 0 holds two15 (Strata)", and card 1 stays empty. An idle llama.cpp model on the cards is unloaded.
+- With **Start with llama-toolchest**, the instance came back on both cards after a restart of toolchest.
+- The row shows both cards and 21.7 GiB of VRAM, which is the sum. Right after the load it can show less for up to 3 seconds, until toolchest reads the cards again.
+
+Not tested: two NVIDIA cards. compute2 has them.

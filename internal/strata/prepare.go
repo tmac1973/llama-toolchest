@@ -45,16 +45,16 @@ const (
 const readOnlyText = "Read-only file system"
 
 // totalMemoryScript stands in front of nvidia-smi in a prepare. Strata plans
-// for the free memory of the card, and the old server can still have most of
-// it. The new one gets the whole card, so the total is the right number.
+// for the free memory of each card, and the old server can still have most of
+// it. The new one gets the whole cards, so the total is the right number.
 const totalMemoryScript = `#!/bin/bash
 exec /usr/bin/nvidia-smi "${@//memory.free/memory.total}"
 `
 
-// PrepareOptions are what Prepare gets from its caller. Only GPU is needed.
+// PrepareOptions are what Prepare gets from its caller. Only GPUs is needed.
 type PrepareOptions struct {
-	// GPU is the instance's GPU.
-	GPU monitor.GPUInfo
+	// GPUs are the readings of the instance's GPUs, in its order.
+	GPUs []monitor.GPUInfo
 	// OnLine gets each line of Strata's output.
 	OnLine func(line string)
 	// Claim gets the name of each prepared folder before Prepare looks at it
@@ -283,7 +283,7 @@ func (p *preparer) makeDirs(files string, isNew bool) error {
 	if err := p.mkdirs(filepath.Join(p.dir, strataDir), preparedParts...); err != nil {
 		return err
 	}
-	if isNVIDIA(p.opts.GPU) {
+	if isNVIDIA(p.opts.GPUs[0]) {
 		if err := p.mkdirs(p.dir, binDir); err != nil {
 			return err
 		}
@@ -350,7 +350,7 @@ func (p *preparer) spec(files string, isNew bool, draft []string) (containerapi.
 		return none, err
 	}
 
-	gpu := p.opts.GPU
+	gpu := p.opts.GPUs[0]
 	setup, err := p.setupCommand(draft)
 	if err != nil {
 		return none, err
@@ -370,7 +370,7 @@ func (p *preparer) spec(files string, isNew bool, draft []string) (containerapi.
 	spec.Mounts = mounts
 	spec.NetworkMode = "none"
 	if isNVIDIA(gpu) {
-		p.place.NVIDIAAccess(gpu.CDIDevice())(&spec)
+		giveGPUs(&spec, p.place, p.opts.GPUs)
 	} else if p.place.LabelDisable {
 		spec.SecurityOpt = append(spec.SecurityOpt, "label=disable")
 	}
@@ -379,7 +379,7 @@ func (p *preparer) spec(files string, isNew bool, draft []string) (containerapi.
 
 // setupCommand is the command of Strata's setup.
 func (p *preparer) setupCommand(draft []string) ([]string, error) {
-	m, gpu := p.inst.Model, p.opts.GPU
+	m := p.inst.Model
 	more, err := SplitSetupArgs(p.inst.SetupArgs)
 	if err != nil {
 		return nil, err
@@ -392,14 +392,6 @@ func (p *preparer) setupCommand(draft []string) ([]string, error) {
 	vision := m.Vision
 	if !m.hasFile(RoleImage) {
 		vision = VisionOff
-	}
-	// Strata plans for the card that it sees. An NVIDIA card is there only
-	// as a device, so the container gets only this one. All Radeon cards are
-	// in /sys of every container, so Strata needs the card's number, which is
-	// toolchest's: both count them in the order of the kernel driver.
-	number := gpu.Index
-	if isNVIDIA(gpu) {
-		number = 0
 	}
 	cmd := []string{strataRoot + "/python/bin/python3", "setup.py", "--yes", "--no-start",
 		"--family", m.Family, "--model", m.Build, "--gguf-dir", modelPath, "--data-dir", containerFiles}
@@ -414,9 +406,9 @@ func (p *preparer) setupCommand(draft []string) ([]string, error) {
 		cmd = append(cmd, "--custom-label="+customLabel(m))
 	}
 	cmd = append(cmd, draft...)
-	cmd = append(cmd, "--gpu", strconv.Itoa(number))
+	cmd = append(cmd, gpuOption(m.Family, p.opts.GPUs)...)
 	cmd = append(cmd, more...)
-	if isNVIDIA(gpu) {
+	if isNVIDIA(p.opts.GPUs[0]) {
 		cmd = append([]string{"/bin/sh", "-c", `PATH="` + containerData + "/" + binDir + `:$PATH" exec "$@"`, "sh"}, cmd...)
 	}
 	return cmd, nil
@@ -446,7 +438,9 @@ func (p *preparer) finish() error {
 	if err != nil {
 		return err
 	}
-	config["gpu"] = 0 // the server sees only its own card
+	if err := setConfigGPUs(config, p.opts.GPUs); err != nil {
+		return err
+	}
 	var text bytes.Buffer
 	enc := json.NewEncoder(&text)
 	enc.SetEscapeHTML(false)

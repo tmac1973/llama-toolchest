@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -69,7 +70,7 @@ func submitted(t *testing.T, page string) url.Values {
 			form.Add(attrs["name"], strings.ReplaceAll(html.UnescapeString(m[5]), "\n", "\r\n"))
 		case attrs["type"] == "checkbox":
 			if strings.HasSuffix(m[1], " checked") {
-				form.Add(attrs["name"], "on")
+				form.Add(attrs["name"], cmp.Or(attrs["value"], "on"))
 			}
 		default:
 			form.Add(attrs["name"], attrs["value"])

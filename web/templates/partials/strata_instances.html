@@ -35,7 +35,7 @@
     <thead>
         <tr>
             <th title="The instance's name. Clients use its model name, not this name.">Instance</th>
-            <th title="Strata uses this whole GPU while it runs.">GPU</th>
+            <th title="Strata uses each GPU here whole while it runs.">GPU</th>
             <th title="The name clients send, with its context.">Model</th>
             <th title="The version of Strata, or the whole name of another image.">Version</th>
             <th>State</th>
@@ -47,12 +47,12 @@
         {{- $r := .}}{{$row := .Shared}}{{$id := .ID}}
         <tr {{template "instance_row_attrs" $row}}>
             <td><strong>{{.ID}}</strong>{{template "instance_auto_start" $row}}{{template "instance_idle" $row}}</td>
-            <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
+            <td data-label="GPU"{{with .MainText}} title="{{.}}"{{end}}>{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}</td>
             <td style="min-width:9rem;overflow-wrap:anywhere;">{{template "copy_button" .CopyButton}}<code>{{.Model.Name}}</code> <small title="The longest prompt and reply together.">{{if .Context}}{{.ContextShort}}{{else}}default context{{end}}</small>
                 {{- if or .Draft .VRAMMiB}}
                 <small style="display:block;color:var(--pico-muted-color);">
                     {{- if .Draft}}<span title="{{.DraftTip}}">Draft model {{.Draft}}</span>{{end}}
-                    {{- if .VRAMMiB}}{{if .Draft}} · {{end}}<span title="What the whole GPU has in use now.">{{printf "%.1f" .VRAMGiB}} GiB VRAM</span>{{end}}
+                    {{- if .VRAMMiB}}{{if .Draft}} · {{end}}<span title="{{if $row.OneGPU}}What the whole GPU has in use now.{{else}}What its GPUs have in use now, all together.{{end}}">{{printf "%.1f" .VRAMGiB}} GiB VRAM</span>{{end}}
                 </small>{{end}}</td>
             <td data-label="Version"><kbd>{{.ImageLabel}}</kbd>
                 {{- with .Update}} <button type="button" class="outline" style="margin:0;padding:0.05rem 0.45rem;font-size:0.75rem;width:auto;"
@@ -116,13 +116,25 @@
     <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;overflow-wrap:anywhere;">{{.}}</small></article>
     {{- end}}
     {{- template "strata_output" .Output}}
-    <div class="grid">
-        <label title="The instance's name, also part of its container's name. Clients do not use it.">Name
-            <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
+    <label title="The instance's name, also part of its container's name. Clients do not use it.">Name
+        <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
+    </label>
+    <fieldset id="strata-gpus" style="margin-bottom:0.5rem;" onchange="strataForm.gpusChanged(this)" hx-get="/api/strata/instances/form/image" hx-trigger="change" hx-include="#strata-gpus, #strata-image-field" hx-target="#strata-image-field" hx-swap="innerHTML" hx-disabled-elt="#strata-image-field select, #strata-edit-form button[type=submit]" data-error-label="Versions not loaded">
+        <legend title="Strata uses each chosen GPU whole while it runs. You can choose a GPU that is in use, but the instance starts only when it is free.">GPUs</legend>
+        {{- range .GPUs}}
+        <label>
+            <input type="checkbox" name="gpu" value="{{.Index}}"{{if .Checked}} checked{{end}}>
+            <span>{{.Index}}{{if .Gone}} (not found){{else}}: {{.Name}}{{end}}{{with .Holds}} <small>(in use by {{.}})</small>{{end}}{{with .Idle}} <small>(a start unloads {{.}})</small>{{end}}</span>
         </label>
-        <label title="Strata uses the whole GPU while it runs. You can choose a GPU that is in use, but the instance starts only when it is free.">GPU
-            <select name="gpu" required hx-get="/api/strata/instances/form/image" hx-include="#strata-image-field" hx-target="#strata-image-field" hx-swap="innerHTML" hx-disabled-elt="#strata-image-field select, #strata-edit-form button[type=submit]" data-error-label="Versions not loaded">
-                {{- range .GPUs}}<option value="{{.Index}}"{{if .Checked}} selected{{end}}>{{.Index}}{{if .Gone}} (not found){{else}}: {{.Name}}{{end}}{{with .Holds}} (in use by {{.}}){{end}}{{with .Idle}} (a start unloads {{.}}){{end}}</option>{{end}}
+        {{- end}}
+    </fieldset>
+    {{- /* Only with more than one GPU. The first choice that is on is the one
+         that toolchest proposes. */}}
+    <div id="strata-several"{{if not .Several}} hidden{{end}}>
+        <p style="margin:0 0 0.5rem;"><small>Several GPUs make room for a larger model. One GPU is often faster when the model fits. <a href="{{docsURL "guides/strata#several-gpus"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+        <label title="It holds the last layers and the draft model. Choose the fastest card.">Main card
+            <select name="main_gpu"{{if .Several}} data-chosen="true"{{end}} onchange="this.dataset.chosen = 'true'">
+                {{- range .MainCards}}<option value="{{.Index}}"{{if not .On}} hidden disabled{{end}}{{if .Main}} selected{{end}}>{{.Index}}{{with .Name}}: {{.}}{{end}}</option>{{end}}
             </select>
         </label>
     </div>
@@ -142,8 +154,8 @@
         </label>
     </div>
     <div class="grid">
-        <label title="How many requests the model answers at once, 1 to {{.MaxParallel}}. Each one has the whole context and needs its own VRAM.">Requests at the same time
-            <input type="text" inputmode="numeric" name="parallel" value="{{.Parallel}}" placeholder="1">
+        <label title="How many requests the model answers at once, 1 to {{.MaxParallel}}. Each one has the whole context and needs its own VRAM. With several GPUs, it is always 1.">Requests at the same time
+            <input type="text" inputmode="numeric" name="parallel" value="{{.Parallel}}" placeholder="1"{{if .Several}} readonly{{end}}>
         </label>
         <label title="Lets the model read images. On the CPU is slower, but uses no VRAM. The model needs its image file for this.">Image input
             <select name="vision">
@@ -169,7 +181,7 @@
         <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
         Start with llama-toolchest
     </label>
-    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPU. A request starts it again. An LLM load or a generation job that needs its GPU can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
+    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPUs. A request starts it again. An LLM load or a generation job that needs one of its GPUs can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
         <input type="text" inputmode="numeric" name="idle_stop_min" placeholder="off" value="{{.IdleStop}}" style="max-width:10rem;">
     </label>
 
@@ -191,9 +203,9 @@
 {{end}}
 
 {{define "strata_image_field"}}
-{{- /* The versions of the image for the chosen GPU. Another GPU loads it again,
+{{- /* The versions of the image for the chosen GPUs. Another GPU loads it again,
 and the field is off until then: the answer would replace a new choice. */}}
-<label title="The version of Strata for the chosen GPU. The tested one was tested with this version of llama-toolchest. Another image takes the full name of any image.">Version
+<label title="The version of Strata for the chosen GPUs. The tested one was tested with this version of llama-toolchest. Another image takes the full name of any image.">Version
     <select name="image" required onchange="strataForm.imageChanged(this)">
         {{- range .Images}}<option value="{{.Image}}"{{if .Checked}} selected{{end}}>{{.Version}}{{if .Default}} (tested){{end}}</option>{{end}}
         <option value="other"{{if .OtherImage}} selected{{end}}>Another image…</option>
