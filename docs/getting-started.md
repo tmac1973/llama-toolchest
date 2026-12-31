@@ -27,6 +27,15 @@ Other ways to install:
 
 The [README](https://github.com/tmac1973/llama-toolchest#installation) lists the other `setup.sh` options: SDK flags, switching between container and host, ROCm versions, and the full command list.
 
+### Docker with an NVIDIA GPU { #docker-nvidia }
+
+Toolchest's container gets the GPUs by a CDI name, and so do the containers that toolchest starts for Strata, Basalt and ACE Music. Docker 28.3 and newer accept such names. Docker 25 to 28.2 accept them only after you turn the feature on. `setup.sh` checks this, turns it on if needed, and restarts Docker. To do it yourself:
+
+```sh
+sudo nvidia-ctk runtime configure --runtime=docker --cdi.enabled
+sudo systemctl restart docker
+```
+
 ### Podman with an NVIDIA GPU { #podman-nvidia }
 
 Podman finds an NVIDIA GPU through a CDI file, which the NVIDIA Container Toolkit writes. `setup.sh` installs the toolkit and writes the file if Podman has none that it can use.

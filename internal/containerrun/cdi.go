@@ -16,6 +16,10 @@ func CDIHint(what string) func(error) string {
 		if !strings.Contains(strings.ReplaceAll(strings.ToLower(err.Error()), "nvidia-cdi-hook", ""), "cdi") {
 			return ""
 		}
+		if strings.Contains(err.Error(), `device driver "cdi"`) {
+			return "Docker has CDI devices turned off, which is the default before Docker 28.3: run sudo nvidia-ctk runtime configure --runtime=docker --cdi.enabled, " +
+				"restart Docker, and start the " + what + " instance again"
+		}
 		return "the container engine has no CDI file for the NVIDIA GPUs: install the NVIDIA Container Toolkit, " +
 			"run sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml on the engine's host, and start the " + what + " instance again"
 	}

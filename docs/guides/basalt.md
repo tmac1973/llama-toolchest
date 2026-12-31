@@ -159,6 +159,8 @@ Keep the models folder on an NVMe disk for such a model. To limit the RAM that B
 
 **"… cannot give an NVIDIA GPU to the containers that llama-toolchest starts."** The Docker or Podman that toolchest found is too old. Update it, or use the other one. On a host install with both, name the socket of the one to use in the service's settings; see [Manual install](../manual-install.md#radiance-instances).
 
+**"Docker has CDI devices turned off."** Docker before 28.3 needs a setting before a container can get a GPU by its CDI name. Run `./setup.sh install` again, which turns it on, or [do it yourself](../getting-started.md#docker-nvidia). Then start the instance again.
+
 **"The container engine has no CDI file for the NVIDIA GPUs."** The engine finds the GPU in a file that the NVIDIA Container Toolkit writes. Install the toolkit, then write the file and check it:
 
 ```sh

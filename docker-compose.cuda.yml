@@ -51,7 +51,8 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-    # Podman uses CDI device strings (ignored by Docker)
+    # Podman needs the CDI name of the GPUs. Docker accepts it only with CDI
+    # devices turned on, which setup.sh does before Docker 28.3.
     devices:
       - nvidia.com/gpu=all
     restart: unless-stopped
