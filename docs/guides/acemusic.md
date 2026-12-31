@@ -6,17 +6,17 @@ Unlike ACE-Step, it is not an acestep.cpp model. It is its own service (a Rust s
 
 ## ACE Music or ACE-Step? { #compare }
 
-We gave both models the same prompts. ACE Music had clearly better sound: cleaner vocals and a more finished mix. ACE-Step wrote the more inventive instrumental parts, and it can do things ACE Music cannot do here yet: covers, repaints, single stems and work on a song you upload.
+We gave both models the same prompts. ACE Music had clearly better sound: cleaner vocals and a more finished mix. ACE-Step wrote the more inventive instrumental parts, and it can do things ACE Music cannot do here yet: repaints, single stems, and covers and other work on a song you upload.
 
 | | ACE Music v1 Flash | ACE-Step 1.5 |
 | --- | --- | --- |
 | Runs as | A container (`ghcr.io/tmac1973/acemusic-rocm` or `acemusic-cuda`) | `ace-server`, built on the Builds page |
 | GPUs | AMD (ROCm) and NVIDIA (CUDA) | NVIDIA, AMD, Vulkan, Apple |
-| Tasks | New songs from text | New songs, cover, repaint, lego, extract, complete |
+| Tasks | New songs from text, [covers](#covers) from a score, [retakes](#retake) | New songs, cover, repaint, lego, extract, complete |
 | Reservation | 11 GiB | 7.5–8 GiB |
 | Starting a stopped instance | 65–90 s | A few seconds |
 | A 3-minute song | 80–86 s (R9700), about 100 s (RX 9070 XT) | 64 s (RTX A4000, XL base) |
-| Longest song | 10 minutes (301 s to make on the R9700) | – |
+| Longest song | 10 minutes (301 s to make on the R9700) | 10 minutes |
 
 You can keep both. A request with no `model` goes to ACE-Step first, so name the ACE Music instance when you want it (see [Make songs](#songs)).
 
@@ -65,7 +65,7 @@ On a machine with NVIDIA GPUs, the instance runs `ghcr.io/tmac1973/acemusic-cuda
     nvidia-ctk cdi list    # shows nvidia.com/gpu=0, nvidia.com/gpu=1, ...
     ```
 
-  Docker reads CDI files from version 25 on. Podman takes a GPU by its CDI name from toolchest from version 5.4 on, so on Ubuntu 24.04, which has Podman 4.9, use Docker. With an older engine the instance does not start, and the message says why. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
+  Docker reads CDI files from version 25 on, and a toolchest that itself runs in a Docker container needs version 26. Podman takes a GPU by its CDI name from toolchest from version 5.4 on, so on Ubuntu 24.04, which has Podman 4.9, use Docker. With an older engine the instance does not start, and the message says why. After a driver update, check that the file names the new driver's libraries (`grep libcuda.so /var/run/cdi/nvidia.yaml`); the boot-time refresh does that for you.
 
 Everything else works as on AMD: Measure, the reservation, taking turns, long songs, covers and retakes. On an RTX A4000 (16 GiB) the first start took 190 s after the image pull, the service held 5.8 GiB when idle, and a 30-second song took 26 s with a peak of 8.3 GiB. Docker with NVIDIA has been tested; Podman with NVIDIA has not.
 
@@ -110,7 +110,7 @@ What ACE Music reads from the request:
 
 ACE Music finds the vocal language itself and uses its own tested sampling settings, so it ignores `vocal_language`, `inference_steps`, `guidance_scale` and `rewrite_caption`. It refuses the other `task_type` values, `track`, and uploaded audio with `task_not_supported`: use ACE-Step for those.
 
-**Which instance gets a request.** A request with no `model`, or one that names an ACE-Step instance, goes to ACE-Step as before. Only a `model` that names an ACE Music instance or set reaches ACE Music. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs", "music.ace_step"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
+**Which instance gets a request.** A request with no `model` goes to ACE-Step, or to ACE Music when there is no ACE-Step instance. A [retake](#retake) with no `model` goes to the instance that made the source song. Otherwise, name the instance or the set. `GET /v1/models?kind=music` lists both: an ACE Music instance has `meta.api` `["music.jobs", "music.ace_step"]` and `meta.tasks` `["text2music", "cover", "retake"]`.
 
 **Telling the two apart.** Every music instance in `/v1/models` says what it takes, so a client with a list of music models can send each request to the first one that can do it:
 

@@ -8,7 +8,7 @@ Eviction is how toolchest makes room on a GPU for a new model. When a model does
 
 | Mode | Who decides | Generation models | What happens |
 | --- | --- | --- | --- |
-| **Off** | The llama-server router, by count | Yes | The router keeps up to *Max loaded models*, of any size. At the limit, the model used least recently unloads. On a GPU with a generation reservation, toolchest refuses an LLM that does not fit beside it (HTTP 507). Other GPUs are not checked: a model that does not fit there fails to load. |
+| **Off** | The llama-server router, by count | Yes | The router keeps up to *Max loaded models*, of any size. At the limit, the model used least recently unloads. On a GPU with a generation reservation, toolchest refuses an LLM that does not fit beside it (HTTP 507). A Radiance, Basalt, Strata or fork instance reserves its whole GPU in the same way. Other GPUs are not checked: a model that does not fit there fails to load. |
 | **llama.cpp** | The llama-server router, by VRAM | No | Idle models unload, least recently used first, until the new model fits. The router keeps the largest [GPU memory margin](memory-margin.md) free on each GPU. Needs llama.cpp b11930 or newer. An older build unloads by count, as in Off. |
 | **llama-toolchest** | Toolchest, by VRAM | Yes | Idle LLMs unload, least recently used first, on the GPUs that are short, until the new model fits by its estimate. Generation reservations stay free, unless [take turns](taking-turns.md#take-turns) is on. Works with any build. |
 

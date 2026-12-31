@@ -8,6 +8,7 @@ A **job** runs every combination of the chosen models, builds and presets. Each 
 | --- | --- | --- | --- | --- |
 | `internal-quick` | 256 | 128 | 1 | ~10 s |
 | `internal-standard` | 128 / 512 / 2048 | 128 | 3 | ~1 min |
+| `internal-echo` | 2048, which the model must repeat word for word | 512 | 3 | ~2 min |
 | `internal-thorough` | 128 / 512 / 2048 / 8192 | 256 | 5 | ~5 min |
 | `internal-long-ctx` | 32K | 512 | 1 |  |
 | `internal-long-ctx-thorough` | 8K / 16K / 32K / 64K | 512 | 3 | ~20 min |
@@ -25,7 +26,7 @@ A model that only speaks is not scored in tokens per second. A speed preset chec
 - Each parameter uses the setting of the model by default. One value applies to the whole job. Several values make a sweep, with one result per value. Parameters marked **↻** reload the model for each value; the preview shows the number of reloads.
 - Saved profiles show under each model as start points. Each checked profile is measured on its own, exactly as saved, so the parameters turn off. The job keeps a copy of each profile. ⚠ marks a profile saved on a build that the job does not include.
 - **Memory used**: each result records the VRAM that its load used (needs *Model loading detail* 4). It shows the cost of a faster setting, such as a larger micro-batch.
-- **Actions**: *Detail*, *Use*, *Compare* (pick rows, across jobs), *Export* (CSV or JSON) and *Retry failed*.
+- **Actions**: *Detail*, *Use*, *Compare selected* (pick rows, across jobs), *Visualize selected* (charts of a sweep), *Retry failed*, *Edit & Re-run*, and export as CSV or JSON.
 - **Settings that keep failing**: when a sweep value (or a draft file) fails twice with the same error, the job skips the rest of the cells that use it, and each skipped cell says why. It skips only cells like the ones that failed. For example, a draft model that ran out of memory with a tensor split is still measured with a layer split. A model that runs out of memory or stops on a failed `GGML_ASSERT` while it loads is not loaded again for the warm-up retries, because it fails the same way each time.
 - Results marked *⚠ unverified* are older than a fix to parameter overrides. Run them again if the settings matter.
 

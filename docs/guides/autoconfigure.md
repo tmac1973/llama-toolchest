@@ -5,7 +5,7 @@ A **profile** is a named copy of a model's settings. The profile bar at the top 
 |  | Autoconfigure | Autotune |
 | --- | --- | --- |
 | **Does** | Suggests settings that fit | Measures many settings and keeps the fastest |
-| **Sets** | Context size, KV cache type, GPU layers, expert offload, GPU placement, sampling | Batch sizes, flash attention, split mode, threads, speculative decoding |
+| **Sets** | Context size, KV cache type, GPU layers, expert offload, GPU placement, sampling, MTP drafting when the model has it | Batch sizes, flash attention, split mode, threads, expert cache, speculative decoding |
 | **Asks** | How long your conversations or documents are | What you use the model for (speculative decoding pays off most when answers repeat the prompt, as in code editing) |
 | **Result** | A reviewed list of settings, each with a reason; *Save as profile* or *Save and apply* | Up to three profiles: fastest generation, fastest prompt reading, fastest full answer |
 | **While it runs** | Test-loads the settings (restarts the server, unloads other models) | Restarts the server for each setting; stop any time and continue later |

@@ -12,7 +12,7 @@ cd llama-toolchest
 ./setup.sh install --host
 ```
 
-The script detects your GPU and container runtime (Docker or Podman), installs missing prerequisites, shows a summary, then builds and starts llama-toolchest. When it finishes, the web UI is at `http://localhost:3000`.
+A container install needs Docker or Podman, with Compose, so install one of them first. The script detects your GPU and the container runtime, shows a summary, installs other missing prerequisites, then builds and starts llama-toolchest. When it finishes, the web UI is at `http://localhost:3000`.
 
 | Mode | When to use it |
 |---|---|
@@ -66,13 +66,15 @@ Podman 3.4, the version in Ubuntu 22.04, cannot use these files at all. Use Dock
 
 Open `http://localhost:3000`, then:
 
-1. **Build llama.cpp.** On Builds (`/builds`), pick the profile for your hardware (CUDA, ROCm, Vulkan, CPU) and start a build.
+1. **Build llama.cpp.** On Builds (`/builds`), pick the profile for your hardware (CUDA, ROCm, Vulkan, Metal or CPU) and start a build.
 2. **Download a model.** On Download Models (`/models/browse`), *Recommended LLMs* lists models that fit this machine, or *Search GGUFs* finds a GGUF repo where you pick a quant (`Q4_K_M` is a good default).
 3. **Enable it.** On Models (`/models`), turn on the model's *On* switch.
 4. **Autoconfigure it.** Press *Autoconfigure* on the model and say how long your conversations or documents are. Review the settings and press *Save and apply*. It calculates what fits in VRAM and test-loads it. For the advice of the publisher too, install the helper model on Settings (`/settings`) first.
 5. **Start the server.** On Server (`/server`), press *Start*.
 6. **Autotune it (optional).** Press *Autotune* on the model to measure faster speed settings. Then press *Use these settings* on the result you want. It takes a while, and the server cannot answer other requests while it runs.
 7. **Send a request** to the OpenAI-compatible address in the *API Endpoint* card, with the model's public name in the `model` field.
+
+These steps set up llama.cpp, the default engine. The other engines are optional: turn them on in Settings (`/settings#engines`). [Concepts](concepts.md) says how they differ, and each one's own page has its steps.
 
 ## On a phone { #phone }
 
