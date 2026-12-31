@@ -33,7 +33,7 @@ func basaltRun(id string) BenchmarkRun {
 
 func strataRun(id, draft string) BenchmarkRun {
 	return BenchmarkRun{
-		ID: id, ModelName: "Qwen · main", Quant: "UD-Q4_K_XL", Preset: "internal-quick", Status: StatusCompleted,
+		ID: id, ModelName: "Qwen · main", Quant: "UD_Q4_K_XL", Preset: "internal-quick", Status: StatusCompleted,
 		Engine:  &EngineSnapshot{Kind: "strata", Instance: "main", Name: "Strata", Image: "ghcr.io/niko1221/strata:0.2.44-cuda", ContextSize: 98304, DraftModel: draft},
 		Summary: &BenchmarkSummary{AvgGenTokPerSec: 132, AvgPromptTokPerSec: 7000},
 	}

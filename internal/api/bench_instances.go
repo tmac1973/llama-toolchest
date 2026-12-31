@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path"
 	"slices"
 	"strings"
 
@@ -236,13 +237,10 @@ func (s *Server) strataBenchInfo(id, model string) (benchmark.InstanceInfo, erro
 			Model: m.Name, Image: inst.Image, GPUs: inst.GPUs,
 			ContextSize: strataContextSize(inst, listed), KVCache: m.KV,
 		},
-		Quant:       m.Build,
+		Quant:       strataQuant(m),
 		DisplayName: m.Name + " · " + inst.ID,
 		HFRepoID:    strataModelRepo(m),
 		ServedName:  m.Name,
-	}
-	if m.Custom {
-		info.Quant = "custom (as " + m.Build + ")"
 	}
 	if on, known := s.strataDraft(inst); known {
 		info.Engine.DraftModel = "off"
@@ -267,6 +265,21 @@ func (s *Server) strataBenchInstance(id, model string) (strata.Instance, error) 
 		return inst, fmt.Errorf("Strata instance %q does not serve %q", id, model)
 	}
 	return inst, nil
+}
+
+// strataQuant names the quantization of a model. A GGUF file has the name that
+// the registry gives it, so a run on llama.cpp with the same file has the same
+// one. The other files have Strata's name for the build.
+func strataQuant(m strata.Model) string {
+	if len(m.Files) > 0 && strings.EqualFold(path.Ext(m.Files[0].Path), ".gguf") {
+		if quant := models.ParseQuant(m.Files[0].Path); quant != "unknown" {
+			return quant
+		}
+	}
+	if m.Custom {
+		return "custom (as " + m.Build + ")"
+	}
+	return m.Build
 }
 
 // strataModelRepo is the Hugging Face repo of a model, from the folder that

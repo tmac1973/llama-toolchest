@@ -83,7 +83,7 @@ The speeds are the engine's own, from the `timings` in its answers. If Strata le
 
 One job can measure the same model on llama.cpp and on Strata, with the same prompts. Before you trust the difference, check that both ran under the same conditions:
 
-- **The same file.** Compare the Quant column. Strata reads some GGUF files that llama.cpp reads too, such as `UD-Q4_K_XL`. Its own builds (Ultra, Balanced, Compact) have no llama.cpp counterpart.
+- **The same file.** Compare the Quant column. Strata reads some GGUF files that llama.cpp reads too, such as `UD_Q4_K_XL`. Its own builds (Ultra, Balanced, Compact) have no llama.cpp counterpart.
 - **llama.cpp completely on the GPU.** This is the easiest one to miss. When a model doesn't quite fit, its settings can leave some of the work to the CPU, and then you measure your CPU. Open the llama.cpp run's detail: *GPU Layers* must cover every layer of the model, and there must be no *CPU expert layers*. On an RTX 4090, some experts in system memory made llama.cpp almost a quarter slower.
 - **The same context.** A larger context takes memory that the engine could use for the model.
 - **Speculative decoding on both, or on neither.** Strata uses a draft model whenever there is one. In llama.cpp you turn it on for each model.

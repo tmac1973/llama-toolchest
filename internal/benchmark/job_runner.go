@@ -217,8 +217,8 @@ type InstanceInfo struct {
 	Engine EngineSnapshot
 	// Build is the fork build the instance runs; empty for the others.
 	Build BuildSnapshot
-	// Quant is the build of a Strata model, such as "UD-Q4_K_XL"; "" for
-	// the others.
+	// Quant is the quantization of a Strata model, such as "UD_Q4_K_XL" or
+	// "Compact"; "" for the others.
 	Quant string
 	// DisplayName is "<model> · <instance>".
 	DisplayName string

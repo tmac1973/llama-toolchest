@@ -300,6 +300,28 @@ func TestResolveStrataInstance(t *testing.T) {
 	}
 }
 
+// The same GGUF file has the same quant on llama.cpp and on Strata.
+func TestStrataQuant(t *testing.T) {
+	for _, c := range []struct {
+		file, build string
+		custom      bool
+		want        string
+	}{
+		{"unsloth--Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "UD-Q4_K_XL", false, "UD_Q4_K_XL"},
+		{"me/tuned-Q4_K_M.gguf", "UD-Q4_K_XL", true, "Q4_K_M"},
+		{"me/tuned.gguf", "UD-Q4_K_XL", true, "custom (as UD-Q4_K_XL)"},
+		{"strata/strata-engine--Qwen4-35B-A3B-Strata/Q4_0/compact.strata", "Compact", false, "Compact"},
+	} {
+		m := strata.Model{Build: c.build, Custom: c.custom, Files: []strata.File{{Path: c.file}}}
+		if got := strataQuant(m); got != c.want {
+			t.Errorf("quant of %s = %q, want %q", c.file, got, c.want)
+		}
+	}
+	if got := strataQuant(strata.Model{Build: "Ultra"}); got != "Ultra" {
+		t.Errorf("quant without files = %q", got)
+	}
+}
+
 func TestStrataModelRepo(t *testing.T) {
 	for file, want := range map[string]string{
 		strata.HubPath("org/my-repo", "sub/model.strata"): "org/my-repo",
