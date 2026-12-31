@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
@@ -48,6 +49,9 @@ type CardSettings struct {
 	// Files are the repo files the settings name, by their path in the
 	// repo: a chat template, an expert profile. UseRepoFiles finds them.
 	Files []string
+	// lora is the lora key's value as the source has it, one NAME=PATH or
+	// a list of them, for UseRepoFiles: Skipped has it only as text.
+	lora any
 }
 
 // SkippedKey is a key of the source that is not applied.
@@ -190,11 +194,21 @@ func fromCommands(cmds []string, file string) (CardSettings, bool) {
 	}
 	flags := commandFlags(pick)
 	keys := map[string]any{}
+	var loras []any
 	for _, f := range flags {
 		if cliOnlyFlags[f.name] {
 			continue
 		}
+		if f.name == loraKey { // given once for each adapter
+			loras = append(loras, f.value)
+			continue
+		}
 		keys[f.name] = flagValue(f.value)
+	}
+	if len(loras) == 1 {
+		keys[loraKey] = loras[0]
+	} else if len(loras) > 1 {
+		keys[loraKey] = loras
 	}
 	c := settingsFrom(flags.get("served-model-name"), keys)
 	c.Quote = pick
@@ -300,6 +314,7 @@ func settingsFrom(name string, keys map[string]any) CardSettings {
 	if endpoints.ValidModelName(name) {
 		c.Name = name
 	}
+	c.lora = keys[loraKey]
 	extra := map[string]any{}
 	for _, k := range sortedKeys(keys) {
 		v := keys[k]
@@ -391,6 +406,9 @@ func scalarText(v any) string {
 // Files, so that it is downloaded, but the key stays skipped, since the
 // stock image refuses a key it does not have. Its Value becomes the copy's
 // path, ready for the Extra YAML of an instance on that fork's image.
+//
+// The paths of lora are inside its value, NAME=PATH: see adaptersOf. With
+// lora applied, edit-lora is applied too when it names one of the adapters.
 func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir string) {
 	extra := map[string]any{}
 	if c.ExtraYAML != "" {
@@ -398,9 +416,37 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 			return
 		}
 	}
+	// copyOf lists a repo file in Files and gives the path of its copy.
+	copyOf := func(f string) string {
+		if !slices.Contains(c.Files, f) {
+			c.Files = append(c.Files, f)
+		}
+		return filepath.Join(localDir, filepath.FromSlash(f))
+	}
+	adapters := adaptersOf(c.lora, repoFiles)
 	kept := c.Skipped[:0]
 	applied := false
 	for _, k := range c.Skipped {
+		switch {
+		case k.Key == loraKey && len(adapters) > 0:
+			values := make([]string, len(adapters))
+			for i, a := range adapters {
+				values[i] = a.name + "=" + copyOf(a.file)
+			}
+			extra[k.Key] = values
+			if len(values) == 1 {
+				extra[k.Key] = values[0]
+			}
+			applied = true
+			continue
+		case k.Key == editLoraKey && namesAdapter(k.Value, adapters):
+			extra[k.Key] = k.Value
+			applied = true
+			continue
+		case k.Key == loraKey:
+			kept = append(kept, k)
+			continue
+		}
 		f := ""
 		if k.Why == whyPath || k.Why == whyUnknown {
 			f = repoFileFor(k.Value, repoFiles)
@@ -412,16 +458,12 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 			kept = append(kept, k)
 			continue
 		}
-		local := filepath.Join(localDir, filepath.FromSlash(f))
-		if !slices.Contains(c.Files, f) {
-			c.Files = append(c.Files, f)
-		}
 		if k.Why == whyUnknown {
-			k.Value = local
+			k.Value = copyOf(f)
 			kept = append(kept, k)
 			continue
 		}
-		extra[k.Key] = local
+		extra[k.Key] = copyOf(f)
 		applied = true
 	}
 	c.Skipped = kept
@@ -432,6 +474,51 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 	if b, err := yaml.Marshal(extra); err == nil {
 		c.ExtraYAML = string(b)
 	}
+}
+
+// The model keys for LoRA adapters: loraKey serves them, editLoraKey names
+// the one that image edits run with.
+const (
+	loraKey     = "lora"
+	editLoraKey = "edit-lora"
+)
+
+// adapter is a LoRA adapter of a card: its name, and its file in the repo.
+type adapter struct{ name, file string }
+
+// adaptersOf reads the lora key's value, one NAME=PATH or a list of them,
+// and finds each adapter's file in the repo. It gives all of them or none:
+// a card's other settings can count on every adapter, and Radiance refuses
+// the whole config for an entry with no name or a name used twice.
+func adaptersOf(value any, repoFiles []string) []adapter {
+	entries, ok := value.([]any)
+	if !ok {
+		entries = []any{value}
+	}
+	var out []adapter
+	for _, e := range entries {
+		text, _ := e.(string)
+		name, p, _ := strings.Cut(text, "=")
+		f := repoFileFor(p, repoFiles)
+		if name == "" || f == "" || slices.ContainsFunc(out, func(a adapter) bool { return a.name == name }) {
+			return nil
+		}
+		out = append(out, adapter{name: name, file: f})
+	}
+	return out
+}
+
+// namesAdapter reports whether an edit-lora value, NAME or NAME:SCALE,
+// names one of the adapters. As in Radiance, the text after the last colon
+// is a scale only when it is a number.
+func namesAdapter(value string, adapters []adapter) bool {
+	name := value
+	if i := strings.LastIndex(value, ":"); i >= 0 {
+		if _, err := strconv.ParseFloat(value[i+1:], 64); err == nil {
+			name = value[:i]
+		}
+	}
+	return slices.ContainsFunc(adapters, func(a adapter) bool { return a.name == name })
 }
 
 // expertProfileKey is the model key for an expert profile.

@@ -123,7 +123,7 @@ Some keys are left out, and **What the publisher wrote** lists them with the rea
 - `memory`, `scheduler` and top-level `plugin-options` keys, such as `gpu-headroom-mib` and `load-timeout`. They apply to the whole instance, so add them to the Instance YAML if you want them;
 - keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine. The exception is a path that names a file of the model's repo: see [Files the settings name](#companion-files);
 - `prefix-cache-save`, a file Radiance writes, so it is never matched to a file of the repo;
-- keys that need another part of the publisher's setup. `prefix-cache-ttl-stop` needs `prefix-cache-save`, `edit-lora` needs a LoRA adapter, and `prefill-model`, `handoff-…` and `aligner` work with a second model. Radiance refuses most of them, and the whole config with them, when that part is missing. toolchest downloads no files for them either;
+- keys that need another part of the publisher's setup. `prefix-cache-ttl-stop` needs `prefix-cache-save`, `edit-lora` needs a [LoRA adapter](#companion-files) that `lora` sets up, and `prefill-model`, `handoff-…` and `aligner` work with a second model. Radiance refuses most of them, and the whole config with them, when that part is missing. toolchest downloads no files for them either;
 - test and debug keys (`diagnose`, `autodiagnose`, `debug-…`, `kld-…`);
 - keys that Radiance 2.14.0 does not list. A newer Radiance or a fork may take them: add them to the Extra YAML yourself if your image does. When such a key names a file of the repo, the line shows the path of [the downloaded copy](#companion-files), ready to paste.
 
@@ -137,10 +137,11 @@ Some publishers ship files that their settings point to, next to the `.rad` file
 - the settings point to that copy, so **Use these** puts a path in the Extra YAML that the instance can read;
 - the line under the file lists them, and names any that are not on the disk yet, for example for a model downloaded before toolchest did this. **Update** on the model's row downloads them, and later checks them for changes like the model itself.
 
-Two cases need more than a matching path:
+Three cases need more than a matching path:
 
 - **A setting toolchest does not know.** Forks add settings of their own, such as `draft-confidence` for a DeepSeek V4.1 build. The file downloads with the model, but **Use these** leaves the setting out, because the stock image refuses a setting it does not have. **What the publisher wrote** lists it with the path of the copy: add that line to the Extra YAML when your instance runs the fork's image.
 - **An expert profile with an old name.** Some cards name an `expert-profile` that the repo does not have, because the publisher renamed it for the upload. toolchest then takes the profile with the model's name: `model.profile.json` for `model.rad`.
+- **LoRA adapters.** `lora` holds a name and a path, `turbo=/models/turbo.safetensors`, or a list of them. toolchest changes the path and keeps the name. It takes a list only when the repo has the file of every adapter in it, and otherwise leaves the whole setting out. A value without a name is left out too, because Radiance refuses it. `edit-lora`, the adapter for image edits, comes along when it names one of these adapters.
 
 The files come from the settings the line shows. A file that only another preset of the repo names is not downloaded.
 

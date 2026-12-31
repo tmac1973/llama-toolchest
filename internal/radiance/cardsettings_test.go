@@ -390,6 +390,103 @@ func TestUseRepoFilesExpertProfileOfTheModel(t *testing.T) {
 	}
 }
 
+// lora holds NAME=PATH, once or in a list. The path becomes the copy's and
+// the name stays, since Radiance refuses the whole config for a value with
+// no name. A list is applied whole or not at all. edit-lora is applied
+// when it names an adapter that is.
+func TestUseRepoFilesLora(t *testing.T) {
+	repo := []string{"m.rad", "turbo.safetensors", "loras/style.safetensors", "a/two.safetensors", "b/two.safetensors"}
+	const turbo, style = "turbo=/rad/o--r/turbo.safetensors", "style=/rad/o--r/loras/style.safetensors"
+	for _, tc := range []struct {
+		name, keys string
+		// extra is the ExtraYAML, files the Files and skipped the keys left
+		// out, joined with commas.
+		extra, files, skipped string
+	}{
+		{"one", "lora: turbo=/models/turbo.safetensors", "lora: " + turbo + "\n", "turbo.safetensors", ""},
+		{"a list", "lora: [turbo=/models/turbo.safetensors, style=/srv/style.safetensors]",
+			"lora:\n    - " + turbo + "\n    - " + style + "\n", "loras/style.safetensors,turbo.safetensors", ""},
+		{"a list of one", "lora: [turbo=/models/turbo.safetensors]", "lora: " + turbo + "\n", "turbo.safetensors", ""},
+		{"an = in the path", "lora: turbo=/models/v=2/turbo.safetensors", "lora: " + turbo + "\n", "turbo.safetensors", ""},
+
+		{"no name", "lora: /models/turbo.safetensors", "", "", "lora"},
+		{"an empty name", "lora: =/models/turbo.safetensors", "", "", "lora"},
+		{"no path", "lora: turbo=", "", "", "lora"},
+		{"not in the repo", "lora: turbo=/models/gone.safetensors", "", "", "lora"},
+		{"two files with the name", "lora: two=/models/two.safetensors", "", "", "lora"},
+		{"a list with one not in the repo", "lora: [turbo=/models/turbo.safetensors, x=/models/gone.safetensors]", "", "", "lora"},
+		{"a list with one with no name", "lora: [turbo=/models/turbo.safetensors, /models/style.safetensors]", "", "", "lora"},
+		{"a list with a name twice", "lora: [x=/models/turbo.safetensors, x=/models/style.safetensors]", "", "", "lora"},
+		{"a list with a number", "lora: [turbo=/models/turbo.safetensors, 3]", "", "", "lora"},
+		{"an empty list", "lora: []", "", "", "lora"},
+		{"a mapping", "lora: {turbo: /models/turbo.safetensors}", "", "", "lora"},
+
+		{"edit-lora", "lora: turbo=/models/turbo.safetensors\n    edit-lora: turbo",
+			"edit-lora: turbo\nlora: " + turbo + "\n", "turbo.safetensors", ""},
+		{"edit-lora with a scale", "lora: turbo=/models/turbo.safetensors\n    edit-lora: turbo:0.8",
+			"edit-lora: turbo:0.8\nlora: " + turbo + "\n", "turbo.safetensors", ""},
+		{"edit-lora with a colon in the name", "lora: a:b=/models/turbo.safetensors\n    edit-lora: a:b",
+			"edit-lora: a:b\nlora: a:b=/rad/o--r/turbo.safetensors\n", "turbo.safetensors", ""},
+		{"edit-lora of another adapter", "lora: turbo=/models/turbo.safetensors\n    edit-lora: style",
+			"lora: " + turbo + "\n", "turbo.safetensors", "edit-lora"},
+		{"edit-lora of an adapter left out", "lora: turbo=/models/gone.safetensors\n    edit-lora: turbo", "", "", "edit-lora,lora"},
+		{"edit-lora alone", "edit-lora: turbo", "", "", "edit-lora"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, ok := FromConfigFile("a.yaml", "models:\n  m:\n    model: /models/m.rad\n    "+tc.keys+"\n", "o--r/m.rad")
+			if !ok {
+				t.Fatal("not read")
+			}
+			before := slices.Clone(c.Skipped)
+			c.UseRepoFiles("o--r/m.rad", repo, "/rad/o--r")
+			if c.ExtraYAML != tc.extra {
+				t.Errorf("ExtraYAML %q, want %q", c.ExtraYAML, tc.extra)
+			}
+			if got := strings.Join(c.Files, ","); got != tc.files {
+				t.Errorf("Files %q, want %q", got, tc.files)
+			}
+			var left []string
+			for _, k := range c.Skipped {
+				left = append(left, k.Key)
+				if !slices.Contains(before, k) {
+					t.Errorf("skipped %+v, want it as before: %+v", k, before)
+				}
+			}
+			if got := strings.Join(left, ","); got != tc.skipped {
+				t.Errorf("skipped %q, want %q", got, tc.skipped)
+			}
+		})
+	}
+}
+
+// A command line gives --lora once for each adapter: all of them count,
+// not only the last.
+func TestUseRepoFilesLoraFlags(t *testing.T) {
+	const card = "```sh\nradiance --model /models/m.rad --tp 1 --lora a=/models/a.safetensors --lora=b=/models/b.safetensors --edit-lora b:0.5\n```\n"
+	for _, tc := range []struct {
+		repo                  []string
+		extra, files, skipped string
+	}{
+		{[]string{"a.safetensors", "b.safetensors"},
+			"edit-lora: b:0.5\nlora:\n    - a=/rad/o--r/a.safetensors\n    - b=/rad/o--r/b.safetensors\n", "a.safetensors,b.safetensors", ""},
+		{[]string{"b.safetensors"}, "", "", "edit-lora,lora"},
+	} {
+		c, ok := FromCard(card, "o--r/m.rad")
+		if !ok {
+			t.Fatal("not read")
+		}
+		c.UseRepoFiles("o--r/m.rad", tc.repo, "/rad/o--r")
+		var left []string
+		for _, k := range c.Skipped {
+			left = append(left, k.Key)
+		}
+		if c.ExtraYAML != tc.extra || strings.Join(c.Files, ",") != tc.files || strings.Join(left, ",") != tc.skipped {
+			t.Errorf("repo %v: ExtraYAML %q, Files %v, skipped %v, want %q, %q, %q",
+				tc.repo, c.ExtraYAML, c.Files, left, tc.extra, tc.files, tc.skipped)
+		}
+	}
+}
+
 func TestRepoFileFor(t *testing.T) {
 	files := []string{"t.jinja", "a/p.json", "b/p.json", "c/q.json", "../x.json"}
 	for p, want := range map[string]string{
