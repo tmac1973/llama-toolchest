@@ -36,6 +36,7 @@ nothing but Caddy faces the network.
 | Router chat UI / raw inference (`:8080`) | open, HTTP, bypasses the key | HTTPS + admin login via Caddy; raw port no longer LAN-exposed |
 | ACE-Step music API (`/release_task`, `/query_result`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
 | Text-to-speech (`/tts`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
+| Reranking (`/rerank`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
 | Generation backend web UIs (`:8081`–`:8088`, opt-in) | open, HTTP | HTTPS + admin login via Caddy, one site per port |
 
 ### Who can reach the API { #who-can-reach-the-api }
@@ -200,11 +201,11 @@ the browser chat UI — not for programmatic clients.
 - **TLS termination.** Browser ↔ Caddy is encrypted; Caddy ↔ app is plain HTTP
   over the private container network and never leaves the host.
 - **Auth split.** Everything except `/v1/*`, `/release_task`,
-  `/query_result` and `/tts` requires Basic Auth. Those are left to the
-  app's Bearer `api_key` so OpenAI and ACE-Step clients (which send
+  `/query_result`, `/tts` and `/rerank` requires Basic Auth. Those are left to
+  the app's Bearer `api_key` so OpenAI and ACE-Step clients (which send
   `Authorization: Bearer …`) aren't broken by a Basic-Auth challenge. The
-  ACE-Step routes and `/tts` are at the server root because that is where
-  their clients call them.
+  ACE-Step routes, `/tts` and `/rerank` are at the server root because that is
+  where their clients call them.
 
 Read [`Caddyfile.template`](https://github.com/tmac1973/llama-toolchest/blob/main/Caddyfile.template) and your rendered
 `./Caddyfile` to confirm all of the above matches your expectations before
