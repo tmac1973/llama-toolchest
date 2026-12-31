@@ -52,6 +52,20 @@ func TrellisDetail(resolution int) (faces, atlas int) {
 	return 300_000, 2048
 }
 
+// SuggestTrellisReservation is the reservation that the peak of Measure's
+// test model suggests, rounded up to the next 512 MiB. Measure makes a
+// character with thin limbs; a solid object, such as a treasure chest or a
+// cart, needs up to twice as much memory (R9700 and RTX 5080, 2026-12-31:
+// 2.4 and 5.0 GiB at 512, 4.8 and 9.4 GiB at 1024). At 1536 trellis.cpp
+// makes such an object with less detail, so it needs less on top.
+func SuggestTrellisReservation(peakMiB, resolution int) int {
+	percent := 200
+	if resolution >= TrellisMaxResolution {
+		percent = 140
+	}
+	return (peakMiB*percent/100 + 511) / 512 * 512
+}
+
 // reservationRoundingMiB is the most that rounding to 0.1 GiB takes off a
 // reservation: half a step, 51.2 MiB.
 const reservationRoundingMiB = 52
@@ -131,8 +145,8 @@ func trellisEntries() []CatalogEntry {
 			}),
 			License:    license,
 			LicenseURL: DINOv3LicenseURL,
-			Notes: about + "At resolution 1024, a complex object took about 6 minutes on a Radeon AI PRO R9700, " +
-				"with a peak of about 5.6 GiB of VRAM. A simple object takes less of both." + needs,
+			Notes: about + "At resolution 1024, a character took 3.5 minutes on a GeForce RTX 5080 and 7 minutes on a Radeon AI PRO R9700, " +
+				"with a peak of 4.8 to 5.6 GiB of VRAM. A solid object can take three times as long, and twice the memory." + needs,
 		},
 		{
 			ID:   "trellis2-4b-f16",
@@ -152,8 +166,8 @@ func trellisEntries() []CatalogEntry {
 			}),
 			License:    license,
 			LicenseURL: DINOv3LicenseURL,
-			Notes: about + "The same model as the Q8 set, with less compressed weights. At resolution 1024, a complex object took " +
-				"about 6 minutes on a Radeon AI PRO R9700, as with Q8, with a peak of about 6.4 GiB of VRAM." + needs,
+			Notes: about + "The same model as the Q8 set, with less compressed weights. At resolution 1024, a character took " +
+				"7 minutes on a Radeon AI PRO R9700, as with Q8, with a peak of about 6.2 GiB of VRAM." + needs,
 		},
 	}
 }

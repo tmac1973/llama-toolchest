@@ -303,7 +303,7 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			}
 		}
 		if inst.MeasuredPeakMiB > 0 {
-			row.SuggestedMiB = generation.SuggestReservation(inst.MeasuredPeakMiB)
+			row.SuggestedMiB = suggestedReservation(inst, row.Kind)
 			if inst.MeasuredSuggestedMiB > 0 {
 				row.SuggestedMiB = inst.MeasuredSuggestedMiB
 			}

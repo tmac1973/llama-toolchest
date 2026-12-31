@@ -37,6 +37,10 @@ func init() {
 // folder when a request has come in: the form's fields, one per line.
 const fakeTrellisForm = "trellis-req-0.txt"
 
+// fakeTrellisBurst is there while the fake server takes more memory in its
+// last stage.
+const fakeTrellisBurst = "burst"
+
 func runFakeTrellis(mode string) {
 	fs := flag.NewFlagSet("trellis-server", flag.ExitOnError)
 	host, port := fs.String("host", "", ""), fs.String("port", "", "")
@@ -52,6 +56,17 @@ func runFakeTrellis(mode string) {
 			fakeTrellisJob(w, r)
 		case "ok":
 			time.Sleep(time.Second)
+			w.Write([]byte("glTF model"))
+		case "burst":
+			// The last stage takes much memory for a moment.
+			fmt.Println("[5/7] FlexiDualGrid shape decode -> mesh @res1024")
+			time.Sleep(time.Second)
+			fmt.Println("[7/7] write model.glb")
+			time.Sleep(500 * time.Millisecond)
+			mark := filepath.Join(os.TempDir(), fakeTrellisBurst)
+			os.WriteFile(mark, nil, 0o644)
+			time.Sleep(time.Second)
+			os.Remove(mark)
 			w.Write([]byte("glTF model"))
 		case "hang":
 			select {} // like the real one, it does not notice a dropped request
@@ -211,6 +226,9 @@ func newTrellisRun(t *testing.T, mode string, peak int) trellisRun {
 		used := 1300
 		if r.working() && s.genMgr.IsActive(inst.ID) {
 			used += peak
+			if _, err := os.Stat(filepath.Join(r.tmp, fakeTrellisBurst)); err == nil {
+				used += 26000
+			}
 		}
 		return []monitor.GPUInfo{{Index: 0, VRAMTotalMiB: 32624, VRAMUsedMiB: used}}
 	}
@@ -281,10 +299,10 @@ func TestTrellisMeasure(t *testing.T) {
 			b, _ := os.ReadFile(filepath.Join(r.tmp, fakeTrellisForm))
 			form = string(b)
 		})
-		if got.Err != "" || got.Note != "Measured for resolution 1024: Peak 5.9 GiB (estimated from the whole GPU's use). Reservation set to 6.5 GiB. Started." {
+		if got.Err != "" || got.Note != "Measured for resolution 1024: Peak 5.9 GiB (estimated from the whole GPU's use). Reservation set to 12.0 GiB. It is above the peak because a solid object needs more memory than the test character. Started." {
 			t.Errorf("outcome = %+v", got)
 		}
-		if inst.ReservedMiB != 6656 || inst.MeasuredSuggestedMiB != 6656 || inst.MeasuredPeakMiB != 6000 || inst.MeasuredResolution != 1024 {
+		if inst.ReservedMiB != 12288 || inst.MeasuredSuggestedMiB != 12288 || inst.MeasuredPeakMiB != 6000 || inst.MeasuredResolution != 1024 {
 			t.Errorf("instance = %+v", inst)
 		}
 		want := fmt.Sprintf("resolution=1024\nseed=42\nfaces=300000\natlas=2048\nwebp=off\nnormal_map=off\nbg_removal=auto\nuv=xatlas\nfields=8\nimage=%d bytes\n", len(generation.TrellisMeasureImage))
@@ -306,6 +324,27 @@ func TestTrellisMeasure(t *testing.T) {
 		}
 		if _, err := os.Stat(keep); err != nil {
 			t.Errorf("a second start emptied the folder of a running server: %v", err)
+		}
+	})
+
+	t.Run("does not count the last stage", func(t *testing.T) {
+		t.Parallel()
+		r := newTrellisRun(t, "burst", 6000)
+		burst := make(chan bool, 1)
+		inst, got := r.measure(url.Values{"resolution": {"1536"}}, func() {
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				if s := r.testGPUReadings(); s[0].VRAMUsedMiB > 30000 {
+					burst <- true
+					return
+				}
+			}
+			burst <- false
+		})
+		if !<-burst {
+			t.Fatal("the test server did not take more memory")
+		}
+		if got.Err != "" || inst.MeasuredPeakMiB != 6000 || inst.ReservedMiB != 8704 || inst.MeasuredResolution != 1536 {
+			t.Errorf("outcome = %+v, instance = %+v", got, inst)
 		}
 	})
 
@@ -382,7 +421,7 @@ func TestApplyMeasurementTrellis(t *testing.T) {
 
 	inst := generation.Instance{ID: "g", GPU: 0, Enabled: true, ReservedMiB: 6656, MeasuredSuggestedMiB: 6656, MeasuredResolution: 1024, MeasuredPeakMiB: 13700}
 	got, err := s.applyMeasurement(inst, set, at(1536), 0, 28000, true)
-	if res, ok := generation.TrellisLimit(got); err != nil || got.ReservedMiB != 15360 || got.MeasuredSuggestedMiB != 15360 || res != 1536 || !ok {
+	if res, ok := generation.TrellisLimit(got); err != nil || got.ReservedMiB != 19456 || got.MeasuredSuggestedMiB != 19456 || res != 1536 || !ok {
 		t.Errorf("measured again: %+v, %v", got, err)
 	}
 
@@ -391,7 +430,7 @@ func TestApplyMeasurementTrellis(t *testing.T) {
 	if err != nil || got.ReservedMiB != 13500 || got.MeasuredResolution != 1536 {
 		t.Errorf("capped: %+v, %v", got, err)
 	}
-	want := "Peak 13.4 GiB. Reservation capped at 13.2 GiB, all this card can give the instance. The peak is 0.2 GiB above it, within the 1.0 GiB that Measure allows."
+	want := "Peak 13.4 GiB. Reservation capped at 13.2 GiB, all this card can give the instance. The peak is 0.2 GiB above it, within the 1.0 GiB that Measure allows. A solid object can need more than that, and its job then fails."
 	if note := measureNote(6656, got, false, false); note != want {
 		t.Errorf("note = %q, want %q", note, want)
 	}

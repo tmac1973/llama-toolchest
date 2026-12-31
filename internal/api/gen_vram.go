@@ -460,7 +460,11 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 	if inst.BudgetMiB > 0 {
 		note += "Measured inside a budget of " + mibText(inst.BudgetMiB) + ", which sd-server keeps to from now on: it holds model weights in system RAM and decodes in smaller pieces as needed, so videos take longer. "
 	}
+	trellis := inst.MeasuredResolution > 0
 	suggest := generation.SuggestReservation(inst.MeasuredPeakMiB)
+	if trellis {
+		suggest = suggestedReservation(inst, generation.KindTrellis)
+	}
 	capped := inst.MeasuredSuggestedMiB > 0 && inst.MeasuredSuggestedMiB < suggest
 	if inst.MeasuredSuggestedMiB > 0 {
 		suggest = inst.MeasuredSuggestedMiB
@@ -471,7 +475,7 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 		// room when the peak is above it.
 		over := inst.MeasuredPeakMiB - suggest
 		note += "Reservation capped at " + mibText(suggest) + ", all this card can give the instance. The peak is " + mibText(over) + " above it, "
-		if over <= measureOverheadMiB && inst.MeasuredResolution > 0 {
+		if over <= measureOverheadMiB && trellis {
 			// trellis-server has no memory limit of its own, so the reason
 			// below would be wrong.
 			note += "within the " + mibText(measureOverheadMiB) + " that Measure allows."
@@ -488,12 +492,17 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 	case capped && inst.ReservedMiB == suggest:
 		note += "Reservation capped at " + mibText(suggest) + " to fit this card, leaving up to " + mibText(reserveSlackMiB) +
 			" free for other programs' memory to change."
-	case before == 0 || ((inst.MeasuredFrames > 0 || inst.MeasuredResolution > 0) && inst.ReservedMiB == suggest):
+	case before == 0 || ((inst.MeasuredFrames > 0 || trellis) && inst.ReservedMiB == suggest):
 		note += "Reservation set to " + mibText(inst.ReservedMiB) + "."
 	case before == suggest:
 		note += "Reservation stays at " + mibText(before) + ", as suggested."
 	default:
 		note += "Reservation stays at " + mibText(before) + "; this measurement suggests " + mibText(suggest) + "."
+	}
+	if trellis && capped {
+		note += " A solid object can need more than that, and its job then fails."
+	} else if trellis {
+		note += " It is above the peak because a solid object needs more memory than the test character."
 	}
 	if inst.MeasuredDecodeFallback {
 		note += " The decode did not fit at once, so sd.cpp decoded the video in smaller pieces, which is slower."
@@ -762,7 +771,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	var abortErr error
 	var abortPeak int
 	var abortOver bool
-	mlog := &measureLog{}
+	mlog := &measureLog{trellis: set.Kind == generation.KindTrellis}
 	if logs := s.genMgr.Subscribe(id); logs != nil {
 		// Unsubscribing does not close the channel, so the reader also
 		// ends when Measure returns.
@@ -796,13 +805,19 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 		started, busyAt, sawBusy := time.Now(), time.Now(), false
 		for {
 			pid := s.genMgr.PID(id)
+			counts := !mlog.lastStage()
 			if mib, ok := monitor.ProcessVRAMMiB(pid); ok {
-				procPeak, procOK = max(procPeak, mib), true
+				procOK = true
+				if counts {
+					procPeak = max(procPeak, mib)
+				}
 			}
 			if mib, ok := monitor.ProcessPeakRAMMiB(pid); ok {
 				ramPeak = max(ramPeak, mib)
 			}
-			gpuPeak = max(gpuPeak, s.gpuUsedMiB(inst.GPU)-baseline)
+			if counts {
+				gpuPeak = max(gpuPeak, s.gpuUsedMiB(inst.GPU)-baseline)
+			}
 			if busy, ok := s.gpuBusyPercent(inst.GPU); ok && busy >= measureBusyPercent {
 				busyAt, sawBusy = time.Now(), true
 			}
@@ -813,7 +828,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 				}
 				abortErr = measureAbort(measureRunState{
 					peak: peak, room: limit, sawBusy: sawBusy,
-					quiet: time.Since(latestTime(busyAt, mlog.lastLine(), started)), size: videoSizeText(size, set), stage: mlog.stage(),
+					quiet: mlog.quiet(started, busyAt, time.Now()), size: videoSizeText(size, set), stage: mlog.stage(),
 					resolution: size.Resolution,
 				})
 				if abortErr != nil {
@@ -949,6 +964,15 @@ func heldToRoom(kind generation.BackendKind) bool {
 	return false
 }
 
+// suggestedReservation is the reservation that inst's measured peak
+// suggests, before it is held to the room of the card.
+func suggestedReservation(inst generation.Instance, kind generation.BackendKind) int {
+	if kind == generation.KindTrellis {
+		return generation.SuggestTrellisReservation(inst.MeasuredPeakMiB, inst.MeasuredResolution)
+	}
+	return generation.SuggestReservation(inst.MeasuredPeakMiB)
+}
+
 // applyMeasurement records what a measurement suggests on inst, whose
 // MeasuredPeakMiB is already set. For a kind held to the room (heldToRoom)
 // the suggestion is capped at room (the memory the card could give the
@@ -983,7 +1007,9 @@ func (s *Server) applyMeasurement(inst generation.Instance, set generation.Model
 	// may use all of it on another video, though the test did not (TI2V
 	// 5B at 81 frames peaked at 10.6 GiB inside 14 GiB; R9700,
 	// 2026-10-29).
-	suggest := max(generation.SuggestReservation(inst.MeasuredPeakMiB), budget)
+	measured := inst
+	measured.MeasuredResolution = size.Resolution
+	suggest := max(suggestedReservation(measured, set.Kind), budget)
 	held := heldToRoom(set.Kind)
 	if held && haveRoom {
 		suggest = capReservation(suggest, inst.MeasuredPeakMiB, room)
