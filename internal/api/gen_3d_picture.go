@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"image"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"net/http"
@@ -21,6 +22,15 @@ const (
 	picture3DMaxPixels = 40_000_000
 )
 
+// How trellis-server reads transparency: one pixel below
+// picture3DAlphaSeen, and it takes the picture as cut out already, keeps
+// its background, and makes that part of the object. It counts the pixels
+// above picture3DAlphaClear (0.8) as the object.
+const (
+	picture3DAlphaSeen  = 250
+	picture3DAlphaClear = 204
+)
+
 // picture3DFormats are the picture formats a 3D job takes, as /v1/models
 // lists them.
 var picture3DFormats = []string{"png", "jpeg", "webp"}
@@ -30,7 +40,8 @@ func bad3DPicture(format string, args ...any) *requestError {
 }
 
 // check3DPicture checks a job's picture and returns it as trellis-server
-// can read it: PNG and JPEG files as they are, WebP made into PNG. The
+// can read it: PNG and JPEG files as they are, WebP made into PNG, and a
+// picture with only a trace of transparency made opaque (withoutHaze). The
 // format comes from the content, not from a file name. The size is checked
 // before the picture is decoded, and all of it is decoded, so a file that
 // is cut off is refused here.
@@ -66,12 +77,16 @@ func check3DPicture(data []byte) ([]byte, *requestError) {
 	if err != nil {
 		return nil, bad3DPicture("the picture cannot be read: %v", err)
 	}
-	if !convert {
+	if convert {
+		img = webpColours(img)
+	}
+	img, changed := withoutHaze(img)
+	if !convert && !changed {
 		return data, nil
 	}
 	var out bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&out, webpColours(img)); err != nil {
+	if err := enc.Encode(&out, img); err != nil {
 		return nil, bad3DPicture("the picture cannot be converted to PNG: %v", err)
 	}
 	return out.Bytes(), nil
@@ -85,6 +100,44 @@ func check3DPictureSize(w, h int) *requestError {
 		return badRequest("bad_image_size", "the picture is %dx%d, which is %.1f megapixels; the limit is %d", w, h, float64(w*h)/1e6, picture3DMaxPixels/1_000_000)
 	}
 	return nil
+}
+
+// withoutHaze puts a picture on white when its transparency cuts nothing
+// out: when trellis-server would see some, but less than 1% of the pixels
+// are clear. Image models often leave such a haze (Ming-Image: 226 to 255
+// over the whole picture), and with it a treasure chest came out as a
+// closed box, because its white background stayed. On white, the
+// background is taken out as for a JPEG. changed is false when the picture
+// is returned as it is.
+func withoutHaze(img image.Image) (out image.Image, changed bool) {
+	if o, ok := img.(interface{ Opaque() bool }); ok && o.Opaque() {
+		return img, false
+	}
+	b := img.Bounds()
+	px, ok := img.(*image.NRGBA)
+	if !ok {
+		px = image.NewNRGBA(b)
+		draw.Draw(px, b, img, b.Min, draw.Src)
+	}
+	seen, through := 0, 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		row := px.Pix[px.PixOffset(b.Min.X, y):][:4*b.Dx()]
+		for i := 3; i < len(row); i += 4 {
+			if row[i] < picture3DAlphaSeen {
+				seen++
+			}
+			if row[i] <= picture3DAlphaClear {
+				through++
+			}
+		}
+	}
+	if seen == 0 || through*100 >= b.Dx()*b.Dy() {
+		return img, false
+	}
+	flat := image.NewRGBA(b)
+	draw.Draw(flat, b, image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, b, px, b.Min, draw.Over)
+	return flat, true
 }
 
 // animatedWebP reads the animation flag of a WebP file's extended header.

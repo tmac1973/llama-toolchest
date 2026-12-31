@@ -12,14 +12,27 @@ The one picture is all that TRELLIS.2 had to work with; it made up the side and 
 
 The catalog has two sets, tagged *image* and *GLB*. They hold the same models at two sizes, and they share two of their ten files, so having both takes less disk space than the two downloads added together.
 
-| Set | Download | Peak VRAM at resolution 1024 |
-| --- | --- | --- |
-| **TRELLIS.2 4B Q8** | 10.0 GB | 5.6 GiB |
-| **TRELLIS.2 4B F16** | 16.5 GB | about 6.4 GiB |
+| Set | Download | Peak VRAM at resolution 1024 | What Measure reserves for it |
+| --- | --- | --- | --- |
+| **TRELLIS.2 4B Q8** | 10.0 GB | 5.6 GiB (R9700), 4.8 GiB (RTX 5080) | 11.5 GiB (R9700), 10.0 GiB (RTX 5080) |
+| **TRELLIS.2 4B F16** | 16.5 GB | 6.2 GiB (R9700) | 12.5 GiB (R9700) |
 
 Start with **Q8**. In our tests it was as fast as F16, and it needs less disk space and a little less memory.
 
-We measured the peaks with the goblin above on a Radeon AI PRO R9700, and each set took a little over 6 minutes for it. A simpler character took less than 2.5 minutes with the F16 set. The object makes such a difference because the engine only works on the parts of space that the surface goes through, and a goblin with a mace, straps and armor plates has a lot of surface. The Q8 figures on this page come from *Measure*. The F16 ones are the use of the whole card in a test outside toolchest, so they can be a little high.
+The peaks are for the goblin above. It took about 7 minutes on a Radeon AI PRO R9700 and 3.5 minutes on a GeForce RTX 5080.
+
+The object makes a large difference, because the engine only works on the parts of space that the surface goes through. Here is what a few pictures needed with the Q8 set at resolution 512 on the RTX 5080:
+
+| Object | Time | VRAM |
+| --- | --- | --- |
+| Sword | 18 s | 2.3 GiB |
+| Ship | 30 s | 2.3 GiB |
+| Goblin | 34 s | 2.4 GiB |
+| Robot | 58 s | 3.4 GiB |
+| Cart full of food | 95 s | 4.3 GiB |
+| Open treasure chest | 109 s | 4.5 GiB |
+
+At 1024 the chest took 10 minutes and 9.4 GiB on the RTX 5080, and 21 minutes and 10.3 GiB on the R9700. That is why a reservation is so much larger than the goblin's peak.
 
 ## Set it up { #setup }
 
@@ -31,13 +44,17 @@ We measured the peaks with the goblin above on a Radeon AI PRO R9700, and each s
 
 ### Measure and the resolution limit { #measure }
 
-*Measure* asks for a resolution: 512, 1024 or 1536. A higher one gives a more detailed model and needs more time and memory. Toolchest then makes one model from a test picture, a character with many small parts, with nothing else on the GPU, and reserves the peak plus 10%. The row shows the result as *measured for up to 1024*, for example. That is the highest resolution the instance takes; to allow more, measure again at a higher one. An instance whose reservation you typed in by hand takes 512 only.
+*Measure* asks for a resolution: 512, 1024 or 1536. A higher one gives a more detailed model and needs more time and memory. Toolchest then makes one model from a test picture, a character with many small parts, with nothing else on the GPU. It reserves twice the peak at 512 and 1024, and 1.4 times the peak at 1536, because solid objects need more memory than that character (see [the table above](#sets)). On a small card it reserves what the card can give. The row shows the result as *measured for up to 1024*, for example. That is the highest resolution the instance takes; to allow more, measure again at a higher one. An instance whose reservation you typed in by hand takes 512 only.
 
-| Resolution | Time on an R9700 | Peak VRAM, Q8 set | Peak VRAM, F16 set |
+| Resolution | R9700, ROCm, Q8 | R9700, ROCm, F16 | RTX 5080, CUDA, Q8 |
 | --- | --- | --- | --- |
-| 512 | about 1.5 minutes | 2.4 GiB | about 3.6 GiB |
-| 1024 | about 6.5 minutes | 5.6 GiB | about 6.4 GiB |
-| 1536 | about 15 minutes | not measured | about 13.4 GiB |
+| 512 | 1.5 minutes, reserves 5.0 GiB | 1.5 minutes, reserves 7.0 GiB | 1 minute, reserves 5.0 GiB |
+| 1024 | 7 minutes, reserves 11.5 GiB | 7 minutes, reserves 12.5 GiB | 3.5 minutes, reserves 10.0 GiB |
+| 1536 | 16 minutes, reserves 11.5 GiB | 16 minutes, reserves 14.5 GiB | 7.5 minutes, reserves 11.0 GiB |
+
+A Vulkan build works too, but it was slower on the R9700 and needed more memory: at 1024 it took about 8 minutes and reserves 14.5 GiB.
+
+At 1536, trellis.cpp makes a very solid object with the detail of 1024, because it has an upper limit there. That is why 1536 needs hardly more memory than 1024.
 
 `trellis-server` has no setting that limits its memory. Toolchest watches the test instead, and stops it when it needs more than the card can give the instance.
 
@@ -62,7 +79,9 @@ Closing the dialog does not stop the job; open it again to see where it is. **Ca
 ## Pictures that work { #pictures }
 
 - **One object, all of it in view.** What is cut off at the edge is cut off in the model.
-- **A plain or a transparent background.** Toolchest keeps the transparency of a picture that has some. For any other picture, the BiRefNet model takes the background out.
+- **A plain or a transparent background.** A picture that is already cut out keeps its transparency. For any other picture, the BiRefNet model takes the background out. Some image models, Ming-Image among them, leave a faint haze of transparency over the whole picture. Toolchest ignores that haze and puts the picture on white, because trellis.cpp would otherwise build the background into the model.
+- **No painted shadow.** A shadow under the object becomes a thin plate under the model.
+- **An object seen from an angle.** A flat drawing seen straight from the front can come out as a flat board with the picture on it. Our picture of a tree did, with three seeds out of four. Try another seed first, then a picture that shows a side of the object as well.
 - **Save it upright.** Phone pictures often carry a mark that says how to turn them, and trellis.cpp does not read it, so the model can come out lying on its side.
 - **PNG, JPEG or WebP**, up to 32 MiB. Toolchest checks the picture before the job joins the queue, so a damaged file gets a clear error at once instead of a failure some minutes later.
 
@@ -92,9 +111,11 @@ The [API page](../api.md#generation-api) has every field. In `/v1/models`, each 
 
 ## Limits { #limits }
 
-- **A complex object can need more than the reservation.** The memory a model takes depends on the picture as well as the resolution, so an object even more complex than the test character can go past what Measure saw.
-- **Very complex objects can get a softer texture at 1536.** The engine then paints them with its smaller texture model. The shape stays as detailed and the texture image as large, but the texture itself shows less.
-- **Not every GPU is tested.** We have run it on a Radeon AI PRO R9700 with ROCm. CUDA is not tested yet, and nobody has tried a Metal build with toolchest.
+- **A job can still run out of memory.** The reservation has room for the solid objects we tried, but the memory a model takes depends on the picture, and there is no upper limit at 1024. The job then fails and says that the GPU memory ran out. Use a smaller resolution, or free memory on that GPU.
+- **The last step can be slow.** trellis.cpp reduces the finished mesh on the GPU in a few seconds. For a large mesh that can take several GiB for a moment. When the GPU does not have them, trellis.cpp does the same work on the CPU, which takes longer. Vulkan builds are always slow here.
+- **The server restarts between models on ROCm and Vulkan.** There it keeps some GPU memory after each model, and the next one would need more than Measure saw. So toolchest restarts it when the next job begins, which takes a few seconds. CUDA builds do not need it.
+- **A detailed shape can get a softer texture.** At 1536, and for very solid objects at 1024, the engine paints with its smaller texture model. The shape stays as detailed and the texture image as large, but the texture itself shows less.
+- **Not every GPU is tested.** We have run it on a Radeon AI PRO R9700 with ROCm and Vulkan, and on a GeForce RTX 5080 with CUDA. Nobody has tried a Metal build with toolchest.
 
 ## Licenses { #license }
 

@@ -262,6 +262,9 @@ type Server struct {
 	genSound jobStore[soundJob]
 	// gen3D holds the 3D model jobs, kept on disk across restarts.
 	gen3D jobStore[model3DJob]
+	// gen3DWorked is, per 3D instance, the process ID of the server that
+	// last worked on a model (keeps3DMemory).
+	gen3DWorked sync.Map
 	// closing is set when the server shuts down: no generation instance
 	// starts after that.
 	closing atomic.Bool

@@ -958,15 +958,15 @@ function openGenMeasureVUpscale(btn) {
             <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
             Measure <span id="gen-measure-trellis-name"></span>
         </header>
-        <p>Measuring makes one 3D model from a test picture with nothing else on GPU <span id="gen-measure-trellis-gpu"></span>. It records the most memory it used and reserves that plus 10% (no more than the card can give it).</p>
+        <p>Measuring makes one 3D model from a test picture with nothing else on GPU <span id="gen-measure-trellis-gpu"></span>. It records the most memory it used. It then reserves twice that, or 1.4 times that at 1536, because solid objects need more memory than the test character (no more than the card can give it).</p>
         <fieldset>
             <legend title="A higher resolution gives more detail. It needs more memory and time.">Resolution</legend>
-            <label><input type="radio" name="gen-measure-trellis-resolution" value="512"> 512 <span style="color:var(--pico-muted-color);font-size:0.85em;">(about 1.5 minutes, reserves about 4 GiB)</span></label>
-            <label><input type="radio" name="gen-measure-trellis-resolution" value="1024"> 1024 <span style="color:var(--pico-muted-color);font-size:0.85em;">(about 6.5 minutes, reserves about 7 GiB)</span></label>
-            <label><input type="radio" name="gen-measure-trellis-resolution" value="1536"> 1536 <span style="color:var(--pico-muted-color);font-size:0.85em;">(about 15 minutes, reserves about 15 GiB)</span></label>
+            <label><input type="radio" name="gen-measure-trellis-resolution" value="512"> 512 <span style="color:var(--pico-muted-color);font-size:0.85em;">(1 to 1.5 minutes, reserves about 5 GiB)</span></label>
+            <label><input type="radio" name="gen-measure-trellis-resolution" value="1024"> 1024 <span style="color:var(--pico-muted-color);font-size:0.85em;">(3.5 to 7 minutes, reserves 10 to 11.5 GiB)</span></label>
+            <label><input type="radio" name="gen-measure-trellis-resolution" value="1536"> 1536 <span style="color:var(--pico-muted-color);font-size:0.85em;">(7 to 16 minutes, reserves 11 to 11.5 GiB)</span></label>
         </fieldset>
-        <p><small>These are the figures of the F16 set on a Radeon AI PRO R9700. The Q8 set needs up to 1 GiB less memory.</small></p>
-        <p>Jobs above this resolution are refused. Very complex objects can need more memory than the test.</p>
+        <p><small>These are the figures of the Q8 set on a GeForce RTX 5080 and a Radeon AI PRO R9700. The F16 set reserves 1 to 3 GiB more.</small></p>
+        <p>Jobs above this resolution are refused.</p>
         <p><small id="gen-measure-trellis-note"></small></p>
         <footer>
             <button type="button" class="secondary" onclick="this.closest('dialog').close();">Cancel</button>

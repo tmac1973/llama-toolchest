@@ -43,6 +43,32 @@ func TestMeasureLogStages(t *testing.T) {
 	}
 }
 
+// The last stage of a 3D model may be long and silent, and only there.
+func TestMeasureLogLastStage(t *testing.T) {
+	at := func(minutes int) time.Time { return time.Unix(int64(minutes)*60, 0) }
+	l := &measureLog{trellis: true}
+	if got := l.quiet(at(1), at(0), at(3)); got != 2*time.Minute {
+		t.Errorf("quiet since the start = %v", got)
+	}
+	l.add("[5/7] FlexiDualGrid shape decode -> mesh @res1536", at(4))
+	if got := l.quiet(at(1), at(0), at(10)); got != 6*time.Minute || l.lastStage() {
+		t.Errorf("quiet since the last line = %v, last stage %v", got, l.lastStage())
+	}
+	if got := l.quiet(at(1), at(8), at(10)); got != 2*time.Minute {
+		t.Errorf("quiet since the GPU was busy = %v", got)
+	}
+	l.add("[7/7] write model.glb", at(11))
+	l.add("  QEM simplify: F=41635228 -> target 300000 faces", at(12))
+	if got := l.quiet(at(1), at(8), at(30)); got != 0 || !l.lastStage() {
+		t.Errorf("quiet in the last stage = %v, last stage %v", got, l.lastStage())
+	}
+	video := &measureLog{}
+	video.add("[7/7] write model.glb", at(1))
+	if video.lastStage() {
+		t.Error("a video has a last stage")
+	}
+}
+
 func TestMeasureLogFallbacks(t *testing.T) {
 	l := &measureLog{}
 	l.add("[W] VAE decode ran out of memory; retrying with temporal tiling --- backend_fit.cpp:518", time.Now())

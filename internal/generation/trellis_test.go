@@ -40,8 +40,8 @@ func TestTrellisCatalog(t *testing.T) {
 		bytes int64
 		vram  string
 	}{
-		"trellis2-4b-q8":  {9997159776, "5.6 GiB"},
-		"trellis2-4b-f16": {16467590304, "6.4 GiB"},
+		"trellis2-4b-q8":  {9997159776, "4.8 to 5.6 GiB"},
+		"trellis2-4b-f16": {16467590304, "6.2 GiB"},
 	}
 	var ids []string
 	for _, e := range Catalog() {
@@ -223,6 +223,24 @@ func TestTrellisInstancesHaveTheirOwnTempFolder(t *testing.T) {
 	}
 	if len(seen) != 2 || seen[""] {
 		t.Errorf("temporary folders = %v, want two", seen)
+	}
+}
+
+// The peaks of the field test (2026-12-31), and the most that a job of a
+// solid object needed on the same card.
+func TestSuggestTrellisReservation(t *testing.T) {
+	for _, c := range []struct{ peak, resolution, solid, want int }{
+		{2504, 512, 5017, 5120},   // R9700
+		{2470, 512, 4584, 5120},   // RTX 5080
+		{4898, 1024, 9580, 10240}, // RTX 5080
+		{5762, 1024, 0, 11776},    // R9700
+		{8086, 1536, 0, 11776},    // R9700
+		{7906, 1536, 0, 11264},    // RTX 5080
+	} {
+		got := SuggestTrellisReservation(c.peak, c.resolution)
+		if got != c.want || got < c.solid {
+			t.Errorf("%d MiB at %d: %d, want %d and at least %d", c.peak, c.resolution, got, c.want, c.solid)
+		}
 	}
 }
 

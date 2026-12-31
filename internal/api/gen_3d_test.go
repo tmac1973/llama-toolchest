@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 )
 
@@ -36,6 +38,7 @@ const (
 	seedFail    = 103 // log a reason and answer with an error
 	seedNotGLB  = 104 // answer with something else
 	seedExit    = 105 // end the program
+	seedNoRoom  = 106 // run out of GPU memory
 	fakePicture = "trellis-req-0.png"
 )
 
@@ -46,6 +49,7 @@ func fakeTrellisJob(w http.ResponseWriter, r *http.Request) {
 		os.WriteFile(filepath.Join(os.TempDir(), fakePicture), data, 0o644)
 	}
 	seed, _ := strconv.Atoi(r.FormValue("seed"))
+	fmt.Printf("[trellis-server] generate 1-ec406e16: 1 image(s), seed %d\n", seed)
 	switch seed {
 	case seedStages:
 		// As trellis-server logs them, with other lines between.
@@ -68,6 +72,11 @@ func fakeTrellisJob(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond)
 	case seedHang:
 		select {}
+	case seedNoRoom:
+		fmt.Println("[trellis] scheduler failed to allocate graph (out of memory on ROCm0: a 900-node graph needs a 9000 MiB buffer)")
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `{"error":"3D reconstruction failed"}`)
 	case seedFail:
 		fmt.Println("[trellis] no foreground in the picture")
 		time.Sleep(100 * time.Millisecond)
@@ -211,6 +220,73 @@ func TestCheck3DPictureWebP(t *testing.T) {
 					break
 				}
 			}
+		}
+	}
+}
+
+// A picture with only a trace of transparency goes to the server opaque and
+// on white, so that its background is taken out. A picture that is cut out
+// keeps its transparency.
+func TestCheck3DPictureHaze(t *testing.T) {
+	const w, h = 100, 100
+	// The object is a red square of 40×40; around it is the given alpha,
+	// and holes pixels of the first row are clear.
+	picture := func(paper color.Color, alpha uint8, holes int) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				c := color.NRGBAModel.Convert(paper).(color.NRGBA)
+				c.A = alpha
+				if x >= 30 && x < 70 && y >= 30 && y < 70 {
+					c = color.NRGBA{200, 0, 0, 255}
+				} else if y == 0 && x < holes {
+					c.A = 0
+				}
+				img.SetNRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	for name, c := range map[string]struct {
+		data []byte
+		want color.NRGBA // of the background; alpha 0 means the file is not changed
+	}{
+		"white haze":                {picture(color.White, 230, 0), color.NRGBA{255, 255, 255, 255}},
+		"black haze":                {picture(color.Black, 230, 0), color.NRGBA{25, 25, 25, 255}},
+		"some clear pixels":         {picture(color.White, 255, 99), color.NRGBA{255, 255, 255, 255}},
+		"one percent clear":         {picture(color.White, 255, 100), color.NRGBA{}},
+		"cut out":                   {picture(color.White, 0, 0), color.NRGBA{}},
+		"cut out with a soft edge":  {picture(color.White, 90, 0), color.NRGBA{}},
+		"haze the server never saw": {picture(color.White, 250, 0), color.NRGBA{}},
+	} {
+		out, e := check3DPicture(c.data)
+		if e != nil {
+			t.Errorf("%s: %v", name, e)
+			continue
+		}
+		if c.want.A == 0 {
+			if !bytes.Equal(out, c.data) {
+				t.Errorf("%s: the file changed", name)
+			}
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+			t.Errorf("%s: still transparent", name)
+		}
+		if got := color.NRGBAModel.Convert(img.At(0, 0)); got != c.want {
+			t.Errorf("%s: the background is %v, want %v", name, got, c.want)
+		}
+		if got := color.NRGBAModel.Convert(img.At(50, 50)); got != (color.NRGBA{200, 0, 0, 255}) {
+			t.Errorf("%s: the object is %v", name, got)
 		}
 	}
 }
@@ -405,6 +481,9 @@ func (p *phases3D) of(id string) []string {
 func jobs3D(t *testing.T) (trellisRun, *phases3D) {
 	t.Helper()
 	r := newTrellisRun(t, "jobs", 0)
+	// A CUDA server is not restarted after a model, which would empty the
+	// folder that the tests read.
+	r.useBuild("cuda")
 	measured3D(t, r.Server, r.id, 1024)
 	p := &phases3D{jobs: map[string][]string{}}
 	r.gen3D.onUpdate = func(j model3DJob) {
@@ -415,6 +494,21 @@ func jobs3D(t *testing.T) (trellisRun, *phases3D) {
 		}
 	}
 	return r, p
+}
+
+// useBuild makes the instance's build one for another kind of GPU.
+func (r trellisRun) useBuild(profile string) {
+	r.t.Helper()
+	records := filepath.Join(r.cfg.DataDir, "config", "builds.json")
+	data, err := os.ReadFile(records)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	data = regexp.MustCompile(`"profile":\s*"\w+"`).ReplaceAll(data, []byte(`"profile":"`+profile+`"`))
+	if err := os.WriteFile(records, data, 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	r.builder = builder.NewBuilder(r.cfg.DataDir)
 }
 
 func (r trellisRun) submit(seed int, fields map[string]string, picture []byte) string {
@@ -553,6 +647,14 @@ func Test3DJobs(t *testing.T) {
 				t.Errorf("model of a failed job: %d %s", rec.Code, rec.Body)
 			}
 		}
+		// The memory that ran out is told, and not of the job after it.
+		noRoom := "the GPU memory ran out at resolution 1024; use a smaller resolution, or free memory on this GPU"
+		if j := r.waitJob(r.submit(seedNoRoom, nil, nil), jobFailed); j.Error != noRoom {
+			t.Errorf("without memory: %+v", j)
+		}
+		if j := r.waitJob(r.submit(seedFail, nil, nil), jobFailed); !strings.HasPrefix(j.Error, "making the model: ") {
+			t.Errorf("after a job without memory: %+v", j)
+		}
 		// A server that ends by itself is not started again by the job.
 		if j := r.waitJob(r.submit(seedExit, nil, nil), jobFailed); j.Error != "the backend stopped while making the model; its log on the Server page says why" {
 			t.Errorf("after a crash: %+v", j)
@@ -616,6 +718,43 @@ func Test3DJobs(t *testing.T) {
 		delete3D(r.Server, running)
 		if _, ok := r.gen3D.view(running); ok {
 			t.Error("the cancelled job was not deleted")
+		}
+	})
+
+	t.Run("a server that keeps memory starts again before the next model", func(t *testing.T) {
+		t.Parallel()
+		for profile, restarts := range map[string]bool{"rocm": true, "vulkan": true, "cuda": false} {
+			r, phases := jobs3D(t)
+			r.useBuild(profile)
+			// Not before the first model, and it keeps running after one.
+			if err := r.startGenInstance(r.id); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.genMgr.WaitRunning(context.Background(), r.id); err != nil {
+				t.Fatal(err)
+			}
+			pid := r.genMgr.PID(r.id)
+			for i, seed := range []int{1, 2, seedFail, 3} {
+				id := r.submit(seed, nil, nil)
+				want := jobSucceeded
+				if seed == seedFail {
+					want = jobFailed
+				}
+				r.waitJob(id, want)
+				r.waitIdle()
+				got := r.genMgr.PID(r.id)
+				if again := got != pid; again != (restarts && i > 0) || !r.genMgr.IsRunning(r.id) {
+					t.Errorf("%s: before job %d the server was %d, after it %d", profile, i, pid, got)
+				}
+				if starting := slices.Contains(phases.of(id), phase3DStarting); starting != (restarts && i > 0) {
+					t.Errorf("%s: phases of job %d = %q", profile, i, phases.of(id))
+				}
+				// The log says what went wrong until the next job.
+				if log := strings.Join(r.genMgr.RecentLogs(r.id), "\n"); seed == seedFail && !strings.Contains(log, "no foreground in the picture") {
+					t.Errorf("%s: the log lost the error:\n%s", profile, log)
+				}
+				pid = got
+			}
 		}
 	})
 

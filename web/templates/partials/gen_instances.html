@@ -63,7 +63,7 @@
                 {{- if and .SuggestedMiB (ne .SuggestedMiB .ReservedMiB)}}
                 <button type="button" class="outline" style="margin:0.2rem 0 0;padding:0.1rem 0.5rem;font-size:0.75rem;"
                         hx-put="/api/gen/instances/{{.ID}}/reservation" hx-vals='{"reserved_gib": "{{printf "%.1f" .SuggestedGiB}}"}' hx-target="#gen-instances"
-                        title="The last measurement suggests its peak plus 10%, rounded up to 0.5 GiB. Refused if it does not fit on the GPU."
+                        title="The last measurement suggests its peak plus 10% (about double for 3D models), rounded up to 0.5 GiB. Refused if it does not fit on the GPU."
                         data-error-label="Reservation not set">Use suggested {{printf "%.1f" .SuggestedGiB}} GiB</button>
                 {{- end}}
                 <details style="margin:0;">

@@ -148,7 +148,7 @@ curl -o sword-0.wav $BASE/v1/sound/jobs/9a1d…/takes/0/audio
     | `texture_size` | 512, 1024, 2048, 4096 | 1024 at 512; 2048 at 1024 and 1536 |
     | `texture_format` | `png`, `webp` | `png` |
     | `normal_map` | `true`, `false` | `false` |
-    | `bg_removal` | `auto` (keeps the picture's own transparency, and otherwise uses the BiRefNet model), `birefnet`, `threshold` (only for a plain white background) | `auto` |
+    | `bg_removal` | `auto` (keeps the transparency of a picture that is already cut out, and otherwise uses the BiRefNet model), `birefnet`, `threshold` (only for a plain white background) | `auto` |
     | `uv` | `xatlas`, `box` (faster, uses the texture less well) | `xatlas` |
 
     `phase` goes through `preparing`, `structure`, `shape`, `texture` and `finishing`. A finished job gives the model's `triangles`, `vertices` and `size_bytes`, and the file is a GLB. A resolution above the one the instance was measured at is refused (`over_measured_resolution`), and the message says how to allow it. A job that takes more than 2 hours fails. With `webp` textures the file is smaller, but it opens only in programs that know the glTF extension `EXT_texture_webp`. See [3D models](guides/3d-models.md).
