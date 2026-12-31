@@ -253,23 +253,22 @@ func (s *Server) strataDownloadView(t strataTarget, have []strata.File) strataDo
 			}
 		}
 	}
-	needed := strataNeeded(root, files, have)
 
 	// Builds share files, so a build is in progress only when it was
 	// started itself. For files of a repo, any download of them counts, but
 	// all of them must have one: models of a repo share files too.
-	waits := false
 	if t.Build == "" {
 		d = strataDownload{Files: files}
 		for _, f := range files {
 			d.IDs = append(d.IDs, f.id())
 		}
-		waits = slices.ContainsFunc(needed, func(f wantedFile) bool {
-			now, _ := s.downloader.Status(f.id())
-			return now.Status != "downloading" && now.Status != "failed"
-		})
 	}
 	st := s.repoFilesState(root, d.Files, d.IDs)
+	needed := strataNeeded(root, files, have) // after repoFilesState, which says why
+	waits := t.Build == "" && slices.ContainsFunc(needed, func(f wantedFile) bool {
+		now := st.Status[f.id()]
+		return now != "downloading" && now != "failed"
+	})
 	switch {
 	case st.Downloading && !waits:
 		v.State, v.Percent, v.SizeBytes = downloadRunning, st.Percent(), st.Total
