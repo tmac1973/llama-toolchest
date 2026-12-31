@@ -215,6 +215,73 @@ func TestCheck3DPictureWebP(t *testing.T) {
 	}
 }
 
+// A picture with only a trace of transparency goes to the server opaque and
+// on white, so that its background is taken out. A picture that is cut out
+// keeps its transparency.
+func TestCheck3DPictureHaze(t *testing.T) {
+	const w, h = 100, 100
+	// The object is a red square of 40×40; around it is the given alpha,
+	// and holes pixels of the first row are clear.
+	picture := func(paper color.Color, alpha uint8, holes int) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				c := color.NRGBAModel.Convert(paper).(color.NRGBA)
+				c.A = alpha
+				if x >= 30 && x < 70 && y >= 30 && y < 70 {
+					c = color.NRGBA{200, 0, 0, 255}
+				} else if y == 0 && x < holes {
+					c.A = 0
+				}
+				img.SetNRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	for name, c := range map[string]struct {
+		data []byte
+		want color.NRGBA // of the background; alpha 0 means the file is not changed
+	}{
+		"white haze":                {picture(color.White, 230, 0), color.NRGBA{255, 255, 255, 255}},
+		"black haze":                {picture(color.Black, 230, 0), color.NRGBA{25, 25, 25, 255}},
+		"some clear pixels":         {picture(color.White, 255, 99), color.NRGBA{255, 255, 255, 255}},
+		"one percent clear":         {picture(color.White, 255, 100), color.NRGBA{}},
+		"cut out":                   {picture(color.White, 0, 0), color.NRGBA{}},
+		"cut out with a soft edge":  {picture(color.White, 90, 0), color.NRGBA{}},
+		"haze the server never saw": {picture(color.White, 250, 0), color.NRGBA{}},
+	} {
+		out, e := check3DPicture(c.data)
+		if e != nil {
+			t.Errorf("%s: %v", name, e)
+			continue
+		}
+		if c.want.A == 0 {
+			if !bytes.Equal(out, c.data) {
+				t.Errorf("%s: the file changed", name)
+			}
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+			t.Errorf("%s: still transparent", name)
+		}
+		if got := color.NRGBAModel.Convert(img.At(0, 0)); got != c.want {
+			t.Errorf("%s: the background is %v, want %v", name, got, c.want)
+		}
+		if got := color.NRGBAModel.Convert(img.At(50, 50)); got != (color.NRGBA{200, 0, 0, 255}) {
+			t.Errorf("%s: the object is %v", name, got)
+		}
+	}
+}
+
 func TestCheck3DPictureRefuses(t *testing.T) {
 	good := testPicture(t, "png", 80, 64)
 	photo := testPicture(t, "jpeg", 80, 64)

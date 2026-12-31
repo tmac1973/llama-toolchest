@@ -1705,11 +1705,15 @@ paths:
 
         The picture is checked before the job is made. Its format is read
         from its content, not from a file name. A WebP picture is converted
-        to PNG, with its transparency; an animated one is refused.
+        to PNG, with its transparency; an animated one is refused. A
+        picture with only a trace of transparency, less than 1% of it
+        clear, is put on white first: trellis-server would otherwise take
+        it as cut out already and make its background part of the object.
 
-        On a Radeon AI PRO R9700, a detailed object takes about 1.5
-        minutes at resolution 512, 6.5 minutes at 1024 and 15 minutes at
-        1536. A simple one needs less time and less memory.
+        On a Radeon AI PRO R9700, a character takes about 1.5 minutes at
+        resolution 512, 7 minutes at 1024 and 16 minutes at 1536. On a
+        GeForce RTX 5080 it takes half of that. A solid object, such as a
+        treasure chest, can take three times as long.
       requestBody:
         required: true
         description: A multipart form with the picture as the `image` file, or JSON with `image` as base64 or a data URL. Up to 48 MiB, and the picture itself up to 32 MiB.
@@ -3646,8 +3650,8 @@ components:
           default: auto
           description: |
             How the background is taken out of the picture. `auto` keeps
-            the picture's own transparency when it has some, and otherwise
-            uses the BiRefNet model. `birefnet` always uses BiRefNet.
+            the transparency of a picture that is already cut out, and
+            otherwise uses the BiRefNet model. `birefnet` always uses BiRefNet.
             `threshold` is only for a plain white background.
         uv:
           type: string
