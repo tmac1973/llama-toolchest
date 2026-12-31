@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/strata"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
+	"github.com/tmac1973/llama-toolchest/internal/testutil/gguftest"
 )
 
 // The library has what Strata says of the models of the registry and of those
@@ -49,6 +51,14 @@ func TestStrataLibrary(t *testing.T) {
 	r.eng.SelfInfo.NetworkMode = "host"
 	r.call("POST", "/library/scan", "", http.StatusConflict, "bridge network")
 	r.call("GET", "/library", "", http.StatusOK, "Qwen3.6 UD-Q4")
+}
+
+// "Scan again" finds a GGUF file that the user copied into the models folder.
+func TestStrataLibraryScanFindsCopiedFile(t *testing.T) {
+	r := newStrataRig(t)
+	r.writeModel("me--Copied/glimmer.gguf", 0)
+	new(gguftest.Builder).String("general.architecture", "muse-glimmer").WriteFile(t, filepath.Join(r.cfg.ModelsPath(), "me--Copied", "glimmer.gguf"))
+	r.call("POST", "/library/scan", "", http.StatusOK, `"path":"me--Copied/glimmer.gguf"`)
 }
 
 // A scan starts when a download ends and when an instance gets the first

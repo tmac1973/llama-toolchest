@@ -140,6 +140,7 @@ func (s *Server) handleStrataLibraryScan(w http.ResponseWriter, r *http.Request)
 	if !s.strataEngine.apiReady(w, r) {
 		return
 	}
+	s.scanModels() // a GGUF file that the user copied here is not in the registry yet
 	select {
 	case <-s.scanStrataLibrary():
 	case <-r.Context().Done(): // the scan goes on
