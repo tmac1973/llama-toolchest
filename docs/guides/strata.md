@@ -122,11 +122,11 @@ Then press **Start** in the new row. Strata loads the whole model before it answ
 
 ### Several GPUs { #several-gpus }
 
-Several GPUs make room for a larger model, or for a larger context. They do not make a small model faster: when the model fits on one GPU, one is often the better choice.
+Several GPUs make room for a larger model, or for a larger context. They do not make a small model faster: when the model fits on one GPU, one is often the better choice. On our test machine, Muse Glimmer UD-Q4_K_XL wrote 45 tokens per second (prose) and 132 (code) on two R9700 cards, and 52 and 146 on one.
 
-Strata splits the model by layers, and decides itself which card gets how many. One card is the **Main card**. It holds the last layers and the draft model, so choose your fastest one. Toolchest suggests the card with the most VRAM.
+Strata decides itself which part of the model goes on which card. One card is the **Main card**. It holds the last layers and the draft model, so choose your fastest one. Toolchest suggests the card with the most VRAM.
 
-- **Not every model can be split.** Strata says so only after it has prepared the model, which can take several minutes. The save then fails with "Strata runs this model on one GPU only", nothing is saved, and the new files are deleted. With version 0.2.44, Muse Glimmer runs on two cards and Qwen4-35B-A3B on one.
+- **Not every model can be split.** Strata says so only after it has prepared the model, which can take several minutes. The save then fails with "Strata runs this model on one GPU only", nothing is saved, and the new files are deleted. With version 0.2.44 on R9700 cards, Muse Glimmer and Inkling 2 Mini run on two, and Qwen4-35B-A3B only on one.
 - **The GPUs must be of one kind**, because an image of Strata has the code for one kind only: NVIDIA cards, RX 9000 cards or RX 7000 cards.
 - **The model answers one request at a time.** Others wait.
 - **Each GPU is used whole.** The instance starts only when all of them are free.
