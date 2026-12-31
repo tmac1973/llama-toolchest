@@ -377,6 +377,9 @@ func (f *fakeEnv) EnsureKLBase(ctx context.Context, ref ModelInfo, underTest Con
 	return final, nil
 }
 
+// EvalEnv names the build, so a test can see that the spec got its value.
+func (f *fakeEnv) EvalEnv(buildID string) []string { return []string{"EVAL_BUILD=" + buildID} }
+
 func (f *fakeEnv) RunEval(ctx context.Context, spec evaluate.Spec) (evaluate.Result, error) {
 	f.mu.Lock()
 	f.evalCalls = append(f.evalCalls, spec)

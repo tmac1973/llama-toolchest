@@ -159,6 +159,9 @@ func TestCapabilityCellEvaluatesTheProfile(t *testing.T) {
 	if len(calls) != 1 || !slices.Contains(calls[0].Flags, "3") {
 		t.Errorf("eval flags = %v, want the profile's thread count", calls)
 	}
+	if want := []string{"EVAL_BUILD=" + job.BuildIDs[0]}; len(calls) == 1 && !slices.Equal(calls[0].Env, want) {
+		t.Errorf("eval environment = %v, want EvalEnv's %v for the cell's build", calls[0].Env, want)
+	}
 }
 
 // Editing a job keeps the results of a profile whose settings did not

@@ -81,9 +81,10 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 		}
 
 		var pcie *PCIeLink
+		address := ""
 		if len(fields) > 8 {
 			if bdf, ok := nvidiaBDF(fields[8]); ok {
-				pcie = readPCIeLink(bdf)
+				address, pcie = bdf, readPCIeLink(bdf)
 			}
 		}
 
@@ -105,6 +106,7 @@ func (n *nvidiaBacked) Collect() ([]GPUInfo, error) {
 			PowerW:       power,
 			HasFan:       hasFan,
 			FanPercent:   fan,
+			PCIAddress:   address,
 			PCIe:         pcie,
 			Arch:         arch,
 			Driver:       driver,

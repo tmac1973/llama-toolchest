@@ -16,13 +16,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
 
-	"github.com/tmac1973/llama-toolchest/internal/libpath"
+	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
 // Mode names the capability evaluation to run. The string values double
@@ -81,6 +80,9 @@ type Spec struct {
 	KLBasePath string
 	// Flags are the pre-mapped model/config flags (MapConfigFlags).
 	Flags []string
+	// Env has KEY=VALUE pairs for the tool, such as the Vulkan device
+	// list that the placement in Flags counts on.
+	Env []string
 }
 
 // Result is one evaluated outcome, and the ONE declaration of the
@@ -387,18 +389,20 @@ func (t *tailBuffer) String() string {
 // runProcess executes binary with args under ctx and returns the tail
 // of its combined stdout+stderr.
 //
-// The binary's directory is prepended to LD_LIBRARY_PATH so co-located
-// libllama.so / libggml*.so resolve — the way the codebase already
-// launches build binaries (libpath.Prepend, as process.Manager does). Without it every eval fails to start.
+// Its environment is process.BuildEnv's, as for the other build binaries
+// toolchest starts, with env added. That puts the binary's directory in
+// LD_LIBRARY_PATH, so co-located libllama.so / libggml*.so resolve, and
+// lists CUDA's devices in PCI order, so the CUDA<N> of a --device flag is
+// toolchest's GPU N.
 //
 // exec.CommandContext kills the process when ctx is cancelled; the
 // error is wrapped around ctx.Err() so callers can identify
 // cancellation with errors.Is. A nonzero exit returns an error
 // carrying the tail of the combined output.
-func runProcess(ctx context.Context, binary string, args []string) (string, error) {
+func runProcess(ctx context.Context, binary string, args, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
 
-	cmd.Env = libpath.Prepend(os.Environ(), filepath.Dir(binary))
+	cmd.Env = process.BuildEnv(filepath.Dir(binary), env)
 
 	combined := newTailBuffer(tailLimit)
 	cmd.Stdout = combined
@@ -430,7 +434,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	out, err := runProcess(ctx, spec.Binary, args)
+	out, err := runProcess(ctx, spec.Binary, args, spec.Env)
 	if err != nil {
 		return Result{}, err
 	}
@@ -449,6 +453,6 @@ func GenerateKLBase(ctx context.Context, spec Spec) error {
 	if err != nil {
 		return err
 	}
-	_, err = runProcess(ctx, spec.Binary, args)
+	_, err = runProcess(ctx, spec.Binary, args, spec.Env)
 	return err
 }

@@ -117,6 +117,7 @@ func (e *fakeEnv) HFCacheDir() string { return "" }
 // to satisfy the interface.
 func (e *fakeEnv) StopRouterForEval(context.Context) error { return nil }
 func (e *fakeEnv) EvalBinary(string) (string, error)       { return "", errors.New("not used") }
+func (e *fakeEnv) EvalEnv(string) []string                 { return nil }
 func (e *fakeEnv) EnsureEvalData(context.Context, evaluate.Mode) (string, error) {
 	return "", errors.New("not used")
 }

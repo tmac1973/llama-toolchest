@@ -125,4 +125,5 @@ chest at 512 needed 5.5 GiB, inside 6.0 GiB.
   first test ran on it. All Vulkan generation backends share this. Also,
   trellis.cpp's own Vulkan steps (`deform_vk`, `decimate_vk`) pick a GPU by
   themselves. For the test, Mesa's `DRI_PRIME=pci-…!` showed one GPU only,
-  which solved both.
+  which solved both. Fixed since then, see
+  [Vulkan and several GPUs](../../docs/guides/builds.md#vulkan-gpus).

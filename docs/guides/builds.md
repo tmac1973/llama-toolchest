@@ -8,7 +8,7 @@ Each build is one version of one project, for one backend, and you can keep seve
 
 ## Profiles { #profiles }
 
-Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolkit. **ROCm**: AMD; toolchest detects the GPU arch (set `GPU_TARGETS` in Extra CMake Flags to change it). With more than one ROCm, a *ROCm Install* picker shows. **Vulkan**: any vendor; host installs only. **Metal**: Apple Silicon Macs; needs `cmake` and `ninja` from Homebrew (see [macOS](../macos.md)). **CPU**: always available, for llama.cpp only. The page turns off the profiles that the chosen project cannot use.
+Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolkit. **ROCm**: AMD; toolchest detects the GPU arch (set `GPU_TARGETS` in Extra CMake Flags to change it). With more than one ROCm, a *ROCm Install* picker shows. **Vulkan**: any vendor; host installs only (see [Vulkan and several GPUs](#vulkan-gpus)). **Metal**: Apple Silicon Macs; needs `cmake` and `ninja` from Homebrew (see [macOS](../macos.md)). **CPU**: always available, for llama.cpp only. The page turns off the profiles that the chosen project cannot use.
 
 ## Ref { #ref }
 
@@ -21,6 +21,19 @@ The forks have their own refs: Avalon builds only its newest commit, and llamAmp
 Each toggle says when to use it. Extra CMake Flags takes anything else that CMake accepts; the preview shows the final flags. Vulkan tuning is in the runtime environment in Settings.
 
 ROCm builds of stable-diffusion.cpp have no *Link-Time Optimization* toggle. Newer stable-diffusion.cpp versions link with ROCm's own compiler, which cannot read the LTO files that GCC makes for ggml, so the build failed with "undefined symbol" errors. ROCm builds of trellis.cpp link the same way, so they have no toggle either.
+
+## Vulkan and several GPUs { #vulkan-gpus }
+
+Vulkan numbers the GPUs in its own order. It also lists cards that toolchest does not show: toolchest lists the GPUs of one vendor, so an Intel card beside two Radeons is only in Vulkan's list. To start a Vulkan build on the GPU you chose, toolchest runs `vulkaninfo` and looks for the card at the same PCI address. It passes the result in `GGML_VK_VISIBLE_DEVICES`:
+
+- **llama.cpp** gets the GPUs that toolchest shows, in the same order, so *GPU 0* in the model settings is GPU 0. It does not see other cards, so *All GPUs* means the GPUs on the Server page. Evaluations get the same list.
+- **A generation backend** gets the one GPU of its instance.
+
+To choose the list for llama.cpp yourself, for example to split a model over an NVIDIA and an AMD card, set `GGML_VK_VISIBLE_DEVICES` in the [runtime environment](settings.md#runtime-environment). It takes Vulkan's numbers, which `vulkaninfo --summary` shows. Put toolchest's GPUs first and in its order, or the GPU choice in the model settings picks other cards. Toolchest does not count the memory of cards it does not show.
+
+When toolchest cannot find a card, for example because `vulkaninfo` is not installed any more, everything still starts, but may use another GPU. llama-toolchest's log then has a warning with the reason. It starts with *cannot give llama.cpp toolchest's GPUs* or *cannot tell which Vulkan device the instance's GPU is*.
+
+trellis.cpp also has Vulkan steps of its own that ignore `GGML_VK_VISIBLE_DEVICES`. For these, toolchest sets `DRI_PRIME` to the card's PCI address, which hides the other cards from `trellis-server`. This needs Mesa's device-select layer, which `mesa-vulkan-drivers` installs on Ubuntu and Fedora. A machine with only NVIDIA's driver may not have it. Then those steps take the GPU with the most memory, and the log warns that toolchest *cannot hide the other GPUs*. Install that package, or use a CUDA build of trellis.cpp.
 
 ## trellis.cpp { #trellis }
 

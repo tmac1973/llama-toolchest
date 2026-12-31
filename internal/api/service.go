@@ -529,6 +529,10 @@ func (s *Server) startRouterWith(opt routerOptions) error {
 		return errors.New("no compiled build available — build llama.cpp first")
 	}
 
+	if kv := s.vulkanDevicesEnv(buildBackend(build), extraEnv); kv != "" {
+		extraEnv = append(extraEnv, kv)
+	}
+
 	// A benchmark start writes its substitute config to a separate preset
 	// file; everything else regenerates the user's.
 	var presetPath string

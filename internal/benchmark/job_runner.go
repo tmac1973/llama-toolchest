@@ -167,6 +167,10 @@ type JobEnv interface {
 	// phase 02 disk guard before generating.
 	EnsureKLBase(ctx context.Context, ref ModelInfo, underTest ConfigSnapshot, chunks int, buildID string, progress func(string)) (string, error)
 
+	// EvalEnv returns the KEY=VALUE pairs an evaluation on a build needs
+	// so that the devices in EvalFlags are toolchest's GPUs.
+	EvalEnv(buildID string) []string
+
 	// RunEval executes one evaluation and returns parsed scores.
 	RunEval(ctx context.Context, spec evaluate.Spec) (evaluate.Result, error)
 
@@ -967,6 +971,7 @@ func (q *JobQueue) runCapabilityCell(ctx context.Context, job *BenchmarkJob, cel
 		Chunks:      preset.EvalChunks,
 		KLBasePath:  klBasePath,
 		Flags:       flags,
+		Env:         q.env.EvalEnv(cell.BuildID),
 	}
 	result, err := q.env.RunEval(ctx, spec)
 	if err != nil {
