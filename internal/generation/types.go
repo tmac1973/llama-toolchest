@@ -38,6 +38,10 @@ const (
 	// sound effects for now (MOSS-SoundEffect, Stable Audio 3). The set's
 	// catalog entry names the audio.cpp model family; see audiocpp.go.
 	KindAudioCpp BackendKind = "audiocpp"
+	// KindTrellis is trellis.cpp's trellis-server, which makes a textured
+	// 3D model from one picture. Its set is the ten files the server
+	// expects in its models folder; see trellis.go.
+	KindTrellis BackendKind = "trellis"
 )
 
 // Component is one file of a model set.

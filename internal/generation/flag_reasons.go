@@ -66,6 +66,15 @@ func FlagReason(flag, value string, entry CatalogEntry) string {
 	return ""
 }
 
+// fixedFlagReason returns why toolchest adds a flag to every instance of a
+// kind.
+func fixedFlagReason(kind BackendKind, flag string) string {
+	if kind == KindTrellis && trellisFlagReasons[flag] != "" {
+		return trellisFlagReasons[flag]
+	}
+	return FlagReasons[flag]
+}
+
 // SplitFlags pairs each flag in args with its value: the next word, when
 // that word is not a flag itself. A flag with no value gets "".
 func SplitFlags(args []string) [][2]string {

@@ -223,9 +223,9 @@ func (s *Server) genSetFormFrom(get func(string) string) genSetForm {
 	case generation.KindVUpscale:
 		f.Recipes = generation.VUpscaleScripts
 	case generation.KindAce, generation.KindUpscale:
-	case generation.KindAudioCpp:
-		// audio.cpp sets come only from the catalog; the form makes an
-		// image set instead.
+	case generation.KindAudioCpp, generation.KindTrellis:
+		// These sets come only from the catalog; the form makes an image
+		// set instead.
 		f.Kind, f.Recipes = generation.KindSD, generation.Recipes()
 	default:
 		f.Kind, f.Recipes = generation.KindSD, generation.Recipes()
@@ -551,6 +551,11 @@ func (s *Server) setFromForm(r *http.Request, existing *generation.ModelSet) (ge
 		// The catalog entry names the audio.cpp model family, which a
 		// custom set would not have.
 		return bad(errors.New("audio.cpp sets come only from the catalog (Download Models); they cannot be made or changed in this form"))
+	}
+	if kind == generation.KindTrellis {
+		// Its files are fixed: the ones trellis-server looks for, at the
+		// revision they were tested with.
+		return bad(errors.New("TRELLIS.2 sets come only from the catalog (Download Models); they cannot be made or changed in this form"))
 	}
 	if kind == generation.KindAceMusic {
 		// Its files are fixed: the part of the repo the image's service

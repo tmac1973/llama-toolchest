@@ -135,7 +135,7 @@ func (s *Server) genV1Models() []map[string]any {
 
 func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	set, err := s.gen.ModelSet(inst.ModelSetID)
-	if err != nil {
+	if err != nil || set.Kind.CanRun() != nil {
 		return nil
 	}
 	caps := slices.Clone(set.CurrentCapabilities())
@@ -385,10 +385,14 @@ func (s *Server) modelFromBody(body []byte) (*models.Model, *models.ModelConfig)
 }
 
 // genKindText names a set's kind for people: genKindLabel, but "video
-// upscale" for a video upscaler set, whose API name is "vupscale".
+// upscale" for a video upscaler set, whose API name is "vupscale", and "3D"
+// for a TRELLIS.2 set, whose API name is "3d".
 func genKindText(k generation.BackendKind) string {
-	if k == generation.KindVUpscale {
+	switch k {
+	case generation.KindVUpscale:
 		return "video upscale"
+	case generation.KindTrellis:
+		return "3D"
 	}
 	return genKindLabel(k)
 }
@@ -406,6 +410,8 @@ func genKindLabel(k generation.BackendKind) string {
 		return "vupscale"
 	case generation.KindAudioCpp:
 		return "sound"
+	case generation.KindTrellis:
+		return "3d"
 	}
 	return "image"
 }

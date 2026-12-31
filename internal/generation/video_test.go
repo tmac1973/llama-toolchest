@@ -196,6 +196,9 @@ func TestCatalogReposAllowed(t *testing.T) {
 		"ACE-Music/ACE-Music-V1-Flash",
 		// audio.cpp sound-effect sets (not gated; checked 2026-12-18).
 		"audio-cpp/audio.cpp-gguf",
+		// TRELLIS.2 (MIT, its DINOv3 encoder under the DINOv3 License; not
+		// gated; checked 2026-12-31).
+		"ilintar/trellis2-gguf",
 	}
 	for _, e := range Catalog() {
 		for _, c := range e.Components {

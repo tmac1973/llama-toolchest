@@ -541,13 +541,17 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.canMeasure(inst); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
 	set, err := store.ModelSet(inst.ModelSetID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := set.Kind.CanRun(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if err := s.canMeasure(inst); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	// The test video is a WebM; with sound, sd-server needs ffmpeg and
@@ -1311,6 +1315,9 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		}
 		_, err := runAudioCppTake(ctx, base, set.ID, m, measureAudioCppTake(m))
 		return err
+	}
+	if set.Kind == generation.KindTrellis {
+		return generation.ErrTrellisCannotRun
 	}
 	if set.Kind == generation.KindAceMusic {
 		_, err := runAceMusicSong(ctx, base, "/api/sessions", measureAceMusicRequest, "mp3", func(string) {}, false)

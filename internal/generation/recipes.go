@@ -86,6 +86,18 @@ var SlotLabels = map[string]string{
 	"dit":                        "DiT (music model)",
 	"embedding":                  "Text embedding model",
 	UpscalerSlot:                 "ESRGAN upscaler",
+	// TRELLIS.2 (TrellisSlots). It first finds the rough structure, then
+	// the shape, then the texture.
+	"birefnet":        "Background removal (BiRefNet)",
+	"dinov3":          "Image encoder (DINOv3)",
+	"ss_flow":         "Structure model",
+	"ss_dec":          "Structure decoder",
+	"shape_flow_512":  "Shape model, 512",
+	"shape_flow_1024": "Shape model, 1024",
+	"shape_dec":       "Shape decoder",
+	"tex_flow_512":    "Texture model, 512",
+	"tex_flow_1024":   "Texture model, 1024",
+	"tex_dec":         "Texture decoder",
 	// Slots that toolchest has no sd-server flag for. They are named in
 	// the reason a recipe cannot be used.
 	"clip_g":                 "CLIP-G text encoder",
@@ -308,6 +320,8 @@ func ValidateComponents(kind BackendKind, recipe string, comps []Component) erro
 		slots = RecipeSlotSet{Required: AceMusicSlots()}
 	case KindAudioCpp:
 		slots = RecipeSlotSet{Required: []string{AudioCppSlot}}
+	case KindTrellis:
+		slots = RecipeSlotSet{Required: TrellisSlots}
 	default:
 		return fmt.Errorf("unknown backend kind %q", kind)
 	}
@@ -346,6 +360,8 @@ func describeSet(kind BackendKind, recipe string) string {
 		return "an ACE Music set"
 	case KindAudioCpp:
 		return "an audio.cpp set"
+	case KindTrellis:
+		return "a TRELLIS.2 set"
 	case KindVideo:
 		return "video recipe " + recipe
 	}

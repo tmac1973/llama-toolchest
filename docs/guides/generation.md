@@ -129,6 +129,21 @@ Sound effects for games and videos come from [audio.cpp](https://github.com/0xSh
 
 A measured instance has a *Try it* button on the Server page for making, playing and downloading takes, and clients use [`/v1/sound/jobs`](../api.md#generation-api). [Sound effects](sound-effects.md) has the setup, the dialog, prompt tips and the licenses.
 
+## 3D models { #models-3d }
+
+[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). The feature is being added in parts: you can [build trellis.cpp](builds.md#trellis), download a set and add an instance, but *Start* and *Measure* answer "3D instances cannot run yet in this version".
+
+The catalog has two sets, tagged *image* and *GLB*. They come only from the catalog, and they share two of their ten files, so having both takes less disk space than the two sizes added together.
+
+| Set | Download | Peak VRAM at resolution 1024 |
+| --- | --- | --- |
+| **TRELLIS.2 4B Q8** | 10.0 GB | about 5.9 GiB |
+| **TRELLIS.2 4B F16** | 16.5 GB | about 6.4 GiB |
+
+We measured the peaks with a detailed character on a Radeon AI PRO R9700. Each set took about 6 minutes for it; simpler objects need less time and less memory.
+
+The models are under the MIT license, except for the DINOv3 image encoder, which has Meta's [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license). That license rules out some uses, such as weapons, so read it before you use the models in a product.
+
 ## Video upscaling { #video-upscaling }
 
 A video upscaler set makes a clip larger and sharper. Unlike an image upscaler run on each frame, it looks at several frames at once, so the result stays steady from one frame to the next instead of flickering. Two models are supported, both from stable-diffusion.cpp:

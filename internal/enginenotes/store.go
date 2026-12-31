@@ -36,11 +36,15 @@ const (
 	// SourceAudioCpp is audio.cpp's audiocpp_server, which serves the
 	// sound-effect instances.
 	SourceAudioCpp = "audiocpp_server"
+	// SourceTrellis is trellis.cpp's trellis-server, which serves the 3D
+	// instances.
+	SourceTrellis = "trellis-server"
 )
 
 // IsGeneration reports whether source is a generation backend.
 func IsGeneration(source string) bool {
-	return source == SourceSDServer || source == SourceAceServer || source == SourceAceMusic || source == SourceAudioCpp
+	return source == SourceSDServer || source == SourceAceServer || source == SourceAceMusic || source == SourceAudioCpp ||
+		source == SourceTrellis
 }
 
 // The bounds that keep the file small. Crash records are the ones worth

@@ -317,8 +317,10 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		} else if b := s.resolveBackendBuild(string(row.Kind), inst.BuildID); b != nil {
 			row.BuildLabel = b.ID
 			// audiocpp_server runs with --no-ui: its own page would skip
-			// toolchest's fixes. The Try it dialog takes its place.
-			if row.Kind != generation.KindAudioCpp {
+			// toolchest's fixes. The Try it dialog takes its place. The
+			// page of trellis-server would skip toolchest's queue and the
+			// checks of the picture.
+			if row.Kind != generation.KindAudioCpp && row.Kind != generation.KindTrellis {
 				row.WebUIURL, row.WebUINote = s.genWebUILink(b, inst, row.Status.State == process.StateRunning)
 			}
 			row.VUpscaleLimited = row.Kind == generation.KindVUpscale && generation.VUpscaleTakesMaxVRAM(*b)
@@ -511,8 +513,10 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	}
 	// Video and upscaler sets run on sd builds, so the sd list covers them
 	// too.
-	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce, generation.KindAudioCpp} {
+	haveBuild := false
+	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce, generation.KindAudioCpp, generation.KindTrellis} {
 		data.Builds[kind] = s.genBuildsFor(kind)
+		haveBuild = haveBuild || len(data.Builds[kind]) > 0
 	}
 	for _, g := range s.monitor.Current().GPU {
 		data.GPUs = append(data.GPUs, genGPUChoice{Index: g.Index, Name: g.Name, Link: g.PCIe})
@@ -522,8 +526,8 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	if len(data.Sets) == 0 {
 		data.Missing = append(data.Missing, "a fully downloaded model set (Models page, Generation models)")
 	}
-	if needBuild && len(data.Builds[generation.KindSD]) == 0 && len(data.Builds[generation.KindAce]) == 0 && len(data.Builds[generation.KindAudioCpp]) == 0 {
-		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp, acestep.cpp or audio.cpp build (Builds page)")
+	if needBuild && !haveBuild {
+		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp, acestep.cpp, audio.cpp or trellis.cpp build (Builds page)")
 	}
 	return data
 }
@@ -811,6 +815,13 @@ func (s *Server) startGenInstance(id string) error {
 	if !inst.Enabled {
 		return fmt.Errorf("instance %s is disabled; enable it first", inst.Name)
 	}
+	set, err := store.ModelSet(inst.ModelSetID)
+	if err != nil {
+		return err
+	}
+	if err := set.Kind.CanRun(); err != nil {
+		return err
+	}
 	if err := s.genMove.busy(); err != nil {
 		return err
 	}
@@ -821,10 +832,6 @@ func (s *Server) startGenInstance(id string) error {
 		return fmt.Errorf("instance %s has no VRAM reservation yet; press Measure to work one out", inst.Name)
 	}
 	if err := s.genFitCheck(inst, inst.ReservedMiB); err != nil {
-		return err
-	}
-	set, err := store.ModelSet(inst.ModelSetID)
-	if err != nil {
 		return err
 	}
 	return s.launchGenInstance(inst, set, generation.LaunchOptions{})

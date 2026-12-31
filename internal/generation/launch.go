@@ -125,6 +125,9 @@ func InstanceDir(dataDir, id string) string {
 // directory of links to the set's files that ace-server scans.
 func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, dataDir string, opts LaunchOptions) (process.SupervisorConfig, error) {
 	var cfg process.SupervisorConfig
+	if err := set.Kind.CanRun(); err != nil {
+		return cfg, err
+	}
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
@@ -185,8 +188,8 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 		}
 		cfg.Name, cfg.HealthURL = "sd-server:"+inst.ID, base+"/v1/models"
 	case KindAce:
-		p.AceModelsDir = filepath.Join(InstanceDir(dataDir, inst.ID), "models")
-		if err := linkModelFiles(p.AceModelsDir, set); err != nil {
+		p.ModelsDir = filepath.Join(InstanceDir(dataDir, inst.ID), "models")
+		if err := linkModelFiles(p.ModelsDir, set); err != nil {
 			return cfg, err
 		}
 		cfg.Name, cfg.HealthURL = "ace-server:"+inst.ID, base+"/health"
@@ -266,7 +269,7 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 // decode for this (R9700, 2026-11-22). The variable is the same for HIP
 // builds, and older builds ignore it. Vulkan's cache is 1 GiB and stays on.
 func sdServerEnv(kind BackendKind, backend string) []string {
-	if kind == KindAce || kind == KindAudioCpp || (backend != "rocm" && backend != "cuda") {
+	if kind == KindAce || kind == KindAudioCpp || kind == KindTrellis || (backend != "rocm" && backend != "cuda") {
 		return nil
 	}
 	return []string{"GGML_CUDA_REUSE_BUFFERS=0"}
@@ -281,9 +284,10 @@ type argPaths struct {
 	MaxVRAM string
 	// LoraDir is the folder of the set's LoRA files; empty for none.
 	LoraDir string
-	// UpscalerDir and AceModelsDir are the instance's folders of links for
-	// an upscaler or an ace set.
-	UpscalerDir, AceModelsDir string
+	// UpscalerDir and ModelsDir are the instance's folders of links to its
+	// set's files: UpscalerDir for an upscaler set, ModelsDir for an ace or
+	// a trellis set.
+	UpscalerDir, ModelsDir string
 	// AudioCppConfig is the audiocpp_server config file of an audiocpp
 	// instance, which names its model, host and port.
 	AudioCppConfig string
@@ -378,13 +382,24 @@ func buildArgs(set ModelSet, setArgs, extra []string, p argPaths) (args []string
 		fixed = append(fixed, [2]string{"--no-ui", ""})
 		args = append(args, "--no-ui")
 		args = append(args, extra...)
+	case KindTrellis:
+		// The device variable leaves the server one GPU, so that GPU is
+		// 0. Without --require-gpu, a GPU that does not work means a run
+		// on the CPU, with no error.
+		add("--host", p.Host)
+		add("--port", p.Port)
+		add("--models", p.ModelsDir)
+		add("--gpu", "0")
+		fixed = append(fixed, [2]string{"--require-gpu", ""})
+		args = append(args, "--require-gpu")
+		args = append(args, extra...)
 	case KindAce:
 		// No --keep-loaded: loading one part at a time peaked at about
 		// 7.2 GB of VRAM and idled at 0.3 GB on the R9700, against about
 		// 20 GB held with --keep-loaded, for the same speed.
 		add("--host", p.Host)
 		add("--port", p.Port)
-		add("--models", p.AceModelsDir)
+		add("--models", p.ModelsDir)
 		add("--max-batch", "1")
 		args = append(args, extra...)
 	default:
