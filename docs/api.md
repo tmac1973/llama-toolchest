@@ -100,9 +100,9 @@ Most decision models answer nothing else: llama-server refuses a chat request wi
 
 Some models read the whole prompt in one micro-batch: Clef-2 and the other clef models, laya, LFM2-D1 Omni, the LFM3 decision models and vllm-d3. For these, the state, the files and all the questions must fit in `--ubatch-size`. At llama.cpp's default of 512, one image is already too much, so toolchest starts these models with a micro-batch and batch of 2048 when they are added. A model added before that keeps its settings: set Micro-batch to 2048 on its Configure page. If a long request still fails, raise the micro-batch and the batch together. The [llama.cpp server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api) has the image and audio input and each model's limits.
 
-## Image, video, music and sound API { #generation-api }
+## Image, video, music, sound and 3D API { #generation-api }
 
-Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upscale`, `vupscale` or `sound`. Use the instance or set ID as `model`. `meta.api` lists the routes of each instance, `meta.video` the limits of a video instance, and `meta.tasks` the tasks of a music instance. A music instance also says what it takes: `meta.uploads` is true when it takes an uploaded song (`audio` or `ref_audio`), `meta.score` is true when a cover takes an ABC `score`, and `meta.max_duration` is the longest song in seconds. ACE Music adds `meta.max_request_bytes`, the largest body its service reads. `meta.max_edit_images` gives the most reference images of an edit, and `meta.scale` the factor of an upscaler. `meta.measuring` is true while an instance is being measured. It refuses requests until the measurement ends. The API reference (`/docs/api`) has every field and error.
+Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upscale`, `vupscale`, `sound` or `3d`. Use the instance or set ID as `model`. `meta.api` lists the routes of each instance, `meta.video` the limits of a video instance, and `meta.tasks` the tasks of a music instance. A music instance also says what it takes: `meta.uploads` is true when it takes an uploaded song (`audio` or `ref_audio`), `meta.score` is true when a cover takes an ABC `score`, and `meta.max_duration` is the longest song in seconds. ACE Music adds `meta.max_request_bytes`, the largest body its service reads. `meta.max_edit_images` gives the most reference images of an edit, and `meta.scale` the factor of an upscaler. `meta.measuring` is true while an instance is being measured. It refuses requests until the measurement ends. The API reference (`/docs/api`) has every field and error.
 
 | Kind | Wait for the result | Job (answers at once with an ID) | Download |
 | --- | --- | --- | --- |
@@ -112,9 +112,10 @@ Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upsc
 | Video upscale | – | `POST /v1/videos/upscale/jobs` | `…/jobs/{id}/video` |
 | Music | – | `POST /v1/music/jobs`, or the ACE-Step routes `/release_task`, `/query_result`, `/v1/audio` | `…/jobs/{id}/audio` |
 | Sound | – | `POST /v1/sound/jobs` | `…/jobs/{id}/takes/{n}/audio` |
+| 3D model | – | `POST /v1/3d/jobs` | `…/jobs/{id}/model` |
 
-- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound}/jobs?status=…` lists jobs.
-- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop; a running video can, and a running video upscale stops its instance. Results stay 24 hours, up to 200 image, music or sound jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
+- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound,3d}/jobs?status=…` lists jobs.
+- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop; a running video can, a running video upscale stops its instance, and a running 3D job restarts its instance. Results stay 24 hours, up to 200 image, music, sound or 3D jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
 - **Image:** a job takes the JSON of `/v1/images/generations`, or the multipart form of `/v1/images/edits` for an edit. Edits need a set with the `edit` capability.
 - **Masked edits:** add a `mask` file to an edit to change only part of the picture: white where it may change, black where it stays. sd-server's edit route gives the pictures to the model only as references, and stable-diffusion.cpp builds with DGL refuse a mask without a start picture (`mask_image requires init_image`). So toolchest sends a masked edit to sd-server's `/sdapi/v1/img2img` route instead, with the first picture as the start picture and `strength` 1.0, and gives the answer back in the usual edit shape. To use another strength, set `strength` in the prompt's `<sd_cpp_extra_args>` block. A masked edit always comes back as PNG. A photo is too long for that block, which has a [length limit](#extra-args-limit). Outside the mask, the picture can still change a little, because it goes through the model's VAE.
 - **Upscale:** JSON with `image` (base64) and, if you like, `repeats` (1–4), `tile_size` and `output_format`. It needs an upscaler set, such as Real-ESRGAN x4plus: each run makes the image 4 times wider and higher, up to 8192 pixels. stable-diffusion.cpp master-1119 removed sd-server's own upscale route, so on builds with DGL (master-1116 and newer) toolchest runs the upscale as a DGL script. The answer has the same form, but the image must be PNG, JPEG or GIF, and the result is PNG or JPEG (no WebP). The upscaler sees only the colors; when the image has transparency, a PNG result gets it back, scaled to the new size. A JPEG result, and the result on older builds, has no transparency.
@@ -135,6 +136,30 @@ curl $BASE/v1/sound/jobs -H "Content-Type: application/json" \
 # {"id": "9a1d…", "status": "running", "phase": "generating", "queue_position": 0}
 curl $BASE/v1/sound/jobs/9a1d…
 curl -o sword-0.wav $BASE/v1/sound/jobs/9a1d…/takes/0/audio
+```
+
+- **3D model:** a multipart form with the picture as the `image` file, or JSON with `image` as base64 or a data URL. There is no prompt. The picture must be a PNG, JPEG or WebP file of up to 32 MiB, with sides from 64 to 8192 pixels and at most 40 megapixels. `model` is a 3D instance or set (`meta.kind` `3d`). Everything else is optional:
+
+    | Field | Values | Default |
+    | --- | --- | --- |
+    | `resolution` | 512, 1024, 1536 | 1024, or `meta.max_resolution` when that is lower |
+    | `seed` | 0–2147483647 | random, and reported in the job |
+    | `faces` | 1,000–500,000, the most triangles the model may have | 150,000 at 512; 300,000 at 1024 and 1536 |
+    | `texture_size` | 512, 1024, 2048, 4096 | 1024 at 512; 2048 at 1024 and 1536 |
+    | `texture_format` | `png`, `webp` | `png` |
+    | `normal_map` | `true`, `false` | `false` |
+    | `bg_removal` | `auto` (keeps the picture's own transparency, and otherwise uses the BiRefNet model), `birefnet`, `threshold` (only for a plain white background) | `auto` |
+    | `uv` | `xatlas`, `box` (faster, uses the texture less well) | `xatlas` |
+
+    `phase` goes through `preparing`, `structure`, `shape`, `texture` and `finishing`. A finished job gives the model's `triangles`, `vertices` and `size_bytes`, and the file is a GLB. A resolution above the one the instance was measured at is refused (`over_measured_resolution`), and the message says how to allow it. A job that takes more than 2 hours fails. With `webp` textures the file is smaller, but it opens only in programs that know the glTF extension `EXT_texture_webp`. See [3D models](guides/generation.md#models-3d).
+
+Make a game prop with at most 25,000 triangles from a picture:
+
+```bash
+curl $BASE/v1/3d/jobs -F image=@goblin.png -F faces=25000 -F seed=42
+# {"id": "3f9c…", "status": "running", "phase": "preparing", "queue_position": 0}
+curl $BASE/v1/3d/jobs/3f9c…
+curl -o goblin.glb $BASE/v1/3d/jobs/3f9c…/model
 ```
 
 Upscale a clip two times with RelayVSR, keep its sound, and download the result:

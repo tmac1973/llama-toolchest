@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
@@ -65,7 +66,7 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 }
 
 // v1ModelKinds are the meta.kind values /v1/models?kind= accepts.
-var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale", "sound"}
+var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale", "sound", "3d"}
 
 // handleV1Models returns an OpenAI-compatible model list with meta extensions.
 // ?kind= keeps only the models of one meta.kind.
@@ -73,7 +74,7 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("kind")
 	if kind != "" && !slices.Contains(v1ModelKinds, kind) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_kind",
-			fmt.Sprintf("unknown kind %q: use text, image, video, music, upscale or vupscale", kind))
+			fmt.Sprintf("unknown kind %q: use one of %s", kind, strings.Join(v1ModelKinds, ", ")))
 		return
 	}
 
@@ -112,11 +113,10 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 }
 
 // genV1Models lists the generation instances that can take requests as
-// models, with meta.kind "image", "video", "music", "upscale" or
-// "vupscale": enabled,
-// with a VRAM reservation (pickInstance refuses any other). Clients that
-// only chat should skip kinds other than "text". Empty while generation
-// backends are off.
+// models, with a meta.kind other than "text": enabled, with a VRAM
+// reservation (pickInstance refuses any other). Clients that only chat
+// should skip kinds other than "text". Empty while generation backends are
+// off.
 func (s *Server) genV1Models() []map[string]any {
 	if !s.genEnabled() {
 		return nil
@@ -135,7 +135,7 @@ func (s *Server) genV1Models() []map[string]any {
 
 func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	set, err := s.gen.ModelSet(inst.ModelSetID)
-	if err != nil || !kindHasAPI(set.Kind) {
+	if err != nil {
 		return nil
 	}
 	caps := slices.Clone(set.CurrentCapabilities())
@@ -169,6 +169,8 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		api = []string{"video.upscale.jobs"}
 	case generation.KindAudioCpp:
 		api = []string{"sound.jobs"}
+	case generation.KindTrellis:
+		api = []string{"3d.jobs"}
 	}
 	meta := map[string]any{
 		"kind":         kind,
@@ -221,6 +223,14 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		meta["sample_rate"], meta["channels"] = m.SampleRate, m.Channels
 		meta["max_takes"] = soundMaxTakes
 		meta["defaults"] = map[string]any{"steps": m.DefaultSteps, "guidance_scale": m.DefaultGuidance}
+	}
+	if set.Kind == generation.KindTrellis {
+		// What a /v1/3d/jobs request may ask for. max_resolution is this
+		// instance's limit; a higher resolution is refused.
+		meta["resolutions"] = generation.TrellisResolutions
+		meta["max_resolution"], _ = generation.TrellisLimit(inst)
+		meta["faces"] = map[string]int{"min": model3DMinFaces, "max": model3DMaxFaces}
+		meta["input_formats"] = picture3DFormats
 	}
 	// attribution is the credit the model's license asks a client to show
 	// where people make or play its output: text linked to url.

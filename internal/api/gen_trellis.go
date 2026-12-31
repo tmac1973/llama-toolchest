@@ -23,13 +23,6 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/process"
 )
 
-// kindHasAPI says clients can use a kind of instance: it has job routes, so
-// /v1/models and the Available models card list it. 3D instances have no
-// routes yet; they can only be started and measured.
-func kindHasAPI(kind generation.BackendKind) bool {
-	return kind != generation.KindTrellis
-}
-
 // trellisMaxGLB is the largest 3D model file toolchest takes from
 // trellis-server. The test models at resolution 1536 had about 15 MiB.
 const trellisMaxGLB = 512 << 20

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -113,16 +114,41 @@ func TestTrellisFormMissingBuild(t *testing.T) {
 	}
 }
 
-// Clients do not see a 3D instance until it has job routes, though it can
-// run.
-func TestTrellisNotServedYet(t *testing.T) {
+// Clients see a 3D instance once it has a reservation, with what a job may
+// ask of it.
+func TestTrellisServed(t *testing.T) {
 	s := trellisServer(t)
-	trellisInstance(t, s, 6656)
+	inst, _ := trellisInstance(t, s, 0)
 	if got := s.genV1Models(); len(got) != 0 {
-		t.Errorf("/v1/models lists %+v", got)
+		t.Errorf("without a reservation, /v1/models lists %+v", got)
 	}
-	if got := s.genModelGroup(); len(got.Rows) != 0 {
+	measured3D(t, s, inst.ID, 1536)
+	got := s.genV1Models()
+	if len(got) != 1 || got[0]["id"] != inst.ID {
+		t.Fatalf("/v1/models lists %+v", got)
+	}
+	meta := got[0]["meta"].(map[string]any)
+	for k, v := range map[string]any{
+		"kind": "3d", "api": []string{"3d.jobs"}, "resolutions": []int{512, 1024, 1536}, "max_resolution": 1536,
+		"faces": map[string]int{"min": 1000, "max": 500000}, "input_formats": []string{"png", "jpeg", "webp"},
+	} {
+		if fmt.Sprint(meta[k]) != fmt.Sprint(v) {
+			t.Errorf("meta[%s] = %v, want %v", k, meta[k], v)
+		}
+	}
+	if got := s.genModelGroup(); len(got.Rows) != 1 || got.Rows[0].Kind != "3d" {
 		t.Errorf("Available models lists %+v", got.Rows)
+	}
+	for kind, want := range map[string]int{"3d": 1, "sound": 0, "4d": -1} {
+		rec := httptest.NewRecorder()
+		s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind="+kind, nil))
+		if want < 0 {
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "vupscale, sound, 3d") {
+				t.Errorf("?kind=%s: %d %s", kind, rec.Code, rec.Body)
+			}
+		} else if n := strings.Count(rec.Body.String(), `"model_set"`); rec.Code != http.StatusOK || n != want {
+			t.Errorf("?kind=%s: %d with %d models, want %d", kind, rec.Code, n, want)
+		}
 	}
 }
 

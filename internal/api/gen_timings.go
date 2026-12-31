@@ -13,6 +13,7 @@ const (
 	genUnitVideo   = "video"
 	genUnitSong    = "song"
 	genUnitSound   = "sound"
+	genUnit3D      = "3D model"
 	genUnitUpscale = "upscale"
 )
 

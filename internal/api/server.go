@@ -260,6 +260,11 @@ type Server struct {
 	genMusic jobStore[musicJob]
 	// genSound holds the sound-effect jobs, kept on disk across restarts.
 	genSound jobStore[soundJob]
+	// gen3D holds the 3D model jobs, kept on disk across restarts.
+	gen3D jobStore[model3DJob]
+	// closing is set when the server shuts down: no generation instance
+	// starts after that.
+	closing atomic.Bool
 	// aceMusicCleaned is, per ACE Music instance, the start time of the
 	// run whose library was last cleaned (cleanAceMusicLibrary).
 	aceMusicCleaned   map[string]time.Time
@@ -307,6 +312,9 @@ type Server struct {
 	// testMeasureTimeout replaces measureTimeout, for a test of a
 	// measurement that ends at its time limit. Zero in production.
 	testMeasureTimeout time.Duration
+	// test3DTimeout replaces model3DTimeout, for a test of a 3D job that
+	// never ends.
+	test3DTimeout time.Duration
 
 	// memoryMode is how the running router shares GPU memory between
 	// LLMs, fixed at its start (llm_room.go). llmLoadMu keeps loads in
@@ -576,8 +584,12 @@ func (s *Server) SetVersion(v string) { s.version = v }
 // without this, the cgroup keeps them alive until systemd's TimeoutStopSec
 // fires SIGKILL. Generation jobs stop being saved first (jobStore.close).
 func (s *Server) Shutdown() {
+	// A job whose backend stops gives its GPU to the next one waiting,
+	// which would start its backend again.
+	s.closing.Store(true)
 	s.genMusic.close()
 	s.genSound.close()
+	s.gen3D.close()
 	s.genImageJobs.close()
 	s.genVideoJobs.close()
 	s.genVUpscaleJobs.close()
@@ -1460,6 +1472,11 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/sound/jobs/{id}", s.handleSoundGet)
 		r.Get("/sound/jobs/{id}/takes/{n}/audio", s.handleSoundTakeAudio)
 		r.Delete("/sound/jobs/{id}", s.handleSoundDelete)
+		r.Post("/3d/jobs", s.handle3DCreate)
+		r.Get("/3d/jobs", s.handle3DList)
+		r.Get("/3d/jobs/{id}", s.handle3DGet)
+		r.Get("/3d/jobs/{id}/model", s.handle3DModel)
+		r.Delete("/3d/jobs/{id}", s.handle3DDelete)
 		// The official ACE-Step server's audio download path.
 		r.Get("/audio", s.handleAceStepAudio)
 		// llama-server's realtime voice sessions (WebSocket).

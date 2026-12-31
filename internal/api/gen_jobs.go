@@ -1,6 +1,6 @@
 package api
 
-// The job store that image, video and music jobs share. Each job is kept in
+// The job store that all generation jobs share. Each job is kept in
 // memory and, once the store has a directory, in a record file there, so a
 // restart does not lose it. Finished jobs are pruned after jobKeep.
 
@@ -456,7 +456,7 @@ func (m *jobStore[T]) pruneOrphansLocked(now time.Time) {
 }
 
 // outputJobID is the job ID an output file name starts with: images are
-// <id>-<n>.png, songs and videos <id>.<format>.
+// <id>-<n>.png, songs, videos and 3D models <id>.<format>.
 func outputJobID(name string) string {
 	if i := strings.IndexAny(name, "-."); i >= 0 {
 		return name[:i]
@@ -464,7 +464,7 @@ func outputJobID(name string) string {
 	return name
 }
 
-// openGenJobs loads the image, video and music jobs saved by earlier runs.
+// openGenJobs loads the generation jobs saved by earlier runs.
 func (s *Server) openGenJobs() {
 	now := time.Now()
 	dir := filepath.Join(s.cfg.DataDir, "gen-output", "jobs")
@@ -475,6 +475,7 @@ func (s *Server) openGenJobs() {
 	}{
 		{"music", s.genMusic.open, s.musicDir()},
 		{"sound", s.genSound.open, s.soundDir()},
+		{"3d", s.gen3D.open, s.model3DDir()},
 		{"images", s.genImageJobs.open, s.imageDir()},
 		{"videos", s.genVideoJobs.open, s.videoDir()},
 		{"vupscale", s.genVUpscaleJobs.open, s.vupscaleDir()},
@@ -515,12 +516,13 @@ func (s *Server) clearVUpscaleWork() {
 	}
 }
 
-// watchGenJobs prunes old image, video and music jobs for the life of the
-// server, starting at once so a restart clears what is already old.
+// watchGenJobs prunes old generation jobs for the life of the server,
+// starting at once so a restart clears what is already old.
 func (s *Server) watchGenJobs() {
 	prune := func(now time.Time) {
 		s.genMusic.prune(now)
 		s.genSound.prune(now)
+		s.gen3D.prune(now)
 		s.genImageJobs.prune(now)
 		s.genVideoJobs.prune(now)
 		s.genVUpscaleJobs.prune(now)

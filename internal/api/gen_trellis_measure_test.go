@@ -48,6 +48,8 @@ func runFakeTrellis(mode string) {
 	http.HandleFunc("/generate", func(w http.ResponseWriter, r *http.Request) {
 		os.WriteFile(filepath.Join(os.TempDir(), fakeTrellisForm), []byte(trellisFormText(r)), 0o644)
 		switch mode {
+		case "jobs":
+			fakeTrellisJob(w, r)
 		case "ok":
 			time.Sleep(time.Second)
 			w.Write([]byte("glTF model"))
