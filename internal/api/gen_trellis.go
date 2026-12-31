@@ -203,13 +203,13 @@ func trellisRunError(err error, lines []string, resolution int, limit time.Durat
 	}
 	// The server also answers "3D reconstruction failed" when the memory
 	// ran out; only its log says so.
+	if trellisOutOfMemory(lines) {
+		return fmt.Errorf("the GPU memory ran out at resolution %d; %s", resolution, trellisTooBig(resolution))
+	}
 	crash := ""
 	for _, line := range lines[max(0, len(lines)-backendLogLines):] {
 		lower := strings.ToLower(line)
 		has := func(m string) bool { return strings.Contains(lower, m) }
-		if slices.ContainsFunc(oomMarkers, has) {
-			return fmt.Errorf("the GPU memory ran out at resolution %d; %s", resolution, trellisTooBig(resolution))
-		}
 		if crash == "" && slices.ContainsFunc(crashMarkers, has) {
 			crash = cleanLogLine(line)
 		}
@@ -222,6 +222,25 @@ func trellisRunError(err error, lines []string, resolution int, limit time.Durat
 		return errors.New("trellis-server stopped during the test model" + more)
 	}
 	return fmt.Errorf("the test model failed (%w)%s", err, more)
+}
+
+// trellisOutOfMemory says the end of a server's log has a line about GPU
+// memory that ran out.
+func trellisOutOfMemory(lines []string) bool {
+	return slices.ContainsFunc(lines[max(0, len(lines)-backendLogLines):], func(line string) bool {
+		lower := strings.ToLower(line)
+		return slices.ContainsFunc(oomMarkers, func(m string) bool { return strings.Contains(lower, m) })
+	})
+}
+
+// lastTrellisRun is the part of a server's log about its last model.
+func lastTrellisRun(lines []string) []string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], "[trellis-server] generate ") {
+			return lines[i:]
+		}
+	}
+	return lines
 }
 
 // waitStopped waits up to limit for an instance whose server is ending, and

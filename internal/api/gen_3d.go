@@ -428,7 +428,8 @@ func (s *Server) submit3D(inst generation.Instance, p model3DParams) (*model3DJo
 // run3DJob waits for the GPU, has the instance make the model and saves
 // it. When the job is cancelled or runs out of time while the server works,
 // the server is restarted before the GPU is given back, because it goes on
-// with the model after the request is dropped.
+// with the model after the request is dropped. A server that keeps memory
+// is restarted before its next job.
 func (s *Server) run3DJob(ctx context.Context, id string, inst generation.Instance, req trellisRequest, ticket *generation.Ticket) {
 	// finish ends the job, unless it was cancelled meanwhile, and reports
 	// whether it did.
@@ -455,8 +456,18 @@ func (s *Server) run3DJob(ctx context.Context, id string, inst generation.Instan
 		return
 	}
 	defer ticket.Done()
-	if !s.genMgr.IsRunning(inst.ID) {
+	again := s.keeps3DMemory(inst)
+	if again || !s.genMgr.IsRunning(inst.ID) {
 		startJob(&s.gen3D, id, phase3DStarting)
+	}
+	if again {
+		// genReady starts it again. It stops only now, not after its last
+		// model, because a start empties the log.
+		slog.Info("restarting a 3D instance to free the GPU memory it kept", "instance", inst.ID)
+		share, held := s.genHeldMiB(inst)
+		if err := s.stopGenFreed(inst, share, held); err != nil {
+			slog.Warn("a 3D instance did not stop before a job", "instance", inst.ID, "error", err)
+		}
 	}
 	if err := s.genReady(ctx, inst); err != nil {
 		if ctx.Err() != nil {
@@ -474,6 +485,7 @@ func (s *Server) run3DJob(ctx context.Context, id string, inst generation.Instan
 		limit = s.test3DTimeout
 	}
 	started := time.Now()
+	s.gen3DWorked.Store(inst.ID, s.genMgr.PID(inst.ID))
 	runCtx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
 	unfollow := s.follow3DStages(id, inst.ID)
@@ -495,8 +507,12 @@ func (s *Server) run3DJob(ctx context.Context, id string, inst generation.Instan
 	default:
 		msg := "making the model: " + err.Error()
 		// The server's own answer is only "3D reconstruction failed".
-		if line := generation.LastErrorLine(s.genMgr.RecentLogs(inst.ID)); line != "" {
+		lines := s.genMgr.RecentLogs(inst.ID)
+		if line := generation.LastErrorLine(lines); line != "" {
 			msg += ". Last log line: " + line
+		}
+		if trellisOutOfMemory(lastTrellisRun(lines)) {
+			msg = fmt.Sprintf("the GPU memory ran out at resolution %d; %s", req.Resolution, model3DTooBig(req.Resolution))
 		}
 		finish(jobFailed, msg, nil)
 		return
@@ -524,6 +540,33 @@ func (s *Server) run3DJob(ctx context.Context, id string, inst generation.Instan
 		return
 	}
 	s.recordGenTiming(inst, genUnit3D, 1, started)
+}
+
+// keeps3DMemory says an instance's server still holds GPU memory of a model
+// it made, and would need more for the next one than Measure saw. On an
+// R9700 a ROCm server kept about 2 GiB after a model at resolution 1024,
+// and the next model's memory came on top: 5.8 GiB for the first, 7.8 GiB
+// for the second. A Vulkan server did the same with 1 to 2 GiB. On CUDA
+// both models need the same.
+func (s *Server) keeps3DMemory(inst generation.Instance) bool {
+	worked, ok := s.gen3DWorked.Load(inst.ID)
+	if !ok || !s.genMgr.IsRunning(inst.ID) || worked != s.genMgr.PID(inst.ID) {
+		return false
+	}
+	build := s.resolveBackendBuild(string(generation.KindTrellis), inst.BuildID)
+	if build == nil {
+		return false
+	}
+	backend, err := generation.BuildBackend(*build)
+	return err == nil && (backend == "rocm" || backend == "vulkan")
+}
+
+// model3DTooBig ends the message about a job that ran out of GPU memory.
+func model3DTooBig(resolution int) string {
+	if resolution <= generation.TrellisMinResolution {
+		return "free memory on this GPU, or use a picture of a less solid object"
+	}
+	return "use a smaller resolution, or free memory on this GPU"
 }
 
 // restart3DInstance stops an instance's server in the middle of a model and
