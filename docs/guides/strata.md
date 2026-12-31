@@ -9,7 +9,7 @@ llama-toolchest runs Strata's own published images, in containers without intern
 - **A GPU that Strata's images support.** See [the list below](#gpus).
 - **Docker 25 or newer, or Podman 5.4 or newer**, for an NVIDIA GPU. Older versions cannot give one to a container that toolchest starts. The NVIDIA Container Toolkit must be there too, with its CDI file: `nvidia-ctk cdi list` shows the GPUs that containers can use.
 - **Access to that container engine.** It is the same access Radiance, ACE Music and Basalt use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
-- **Podman on a host install.** If toolchest is [installed on the host](../manual-install.md#radiance-instances), Strata does not work with Docker yet.
+- **On a host install**, Podman, or Docker Engine on the same machine. Rootless Docker and Docker Desktop do not work. See [Host installs](#host-install).
 - **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Compact with an RTX 5080 took about 12 GiB. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.
 - **Disk space** for the image and for [prepared files](#prepared). The image is a download of about 4 GB for NVIDIA cards and 2 to 3 GB for AMD cards, and takes more than that on the disk.
 
@@ -76,6 +76,18 @@ docker network rm llama-toolchest-isolated
 ./setup.sh up
 ```
 
+### Host installs { #host-install }
+
+Strata runs in containers also when toolchest itself is [installed on the host](../manual-install.md#radiance-instances). The containers have no internet access there either, and toolchest drops their calls to its own address in the same way. The rest depends on the container engine:
+
+- **Podman** publishes each instance on a port of the generation port range, on `127.0.0.1` only. Other machines cannot reach it. They use toolchest's own address.
+- **Docker** does not publish a port of a container without internet access. Toolchest calls the container's own address instead, on a network named `llama-toolchest-isolated-host`, so the instances have no port. For this the host has an address on that network. A Strata container can therefore reach programs of the host that listen on all addresses, such as llama.cpp's server, with any version of Docker. Toolchest itself does not answer it.
+- **Rootless Docker and Docker Desktop** do not work, because the host cannot reach the containers of such a network. Toolchest refuses the start. It never uses a network with internet access instead.
+
+When the service stops, it stops its Strata containers too. A user service stops when you log out, unless you allow it to stay: `sudo loginctl enable-linger $USER`.
+
+A host install was tested with Docker 29 on Ubuntu 24.04 with an RTX 5080, and with rootless Podman 6.2 on Fedora with a Radeon AI PRO R9700. Rootless Podman with an NVIDIA card was not tested.
+
 ## Instances { #instances }
 
 An instance is one Strata server in its own container, named `llama-toolchest-strata-<instance>`, with **one model** on one whole GPU. With the switch on, the Server page has a **Strata** tab.
@@ -95,7 +107,7 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 - **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
 - **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
 - **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image. See [Updates and roll back](#updates).
-- **Port** (host installs only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
+- **Port** (host installs with Podman only): the instance's port on `127.0.0.1`, from the generation port range. Empty means automatic.
 - **Start with llama-toolchest** and **Idle stop**: see [Sharing the GPU](#sharing).
 
 **More** has three fields that you rarely need:
@@ -248,7 +260,16 @@ nvidia-ctk cdi list    # shows nvidia.com/gpu=0, ...
 
 Then start the instance again.
 
-**"The network llama-toolchest-isolated exists and has internet access."** Something else made a network with that name. Remove it as shown under [No internet access](#network), and toolchest makes its own.
+**"The network llama-toolchest-isolated exists and has internet access."** Something else made a network with that name. Remove it as shown under [No internet access](#network), and toolchest makes its own. With Docker on a host install, the name ends with `-host`.
+
+**Toolchest's container does not start: "network … not found".** Someone removed the network `llama-toolchest-isolated` while toolchest's container was stopped but not removed, as after `docker stop`. Take the container off that network, and it starts again:
+
+```sh
+docker network disconnect -f llama-toolchest-isolated llama-toolchest
+docker start llama-toolchest
+```
+
+**"Strata needs rootful Docker or Podman on a host install", or "This machine has no address on the network llama-toolchest-isolated-host".** Toolchest cannot reach a container without internet access through this container engine. Use Podman, or Docker Engine that runs as root on the same machine. See [Host installs](#host-install).
 
 **My model is not in the list.** Strata does not know it, or the file came after the last scan. Press **Scan again**, then open the line below the list to read the reason.
 
@@ -259,6 +280,8 @@ Then start the instance again.
 **There is no Update button.** Toolchest offers an update only for Strata's own images, and only when a newer version is published for your kind of GPU. It reads the list from `ghcr.io` every 10 minutes. When it cannot, the **Version** field of the dialog says why.
 
 **An update is refused.** The new version does not accept the model or one of the settings. The instance stays on its old version and keeps running. See [Updates and roll back](#updates).
+
+**"not enough free disk space"** in the output of a save. Strata writes [prepared files](#prepared) for each model, and stops when too little space would be left. Delete models that you do not need, or prepared files that no instance uses, on the Strata tab of the Models page. Then save again.
 
 **A save fails.** Read the message, then open **Show output**: the last lines say what Strata was doing. A message about an option comes from the fields under **More**.
 

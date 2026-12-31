@@ -2,6 +2,7 @@ package radiance
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
@@ -31,7 +32,7 @@ type Engine interface {
 	Logs(ctx context.Context, id string, follow bool, since time.Time) (<-chan string, error)
 
 	EnsureNetwork(ctx context.Context, name string) error
-	EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) error
+	EnsureInternalNetwork(ctx context.Context, name string, hostAccess bool) ([]netip.Prefix, error)
 	ConnectNetwork(ctx context.Context, network, container string) error
 }
 

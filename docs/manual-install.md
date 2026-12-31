@@ -123,9 +123,9 @@ host install:
   Without it those jobs are refused before they start; see
   [Videos with sound need ffmpeg](guides/generation.md#ffmpeg).
 
-## Radiance and Basalt instances { #radiance-instances }
+## Radiance, Basalt and Strata instances { #radiance-instances }
 
-[Radiance](guides/radiance.md) and [Basalt](guides/basalt.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. [Strata](guides/strata.md) uses the same access, with Podman only for now. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
+[Radiance](guides/radiance.md), [Basalt](guides/basalt.md) and [Strata](guides/strata.md) instances run in containers even on a host install, so toolchest needs the container engine's socket. Name it in the unit's override (`systemctl --user edit llama-toolchest`, or `sudo systemctl edit llama-toolchest`):
 
 ```ini
 [Service]
@@ -141,7 +141,9 @@ On NVIDIA GPUs, Podman must be 5.4 or newer. With an older one, such as Podman 4
 Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=/var/run/docker.sock
 ```
 
-Set the line also when both engines are installed: without it, toolchest looks for Podman's socket first. Each instance listens on `127.0.0.1` at a port of the generation range. See the host install sections of [Radiance](guides/radiance.md#host-install) and [Basalt](guides/basalt.md#host-install).
+Set the line also when both engines are installed: without it, toolchest looks for Podman's socket first. Each instance listens on `127.0.0.1` at a port of the generation range, apart from Strata's with Docker, which have no port. See the host install sections of [Radiance](guides/radiance.md#host-install), [Basalt](guides/basalt.md#host-install) and [Strata](guides/strata.md#host-install).
+
+Do not share one models folder between two installs that both use Strata. One install can delete [prepared files](guides/strata.md#prepared) that the other one needs.
 
 ## Switching to script-managed install later
 

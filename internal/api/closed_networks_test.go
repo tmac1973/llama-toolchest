@@ -4,7 +4,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"slices"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -15,7 +15,7 @@ import (
 // addresses of the same port go on.
 func TestGuardListener(t *testing.T) {
 	s := &Server{}
-	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	ln, err := net.Listen("tcp", ":0") // as the usual listen address, for IPv4 and IPv6
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestGuardListener(t *testing.T) {
 	if got := get(closed); got != "toolchest" {
 		t.Skipf("this system has no address %s: %s", closed, got)
 	}
-	s.closedAddrs.close("isolated", net.ParseIP(closed))
-	for range 2 {
+	s.closedNets.close("isolated", []netip.Prefix{netip.MustParsePrefix("127.0.0.2/31")})
+	for _, closed := range []string{closed, "127.0.0.3"} {
 		if got := get(closed); got != "no answer" {
 			t.Errorf("the closed address: %q", got)
 		}
@@ -54,27 +54,49 @@ func TestGuardListener(t *testing.T) {
 	if got := getFrom(&net.TCPAddr{IP: net.ParseIP(closed)}, closed); got != "toolchest" {
 		t.Errorf("a request through the published port: %q", got)
 	}
-	// After a restart, toolchest can have another address on the network.
-	s.closedAddrs.close("isolated", net.ParseIP("127.0.0.3"))
+	// A network that was made again can have another subnet.
+	s.closedNets.close("isolated", []netip.Prefix{netip.MustParsePrefix("127.0.0.3/32")})
 	if got := get(closed) + ", " + get("127.0.0.3"); got != "toolchest, no answer" {
-		t.Errorf("the old and the new address: %q", got)
+		t.Errorf("the old and the new subnet: %q", got)
 	}
 }
 
-// The engine tells one address, and the interface can have more.
-func TestInterfaceIPs(t *testing.T) {
-	ifaces, _ := net.Interfaces()
+// Every address of an interface on a closed network is closed: also the
+// link-local one, which the engine does not tell.
+func TestClosedInterface(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
 	for _, iface := range ifaces {
-		addrs, _ := iface.Addrs()
-		for _, a := range addrs {
-			ip := a.(*net.IPNet).IP
-			got := interfaceIPs(ip)
-			if !slices.ContainsFunc(got, ip.Equal) {
-				t.Errorf("%s of %s: %v", ip, iface.Name, got)
+		for _, ip := range interfaceIPs(iface) {
+			subnets := []netip.Prefix{netip.PrefixFrom(ip, ip.BitLen())}
+			if !hostIsOn(subnets) {
+				t.Errorf("%s of %s is not an address of this host", ip, iface.Name)
+			}
+			if ip.IsLinkLocalUnicast() {
+				continue
+			}
+			n++
+			var c closedNetworks
+			link := netip.MustParseAddr("fe80::1").WithZone(iface.Name)
+			if c.has(ip) || c.has(link) {
+				t.Errorf("%s of %s is closed before the close", ip, iface.Name)
+			}
+			c.close("isolated", subnets)
+			if !c.has(ip) || !c.has(netip.AddrFrom16(ip.As16())) || !c.has(link) {
+				t.Errorf("%s of %s is open", ip, iface.Name)
+			}
+			if c.has(netip.MustParseAddr("fe80::1").WithZone("no-such-interface")) {
+				t.Error("a link-local address of another interface is closed")
 			}
 		}
 	}
-	if got := interfaceIPs(net.ParseIP("203.0.113.9")); got != nil {
-		t.Errorf("an address of nobody: %v", got)
+	if n == 0 {
+		t.Skip("this system has no addresses")
+	}
+	if hostIsOn([]netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}) || hostIsOn(nil) {
+		t.Error("this host is on a network of nobody")
 	}
 }

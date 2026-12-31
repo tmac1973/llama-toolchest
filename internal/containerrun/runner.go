@@ -59,7 +59,11 @@ type Config struct {
 	// program is ready, false to keep polling, an error when it failed
 	// to start (the container is then stopped). Without it, any 200
 	// answer means ready.
-	HealthReady    func(body []byte) (bool, error)
+	HealthReady func(body []byte) (bool, error)
+	// Started, when set, is called once when the container has started, and
+	// returns the HealthURL, for a server whose address is not known before.
+	// An error ends the start.
+	Started        func(ctx context.Context, id string) (healthURL string, err error)
 	HealthInterval time.Duration
 	HealthTimeout  time.Duration
 	// StopTimeout is how long the engine waits after SIGTERM before it
@@ -278,6 +282,18 @@ func (r *Runner) end(cur *run, code int, err error) {
 // instance fails and its container is stopped.
 func (r *Runner) pollHealth(cur *run) {
 	cfg := cur.cfg
+	if cfg.Started != nil {
+		r.mu.Lock()
+		id := cur.id
+		r.mu.Unlock()
+		var err error
+		if cfg.HealthURL, err = cfg.Started(cur.ctx, id); cur.ctx.Err() != nil {
+			return // stopped
+		} else if err != nil {
+			r.failStart(cur, err.Error(), "==> "+r.label+" failed to start: "+err.Error()+"; stopping it")
+			return
+		}
+	}
 	client := &http.Client{Timeout: 2 * time.Second}
 	deadline := time.Now().Add(cfg.HealthTimeout)
 	for time.Now().Before(deadline) {

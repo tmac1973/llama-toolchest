@@ -137,7 +137,7 @@ func TestLiveServer(t *testing.T) {
 	if gpu.VRAMUsedMiB > 1024 {
 		t.Fatal("the GPU is not free")
 	}
-	if err := l.eng.EnsureInternalNetwork(ctx, Network, true); err != nil {
+	if _, err := l.eng.EnsureInternalNetwork(ctx, NetworkOf(l.place), true); err != nil {
 		t.Fatal(err)
 	}
 	reg := models.NewRegistry(t.TempDir(), modelsDir)
@@ -240,10 +240,19 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 		t.Fatal(err)
 	}
 	r := containerrun.New("Strata", l.eng, 400)
-	if err := r.Start(containerrun.Config{
-		Spec: spec, HealthURL: BaseURL(inst, false) + "/health", HealthReady: Ready,
+	base := BaseURL(inst, false)
+	cfg := containerrun.Config{
+		Spec: spec, HealthURL: base + "/health", HealthReady: Ready,
 		HealthInterval: 500 * time.Millisecond, HealthTimeout: StartTimeout, StopTimeout: StopTimeout,
-	}); err != nil {
+	}
+	if Direct(l.place) {
+		cfg.Started = func(ctx context.Context, id string) (string, error) {
+			info, err := l.eng.Inspect(ctx, id)
+			base = DirectURL(info.Addresses[NetworkOf(l.place)])
+			return base + "/health", err
+		}
+	}
+	if err := r.Start(cfg); err != nil {
 		t.Fatal(err)
 	}
 	defer r.Stop()
@@ -257,7 +266,7 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 	chat := func(key string) (int, string) {
 		body, _ := json.Marshal(map[string]any{"model": "any-name", "max_tokens": 1000,
 			"messages": []map[string]string{{"role": "user", "content": "What is 17*3? Answer with the number only."}}})
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL(inst, false)+"/v1/chat/completions", bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)

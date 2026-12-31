@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -671,8 +672,9 @@ func TestEnsureInternalNetwork(t *testing.T) {
 	const refusal = "The network llama-toolchest-isolated exists and has internet access. Remove it, and llama-toolchest makes it again."
 	const podman = `{"Version":"6.2.0","ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"6.2.0"}]}`
 	const docker27, docker28 = `{"Version":"27.5.1","ApiVersion":"1.44"}`, `{"Version":"28.0.0","ApiVersion":"1.44"}`
-	const internal, open = `{"Internal":true,"Options":{}}`, `{"Internal":false}`
-	const closed = `{"Internal":true,"Options":{"com.docker.network.bridge.gateway_mode_ipv4":"isolated"}}`
+	const subnets = `"IPAM":{"Driver":"default","Options":null,"Config":[{"Subnet":"172.19.0.0/16","Gateway":"172.19.0.1"},{"Subnet":"fd00:19::/64"}]}`
+	const internal, open = `{"Internal":true,"Options":{},` + subnets + `}`, `{"Internal":false,` + subnets + `}`
+	const closed = `{"Internal":true,"Options":{"com.docker.network.bridge.gateway_mode_ipv4":"isolated"},` + subnets + `}`
 	created := func(w http.ResponseWriter) { w.WriteHeader(http.StatusCreated); io.WriteString(w, `{"Id":"n1"}`) }
 	refused := func(code int, msg string) func(http.ResponseWriter) {
 		return func(w http.ResponseWriter) { w.WriteHeader(code); fmt.Fprintf(w, `{"message":%q}`, msg) }
@@ -700,6 +702,7 @@ func TestEnsureInternalNetwork(t *testing.T) {
 		{name: "made with internet by somebody else in the meantime", version: docker28, after: open, body: closedBody,
 			create: refused(409, "network with name llama-toolchest-isolated already exists"), err: refusal},
 		{name: "an engine that ignores the option", version: podman, after: open, create: created, body: body, err: refusal},
+		{name: "a subnet that cannot be read", version: podman, before: `{"Internal":true,"IPAM":{"Config":[{"Subnet":"172.19"}]}}`, err: "unknown subnet"},
 		{name: "a refused create", version: podman, create: refused(500, "no free subnet"), body: body, err: "no free subnet"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -709,9 +712,12 @@ func TestEnsureInternalNetwork(t *testing.T) {
 			defer slog.SetDefault(old)
 			f, c := networkFake(t, tc.before, tc.after, tc.create)
 			f.version = tc.version
-			err := c.EnsureInternalNetwork(context.Background(), name, tc.hostAccess)
+			got, err := c.EnsureInternalNetwork(context.Background(), name, tc.hostAccess)
 			if (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("err = %v, want %q", err, tc.err)
+			}
+			if want := []netip.Prefix{netip.MustParsePrefix("172.19.0.0/16"), netip.MustParsePrefix("fd00:19::/64")}; err == nil && !slices.Equal(got, want) {
+				t.Errorf("subnets %v, want %v", got, want)
 			}
 			if warned := strings.Contains(log.String(), "can reach programs of the host"); warned != tc.warn {
 				t.Errorf("warning %v, want %v: %s", warned, tc.warn, log.String())

@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -381,7 +381,7 @@ func TestStrataRoutesAndHoldsItsGPU(t *testing.T) {
 		r.eng.Called("connect "+strata.Network+" llama-toolchest") != 1 {
 		t.Errorf("the network: %v", r.eng.Calls)
 	}
-	if !r.closedAddrs.has(net.ParseIP(radiancetest.JoinedAddress)) {
+	if !r.closedNets.has(netip.MustParseAddr(radiancetest.JoinedAddress)) {
 		t.Error("toolchest answers on the network of the containers")
 	}
 
@@ -684,6 +684,14 @@ func TestStrataStartRefusals(t *testing.T) {
 
 	r.eng.VersionInfo = containerapi.Version{Engine: "podman", Version: "4.9.3"}
 	r.call("POST", "/instances", strataJSON("b", 1, "b", "g/glimmer.gguf", "", ""), http.StatusConflict, "Podman 4.9.3 cannot give an NVIDIA GPU")
+	// Without an AMD GPU next to it, the image is a large download for nothing.
+	gpus := r.gpuReadings()
+	r.testGPUReadings = func() []monitor.GPUInfo { return gpus[:1] }
+	pulls := r.eng.Called("pull ")
+	r.call("POST", "/image", "", http.StatusConflict, "Podman 4.9.3 cannot give an NVIDIA GPU")
+	if r.eng.Called("pull ") != pulls {
+		t.Error("an image was pulled")
+	}
 	r.cfg.StrataEnabled = false
 	r.call("GET", "/instances", "", http.StatusConflict, "Strata is switched off; switch it on in Settings.")
 	r.call("GET", "/library", "", http.StatusConflict, "Strata is switched off")
@@ -692,37 +700,112 @@ func TestStrataStartRefusals(t *testing.T) {
 	}
 }
 
-// A host install with Podman publishes the server's port and joins no
-// network. With Docker it is refused for now.
-func TestStrataHostInstall(t *testing.T) {
-	r := newStrataRig(t)
+// strataHostRig is strataRig as a host install, with two ports for
+// instances from start on. The engine's network has the address 127.0.0.1 of
+// this host.
+func strataHostRig(t *testing.T, engine string, rootless bool) (r *strataRig, start int) {
+	r = newStrataRig(t)
 	r.inContainerFn = func() bool { return false }
-	r.eng.SelfOK = false
-	start := freePorts(t, 2)
+	r.eng.SelfOK, r.eng.Rootless = false, rootless
+	r.eng.Subnet = netip.MustParsePrefix("127.0.0.0/8")
+	r.eng.VersionInfo = containerapi.Version{Engine: engine, Version: "28.0", SupportsCDI: true}
+	start = freePorts(t, 2)
 	r.cfg.GenPortStart, r.cfg.GenPortCount = start, 2
+	return r, start
+}
 
-	r.eng.VersionInfo = containerapi.Version{Engine: "docker", Version: "28.0", SupportsCDI: true}
-	const reason = "Strata does not run with Docker on a host install yet. Use Podman, or run llama-toolchest in a container."
-	r.call("POST", "/instances", strataMain, http.StatusConflict, reason)
-	r.eng.VersionInfo = containerapi.Version{Engine: "podman", Version: "6.2.0", SupportsCDI: true}
+// A host install with Podman publishes the server's port and joins no
+// network.
+func TestStrataHostInstallPodman(t *testing.T) {
+	r, start := strataHostRig(t, "podman", true)
 	r.call("POST", "/instances", strataMain, http.StatusCreated, fmt.Sprintf(`"port":%d`, start))
 	r.start("main")
 	spec, _ := r.eng.Spec(strata.ContainerName("main"))
 	if len(spec.Ports) != 1 || spec.Ports[0].HostPort != start || spec.Ports[0].HostIP != "127.0.0.1" || spec.NetworkMode != strata.Network {
 		t.Errorf("container %+v", spec)
 	}
-	if r.eng.Called("isolated network ") != 1 || r.eng.Called("connect ") != 0 {
+	if r.eng.Called("isolated network "+strata.Network) != 1 || r.eng.Called("connect ") != 0 {
 		t.Errorf("the network: %v", r.eng.Calls)
+	}
+	// The host is on the network of a rootful Podman only.
+	self := netip.MustParseAddr("127.0.0.1")
+	if r.closedNets.has(self) {
+		t.Error("toolchest does not answer on an address outside the network")
 	}
 	// Another port needs a new container, and no other files.
 	setups, _ := r.counts()
+	r.eng.Rootless = false
 	r.call("PUT", "/instances/main", strings.Replace(strataMain, `"gpus"`, fmt.Sprintf(`"port":%d,"gpus"`, start+1), 1), http.StatusOK, "")
 	r.wait("main", process.StateRunning)
 	if now, _ := r.counts(); r.eng.Called("create "+strata.ContainerName("main")) != 2 || now != setups {
 		t.Errorf("after another port: %v", r.eng.Calls)
 	}
-	r.eng.VersionInfo = containerapi.Version{Engine: "docker", Version: "28.0", SupportsCDI: true}
-	r.call("POST", "/instances/main/restart", "", http.StatusConflict, reason)
+	if !r.closedNets.has(self) {
+		t.Error("the containers can call toolchest")
+	}
+}
+
+// A host install with Docker calls the container's own address, which can be
+// another one after each start. It has no port.
+func TestStrataHostInstallDocker(t *testing.T) {
+	r, _ := strataHostRig(t, "docker", false)
+	r.add(strataMain)
+	inst := r.instance("main")
+	if inst.Port != 0 {
+		t.Errorf("the instance has the port %d", inst.Port)
+	}
+	for i, want := range []string{"http://127.0.0.3:8080", "http://127.0.0.4:8080"} {
+		if i == 0 {
+			r.start("main")
+		} else {
+			r.call("POST", "/instances/main/restart", "", http.StatusAccepted, "")
+			r.wait("main", process.StateRunning)
+		}
+		if got := r.strataBaseURL(inst, false); got != want {
+			t.Errorf("start %d: toolchest calls %q, want %q", i+1, got, want)
+		}
+	}
+	spec, _ := r.eng.Spec(strata.ContainerName("main"))
+	if len(spec.Ports) != 0 || spec.NetworkMode != "llama-toolchest-isolated-host" {
+		t.Errorf("container %+v", spec)
+	}
+	if r.eng.Called("isolated network llama-toolchest-isolated-host (host)") != 2 || r.eng.Called("connect ") != 0 {
+		t.Errorf("the network: %v", r.eng.Calls)
+	}
+	if !r.closedNets.has(netip.MustParseAddr("127.0.0.1")) {
+		t.Error("the containers can call toolchest")
+	}
+	if form := r.strataEngine.form(inst, "main"); form.HostInstall {
+		t.Error("the dialog has a port")
+	}
+
+	// With Podman instead, the instance gets a port at the start.
+	r.call("POST", "/instances/main/stop", "", http.StatusOK, "")
+	r.wait("main", process.StateStopped)
+	r.eng.VersionInfo.Engine = "podman"
+	r.start("main")
+	if inst = r.instance("main"); inst.Port == 0 || r.strataBaseURL(inst, false) != fmt.Sprintf("http://127.0.0.1:%d", inst.Port) {
+		t.Errorf("with Podman, toolchest calls %q", r.strataBaseURL(inst, false))
+	}
+	if form := r.strataEngine.form(inst, "main"); !form.HostInstall {
+		t.Error("the dialog has no port with Podman")
+	}
+}
+
+// A host that cannot reach the containers of a network without internet
+// refuses them. Toolchest never uses a network with internet instead.
+func TestStrataHostInstallNoAccess(t *testing.T) {
+	r, _ := strataHostRig(t, "docker", false)
+	r.add(strataMain)
+	r.eng.Subnet = netip.MustParsePrefix("203.0.113.0/24") // as with Docker Desktop
+	r.call("POST", "/instances/main/start", "", http.StatusConflict, "This machine has no address on the network llama-toolchest-isolated-host")
+	r.eng.Rootless = true
+	const reason = "Strata needs rootful Docker or Podman on a host install, because rootless Docker cannot give access to a container without internet."
+	r.call("POST", "/instances/main/start", "", http.StatusConflict, reason)
+	r.call("POST", "/instances", strataJSON("two", 1, "two", "g/glimmer.gguf", "", ""), http.StatusConflict, reason)
+	if r.eng.Called("create "+strata.ContainerName("")) != 0 || r.eng.Called("network ") != 0 {
+		t.Errorf("containers or networks: %v", r.eng.Calls)
+	}
 }
 
 // Containers and unfinished folders that an earlier run left go at the start,

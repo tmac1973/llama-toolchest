@@ -595,7 +595,8 @@ func TestStrataFormShowsProgress(t *testing.T) {
 	r := newStrataRig(t)
 	r.library("q/qwen.gguf")
 	begun, release := r.holdSetup("main")
-	rec := r.page("POST", "/instances", r.addForm("main", qwenKey, "qwen"), http.StatusOK, "Saving…")
+	// The first answer can show any step, since the save goes on meanwhile.
+	rec := r.page("POST", "/instances", r.addForm("main", qwenKey, "qwen"), http.StatusOK, `aria-busy="true"`)
 	poll := savePoll.FindStringSubmatch(rec.Body.String())
 	if poll == nil {
 		t.Fatalf("no poll in %s", rec.Body)

@@ -215,8 +215,8 @@ type Server struct {
 	basaltDLs syncmap.Map[string, basaltDownload]
 	// basaltTags keeps the published tags of the Basalt image.
 	basaltTags *imageTags[string]
-	// closedAddrs is where toolchest does not answer.
-	closedAddrs closedAddresses
+	// closedNets are the container networks where toolchest does not answer.
+	closedNets closedNetworks
 
 	// strata holds the Strata instances (#1046). strataEngine runs them.
 	strata       *strata.Store
@@ -225,8 +225,11 @@ type Server struct {
 	// strataFiles is who uses the files that it made from them.
 	// strataImage is the pull of the first image.
 	strataLibrary strataLibrary
-	strataFiles   strataFiles
-	strataImage   strataImagePull
+	// strataURLs are the addresses of the servers that toolchest calls
+	// without a published port (strata.Direct), by instance.
+	strataURLs  syncmap.Map[string, string]
+	strataFiles strataFiles
+	strataImage strataImagePull
 	// strataDLs are the downloads for Strata started since start, by
 	// strataTarget.Key.
 	strataDLs syncmap.Map[string, strataDownload]

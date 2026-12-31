@@ -4,9 +4,9 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 
 | Machine | Card | Result |
 | --- | --- | --- |
-| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts |
+| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too |
 | compute2 | RTX A4000, 16 GB | Not run yet |
-| baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest |
+| baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest, on a container install and on a host install |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
 | Rented | RTX 4090, 24 GB | Fast enough by the rule. One check fails with the two GGUF builds |
 
@@ -351,3 +351,64 @@ Going back to 2.80.0 with files in `models/strata` makes that release list them 
 ### Huge pages
 
 The correction from baphomet, `NUMPY_MADVISE_HUGEPAGE=0`, makes a first prepare slower: 211 s for Compact with it and 124 s without. Toolchest now sets it only while a Strata instance runs.
+
+## baphomet, host install with Docker, 2026-12-30
+
+Phase 14, with the build of its branch. Same machine as above (RTX 5080, Docker 29.10.2, Ubuntu 24.04). The container install was stopped, and a user install had its own settings, data and models folder. `./setup.sh install --host --from-source --radiance-socket --yes` took 5 s and needed no sudo. It passed over Podman 4.9.3, which is too old for NVIDIA, and took Docker. Compact, 64K, image input on the GPU, the draft model on.
+
+| Step | Result |
+| --- | --- |
+| **Get Strata**, download Compact | Pass |
+| **Add** | 85 s, 5.9 GB of prepared files |
+| **Start** | 12.3 s until it is ready, 14.7 GiB of VRAM |
+| Address | The container's own, `172.20.0.2:8080`. The host listens on no new port, and the dialog has no Port field |
+| Chat, stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, picture, tool call | All correct |
+| Speed | Prose 180 tokens/s, code 230. A prompt of 37,608 tokens at 8,850 tokens/s. Same as in the container install |
+| **Another address after a stop** | Pass. With `.2` taken by another container, Strata got `.3`, and toolchest found it |
+| **Idle stop**, then a request | Stopped after 105 s. The request woke it at another address and had its answer after 12.6 s |
+| **`systemctl --user stop`** with the model loaded | 2.1 s, no container left, the card empty |
+| **`kill -9`** of toolchest with the model loaded | The service starts again by itself, and the left container is gone after 6 s |
+| **Delete** | Pass. The instance's folder and 6.4 GB of prepared files are gone |
+| **A network of the same name with internet access** | The start is refused, with what to do. After its removal, toolchest made its own and Strata started |
+
+**What the container can reach.** No name can be looked up. There is no route to the internet, the router, the machine's LAN address or Docker's default network. On the network's own address of the host, toolchest closes the connection without an answer, and SSH answers. So the gap that the guide describes is there: programs of the host that listen on every address can be reached.
+
+**Podman 4.9.3** is refused at a save, with the versions that work. **A fault, fixed:** "Get Strata" still downloaded the image of 4 GB for it.
+
+Rootless Podman with an NVIDIA card was not tested, because Ubuntu 24.04 has no Podman 5.4. Rootless Docker and Docker Desktop are covered by tests with a fake engine only.
+
+### The container install again
+
+The guard against calls from Strata's containers now closes the whole network and not only toolchest's address, so the same build ran as a container install too, on the same day.
+
+- Start in 12.3 s, chat, stream and a picture pass. Prose 172 tokens/s, code 233.
+- The Strata container gets no answer from toolchest, by its name or by its address. 60 of 60 requests from the LAN and 20 of 20 from the machine itself pass.
+- `docker stop` of toolchest with the model loaded takes 2.6 s and leaves no container.
+- **Basalt is unchanged.** Its container has the same settings as with the build before. Only the limit for core dumps is new, from another change.
+- **A trap, now in the guide:** Docker removes a network while a stopped container is still attached to it, and that container does not start any more. `./setup.sh down` removes the container first, so the steps in the guide are safe.
+
+## asmodean, host install with rootless Podman, 2026-12-30
+
+The same test on the second R9700, with rootless Podman 6.2.1 on Fedora (SELinux on). The installer took 14 s and needed no sudo. Compact, 64K, image input on the GPU, the draft model on.
+
+| Step | Result |
+| --- | --- |
+| **Add** | 123 s, 5.9 GB of prepared files |
+| **Start** | 13 to 16 s until it is ready, 20.8 GiB of VRAM |
+| Port | `127.0.0.1:8081`, the first of the generation port range. The LAN cannot reach it. The dialog has the Port field |
+| Chat, stream, `/v1/messages`, `/v1/completions`, `/v1/responses`, picture, tool call | All correct |
+| Speed | Prose 105 tokens/s, code 177. A prompt of 37,652 tokens at 6,870 tokens/s |
+| **Idle stop**, then a request | Stopped after 101 s, and the answer came 15.5 s after the request |
+| **`systemctl --user stop`** with the model loaded | 1.7 s, no container left, the card empty |
+| **`kill -9`** of toolchest with the model loaded | The service starts again by itself, and the left container is gone after 7 s |
+| **Delete** | Pass. No files, containers or volumes are left |
+
+**What the container can reach.** Nothing: no names, no internet, no router, and nothing of the host. There is no gap here, because the host has no address on a network of rootless Podman.
+
+### The container install with the new guard
+
+- **The difficult case passes.** Rootless Podman sends the requests from the LAN to one of the addresses of toolchest's container, by chance. After the eighth restart that was the address on the closed network. 60 of 60 requests from the LAN and 20 of 20 from the machine passed, and the Strata container got no answer from toolchest, by name or by address.
+- llama.cpp ran at the time and answered the Strata container on port 8080. That is the gap that the guide describes.
+- **Radiance is unchanged.** The same instance ran with release 2.80.0 and with this build. Its container has the same settings, apart from the new limit for core dumps, and it answered a chat both times.
+
+ACE Music on compute2 is not checked with this build.

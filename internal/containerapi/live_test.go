@@ -257,14 +257,15 @@ func liveIsolatedNetwork(t *testing.T, hostAccess bool) {
 	cleanup()
 	t.Cleanup(cleanup)
 	for range 2 {
-		if err := c.EnsureInternalNetwork(ctx, isolated, hostAccess); err != nil {
-			t.Fatal(err)
+		subnets, err := c.EnsureInternalNetwork(ctx, isolated, hostAccess)
+		if err != nil || len(subnets) == 0 {
+			t.Fatalf("subnets %v, %v", subnets, err)
 		}
 	}
 	if err := c.EnsureNetwork(ctx, normal); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureInternalNetwork(ctx, normal, hostAccess); err == nil || !strings.Contains(err.Error(), "has internet access") {
+	if _, err := c.EnsureInternalNetwork(ctx, normal, hostAccess); err == nil || !strings.Contains(err.Error(), "has internet access") {
 		t.Errorf("a network with internet: %v", err)
 	}
 	var netInfo struct {

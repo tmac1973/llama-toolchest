@@ -3,6 +3,7 @@ package strata
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,6 +27,8 @@ const (
 	LabelImage = "llama-toolchest.image"
 	// Network is the network of the servers. It has no internet access.
 	Network = "llama-toolchest-isolated"
+	// HostNetwork is Network where the host has an address too (Direct).
+	HostNetwork = "llama-toolchest-isolated-host"
 	// ContainerPort is the port that Strata listens on in its container.
 	ContainerPort = 8080
 	// StopTimeout is how long Strata gets to end after SIGTERM. It finishes
@@ -115,13 +118,28 @@ func faultEnv(inst Instance) []string {
 	return []string{name + "=0"}
 }
 
+// Direct reports whether toolchest calls the containers at their own
+// addresses: on a host install with Docker, which publishes no port of a
+// container without internet access. Podman does.
+func Direct(place managed.Place) bool {
+	return place.Mode == radiance.PlaceHost && place.Engine.Engine != "podman"
+}
+
+// NetworkOf is the network of the servers in a place.
+func NetworkOf(place managed.Place) string {
+	if Direct(place) {
+		return HostNetwork
+	}
+	return Network
+}
+
 // Spec returns the container that serves an instance on a GPU. Prepare and
 // Commit must have made the instance's folder. The caller makes the network
-// Network, without internet access.
+// NetworkOf(place), without internet access.
 func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi.CreateSpec, error) {
 	var none containerapi.CreateSpec
-	hostInstall := place.Mode == radiance.PlaceHost
-	if hostInstall && inst.Port == 0 {
+	publish := place.Mode == radiance.PlaceHost && !Direct(place)
+	if publish && inst.Port == 0 {
 		return none, fmt.Errorf("Strata instance %s has no port", inst.ID)
 	}
 	dir := Folders.Dir(place.DataDir, inst.ID)
@@ -155,8 +173,8 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 		"STRATA_NO_ACQUIRE=1", "STRATA_NO_AUTO_UPDATE=1", "STRATA_UPDATE_CHECK=0", "STRATA_API_KEY="+inst.APIKey, "API_KEY="+inst.APIKey)
 	spec.Labels = map[string]string{LabelInstance: inst.ID, LabelImage: inst.Image}
 	spec.Mounts = mounts
-	spec.NetworkMode = Network
-	if hostInstall {
+	spec.NetworkMode = NetworkOf(place)
+	if publish {
 		spec.Ports = []containerapi.PortBinding{{HostIP: "127.0.0.1", HostPort: inst.Port, ContainerPort: ContainerPort}}
 	}
 	if isNVIDIA(gpu) {
@@ -166,6 +184,12 @@ func Spec(inst Instance, place managed.Place, gpu monitor.GPUInfo) (containerapi
 		spec.Env = append(spec.Env, "ROCR_VISIBLE_DEVICES="+gpu.ROCrDevice())
 	}
 	return spec, nil
+}
+
+// DirectURL is where toolchest reaches the server of a container that has
+// this address (Direct).
+func DirectURL(address string) string {
+	return "http://" + net.JoinHostPort(address, strconv.Itoa(ContainerPort))
 }
 
 // BaseURL is where toolchest reaches the instance's server: its container on

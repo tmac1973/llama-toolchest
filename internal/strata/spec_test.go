@@ -61,11 +61,18 @@ func TestSpecHostInstall(t *testing.T) {
 	if got, err := Spec(r.inst, r.place, rtx1); err != nil || !reflect.DeepEqual(got, nvidia) {
 		t.Errorf("NVIDIA on Podman: %v\n%+v\nwant\n%+v", err, got, nvidia)
 	}
-	r.place.Engine.Engine = "docker"
+	docker := r.place
+	docker.Engine.Engine = "docker"
 	nvidia.ReadOnlyRootfs = true
-	if got, err := Spec(r.inst, r.place, rtx1); err != nil || !reflect.DeepEqual(got, nvidia) {
+	nvidia.NetworkMode, nvidia.Ports = "llama-toolchest-isolated-host", nil
+	r.inst.Port = 0 // toolchest calls the container's own address
+	if got, err := Spec(r.inst, docker, rtx1); err != nil || !reflect.DeepEqual(got, nvidia) {
 		t.Errorf("NVIDIA on Docker: %v\n%+v\nwant\n%+v", err, got, nvidia)
 	}
+	if u := DirectURL("172.19.0.2"); u != "http://172.19.0.2:8080" {
+		t.Errorf("DirectURL = %s", u)
+	}
+	r.inst.Port = 8095
 	if u := BaseURL(r.inst, false); u != "http://127.0.0.1:8095" {
 		t.Errorf("BaseURL = %s", u)
 	}
