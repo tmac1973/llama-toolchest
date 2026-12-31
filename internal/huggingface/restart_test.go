@@ -1,6 +1,8 @@
 package huggingface
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -36,6 +38,34 @@ func TestStartShardsOfOneSetShareOneDownload(t *testing.T) {
 	}
 	if st, _ := d.Status(id2); st.Filename != first {
 		t.Errorf("status filename = %q, want the first shard %q", st.Filename, first)
+	}
+}
+
+// A download still runs while its FileDoneFunc does, although its status is
+// "complete" by then: what the function saves is not there yet.
+func TestRunningUntilTheFileIsRecorded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("model")) }))
+	t.Cleanup(srv.Close)
+	d := NewDownloader(t.TempDir(), t.TempDir(), "")
+	d.RegisterProvider("fake", Provider{URL: func(string, string) string { return srv.URL }})
+
+	called, record := make(chan struct{}), make(chan struct{})
+	id, err := d.StartTo("fake", "org/Model-GGUF", "model.gguf", t.TempDir(), 5, func(string, int64) { close(called); <-record }, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-called:
+	case <-time.After(testutil.EventuallyTimeout):
+		t.Fatal("the download did not end")
+	}
+	if st, _ := d.Status(id); st.Status != "complete" || !d.Running(id) {
+		t.Errorf("while the file is recorded: status %q, running %v", st.Status, d.Running(id))
+	}
+	close(record)
+	testutil.Eventually(t, func() bool { return !d.Running(id) }, "the download still runs")
+	if d.Running("no such download") {
+		t.Error("an unknown download runs")
 	}
 }
 

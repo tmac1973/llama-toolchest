@@ -6,8 +6,8 @@ package api
 
 // setDownloadState is what a set's downloads report.
 type setDownloadState struct {
-	// Running is true while one of the downloads runs; Bytes is what the
-	// running ones have written so far.
+	// Running is true while one of the downloads runs, or while its file is
+	// recorded in the set; Bytes is what the running ones have written so far.
 	Running bool
 	Bytes   int64
 	// FailedError is the error of a failed download, if there is one.
@@ -15,19 +15,22 @@ type setDownloadState struct {
 }
 
 // downloadState reads the downloads with these IDs. An ID the downloader
-// no longer knows is left out.
+// no longer knows is left out. A caller that also reads whether the set is
+// complete must do that after this call: a set whose downloads do not run any
+// more is then recorded as complete.
 func (s *Server) downloadState(ids []string) setDownloadState {
 	var st setDownloadState
 	for _, id := range ids {
+		running := s.downloader.Running(id) // before Status, which then has the error
 		d, ok := s.downloader.Status(id)
 		if !ok {
 			continue
 		}
-		switch d.Status {
-		case "downloading":
+		switch {
+		case running || d.Status == "downloading":
 			st.Running = true
 			st.Bytes += d.BytesDownloaded
-		case "failed":
+		case d.Status == "failed":
 			st.FailedError = d.Error
 		}
 	}

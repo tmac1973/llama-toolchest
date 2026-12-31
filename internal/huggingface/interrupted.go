@@ -110,6 +110,16 @@ func (d *Downloader) stopRunning(dl *download) {
 	}
 }
 
+// Running reports whether a download still runs. It stays true after the
+// status "complete" until the FileDoneFuncs have run, so what they save is
+// there once it is false.
+func (d *Downloader) Running(downloadID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	dl := d.active[downloadID]
+	return dl != nil && dl.running
+}
+
 // Idle reports whether no download is running. It turns true only after
 // the last download has ended and the running list has been written, so
 // nothing more is written to the data folder until the next start.
