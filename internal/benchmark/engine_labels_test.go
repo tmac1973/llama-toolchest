@@ -31,6 +31,14 @@ func basaltRun(id string) BenchmarkRun {
 	}
 }
 
+func strataRun(id, draft string) BenchmarkRun {
+	return BenchmarkRun{
+		ID: id, ModelName: "Qwen · main", Quant: "UD-Q4_K_XL", Preset: "internal-quick", Status: StatusCompleted,
+		Engine:  &EngineSnapshot{Kind: "strata", Instance: "main", Name: "Strata", Image: "ghcr.io/niko1221/strata:0.2.44-cuda", ContextSize: 98304, DraftModel: draft},
+		Summary: &BenchmarkSummary{AvgGenTokPerSec: 132, AvgPromptTokPerSec: 7000},
+	}
+}
+
 func routerRun(id string) BenchmarkRun {
 	return BenchmarkRun{
 		ID: id, ModelName: "Qwen", Quant: "Q4_K_M", Preset: "internal-quick", Status: StatusCompleted,
@@ -49,6 +57,7 @@ func TestEngineAndVersionLabels(t *testing.T) {
 		{forkRun("b"), "Avalon · avalon-1", "rocm · main"},
 		{radianceRun("c"), "Radiance · main", "2.5.0"},
 		{basaltRun("d"), "Basalt · main", "0.11.0"},
+		{strataRun("e", "on"), "Strata · main", "0.2.44-cuda"},
 	}
 	for _, c := range cases {
 		if got := c.run.EngineLabel(); got != c.engine {
@@ -136,5 +145,23 @@ func TestCompareShowsBasaltSettings(t *testing.T) {
 	router.Config.ContextSize = 131072
 	if varies, _ := compareColumnVariance([]BenchmarkRun{bas, router}); varies["context"] || !varies["KV cache"] {
 		t.Errorf("varies = %v, want the KV cache and not the context", varies)
+	}
+}
+
+// Two Strata runs that differ in the draft model alone have labels that say
+// so, and a llama.cpp run names its expert layers on the CPU.
+func TestLabelsShowDraftModelAndCPUExperts(t *testing.T) {
+	labels := BuildRunLabels([]BenchmarkRun{strataRun("on", "on"), strataRun("off", "off")})
+	if on, off := labels["on"].Short, labels["off"].Short; on != "speculative decoding draft model" || off != "speculative decoding no draft model" {
+		t.Errorf("labels = %q and %q", on, off)
+	}
+	if got := strataRun("x", "off").Engine.SettingsText(); got != "Context: 98304 | Draft model: off" {
+		t.Errorf("settings = %q", got)
+	}
+	whole, split := routerRun("a"), routerRun("b")
+	split.Config.CPUMoE = 12
+	labels = BuildRunLabels([]BenchmarkRun{whole, split})
+	if got := labels["b"]; got.Short != "CPU expert layers 12" || !strings.Contains(got.Full, "GPU layers: 999\nCPU expert layers: 12") {
+		t.Errorf("label = %+v", got)
 	}
 }

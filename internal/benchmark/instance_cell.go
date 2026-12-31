@@ -6,7 +6,7 @@ import (
 	"log/slog"
 )
 
-// activeInstance is the fork, Radiance or Basalt instance a job's current
+// activeInstance is the fork, Radiance, Basalt or Strata instance a job's current
 // cells measure.
 type activeInstance struct {
 	set    bool
@@ -19,8 +19,7 @@ type activeInstance struct {
 
 // instanceKey names the instance a target runs on: two models of one
 // Radiance or Basalt instance share it, so the instance is started once
-// for both.
-// "" for a router target.
+// for both. "" for a router target.
 func instanceKey(t Target) string {
 	if !t.IsInstance() {
 		return ""
@@ -45,14 +44,14 @@ func (q *JobQueue) stopInstance(ctx context.Context, jobID string, active *activ
 	*active = activeInstance{}
 }
 
-// runInstanceCell measures one fork, Radiance or Basalt cell through the
+// runInstanceCell measures one fork, Radiance, Basalt or Strata cell through the
 // toolchest's /v1 API. The instance is started the first time one of its
 // cells runs (and stopped by the job loop when it moves on); the cell
 // holds the instance's GPUs from image and music jobs while it measures.
 func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell *JobCell, t Target, active *activeInstance) error {
 	preset := GetPreset(cell.Preset)
 	if preset.EffectiveSource() == PresetSourceCapability {
-		return fmt.Errorf("capability benchmarks need llama.cpp router models; %s is a fork, Radiance or Basalt model", cell.ModelID)
+		return fmt.Errorf("capability benchmarks need llama.cpp router models; %s is a fork, Radiance, Basalt or Strata model", cell.ModelID)
 	}
 	cellOv, err := CellOverrides(job.Overrides, cell.SweepValues)
 	if err != nil {
@@ -77,6 +76,11 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 	if err != nil {
 		return fmt.Errorf("start %s: %w", info.Engine.Instance, err)
 	}
+	// Again, now that the instance runs: only then does it say which build
+	// it started from, or which context the engine chose.
+	if info, err = q.env.ResolveInstance(t); err != nil {
+		return err
+	}
 
 	release, err := q.env.ClaimInstanceGPUs(ctx, info.Engine.GPUs, job.Name, JobGPUOwner(job), job.MakeRoom)
 	if err != nil {
@@ -89,7 +93,7 @@ func (q *JobQueue) runInstanceCell(ctx context.Context, job *BenchmarkJob, cell 
 	// No Config: the instance's settings are its own, not the job's. The
 	// sampling values the job sent are its overrides.
 	run := q.newCellRun(job, cell, preset, info.Build)
-	run.ModelName, run.Engine = info.DisplayName, &engine
+	run.ModelName, run.Quant, run.Engine = info.DisplayName, info.Quant, &engine
 
 	// The instance is still up when the run ends: what is left on its
 	// cards then is what it leaves for other use.

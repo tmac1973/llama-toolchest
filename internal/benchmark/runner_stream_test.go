@@ -27,7 +27,7 @@ func TestReadStreamTimings(t *testing.T) {
 		``,
 	}, "\n")
 	lines := 0
-	timings, err := readStreamTimings(strings.NewReader(body), func() { lines++ })
+	timings, err := readStreamTimings(strings.NewReader(body), time.Now(), func() { lines++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestReadStreamTimings(t *testing.T) {
 
 func TestReadStreamTimingsError(t *testing.T) {
 	body := "data: {\"error\":{\"code\":500,\"message\":\"failed to decode\"}}\n\n"
-	if _, err := readStreamTimings(strings.NewReader(body), func() {}); err == nil || !strings.Contains(err.Error(), "failed to decode") {
+	if _, err := readStreamTimings(strings.NewReader(body), time.Now(), func() {}); err == nil || !strings.Contains(err.Error(), "failed to decode") {
 		t.Errorf("err = %v, want the server's message", err)
 	}
 }

@@ -272,9 +272,9 @@ func compareColumns() []struct {
 		{"profile", func(r BenchmarkRun) string { return ProfileCellText(r.Config) }},
 		{"build", func(r BenchmarkRun) string { return compareBuildCellText(r) }},
 	}
-	// A fork, Radiance or Basalt run records no file size and no settings
+	// A fork, Radiance, Basalt or Strata run records no file size and no settings
 	// of the job's: those columns read as a dash for it, not as zeros or
-	// llama.cpp defaults it never ran with. A Basalt run knows two of its
+	// llama.cpp defaults it never ran with. A Basalt or Strata run knows two of its
 	// instance's own settings.
 	for i, c := range cols {
 		switch c.Name {

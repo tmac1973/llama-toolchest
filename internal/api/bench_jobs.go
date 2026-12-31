@@ -299,7 +299,7 @@ func validateJobRequest(req jobCreateRequest) error {
 	if len(req.ModelIDs) == 0 || len(req.Presets) == 0 {
 		return errors.New("model_ids and presets are both required")
 	}
-	// Fork, Radiance and Basalt models run on their instance's own build
+	// Fork, Radiance, Basalt and Strata models run on their instance's own build
 	// or image, so a job of only those needs none.
 	if len(routerIDs) > 0 && len(req.BuildIDs) == 0 {
 		return errors.New("build_ids is required for llama.cpp router models")
@@ -841,7 +841,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		ModelName  string
 		Quant      string
 		BuildLbl   string
-		EngineLbl  string // "llama.cpp", or the fork, Radiance or Basalt instance
+		EngineLbl  string // "llama.cpp", or the fork, Radiance, Basalt or Strata instance
 		TGTPS      string // formatted, "—" when no summary
 		PPTPS      string
 		Peak       string // "344 · c8" for a run at several concurrencies, "—" otherwise
@@ -867,7 +867,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 	// a job with no sweep has nothing to put there, and would be paying
 	// that width for a column of em-dashes.
 	hasSweep := false
-	// Whether any cell measures a fork, Radiance or Basalt model: only
+	// Whether any cell measures a fork, Radiance, Basalt or Strata model: only
 	// then is the Engine column worth its width.
 	hasEngine := false
 	// Whether any run measured several numbers of requests at once: only
@@ -958,7 +958,7 @@ func (s *Server) renderJobDetail(w http.ResponseWriter, job *benchmark.Benchmark
 		// saved profiles has one worth showing.
 		HasProfiles bool
 		// HasEngine adds the Engine column: only a job with a fork,
-		// Radiance or Basalt model has more than one engine.
+		// Radiance, Basalt or Strata model has more than one engine.
 		HasEngine bool
 		// HasPeak adds the Peak gen t/s column.
 		HasPeak bool

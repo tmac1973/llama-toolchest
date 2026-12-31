@@ -40,9 +40,9 @@ The dialog suggests a name from the sweep point or the profile the cell started 
 
 The profile is marked *(benchmark)*, with a note naming the job and what the result measured. Results recorded before this feature existed did not keep their whole config, so *Use* is turned off on them. Run the cell again to save it.
 
-## Fork, Radiance and Basalt models { #fork-and-radiance-models }
+## Fork, Radiance, Basalt and Strata models { #fork-and-radiance-models }
 
-A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the models of [Radiance](radiance.md) and [Basalt](basalt.md) instances, next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Radiance doesn't say which of its models make images, so those are listed too; a cell for one fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on another engine in one job, and the results sit side by side in the job's table and in *Compare*.
+A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the models of [Radiance](radiance.md), [Basalt](basalt.md) and [Strata](strata.md) instances, next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Radiance doesn't say which of its models make images, so those are listed too; a cell for one fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on another engine in one job, and the results sit side by side in the job's table and in *Compare*.
 
 *Quick Benchmark* lists them too, under the llama.cpp models. A quick run of one of these models needs no build and works while the llama.cpp server is stopped. The presets they cannot take are turned off while one is picked.
 
@@ -55,13 +55,14 @@ flowchart LR
     api --> fork[Fork instance]
     api --> rad[Radiance instance]
     api --> bas[Basalt instance]
+    api --> str[Strata instance]
 ```
 
 So the numbers are what a client of this machine gets. One side effect: a fork adds its own sampling defaults to any value the job doesn't set, as it does for every request. llama.cpp cells talk to llama-server directly.
 
 If an instance is stopped when its first cell comes up, the job starts it and stops it again after its last cell, or when the job is cancelled or fails. An instance that was already running stays running, also while llama.cpp cells run: if it holds a GPU that a llama.cpp model needs, that model's cells run out of memory, so stop the instance before the job. Before it starts an instance, the job unloads idle llama.cpp models on the instance's GPUs. A llama.cpp model that is answering a request there makes the cell fail, with the reason. While a cell runs, it keeps image and music jobs off the instance's GPUs.
 
-A Radiance or Basalt instance can serve several models. The job measures them one after another and starts the instance once. Each cell begins with a short warm-up request that is not in the result, so the time to load a model, or to swap it for another one, doesn't count.
+A Radiance or Basalt instance can serve several models. The job measures them one after another and starts the instance once. Each cell begins with a short warm-up request that is not in the result, so the time to load a model, or to swap it for another one, doesn't count. A Strata instance has one model and loads it while it starts, which can take several minutes. That doesn't count either.
 
 These models run with the settings of their instance, so a job can only send them sampling settings (temperature, top-p, top-k, min-p, repeat penalty). The form turns off everything else while one of them is ticked, and the server refuses a job that has one of them plus any of these:
 
@@ -72,9 +73,22 @@ These models run with the settings of their instance, so a job can only send the
 - capability tests
 - `internal-echo`, which turns the model's thinking off through its chat template, and only a llama.cpp model's template is known
 
-Results show the engine (for example *Avalon · avalon-1* or *Basalt · main*) in the job's Engine column, in the run detail and in Compare. A fork run's build is the fork build that answered. A Radiance or Basalt run shows its image version instead. A Basalt run also shows the context and the KV cache format of its model, if you set them. Two things are missing compared with llama.cpp runs. There is no memory breakdown, only the free memory of the instance's GPUs at the end. *Use* is off too, because those settings live on the instance.
+Results show the engine (for example *Avalon · avalon-1* or *Strata · main*) in the job's Engine column, in the run detail and in Compare. A fork run's build is the fork build that answered. A Radiance, Basalt or Strata run shows its image version instead. A Basalt run also shows the context and the KV cache format of its model, if you set them. A Strata run shows the context that it really had, the build of the model in the Quant column, whether the draft model was on, and the KV cache format if you set one. Two things are missing compared with llama.cpp runs. There is no memory breakdown, only the free memory of the instance's GPUs at the end. *Use* is off too, because those settings live on the instance.
 
 Two notes on the llama-benchy presets with Basalt. Basalt sends an empty message before it reads the prompt, and llama-benchy mistakes it for the end of the prompt, so toolchest works out the prompt speed from the first token instead and leaves out TTFR. And Basalt works on one request at a time unless its model has a higher `max-running`. It takes turns between the requests that wait, which costs time, so with the default `benchy-concurrency` shows a lower total speed for 4 or 8 requests than for one.
+
+The speeds are the engine's own, from the `timings` in its answers. If Strata leaves them out of an answer, toolchest measures that request from the text as it arrives, and the run's detail says so.
+
+### Compare two engines fairly { #fair-comparison }
+
+One job can measure the same model on llama.cpp and on Strata, with the same prompts. Before you trust the difference, check that both ran under the same conditions:
+
+- **The same file.** Compare the Quant column. Strata reads some GGUF files that llama.cpp reads too, such as `UD-Q4_K_XL`. Its own builds (Ultra, Balanced, Compact) have no llama.cpp counterpart.
+- **llama.cpp completely on the GPU.** This is the easiest one to miss. When a model doesn't quite fit, its settings can leave some of the work to the CPU, and then you measure your CPU. Open the llama.cpp run's detail: *GPU Layers* must cover every layer of the model, and there must be no *CPU expert layers*. On an RTX 4090, some experts in system memory made llama.cpp almost a quarter slower.
+- **The same context.** A larger context takes memory that the engine could use for the model.
+- **Speculative decoding on both, or on neither.** Strata uses a draft model whenever there is one. In llama.cpp you turn it on for each model.
+
+On a card that is too small for the whole model, both engines keep a part of it in RAM, each in its own way. That comparison is worth making too, but it tells you which engine copes better with a small card, not which one is faster on the GPU.
 
 ## Capability benchmarks { #capability-benchmarks }
 

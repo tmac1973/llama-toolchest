@@ -181,7 +181,7 @@ type JobEnv interface {
 	// said about the failure.
 	RecentServerLog() []string
 
-	// ResolveInstance describes a fork, Radiance or Basalt target for a
+	// ResolveInstance describes a fork, Radiance, Basalt or Strata target for a
 	// cell. It fails when the instance, or the model it served, no longer
 	// exists.
 	ResolveInstance(t Target) (InstanceInfo, error)
@@ -202,7 +202,7 @@ type JobEnv interface {
 	ClaimInstanceGPUs(ctx context.Context, gpus []int, who, owner string, makeRoom bool) (release func(), err error)
 
 	// ProxyURL is the toolchest's own address, whose /v1 API sends a
-	// fork, Radiance or Basalt model name to its instance, and ProxyAPIKey
+	// fork, Radiance, Basalt or Strata model name to its instance, and ProxyAPIKey
 	// the key that API requires ("" when it requires none).
 	ProxyURL() string
 	ProxyAPIKey() string
@@ -211,12 +211,15 @@ type JobEnv interface {
 	InstanceLog(t Target) []string
 }
 
-// InstanceInfo is what a fork, Radiance or Basalt cell needs about its
+// InstanceInfo is what a fork, Radiance, Basalt or Strata cell needs about its
 // target.
 type InstanceInfo struct {
 	Engine EngineSnapshot
 	// Build is the fork build the instance runs; empty for the others.
 	Build BuildSnapshot
+	// Quant is the build of a Strata model, such as "UD-Q4_K_XL"; "" for
+	// the others.
+	Quant string
 	// DisplayName is "<model> · <instance>".
 	DisplayName string
 	// HFRepoID is the Hugging Face repo llama-benchy reads the tokenizer
@@ -428,7 +431,7 @@ func (q *JobQueue) run(ctx context.Context, job BenchmarkJob, rj *runningJob) {
 	var prevBuildID string
 	var anyCompleted bool
 	var lastApplied appliedConfig
-	// The fork, Radiance or Basalt instance the current cells measure. One
+	// The fork, Radiance, Basalt or Strata instance the current cells measure. One
 	// this job started is stopped when the job moves on to another target, and
 	// at the end (the deferred stop below), so the machine ends as it
 	// began.
@@ -603,7 +606,7 @@ func (q *JobQueue) runCell(ctx context.Context, job *BenchmarkJob, cell *JobCell
 		"job", job.ID, "model", cell.ModelID, "build", cell.BuildID,
 		"preset", cell.Preset, "sweep", cell.SweepValues)
 
-	// A fork, Radiance or Basalt model never touches the router: no build
+	// A fork, Radiance, Basalt or Strata model never touches the router: no build
 	// switch, no registry model, no config apply. prevBuildID stays as it
 	// is.
 	if t := ParseTarget(cell.ModelID); t.IsInstance() {
@@ -1315,7 +1318,7 @@ func ExpandCellsWithSweeps(modelIDs, buildIDs, presets []string, sweeps []SweepA
 // router reloads once per profile on each build rather than once per
 // cell. Capability cells still come last in the (build, model) group.
 //
-// Fork, Radiance and Basalt models (instance targets) follow every router
+// Fork, Radiance, Basalt and Strata models (instance targets) follow every router
 // cell, in the order listed, one cell per preset with no build, starting point
 // or sweep values: none of those reach an instance. Putting them last
 // means no router restart follows an instance cell, and each instance's

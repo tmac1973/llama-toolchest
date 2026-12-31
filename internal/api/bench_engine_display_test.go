@@ -65,7 +65,7 @@ func TestRunDetailShowsTheEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	for _, want := range []string{"Radiance · main", "<kbd>stilldeadcode/radiance:2.5.0</kbd>", "Not measured for fork, Radiance and Basalt runs"} {
+	for _, want := range []string{"Radiance · main", "<kbd>stilldeadcode/radiance:2.5.0</kbd>", "Not measured for fork, Radiance, Basalt and Strata runs"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("run detail is missing %q\n%s", want, out)
 		}
@@ -84,6 +84,50 @@ func TestRunDetailShowsTheEngine(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("Basalt run detail is missing %q\n%s", want, b.String())
 		}
+	}
+}
+
+// The run of a Strata model shows its settings, and says when toolchest had
+// to measure the speeds itself.
+func TestRunDetailShowsStrataSettings(t *testing.T) {
+	run := engineRuns()[2]
+	run.Engine = &benchmark.EngineSnapshot{Kind: "strata", Instance: "main", Name: "Strata", Model: "qwen4", Image: strataImage, ContextSize: 98304, KVCache: "int8", DraftModel: "on"}
+	run.Results = []benchmark.BenchmarkResult{{PromptTokens: 200, GenTokens: 128, GenTokPerSec: 130}}
+	detail := func() string {
+		t.Helper()
+		var b strings.Builder
+		if err := benchTemplates(t).ExecuteTemplate(&b, "benchmark_detail", &run); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	out := detail()
+	for _, want := range []string{"Strata · main", "<kbd>" + strataImage + "</kbd>", "Context: 98304 | KV cache: int8 | Draft model: on"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("run detail is missing %q\n%s", want, out)
+		}
+	}
+	const note = "The engine sent no timings for some requests"
+	if strings.Contains(out, note) {
+		t.Error("the note on missing timings shows for a run that has them")
+	}
+	run.Results[0].FromStream = true
+	if !strings.Contains(detail(), note) {
+		t.Error("the note on missing timings is not there")
+	}
+}
+
+// The expert layers on the CPU say whether a comparison with an engine that
+// uses the GPU only is fair.
+func TestRunDetailShowsCPUExpertLayers(t *testing.T) {
+	run := engineRuns()[0]
+	run.Config.CPUMoE = 12
+	var b strings.Builder
+	if err := benchTemplates(t).ExecuteTemplate(&b, "benchmark_detail", &run); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "CPU expert layers: 12") {
+		t.Errorf("run detail has no CPU expert layers\n%s", b.String())
 	}
 }
 

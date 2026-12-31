@@ -421,7 +421,7 @@
     }
 
     // quickBenchModelChanged turns off, in the Quick Benchmark form, the
-    // presets a fork, Radiance or Basalt model cannot take (the ones that turn
+    // presets a fork, Radiance, Basalt or Strata model cannot take (the ones that turn
     // thinking off through a chat template, data-style) while one is
     // picked. A turned-off preset that was picked moves to the first one
     // left, so the form never sends a preset the server refuses.
@@ -447,7 +447,7 @@
     }
 
     // instanceModelsChosen is true when a checked model is a fork instance, or
-    // a Radiance or Basalt model, rather than a llama.cpp model.
+    // a Radiance, Basalt or Strata model, rather than a llama.cpp model.
     function instanceModelsChosen(form) {
         return Array.from(form.querySelectorAll('input[name=model]')).some(function(c){
             var e = c.getAttribute('data-engine');
@@ -455,7 +455,7 @@
         });
     }
 
-    // updateInstanceLimits turns off what fork, Radiance and Basalt models
+    // updateInstanceLimits turns off what fork, Radiance, Basalt and Strata models
     // cannot take while one is checked: capability presets, the presets that turn
     // thinking off through a chat template (data-style), saved profiles and
     // every parameter that is not a sampling setting. Unchecking the last one turns
@@ -727,7 +727,7 @@
         if (!form) return;
         updateStartLists();
         var models = form.querySelectorAll('input[name=model]:checked').length;
-        // Fork, Radiance and Basalt models run once per preset: no build,
+        // Fork, Radiance, Basalt and Strata models run once per preset: no build,
         // starting point or sweep reaches them.
         var instances = Array.from(form.querySelectorAll('input[name=model]:checked')).filter(function(c){
             var e = c.getAttribute('data-engine');
@@ -798,11 +798,11 @@
         var who = m === routerModels ? m+' models' : m+' starting points ('+routerModels+' models)';
         var text = who+' × '+b+' builds × '+p+' presets'+desc;
         if (instances) {
-            text = (routerModels ? text+' + ' : '')+instances+' fork, Radiance or Basalt '+(instances===1?'model':'models')+' × '+p+' presets';
+            text = (routerModels ? text+' + ' : '')+instances+' fork, Radiance, Basalt or Strata '+(instances===1?'model':'models')+' × '+p+' presets';
         }
         text += ' = '+cells+' cells';
         if (instances && sweeps.length) {
-            preview.textContent = text+' — sweeps need llama.cpp models only; pick one value per parameter, or uncheck the fork, Radiance and Basalt models';
+            preview.textContent = text+' — sweeps need llama.cpp models only; pick one value per parameter, or uncheck the fork, Radiance, Basalt and Strata models';
             btn.disabled = true;
             return;
         }
@@ -870,7 +870,7 @@
             payload.overrides = null;
         }
         // Overrides with no control in the form are server settings, which
-        // fork, Radiance and Basalt models do not take.
+        // fork, Radiance, Basalt and Strata models do not take.
         if (instanceModelsChosen(form)) payload.overrides = null;
         var klSel = form.elements.kl_reference;
         if (klSel && klSel.value) payload.kl_reference = klSel.value;
