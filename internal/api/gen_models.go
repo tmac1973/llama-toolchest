@@ -117,6 +117,9 @@ func catalogTags(kind generation.BackendKind, caps []string) []genTag {
 		add("video", "Makes a video you send larger. It takes no prompt.")
 	case generation.KindAudioCpp:
 		add("text", "Makes sound effects from a prompt.")
+	case generation.KindTrellis:
+		add("image", "Makes a 3D model from a picture you send. It takes no prompt.")
+		add("GLB", "Writes a GLB file with textures.")
 	}
 	if has(generation.CapStartImage) {
 		add("start image", "Can start from an image you give.")

@@ -41,7 +41,7 @@ type SetDetails struct {
 	Recipe    string      `json:"recipe,omitempty"`
 	CatalogID string      `json:"catalog_id,omitempty"`
 	Custom    bool        `json:"custom"`
-	// Program is "sd-server" or "ace-server".
+	// Program is the backend's server, such as "sd-server".
 	Program string       `json:"program"`
 	Slots   []SlotDetail `json:"slots"`
 	// Flags are the set's own flags: RunArgs for a set, the entry's
@@ -70,7 +70,9 @@ const (
 	markerVRAM      = "<vram limit>"
 	markerInstance  = "<instance folder>"
 	upscalersFolder = markerInstance + "/upscalers"
-	aceModelsFolder = markerInstance + "/models"
+	// modelsFolder is the folder of links that an ace or trellis instance
+	// gives its server.
+	modelsFolder = markerInstance + "/models"
 	// audioCppConfigFile is the audiocpp_server config toolchest writes
 	// for each instance (AudioCppConfigName).
 	audioCppConfigFile = markerInstance + "/" + AudioCppConfigName
@@ -125,6 +127,9 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 			return err
 		}
 	}
+	if set.Kind == KindTrellis {
+		d.Program = "trellis-server"
+	}
 	if set.Kind == KindAceMusic {
 		// The files are the slots; the service gets their folder. The
 		// command is the container's (Phase 03 of the ACE Music plan).
@@ -158,7 +163,7 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 		d.Flags = append(d.Flags, FlagDetail{Flag: f[0], Value: f[1], Reason: FlagReason(f[0], f[1], entry)})
 	}
 
-	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, AceModelsDir: aceModelsFolder,
+	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, ModelsDir: modelsFolder,
 		AudioCppConfig: audioCppConfigFile}
 	switch set.Kind {
 	case KindVUpscale:
@@ -185,7 +190,7 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 		return err
 	}
 	for _, f := range fixed {
-		d.FixedFlags = append(d.FixedFlags, FlagDetail{Flag: f[0], Value: f[1], Reason: FlagReasons[f[0]]})
+		d.FixedFlags = append(d.FixedFlags, FlagDetail{Flag: f[0], Value: f[1], Reason: fixedFlagReason(set.Kind, f[0])})
 	}
 	words := []string{d.Program}
 	for _, a := range args {
@@ -198,7 +203,7 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 // KindSlots returns the slots a set of a kind and recipe takes: the
 // recipe's for image and video sets (from the active recipe book; none
 // when the book does not have the recipe for that kind), the fixed ones
-// for music, upscaler and video upscaler sets.
+// for the other kinds.
 func KindSlots(kind BackendKind, recipe string) RecipeSlotSet {
 	switch kind {
 	case KindAce:
@@ -211,6 +216,8 @@ func KindSlots(kind BackendKind, recipe string) RecipeSlotSet {
 		return RecipeSlotSet{Required: AceMusicSlots()}
 	case KindAudioCpp:
 		return RecipeSlotSet{Required: []string{AudioCppSlot}}
+	case KindTrellis:
+		return RecipeSlotSet{Required: TrellisSlots}
 	}
 	if r, ok := ActiveRecipes().Get(recipe); ok && r.Kind == kind {
 		return r.Slots

@@ -64,7 +64,7 @@
         onclick="flashCopy(this, this.dataset.copy, 'the command')">Copy command</button>
 {{- if ne .Kind "acemusic"}}
 <small>An instance can add its own extra arguments on the Server page.</small>{{end}}</p>
-{{- if or (eq .Kind "acemusic") (eq .Kind "audiocpp")}}
+{{- if or (eq .Kind "acemusic") (eq .Kind "audiocpp") (eq .Kind "trellis")}}
 <p><small>This set comes only from the catalog. It cannot be copied or changed.</small></p>
 {{- else}}
 

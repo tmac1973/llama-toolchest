@@ -147,7 +147,7 @@ func TestDetailsForCatalogMusic(t *testing.T) {
 		t.Errorf("details = %+v", d)
 	}
 	if !slices.ContainsFunc(d.FixedFlags, func(f FlagDetail) bool { return f.Flag == "--max-batch" && f.Value == "1" }) ||
-		!slices.ContainsFunc(d.FixedFlags, func(f FlagDetail) bool { return f.Flag == "--models" && f.Value == aceModelsFolder }) {
+		!slices.ContainsFunc(d.FixedFlags, func(f FlagDetail) bool { return f.Flag == "--models" && f.Value == modelsFolder }) {
 		t.Errorf("fixed flags = %+v", d.FixedFlags)
 	}
 	if d.Command != "ace-server --host <listen address> --port <port> --models <instance folder>/models --max-batch 1" {

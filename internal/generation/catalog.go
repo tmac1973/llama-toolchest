@@ -1025,7 +1025,7 @@ func Catalog() []CatalogEntry {
 			License: "Apache-2.0",
 			Notes:   "Makes a video 2 times larger and restores detail. Each frame is treated on its own by default (about 11 GiB; 81 frames at 832×480 in 4–5 min); a larger window gives smoother motion but needs much more VRAM (window 5: 24 GiB). " + vupscaleNote,
 		},
-	}, audioCppEntries()...)
+	}, append(audioCppEntries(), trellisEntries()...)...)
 }
 
 // LookupCatalog returns the catalog entry with the given ID.
