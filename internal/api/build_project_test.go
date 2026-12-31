@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -108,12 +109,16 @@ func TestBuildsPageProjectPickerOnlyWhenEnabled(t *testing.T) {
 		s.handleBuildsPage(rec, httptest.NewRequest("GET", "/builds", nil))
 		return rec.Body.String()
 	}
-	if strings.Contains(render(), `id="build-project"`) {
+	off := render()
+	if strings.Contains(off, "trellis.cpp") {
+		t.Error("trellis.cpp shown while generation backends are off")
+	}
+	if strings.Contains(off, `id="build-project"`) {
 		t.Error("project picker shown while generation backends are off")
 	}
 	s.cfg.GenerationEnabled = true
 	on := render()
-	for _, want := range []string{`id="build-project"`, `value="stable-diffusion.cpp"`, `data-backends="rocm,cuda,vulkan,metal"`, `value="acestep.cpp"`} {
+	for _, want := range []string{`id="build-project"`, `value="stable-diffusion.cpp"`, `data-backends="rocm,cuda,vulkan,metal"`, `value="acestep.cpp"`, `value="trellis.cpp"`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("project picker lacks %s", want)
 		}
@@ -133,4 +138,19 @@ func withBackends(t *testing.T, backends ...builder.Backend) {
 	orig := buildsPageBackends
 	buildsPageBackends = func() []builder.Backend { return backends }
 	t.Cleanup(func() { buildsPageBackends = orig })
+}
+
+// A trellis.cpp version older than v0.9.1 is refused with the reason, and
+// no build record is created for it.
+func TestTriggerBuildOldTrellis(t *testing.T) {
+	s := newTestServer(t)
+	req := httptest.NewRequest("POST", "/api/builds", strings.NewReader(`{"project":"trellis.cpp","profile":"cuda","git_ref":"v0.8.1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := serve(s, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "v0.9.1 or newer") {
+		t.Errorf("HTTP %d: %s", rec.Code, rec.Body)
+	}
+	if builds := s.builder.ListAll(); len(builds) != 0 {
+		t.Errorf("a refused build left records: %+v", builds)
+	}
 }
