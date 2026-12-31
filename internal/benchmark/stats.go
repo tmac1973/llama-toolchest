@@ -57,10 +57,11 @@ func computePerSize(results []BenchmarkResult) []SizeSummary {
 	byTokens := map[int][]BenchmarkResult{}
 	var order []int
 	for _, r := range results {
-		if _, seen := byTokens[r.PromptTokens]; !seen {
-			order = append(order, r.PromptTokens)
+		tok := r.promptLength()
+		if _, seen := byTokens[tok]; !seen {
+			order = append(order, tok)
 		}
-		byTokens[r.PromptTokens] = append(byTokens[r.PromptTokens], r)
+		byTokens[tok] = append(byTokens[tok], r)
 	}
 	sort.Ints(order)
 

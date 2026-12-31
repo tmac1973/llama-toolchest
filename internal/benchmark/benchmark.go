@@ -449,7 +449,13 @@ func (e *EngineSnapshot) setting(name string) string {
 
 // BenchmarkResult is one test point.
 type BenchmarkResult struct {
-	PromptTokens    int     `json:"prompt_tokens"`
+	// PromptTokens is the number of prompt tokens that the engine read for
+	// this request. PromptTokPerSec is their speed.
+	PromptTokens int `json:"prompt_tokens"`
+	// CachedTokens is the start of the prompt that the engine took from its
+	// cache. It is short: the prompts of a run have only the start of the
+	// chat template in common.
+	CachedTokens    int     `json:"cached_tokens,omitempty"`
 	GenTokens       int     `json:"gen_tokens"`
 	Repetition      int     `json:"repetition"`
 	PromptTokPerSec float64 `json:"prompt_tok_per_sec"`
@@ -460,6 +466,10 @@ type BenchmarkResult struct {
 	// measured the answer itself (streamClock).
 	FromStream bool `json:"from_stream,omitempty"`
 }
+
+// promptLength is the length of the whole prompt. The same prompt has the
+// same length on each engine, however much of it was in the cache.
+func (r BenchmarkResult) promptLength() int { return r.PromptTokens + r.CachedTokens }
 
 // MeasuredFromStream reports whether the toolchest measured some of the
 // results itself (BenchmarkResult.FromStream).

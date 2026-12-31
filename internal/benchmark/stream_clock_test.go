@@ -28,7 +28,7 @@ func TestStreamClock(t *testing.T) {
 	clock.see(text("Yes", ""), at(900))
 	clock.see(text("!", ""), at(2400))
 	clock.see(end, at(5000))
-	want := timingsResponse{PromptN: 800, PromptMs: 400, PromptPerSec: 2000, PredictedN: 101, PredictedMs: 2000, PredictedPerSec: 50, fromStream: true}
+	want := timingsResponse{PromptN: 800, CacheN: 200, PromptMs: 400, PromptPerSec: 2000, PredictedN: 101, PredictedMs: 2000, PredictedPerSec: 50, fromStream: true}
 	if got := clock.timings(); got == nil || *got != want {
 		t.Errorf("timings = %+v, want %+v", got, want)
 	}

@@ -42,6 +42,7 @@ func (c *streamClock) timings() *timingsResponse {
 	}
 	t := &timingsResponse{
 		PromptN:     max(0, c.usage.PromptTokens-c.usage.PromptDetails.CachedTokens),
+		CacheN:      c.usage.PromptDetails.CachedTokens,
 		PromptMs:    millis(c.first.Sub(c.sent)),
 		PredictedN:  c.usage.CompletionTokens,
 		PredictedMs: millis(c.last.Sub(c.first)),

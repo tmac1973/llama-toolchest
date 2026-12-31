@@ -712,6 +712,7 @@ func (r *Runner) sendCompletion(ctx context.Context, routerURL, model string, pr
 // timingsResponse is the shape of llama.cpp's timings in the response.
 type timingsResponse struct {
 	PromptN         int     `json:"prompt_n"`
+	CacheN          int     `json:"cache_n"`
 	PromptMs        float64 `json:"prompt_ms"`
 	PromptPerSec    float64 `json:"prompt_per_second"`
 	PredictedN      int     `json:"predicted_n"`
@@ -930,6 +931,7 @@ func (r *Runner) runOneTest(ctx context.Context, routerURL, model string, prompt
 
 	return &BenchmarkResult{
 		PromptTokens:    timings.PromptN,
+		CachedTokens:    timings.CacheN,
 		GenTokens:       timings.PredictedN,
 		Repetition:      rep,
 		PromptTokPerSec: timings.PromptPerSec,

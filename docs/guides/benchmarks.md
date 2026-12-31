@@ -14,7 +14,7 @@ A **job** runs every combination of the chosen models, builds and presets. Each 
 | `benchy-quick`, `benchy-standard` | Run through [llama-benchy](https://github.com/eugr/llama-benchy) |  |  |  |
 | `benchy-concurrency` | 2048, with 1, 4 and 8 requests at once | 128 | 3 | ~3 min |
 
-Prompt sizes are approximate; the real count (`prompt_tokens`) is usually 10–25% lower. Results show **PP t/s** (prompt reading speed), **TG t/s** (generation speed) and **TTFT** (time to first token).
+Prompt sizes are approximate; the real count is usually 10–25% lower. Results show **PP t/s** (prompt reading speed), **TG t/s** (generation speed) and **TTFT** (time to first token).
 
 A model that only speaks is not scored in tokens per second. A speed preset checks it with a short speech request and records that it answered. llama-benchy presets are not run for it, because llama-benchy sends chat requests.
 

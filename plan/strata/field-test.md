@@ -4,7 +4,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 
 | Machine | Card | Result |
 | --- | --- | --- |
-| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too |
+| asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too. Benchmarks against llama.cpp pass |
 | compute2 | RTX A4000, 16 GB | Not run yet |
 | baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest, on a container install and on a host install |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
@@ -412,3 +412,41 @@ The same test on the second R9700, with rootless Podman 6.2.1 on Fedora (SELinux
 - **Radiance is unchanged.** The same instance ran with release 2.80.0 and with this build. Its container has the same settings, apart from the new limit for core dumps, and it answered a chat both times.
 
 ACE Music on compute2 is not checked with this build.
+
+## asmodean, benchmarks, 2026-12-30
+
+One job measured the same file, Qwen4-35B-A3B UD-Q4_K_XL, on both engines with a context of 128K: llama.cpp v1.1.1 on the first R9700, with MTP and `ngram-map-k`, and Strata 0.2.44 on the second one, with its draft model. No expert layers were on the CPU. The KV cache was `f16` on llama.cpp and Strata's default `int8`.
+
+| Preset | Prompt | llama.cpp reads | Strata reads | llama.cpp writes | Strata writes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `internal-standard` | 140 | 717 | 1,014 | 83 | 149 |
+| | 433 | 1,733 | 2,327 | 84 | 141 |
+| | 1,619 | 2,834 | 5,714 | 80 | 137 |
+| `internal-long-ctx` | 25,159 | 3,420 | 7,668 | 94 | 177 |
+| `benchy-quick` | 512 | 1,394 | 2,650 | 69 | 118 |
+
+All speeds are in tokens per second.
+
+**Against the hand test.** In the two internal presets, Strata is 16 to 50% faster than the 118 tokens per second of `hand-test.md`, which is more than the plan allows without a reason. The reason is the text. With a draft model the speed depends on how easy the next words are to guess, and the presets ask for something else than a story. The prompts of the hand test give the old numbers again:
+
+| Prompt, temperature 0.7, three answers each | Strata | Hand test | llama.cpp v1.1.1 | Hand test |
+| --- | ---: | ---: | ---: | ---: |
+| Prose | 118 | 118 | 69 | about 69 |
+| Code | 179 | 163 | 94 | about 94 |
+
+**Several requests at once** (`benchy-concurrency`, prompts of 2,048 tokens). The instance has one slot, so Strata answers one request after the other.
+
+| Requests | llama.cpp writes in all | Strata writes in all |
+| ---: | ---: | ---: |
+| 1 | 83 | 122 |
+| 4 | 131 | 102 |
+| 8 | 100 | 103 |
+
+**The job itself**
+
+- A stopped instance starts for the job and stops after it. An instance that was running keeps its container. Quick Benchmark took 26 s with the start and 3 s without it.
+- Cancelling while the model loads frees the card, and the instance is stopped 3 s later.
+- An unknown instance, an unknown model and the echo preset are refused with a reason.
+- The job table, the detail, the comparison, the CSV and JSON files and both forms show the engine, the image and the quant.
+
+**Fixed after the first run.** llama.cpp took the first 13 tokens of most prompts, the start of the chat template, from its cache, and toolchest used the rest as the length of the prompt. So the same prompt had 420 tokens on one engine and 433 on the other, and the comparison said that the runs had measured different prompts. Results are now grouped by the whole prompt.

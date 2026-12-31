@@ -65,7 +65,7 @@ func newProxyServer(t *testing.T) *proxyServer {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"choices":[],"timings":{"prompt_n":512,"prompt_ms":100,"prompt_per_second":5120,"predicted_n":32,"predicted_ms":400,"predicted_per_second":80}}`+"\n\ndata: [DONE]\n\n")
+		io.WriteString(w, `data: {"choices":[],"timings":{"cache_n":13,"prompt_n":499,"prompt_ms":100,"prompt_per_second":5120,"predicted_n":32,"predicted_ms":400,"predicted_per_second":80}}`+"\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(p.Close)
 	return p
@@ -93,6 +93,14 @@ func TestRunnerInstanceModeSkipsTheRouter(t *testing.T) {
 	}
 	if got.Status != StatusCompleted {
 		t.Fatalf("run = %s %q", got.Status, got.Error)
+	}
+	for _, res := range got.Results {
+		if res.PromptTokens != 499 || res.CachedTokens != 13 {
+			t.Errorf("result = %+v, want 499 tokens read and 13 from the cache", res)
+		}
+	}
+	if len(got.Results) == 0 || got.Summary.PerSize[0].PromptTokens != 512 {
+		t.Errorf("results = %+v, want one row of 512 tokens", got.Summary)
 	}
 	proxy.mu.Lock()
 	defer proxy.mu.Unlock()
