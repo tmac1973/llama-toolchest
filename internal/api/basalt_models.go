@@ -141,6 +141,8 @@ type basaltPackView struct {
 	Error   string
 	// OnDisk is what is there of an unfinished pack, in bytes.
 	OnDisk int64
+	// Disk is the pack on the disk, empty when nothing of it is there.
+	Disk basalt.ModelFile
 	// Larger is set when the pack is larger than this machine's VRAM and
 	// RAM together.
 	Larger bool
@@ -190,19 +192,23 @@ func (s *Server) basaltPackView(p basaltPack) basaltPackView {
 // files on disk.
 func (s *Server) basaltPackViews(packs []basaltPack) []basaltPackView {
 	root, machine := s.basaltModelsDir(), s.basaltMachine()
-	disk := map[string]basalt.ModelFile{}
+	out := make([]basaltPackView, len(packs))
+	states := make([]repoFilesState, len(packs))
+	for i, p := range packs {
+		out[i] = basaltPackView{basaltPack: p, State: downloadMissing}
+		if d, ok := s.basaltDLs.Get(p.Path()); ok {
+			states[i] = s.repoFilesState(root, wantedFiles(p.Repo, d.Files), d.IDs)
+			out[i].SizeBytes, out[i].Parts = states[i].Total, len(d.Files)
+		}
+	}
+	disk := map[string]basalt.ModelFile{} // after repoFilesState, which says why
 	for _, f := range s.basaltFilesOnDisk() {
 		disk[f.Path] = f
 	}
-	var out []basaltPackView
-	for _, p := range packs {
-		v := basaltPackView{basaltPack: p, State: downloadMissing}
-		var st repoFilesState
-		if d, ok := s.basaltDLs.Get(p.Path()); ok {
-			st = s.repoFilesState(root, wantedFiles(p.Repo, d.Files), d.IDs)
-			v.SizeBytes, v.Parts = st.Total, len(d.Files)
-		}
-		f, there := disk[p.Path()]
+	for i := range out {
+		v, st := &out[i], states[i]
+		f, there := disk[v.Path()]
+		v.Disk = f
 		switch {
 		case st.Downloading:
 			v.State, v.Percent = downloadRunning, st.Percent()
@@ -214,7 +220,6 @@ func (s *Server) basaltPackViews(packs []basaltPack) []basaltPackView {
 			v.State, v.Percent = downloadDone, 100
 		}
 		v.Larger = machine.TooSmall(v.SizeBytes)
-		out = append(out, v)
 	}
 	return out
 }
@@ -428,8 +433,11 @@ func (s *Server) basaltFileRows() []basaltFileRow {
 		if slices.ContainsFunc(files, func(f basalt.ModelFile) bool { return f.Path == p }) {
 			continue
 		}
-		if v := s.basaltPackView(basaltPack{basaltTarget: d.Target}); v.State == downloadRunning || v.State == downloadFailed {
+		switch v := s.basaltPackView(basaltPack{basaltTarget: d.Target}); v.State {
+		case downloadRunning, downloadFailed:
 			files = append(files, basalt.ModelFile{Path: p, Unfinished: true})
+		case downloadDone: // it arrived after files was read
+			files = append(files, v.Disk)
 		}
 	}
 	slices.SortFunc(files, func(a, b basalt.ModelFile) int { return strings.Compare(a.Path, b.Path) })
@@ -450,7 +458,9 @@ func (s *Server) basaltFileRows() []basaltFileRow {
 	for i, v := range s.basaltPackViews(packs) {
 		if v.State != downloadDone {
 			packRows[i].Download = &v
+			continue
 		}
+		packRows[i].ModelFile = v.Disk // it may be complete only since files was read
 	}
 	return rows
 }
