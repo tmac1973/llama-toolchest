@@ -238,6 +238,9 @@ func (p *preparer) run(ctx context.Context, files string, isNew bool, draft []st
 	case !isNew && slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, readOnlyText) }):
 		return errNeedsFiles
 	case code != 0:
+		if why := p.missingFile(lines); why != "" {
+			return errors.New(why)
+		}
 		return fmt.Errorf("Strata could not prepare the model (exit code %d):\n%s", code, problemLines(lines))
 	}
 	if err := p.finish(); err != nil {
@@ -491,28 +494,47 @@ var draftFlags = []string{"--mtp", "--draft", "--dmtp5", "--dspark", "--dspark-g
 // DraftState reports whether the draft model is on in the run config of an
 // instance's folder.
 func DraftState(dir string) (bool, error) {
+	config, err := runConfig(dir)
+	if err != nil {
+		return false, err
+	}
+	return config["qwen4_mtp_mode"] == "on" || hasOption(config, draftFlags), nil
+}
+
+// ImageState reports whether the model reads images with the run config of an
+// instance's folder. Strata can turn that off when it cannot use the image
+// file.
+func ImageState(dir string) (bool, error) {
+	config, err := runConfig(dir)
+	if err != nil {
+		return false, err
+	}
+	return config["vision"] != nil || hasOption(config, []string{"--vision", "--mmproj"}), nil
+}
+
+// runConfig reads the run config of an instance's folder.
+func runConfig(dir string) (map[string]any, error) {
 	name, err := profileName(dir)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	config, err := readConfig(filepath.Join(dir, "install", name))
-	if err != nil {
-		return false, err
-	}
-	if config["qwen4_mtp_mode"] == "on" {
-		return true, nil
-	}
+	return readConfig(filepath.Join(dir, "install", name))
+}
+
+// hasOption reports whether a run config has one of these engine options with
+// a value that does not turn it off.
+func hasOption(config map[string]any, flags []string) bool {
 	args, _ := config["args"].([]any)
 	for i, arg := range args {
 		flag, _ := arg.(string)
-		if !slices.Contains(draftFlags, flag) {
+		if !slices.Contains(flags, flag) {
 			continue
 		}
 		if i+1 == len(args) || args[i+1] != "off" && args[i+1] != "none" {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 // syncFiles waits until the files in a folder are on the disk.
@@ -528,6 +550,29 @@ func syncFiles(dir string) error {
 		defer f.Close()
 		return f.Sync()
 	})
+}
+
+// offlineLine is what setup says when it cannot download a file. The container
+// has no internet access.
+var offlineLine = regexp.MustCompile(`looks offline\), so (.+?) could not be downloaded`)
+
+// missingFile says which file setup wanted to download, "" when that is not
+// what went wrong. Setup itself tells the user to look at the connection of
+// the computer, which has nothing to do with it.
+func (p *preparer) missingFile(lines []string) string {
+	for _, line := range lines {
+		m := offlineLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		i := slices.IndexFunc(p.inst.Model.Files, func(f File) bool { return f.Role == RoleImage })
+		if i >= 0 && strings.Contains(m[1], "picture reader") {
+			return fmt.Sprintf("Strata cannot use the image file %s for this model. Turn image input off, or choose another image file for the model on the Models page and scan again.",
+				path.Base(p.inst.Model.Files[i].Path))
+		}
+		return fmt.Sprintf("Strata needs a file that is not there: %s. Strata runs without internet access, so it cannot download the file.", m[1])
+	}
+	return ""
 }
 
 // problemLine starts what setup says about an error: its own form, or that of

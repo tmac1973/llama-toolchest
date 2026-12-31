@@ -5,7 +5,7 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 | Machine | Card | Result |
 | --- | --- | --- |
 | asmodean | Radeon AI PRO R9700, 32 GB | All six tested builds pass through toolchest, with a variable against a fault with long prompts. Compact passes on a host install too. Benchmarks against llama.cpp pass. Two models pass on two cards at once |
-| compute2 | RTX A4000, 16 GB | Not run yet |
+| compute2 | Three RTX A4000, 16 GB each | Three models pass through toolchest on one card and on two, and one of them on three |
 | baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest, on a container install and on a host install |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
 | Rented | RTX 4090, 24 GB | Fast enough by the rule. One check fails with the two GGUF builds |
@@ -472,4 +472,35 @@ Speeds are tokens per second at temperature 0. So one card writes 10 to 15% fast
 - With **Start with llama-toolchest**, the instance came back on both cards after a restart of toolchest.
 - The row shows both cards and 21.7 GiB of VRAM, which is the sum. Right after the load it can show less for up to 3 seconds, until toolchest reads the cards again.
 
-Not tested: two NVIDIA cards. compute2 has them.
+Two NVIDIA cards are in the next section.
+
+## compute2, one to three NVIDIA cards, 2026-12-30
+
+`main` at `0af30e7f` on three RTX A4000 (16 GB, `sm_86`, driver 595.112.13) with rootful Docker 29.10.2 and Strata `0.2.44-cuda13`. The cards have PCIe 4.0 links with 4, 8 and 8 lanes. All models had a context of 65,536. The Inkling and Qwen3.6 files are the user's own IQ4_NL builds, which Strata runs as custom builds.
+
+| Model | Cards | VRAM | Prose | Code | Read a prompt | Load |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Muse Glimmer 1.5 30B UD-Q4_K_XL | 1 | 13.9 GiB and RAM | 15 | 16 | 18K at 129 | 17 s |
+| | 1, 2 | 10.7 + 10.0 GiB | 37 | 108 | 18K at 715, 41K at 666 | 11 s |
+| Inkling 2 Mini IQ4_NL | 1 | 11.7 GiB and 19 GiB of RAM | 43 | 41 | 20K at 437 | 53 s |
+| | 1, 2 | 9.5 + 11.2 GiB | 41 | 41 | 20K at 510 | 15 s |
+| | 0, 1, 2 | 7.3 + 8.1 + 6.3 GiB | 40 | 40 | 20K at 504 | 29 s |
+| Qwen3.6-35B-A3B UD-IQ4_NL | 1 | 14.1 GiB and 18 GiB of RAM | 75 | 82 | 25K at 337 | 29 s |
+| | 1, 2 | 14.1 + 10.6 GiB | 62 | 88 | 25K at 138 | 71 s |
+
+Speeds are tokens per second at temperature 0, one run each.
+
+- **Glimmer gains the most from a second card.** On one, part of it is in RAM, and Strata leaves the draft model off: its rule wants 15 GB, and an A4000 with ECC has 14.99.
+- **Qwen3.6 reads a prompt more slowly on two cards.** Strata uses the second one as a helper (`--peer-device 1`) and does not split the model.
+- **The Main card is the chosen one.** Another Main card moved the 10.7 GiB of Glimmer to the other card. The run configs had `[0, 1]` and `[1, 0]`, and Qwen3.6 had the Main card first, as its engine wants. The container got the chosen cards and no others.
+- The three models answered chats and long prompts correctly on one card and on two, and a tool call on two. Glimmer read a picture on one card and on two. Qwen3.6 read one on one card, with the right image file.
+- **Holds.** While Strata had cards 1 and 2, a sound job for card 1 failed with "ink (Strata, whole GPU)", and a small llama.cpp model did not load. While MOSS had card 1, Strata did not start. An idle llama.cpp model was unloaded for it.
+- Two requests at the same time on two cards are refused.
+- **ACE Music** works with the code that it now shares with Strata: a song of 30 s took 26 s.
+
+**Fixed after the test**, and tried there again:
+
+- Strata takes only its own choice of image file for some models. With another one, setup tried to download it and told the user to check the internet connection of the computer. The message now names the file and says what to do. For Inkling, setup went on without images and toolchest said nothing. Now it does.
+- Toolchest said "Strata found no draft model for this file" when the file was there and Strata had left it off.
+
+compute2 has the build, the settings, the models and the running instances from before the test.

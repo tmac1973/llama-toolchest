@@ -407,6 +407,10 @@ func TestPrepareFailures(t *testing.T) {
 			"(exit code 2):\nsetup.py: error: argument --vision", "usage"},
 		"another error": {137, append(slices.Clone(long), "Killed"), strings.Repeat("line\n", 19) + "Killed", strings.Repeat("line\n", 20)},
 		"no run config": {0, []string{"All set."}, "made 0 run configs", ""},
+		"a file to download": {1, []string{"  [X]  This computer could not connect to huggingface.co (it looks offline), so the tokenizer could not be downloaded.", "       Check that"},
+			"Strata needs a file that is not there: the tokenizer. Strata runs without internet access", "Check that"},
+		"another image file": {1, []string{"  [X]  This computer could not connect to huggingface.co (it looks offline), so the picture reader could not be downloaded."},
+			"Strata cannot use the image file mmproj-BF16.gguf for this model. Turn image input off", "huggingface"},
 	} {
 		r := newPrepareRig(t)
 		r.eng.OnStart = func(containerapi.CreateSpec) (bool, int, []string) { return true, tc.code, tc.lines }
@@ -629,6 +633,23 @@ func TestTotalMemoryScript(t *testing.T) {
 	} {
 		if got, err := exec.Command(front, strings.Fields(ask)...).Output(); err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v; want %q", ask, got, err, want)
+		}
+	}
+}
+
+func TestImageState(t *testing.T) {
+	for config, want := range map[string]bool{
+		`{"vision": {"mmproj": "/model/mmproj.gguf"}, "args": []}`: true,
+		`{"args": ["--mmproj", "/model/mmproj.gguf"]}`:             true,
+		`{"args": ["--native", "x", "--vision", "/model/v"]}`:      true,
+		`{"args": ["--native", "x"]}`:                              false,
+		`{"vision": null, "args": ["--vision", "off"]}`:            false,
+	} {
+		dir := t.TempDir()
+		putFile(t, dir, "install/profile", int64(len("strata-x.json")), []byte("strata-x.json")...)
+		putFile(t, dir, "install/strata-x.json", int64(len(config)), []byte(config)...)
+		if got, err := ImageState(dir); err != nil || got != want {
+			t.Errorf("%s: %v, %v", config, got, err)
 		}
 	}
 }

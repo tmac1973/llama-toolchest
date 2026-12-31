@@ -77,7 +77,8 @@ type strataRig struct {
 	setupFails    string
 	onSetup       func(id string)
 	// oneGPU is a model that Strata's setup does not split.
-	oneGPU bool
+	oneGPU   bool
+	noImages bool // setup turns image input off
 }
 
 func newStrataRig(t *testing.T) *strataRig {
@@ -286,6 +287,9 @@ func (r *strataRig) setup(spec containerapi.CreateSpec) (int, []string) {
 	links, _ := r.hostDir(spec, "/model")
 	if _, err := os.Lstat(filepath.Join(links, "no-draft.gguf")); err == nil || strings.Contains(strings.Join(spec.Cmd, " "), "--mtp off") {
 		args = ""
+	}
+	if v := slices.Index(spec.Cmd, "--vision"); v >= 0 && spec.Cmd[v+1] != strata.VisionOff && !r.noImages {
+		args = strings.TrimPrefix(args+`,"--mmproj","/model/mmproj.gguf"`, ",")
 	}
 	gpu := "0"
 	if i := slices.Index(spec.Cmd, "--gpus"); i >= 0 && !r.oneGPU {

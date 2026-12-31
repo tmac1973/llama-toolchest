@@ -160,7 +160,7 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 		case inst.Model.NoDraft:
 			row.Draft, row.DraftTip = "off", "You turned it off in the settings of this instance. Strata writes more slowly without it."
 		default:
-			row.Draft, row.DraftTip = "off", strataNoDraft
+			row.Draft, row.DraftTip = "off", strataNoDraft(inst.Model)
 		}
 	}
 	return row
