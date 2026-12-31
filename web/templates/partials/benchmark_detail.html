@@ -17,7 +17,7 @@
             <small><strong>Engine</strong></small><br>
             <small>
                 {{.EngineLabel}}{{if .Engine.Model}} &middot; model <kbd>{{.Engine.Model}}</kbd>{{end}}<br>
-                {{if .Engine.ContextSize}}Context: {{.Engine.ContextSize}}{{if .Engine.KVCache}} | {{end}}{{end}}{{if .Engine.KVCache}}KV cache: {{.Engine.KVCache}}{{end}}{{if or .Engine.ContextSize .Engine.KVCache}}<br>{{end}}
+                {{with .Engine.SettingsText}}{{.}}<br>{{end}}
                 The instance used its own settings. The job sent the requests through the <code>/v1</code> API.
                 {{if .SweepValues}}<br>Sweep point: {{range $k, $v := .SweepValues}}<kbd>{{$k}}={{$v}}</kbd> {{end}}{{end}}
             </small>
@@ -32,6 +32,7 @@
             </small><br>
             <small>
                 GPU Layers: {{.Config.GPULayers}} |
+                {{if .Config.CPUMoE}}<span title="The expert weights of this many layers are in system memory. This is slower than a model that is on the GPU completely." style="cursor:help;">CPU expert layers: {{.Config.CPUMoE}}</span> |{{end}}
                 Context: {{if .Config.ContextSize}}{{.Config.ContextSize}}{{else}}default{{end}} |
                 Threads: {{.Config.Threads}}<br>
                 {{if .Config.GPUAssign}}GPU Assign: {{.Config.GPUAssign}} | {{end}}
@@ -66,7 +67,7 @@
                 {{if and (gt .CardDeltaGiB 0.0) (not .Contended)}}<br>Cards reported {{printf "%.1f" .CardDeltaGiB}} GiB, {{printf "%.1f" .Unreported}} above what llama.cpp itemises{{end}}
                 {{if .Contended}}<br>Another model was loading at the same time, so the card total could not be attributed{{end}}
                 {{else}}{{if $.Engine}}
-                Not measured for fork, Radiance and Basalt runs. The free memory of the cards is below.
+                Not measured for fork, Radiance, Basalt and Strata runs. The free memory of the cards is below.
                 {{else}}
                 Not measured — llama.cpp reports what it allocated only at Model loading detail 4, on the <a href="/settings">Settings</a> page.
                 {{end}}{{end}}
@@ -136,6 +137,9 @@
     </table>
     {{end}}{{end}}
 
+    {{if .MeasuredFromStream}}
+    <p><small>The engine sent no timings for some requests. Toolchest measured their speeds from the answer as it arrived, so they can be a little low.</small></p>
+    {{end}}
     {{if .Results}}
     <small><strong>Individual requests</strong> — every data point behind the table above</small>
     <table role="grid" style="font-size:0.85rem;">

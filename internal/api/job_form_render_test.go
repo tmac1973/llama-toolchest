@@ -117,8 +117,8 @@ func TestJobFormRendersWithoutModels(t *testing.T) {
 	}
 }
 
-// Fork instances, and Radiance and Basalt models, are listed beside the
-// llama.cpp models, each with its engine, and the sampling parameters are
+// Fork instances, and Radiance, Basalt and Strata models, are listed beside
+// the llama.cpp models, each with its engine, and the sampling parameters are
 // marked.
 func TestJobFormListsInstanceModels(t *testing.T) {
 	data := jobFormData(t)
@@ -126,6 +126,7 @@ func TestJobFormListsInstanceModels(t *testing.T) {
 		{Title: "Fork instances", Models: []jobFormTarget{{ID: "fork:avalon-1", Label: "Qwen · avalon-1", Engine: "fork"}}},
 		{Title: "Radiance models", Models: []jobFormTarget{{ID: "radiance:main/qwen4", Label: "qwen4 · main", Engine: "radiance", Running: true}}},
 		{Title: "Basalt models", Models: []jobFormTarget{{ID: "basalt:main/qwen4", Label: "qwen4 · main", Engine: "basalt", Running: true}}},
+		{Title: "Strata models", Models: []jobFormTarget{{ID: "strata:main/qwen4", Label: "qwen4 · main", Engine: "strata"}}},
 	}
 	out := renderJobFormPartial(t, data)
 	for _, want := range []string{
@@ -133,7 +134,8 @@ func TestJobFormListsInstanceModels(t *testing.T) {
 		`value="fork:avalon-1" data-engine="fork"`,
 		`value="radiance:main/qwen4" data-engine="radiance"`,
 		`value="basalt:main/qwen4" data-engine="basalt"`,
-		"Fork instances", "Radiance models", "Basalt models", "llama.cpp models</small>", `id="job-instance-note"`,
+		`value="strata:main/qwen4" data-engine="strata"`,
+		"Fork instances", "Radiance models", "Basalt models", "Strata models", "llama.cpp models</small>", `id="job-instance-note"`,
 		`data-param="temperature"`,
 	} {
 		if !strings.Contains(out, want) {

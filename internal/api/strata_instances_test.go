@@ -58,6 +58,8 @@ type strataRig struct {
 	notReady atomic.Bool
 	// onChat, when set, runs during a chat request.
 	onChat atomic.Value
+	// timings, when set, makes the timings of a chat answer.
+	timings func(body map[string]any) string
 
 	// The rest is under eng.Mu. needs are the prepared files that an image
 	// makes besides the usual one, and preparedBytes is what the scan says
@@ -150,7 +152,11 @@ func (r *strataRig) serve(w http.ResponseWriter, q *http.Request) {
 		if f, _ := r.onChat.Load().(func()); f != nil {
 			f()
 		}
-		writeChatAnswer(w, body, `{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`)
+		timings := `{"prompt_n":12,"prompt_per_second":6000,"predicted_n":40,"predicted_per_second":200}`
+		if r.timings != nil {
+			timings = r.timings(body)
+		}
+		writeChatAnswer(w, body, timings)
 	}
 }
 

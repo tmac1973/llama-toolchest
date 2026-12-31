@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,7 +77,7 @@ type BenchmarkRun struct {
 	BuildProfile string        `json:"build_profile"`
 	Build        BuildSnapshot `json:"build,omitempty"`
 
-	// Engine names the fork, Radiance or Basalt instance a run measured,
+	// Engine names the fork, Radiance, Basalt or Strata instance a run measured,
 	// through the /v1 API. Nil for llama.cpp router runs, which every run
 	// before instance targets existed is. A fork run also fills Build with
 	// the fork build it ran; the others leave Build empty and name their
@@ -237,7 +238,7 @@ func CardsInUse(m monitor.Metrics, cfg ConfigSnapshot) []CardMemory {
 }
 
 // CardsOnGPUs reads the memory of the given GPUs (toolchest indices),
-// the cards a fork, Radiance or Basalt instance holds whole. Integrated GPUs and
+// the cards a fork, Radiance, Basalt or Strata instance holds whole. Integrated GPUs and
 // cards the monitor could not size are left out, as in CardsInUse.
 func CardsOnGPUs(m monitor.Metrics, gpus []int) []CardMemory {
 	var out []CardMemory
@@ -388,24 +389,43 @@ type BuildSnapshot struct {
 	BinaryPath string            `json:"binary_path,omitempty"`
 }
 
-// EngineSnapshot records the fork, Radiance or Basalt instance behind a
-// run.
+// EngineSnapshot records the fork, Radiance, Basalt or Strata instance
+// behind a run.
 type EngineSnapshot struct {
-	Kind     string `json:"kind"`     // "fork" | "radiance" | "basalt"
+	Kind     string `json:"kind"`     // "fork" | "radiance" | "basalt" | "strata"
 	Instance string `json:"instance"` // instance ID
 	// Name is the engine's display name: the curated fork's name,
-	// "Radiance" or "Basalt". Stored so every view labels the run without a lookup.
+	// "Radiance", "Basalt" or "Strata". Stored so every view labels the run
+	// without a lookup.
 	Name string `json:"name"`
 	// Model is the name requests sent.
 	Model  string `json:"model,omitempty"`
 	ForkID string `json:"fork_id,omitempty"` // fork runs: the curated fork
-	Image  string `json:"image,omitempty"`   // Radiance and Basalt runs: the container image
+	Image  string `json:"image,omitempty"`   // runs of the other engines: the container image
 	GPUs   []int  `json:"gpus,omitempty"`    // the instance's GPUs
 	// ContextSize and KVCache are the context and the KV cache format of
-	// a Basalt model's entry. 0 and "" are the engine's own default, or an
-	// engine that does not say.
+	// a Basalt or Strata model. 0 and "" are the engine's own default, or
+	// an engine that does not say.
 	ContextSize int    `json:"context_size,omitempty"`
 	KVCache     string `json:"kv_cache,omitempty"`
+	// DraftModel is "on" or "off" for a Strata model, "" when it is not
+	// known.
+	DraftModel string `json:"draft_model,omitempty"`
+}
+
+// SettingsText lists the settings that are known, for the run's page.
+func (e *EngineSnapshot) SettingsText() string {
+	var parts []string
+	if e.ContextSize > 0 {
+		parts = append(parts, "Context: "+strconv.Itoa(e.ContextSize))
+	}
+	if e.KVCache != "" {
+		parts = append(parts, "KV cache: "+e.KVCache)
+	}
+	if e.DraftModel != "" {
+		parts = append(parts, "Draft model: "+e.DraftModel)
+	}
+	return strings.Join(parts, " | ")
 }
 
 // setting is the engine's value for a named config column or dimension,
@@ -416,19 +436,45 @@ func (e *EngineSnapshot) setting(name string) string {
 		return itoaOrEmpty(e.ContextSize)
 	case "KV cache":
 		return e.KVCache
+	case "speculative decoding":
+		switch e.DraftModel {
+		case "on":
+			return "draft model"
+		case "off":
+			return "no draft model"
+		}
 	}
 	return ""
 }
 
 // BenchmarkResult is one test point.
 type BenchmarkResult struct {
-	PromptTokens    int     `json:"prompt_tokens"`
+	// PromptTokens is the number of prompt tokens that the engine read for
+	// this request. PromptTokPerSec is their speed.
+	PromptTokens int `json:"prompt_tokens"`
+	// CachedTokens is the start of the prompt that the engine took from its
+	// cache. It is short: the prompts of a run have only the start of the
+	// chat template in common.
+	CachedTokens    int     `json:"cached_tokens,omitempty"`
 	GenTokens       int     `json:"gen_tokens"`
 	Repetition      int     `json:"repetition"`
 	PromptTokPerSec float64 `json:"prompt_tok_per_sec"`
 	GenTokPerSec    float64 `json:"gen_tok_per_sec"`
 	TTFTMs          float64 `json:"ttft_ms"`
 	TotalMs         float64 `json:"total_ms"`
+	// FromStream is set when the engine sent no timings, and the toolchest
+	// measured the answer itself (streamClock).
+	FromStream bool `json:"from_stream,omitempty"`
+}
+
+// promptLength is the length of the whole prompt. The same prompt has the
+// same length on each engine, however much of it was in the cache.
+func (r BenchmarkResult) promptLength() int { return r.PromptTokens + r.CachedTokens }
+
+// MeasuredFromStream reports whether the toolchest measured some of the
+// results itself (BenchmarkResult.FromStream).
+func (r BenchmarkRun) MeasuredFromStream() bool {
+	return slices.ContainsFunc(r.Results, func(res BenchmarkResult) bool { return res.FromStream })
 }
 
 // BenchmarkSummary holds aggregated stats.

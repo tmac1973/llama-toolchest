@@ -237,6 +237,10 @@ With an **idle stop**, toolchest stops the instance after that many minutes with
 
 When toolchest stops or restarts, it stops its Strata containers too. It starts the instances with **Start with llama-toolchest** again.
 
+## Benchmarks { #benchmarks }
+
+A benchmark job and *Quick Benchmark* can measure a Strata model, with the speed presets. If the instance is stopped, the job starts it, waits until the model is loaded, and stops it again afterwards. The model runs with the settings of its instance, so a job can only change the sampling. See [Fork, Radiance, Basalt and Strata models](benchmarks.md#fork-and-radiance-models), and read [Compare two engines fairly](benchmarks.md#fair-comparison) before you compare it with llama.cpp.
+
 ## Limits { #limits }
 
 - **One model for each instance.** For a second model, add a second instance. Both can use the same GPU in turns, with an idle stop.

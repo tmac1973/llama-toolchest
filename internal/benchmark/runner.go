@@ -24,9 +24,9 @@ type RunConfig struct {
 	Preset     Preset
 	RouterURL  string // e.g. "http://localhost:8080"; the /v1 proxy for an instance
 	RouterName string // model name the router (or the instance) knows
-	// Instance measures a fork, Radiance or Basalt model through the
-	// toolchest's /v1 API: the router steps (unload all, load) are skipped, and the
-	// warmup waits for the instance's first answer.
+	// Instance measures a fork, Radiance, Basalt or Strata model through the
+	// toolchest's /v1 API: the router steps (unload all, load) are skipped,
+	// and the warmup waits for the instance's first answer.
 	Instance bool
 	// Speech is set for a model that only speaks. Warmup and the
 	// measured requests then go to /v1/audio/speech. llama-server refuses
@@ -712,11 +712,15 @@ func (r *Runner) sendCompletion(ctx context.Context, routerURL, model string, pr
 // timingsResponse is the shape of llama.cpp's timings in the response.
 type timingsResponse struct {
 	PromptN         int     `json:"prompt_n"`
+	CacheN          int     `json:"cache_n"`
 	PromptMs        float64 `json:"prompt_ms"`
 	PromptPerSec    float64 `json:"prompt_per_second"`
 	PredictedN      int     `json:"predicted_n"`
 	PredictedMs     float64 `json:"predicted_ms"`
 	PredictedPerSec float64 `json:"predicted_per_second"`
+	// fromStream is set when the server sent no timings and streamClock
+	// measured these.
+	fromStream bool
 }
 
 // benchRequestTimeout caps one benchmark request from start to end.
@@ -788,6 +792,7 @@ func (r *Runner) sendCompletionWithTimings(ctx context.Context, routerURL, model
 		req.Header.Set("Authorization", "Bearer "+opts.APIKey)
 	}
 
+	sent := time.Now()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, benchRequestErr(ctx, err)
@@ -805,7 +810,7 @@ func (r *Runner) sendCompletionWithTimings(ctx context.Context, routerURL, model
 		// for a model that may still be loading the stall timer starts
 		// here: waiting for a load is not a stall.
 		idle.Reset(wait)
-		timings, err = readStreamTimings(resp.Body, func() { idle.Reset(wait) })
+		timings, err = readStreamTimings(resp.Body, sent, func() { idle.Reset(wait) })
 		if err == nil && timings == nil {
 			// The headers went out, so the request had started: a reply
 			// that stops short of its last message was cut off.
@@ -837,17 +842,41 @@ func benchRequestErr(ctx context.Context, err error) error {
 
 // streamChunk is the part of a streamed chat message the benchmark reads.
 type streamChunk struct {
+	Choices []streamChoice   `json:"choices"`
+	Usage   *streamUsage     `json:"usage"`
 	Timings *timingsResponse `json:"timings"`
 	Error   *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
+// streamChoice is the text that a streamed message adds.
+type streamChoice struct {
+	Delta struct {
+		Content   string `json:"content"`
+		Reasoning string `json:"reasoning_content"`
+	} `json:"delta"`
+}
+
+// hasText reports whether the message carries a part of the answer or of the
+// thinking before it.
+func (c streamChunk) hasText() bool {
+	for _, choice := range c.Choices {
+		if choice.Delta.Content != "" || choice.Delta.Reasoning != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // readStreamTimings reads a streamed chat completion to the end and
-// returns the timings in its last message. progress is called for every
+// returns the timings in its last message. A server that sends the token
+// counts but no timings, as Strata does when its engine reports none, is
+// measured from sent, the time of the request. progress is called for every
 // line the server sends.
-func readStreamTimings(body io.Reader, progress func()) (*timingsResponse, error) {
+func readStreamTimings(body io.Reader, sent time.Time, progress func()) (*timingsResponse, error) {
 	var timings *timingsResponse
+	clock := streamClock{sent: sent}
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for sc.Scan() {
@@ -867,9 +896,13 @@ func readStreamTimings(body io.Reader, progress func()) (*timingsResponse, error
 		if chunk.Timings != nil {
 			timings = chunk.Timings
 		}
+		clock.see(chunk, time.Now())
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
+	}
+	if timings == nil {
+		timings = clock.timings()
 	}
 	return timings, nil
 }
@@ -898,11 +931,13 @@ func (r *Runner) runOneTest(ctx context.Context, routerURL, model string, prompt
 
 	return &BenchmarkResult{
 		PromptTokens:    timings.PromptN,
+		CachedTokens:    timings.CacheN,
 		GenTokens:       timings.PredictedN,
 		Repetition:      rep,
 		PromptTokPerSec: timings.PromptPerSec,
 		GenTokPerSec:    timings.PredictedPerSec,
 		TTFTMs:          timings.PromptMs,
 		TotalMs:         timings.PromptMs + timings.PredictedMs,
+		FromStream:      timings.fromStream,
 	}, nil
 }

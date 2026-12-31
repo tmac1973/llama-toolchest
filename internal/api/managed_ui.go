@@ -121,10 +121,18 @@ func (e *managedEngine[I]) row(ctx context.Context, inst I) (row managedRow, lis
 	}
 	row.Wakes = !row.Active() && e.s.wakeable(managedWhole(e, v))
 	if row.Status.State == process.StateRunning {
-		st := e.s.endpointProber.Status(ctx, e.probed(inst))
-		listed, row.NoAnswer = st.Models, !st.Reachable()
+		var answers bool
+		listed, answers = e.listed(ctx, inst)
+		row.NoAnswer = !answers
 	}
 	return row, listed
+}
+
+// listed is what a running instance says of its models. ok is false when it
+// does not answer.
+func (e *managedEngine[I]) listed(ctx context.Context, inst I) (models map[string]endpoints.RemoteModel, ok bool) {
+	st := e.s.endpointProber.Status(ctx, e.probed(inst))
+	return st.Models, st.Reachable()
 }
 
 // instanceRow is what a row has in common with those of the Radiance and

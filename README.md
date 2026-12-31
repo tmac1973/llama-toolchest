@@ -57,7 +57,7 @@ The engines share the GPUs. Toolchest decides what can load, what has to make ro
 - **OpenAI-compatible API** — Chat completions (streaming, tool calling, JSON schema), completions, embeddings, reranking, images, video, music and speech, model listing. Every engine answers on the same address. Optional Bearer auth.
 - **Coding agent configs** — Ready-made config files for opencode, Kilo Code, pi, Goose and Crush, listing the models the server is serving with each one's context and capabilities (Server tab → API Endpoint → *Agent Configs*). See [Coding agents](#coding-agents).
 - **Live traffic and performance** — Watch proxied requests and their rendered prompts as they arrive, and see speed and prompt-cache hits for every running engine.
-- **Benchmarks** — Batch jobs sweeping models × builds × presets × any model parameter, with results compared across runs and exported to CSV/JSON. Each cell also records the memory its load actually used, so a sweep shows what a setting costs in VRAM as well as what it buys in speed — as a column, a visualization metric, and export columns. Jobs can also measure fork instances, and Radiance and Basalt models.
+- **Benchmarks** — Batch jobs sweeping models × builds × presets × any model parameter, with results compared across runs and exported to CSV/JSON. Each cell also records the memory its load actually used, so a sweep shows what a setting costs in VRAM as well as what it buys in speed — as a column, a visualization metric, and export columns. Jobs can also measure fork instances, and Radiance, Basalt and Strata models.
 - **Built-in chat UI** — llama.cpp's native chat interface with a model-selector dropdown.
 - **Phone-friendly UI** — On a phone the app opens to a home screen with status and full-screen sections.
 - **Agent CLI** — Lightweight terminal chat client (`cmd/agent`) with optional filesystem tool use.
@@ -370,7 +370,7 @@ To use it:
 A few things to know:
 
 - A fork instance takes its **whole GPU** while it runs. A start is refused if anything else is on that GPU, and the router can't load a model there while the fork runs. If you serve other models at the same time, keep them on the other cards with each model's GPU setting.
-- Fork instances are not covered by Autotune, Autoconfigure or benchmarks; those drive the router. The fork's own options come from its recipe, which follows the fork author's recommended command.
+- Fork instances are not covered by Autotune or Autoconfigure; those drive the router. Benchmarks cover them with the speed presets. The fork's own options come from its recipe, which follows the fork author's recommended command.
 - While a fork instance is loading (Avalon can take several minutes), requests for it get HTTP 503 with `Retry-After`. A stopped one gets 503 with a note to start it.
 - The fork server's own GET endpoints (`/props`, `/slots`) aren't routed through the toolchest port; call the instance's port directly.
 - Avalon is young and moving fast. Two known workarounds go in the instance's *Extra environment*: `GGML_CUDA_MOE_PIN=0` when the machine has less RAM than the model (the load can hang otherwise), and `GGML_CUDA_MOE_CACHE_MODE=off` on gfx1201 cards such as the Radeon AI PRO R9700, where the expert cache can hang on the first request.

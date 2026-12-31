@@ -6,24 +6,27 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/basalt"
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/strata"
 )
 
-// This file is the part of jobEnv that measures fork, Radiance and Basalt
-// models: benchmark cells that go through the toolchest's own /v1 API
-// instead of the llama.cpp router.
+// This file is the part of jobEnv that measures fork, Radiance, Basalt and
+// Strata models: benchmark cells that go through the toolchest's own /v1
+// API instead of the llama.cpp router.
 
-// ResolveInstance describes a fork instance, or a Radiance or Basalt
-// model, for a cell.
+// ResolveInstance describes a fork instance, or a Radiance, Basalt or
+// Strata model, for a cell.
 func (e *jobEnv) ResolveInstance(t benchmark.Target) (benchmark.InstanceInfo, error) {
 	switch t.Kind {
 	case benchmark.TargetFork:
@@ -32,12 +35,14 @@ func (e *jobEnv) ResolveInstance(t benchmark.Target) (benchmark.InstanceInfo, er
 		return e.s.radianceBenchInfo(t.Instance, t.Model)
 	case benchmark.TargetBasalt:
 		return e.s.basaltBenchInfo(t.Instance, t.Model)
+	case benchmark.TargetStrata:
+		return e.s.strataBenchInfo(t.Instance, t.Model)
 	}
 	return benchmark.InstanceInfo{}, notInstanceModel(t)
 }
 
 func notInstanceModel(t benchmark.Target) error {
-	return fmt.Errorf("%s is not a fork, Radiance or Basalt model", t.ID())
+	return fmt.Errorf("%s is not a fork, Radiance, Basalt or Strata model", t.ID())
 }
 
 // forkBenchInfo describes a fork instance: its model, the build it runs
@@ -213,6 +218,84 @@ func (s *Server) basaltBenchEntry(id, model string) (basalt.Instance, basalt.Mod
 	return inst, inst.Models[i], nil
 }
 
+// strataBenchInfo describes the model of a Strata instance. Its context is
+// what the running server says: Strata chooses one when the settings have
+// none.
+func (s *Server) strataBenchInfo(id, model string) (benchmark.InstanceInfo, error) {
+	inst, err := s.strataBenchInstance(id, model)
+	if err != nil {
+		return benchmark.InstanceInfo{}, err
+	}
+	m := inst.Model
+	var listed map[string]endpoints.RemoteModel
+	if s.strataEngine.status(id).State == process.StateRunning {
+		listed, _ = s.strataEngine.listed(context.Background(), inst)
+	}
+	info := benchmark.InstanceInfo{
+		Engine: benchmark.EngineSnapshot{
+			Kind: string(benchmark.TargetStrata), Instance: inst.ID, Name: "Strata",
+			Model: m.Name, Image: inst.Image, GPUs: inst.GPUs,
+			ContextSize: strataContextSize(inst, listed), KVCache: m.KV,
+		},
+		Quant:       strataQuant(m),
+		DisplayName: m.Name + " · " + inst.ID,
+		HFRepoID:    strataModelRepo(m),
+		ServedName:  m.Name,
+	}
+	if on, known := s.strataDraft(inst); known {
+		info.Engine.DraftModel = "off"
+		if on {
+			info.Engine.DraftModel = "on"
+		}
+	}
+	return info, nil
+}
+
+// strataBenchInstance finds the Strata instance that a benchmark names, or
+// says what is missing.
+func (s *Server) strataBenchInstance(id, model string) (strata.Instance, error) {
+	if !s.strataOn() {
+		return strata.Instance{}, fmt.Errorf("Strata instance %q does not exist: Strata is switched off", id)
+	}
+	inst, err := s.strata.Instance(id)
+	if err != nil {
+		return inst, fmt.Errorf("Strata instance %q does not exist", id)
+	}
+	if inst.Model.Name != model {
+		return inst, fmt.Errorf("Strata instance %q does not serve %q", id, model)
+	}
+	return inst, nil
+}
+
+// strataQuant names the quantization of a model. A GGUF file has the name that
+// the registry gives it, so a run on llama.cpp with the same file has the same
+// one. The other files have Strata's name for the build.
+func strataQuant(m strata.Model) string {
+	if len(m.Files) > 0 && strings.EqualFold(path.Ext(m.Files[0].Path), ".gguf") {
+		if quant := models.ParseQuant(m.Files[0].Path); quant != "unknown" {
+			return quant
+		}
+	}
+	if m.Custom {
+		return "custom (as " + m.Build + ")"
+	}
+	return m.Build
+}
+
+// strataModelRepo is the Hugging Face repo of a model, from the folder that
+// its file was downloaded to; "" for a file from elsewhere.
+func strataModelRepo(m strata.Model) string {
+	if len(m.Files) == 0 {
+		return ""
+	}
+	folder, _, below := strings.Cut(strings.TrimPrefix(m.Files[0].Path, models.StrataModelsDirName+"/"), "/")
+	owner, name, ok := strings.Cut(folder, "--")
+	if !below || !ok || owner == "" || name == "" {
+		return ""
+	}
+	return owner + "/" + name
+}
+
 // StartInstance starts a stopped instance and waits until it answers.
 func (e *jobEnv) StartInstance(ctx context.Context, t benchmark.Target) (bool, error) {
 	switch t.Kind {
@@ -221,7 +304,9 @@ func (e *jobEnv) StartInstance(ctx context.Context, t benchmark.Target) (bool, e
 	case benchmark.TargetRadiance:
 		return e.s.ensureRadianceStarted(ctx, t.Instance)
 	case benchmark.TargetBasalt:
-		return e.s.ensureBasaltStarted(ctx, t.Instance)
+		return e.s.basaltEngine.ensureStarted(ctx, t.Instance)
+	case benchmark.TargetStrata:
+		return e.s.strataEngine.ensureStarted(ctx, t.Instance)
 	}
 	return false, notInstanceModel(t)
 }
@@ -274,22 +359,22 @@ func (s *Server) ensureRadianceStarted(ctx context.Context, id string) (bool, er
 	return started, s.radianceMgr.WaitRunning(ctx, id)
 }
 
-// ensureBasaltStarted starts a Basalt instance unless it is starting or
-// running (the start unloads idle router models on its GPU), and waits
-// until its server answers. The benchmark's warmup request loads the
-// model, also when the instance has another one loaded.
-func (s *Server) ensureBasaltStarted(ctx context.Context, id string) (bool, error) {
-	if !s.basaltEnabled() {
-		return false, errors.New(basaltInfo.off())
+// ensureStarted starts a Basalt or Strata instance unless it is starting or
+// running (the start unloads idle router models on its GPUs), and waits
+// until its server answers. Strata has its model loaded then. For Basalt,
+// the benchmark's warmup request loads the model, also when the instance has
+// another one loaded.
+func (e *managedEngine[I]) ensureStarted(ctx context.Context, id string) (started bool, err error) {
+	if !e.enabled() {
+		return false, errors.New(e.kind.off())
 	}
-	started := false
-	if !s.basaltActive(id) {
-		if err := s.basaltEngine.start(ctx, id); err != nil {
+	if !e.active(id) {
+		if err := e.start(ctx, id); err != nil {
 			return false, err
 		}
 		started = true
 	}
-	return started, s.basaltMgr.WaitRunning(ctx, id)
+	return started, e.waitRunning(ctx, id)
 }
 
 // StopInstance stops an instance a job started.
@@ -307,6 +392,8 @@ func (e *jobEnv) StopInstance(_ context.Context, t benchmark.Target) error {
 			return nil
 		}
 		return e.s.basaltMgr.Stop(t.Instance)
+	case benchmark.TargetStrata:
+		return e.s.strataEngine.stop(t.Instance)
 	}
 	return nil
 }
@@ -357,6 +444,8 @@ func (e *jobEnv) InstanceLog(t benchmark.Target) []string {
 		if e.s.basaltMgr != nil {
 			return e.s.basaltMgr.RecentLogs(t.Instance)
 		}
+	case benchmark.TargetStrata:
+		return e.s.strataEngine.procs.RecentLogs(t.Instance)
 	}
 	return nil
 }
@@ -383,7 +472,7 @@ func selfURLFor(listen string) string {
 }
 
 // splitJobModels separates a job's registry models from its fork,
-// Radiance and Basalt models.
+// Radiance, Basalt and Strata models.
 func splitJobModels(ids []string) (router, instance []string) {
 	for _, id := range ids {
 		if benchmark.IsInstanceID(id) {
@@ -395,10 +484,9 @@ func splitJobModels(ids []string) (router, instance []string) {
 	return router, instance
 }
 
-// validateInstanceTargets checks a job's fork, Radiance and Basalt
+// validateInstanceTargets checks a job's fork, Radiance, Basalt and Strata
 // models: each exists, and the job asks nothing of them that only the
-// router can do.
-// It runs after resolveSweeps, so the overrides and sweeps are final.
+// router can do. It runs after resolveSweeps, so the overrides and sweeps are final.
 func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 	_, instanceIDs := splitJobModels(req.ModelIDs)
 	if len(instanceIDs) == 0 {
@@ -429,11 +517,15 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 			if _, _, err := s.basaltBenchEntry(t.Instance, t.Model); err != nil {
 				return err
 			}
+		case benchmark.TargetStrata:
+			if _, err := s.strataBenchInstance(t.Instance, t.Model); err != nil {
+				return err
+			}
 		}
 	}
 	// Lowercase and without a final period, like the other job checks;
 	// the form shows the text as it is.
-	const remove = "; remove the fork, Radiance and Basalt models, or "
+	const remove = "; remove the fork, Radiance, Basalt and Strata models, or "
 	if len(req.Sweeps) > 0 {
 		return errors.New("sweeps need llama.cpp router models only" + remove + "the sweep")
 	}
@@ -449,7 +541,7 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 		}
 	}
 	if names := req.Overrides.ServerSettingLabels(); len(names) > 0 {
-		return fmt.Errorf("fork, Radiance and Basalt models take sampling settings only; remove %s, or the fork, Radiance and Basalt models", strings.Join(names, ", "))
+		return fmt.Errorf("fork, Radiance, Basalt and Strata models take sampling settings only; remove %s, or the fork, Radiance, Basalt and Strata models", strings.Join(names, ", "))
 	}
 	for _, names := range req.Starts {
 		if slices.ContainsFunc(names, func(n string) bool { return n != "" }) {
@@ -459,7 +551,7 @@ func (s *Server) validateInstanceTargets(req jobCreateRequest) error {
 	return nil
 }
 
-// instanceCellLabels names a fork, Radiance or Basalt cell before it has a
+// instanceCellLabels names a fork, Radiance, Basalt or Strata cell before it has a
 // run: its model (as the run will) and its engine. Unknown instances keep
 // their target ID, so a cell whose instance was deleted still reads.
 func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
@@ -476,16 +568,19 @@ func (s *Server) instanceCellLabels(t benchmark.Target) (model, engine string) {
 		return t.Model + " · " + t.Instance, "Radiance · " + t.Instance
 	case benchmark.TargetBasalt:
 		return t.Model + " · " + t.Instance, "Basalt · " + t.Instance
+	case benchmark.TargetStrata:
+		return t.Model + " · " + t.Instance, "Strata · " + t.Instance
 	}
 	return t.ID(), "llama.cpp"
 }
 
-// jobFormTarget is a fork instance, or a Radiance or Basalt model, in the
-// job form.
+// jobFormTarget is a fork instance, or a Radiance, Basalt or Strata model,
+// in the job form.
 type jobFormTarget struct {
-	ID    string // the job model ID, such as fork:<instance> or basalt:<instance>/<model>
+	ID    string // the job model ID, such as fork:<instance> or strata:<instance>/<model>
 	Label string // "<model> · <instance>"
-	// Engine is "fork", "radiance" or "basalt", the form's data-engine.
+	// Engine is "fork", "radiance", "basalt" or "strata", the form's
+	// data-engine.
 	Engine string
 	// Running is false when the job will start the instance itself.
 	Running bool
@@ -498,8 +593,8 @@ type jobFormGroup struct {
 }
 
 // jobFormInstanceGroups lists what the benchmark forms offer next to the
-// llama.cpp models: the fork instances, then the Radiance and the Basalt
-// models, in instance order. An engine with none is left out. Radiance does
+// llama.cpp models: the fork instances, then the Radiance, the Basalt and
+// the Strata models, in instance order. An engine with none is left out. Radiance does
 // not say which of its models make images rather than text, so all are
 // listed; an image model's cell fails on its first chat request, with
 // Radiance's reason.
@@ -507,6 +602,7 @@ func (s *Server) jobFormInstanceGroups() []jobFormGroup {
 	forkGroup := jobFormGroup{Title: "Fork instances"}
 	radianceGroup := jobFormGroup{Title: "Radiance models"}
 	basaltGroup := jobFormGroup{Title: "Basalt models"}
+	strataGroup := jobFormGroup{Title: "Strata models"}
 	if s.forksEnabled() {
 		for _, inst := range s.forkInstances() {
 			forkGroup.add(s, benchmark.Target{Kind: benchmark.TargetFork, Instance: inst.ID}, s.forkMgr.IsRunning(inst.ID))
@@ -528,7 +624,13 @@ func (s *Server) jobFormInstanceGroups() []jobFormGroup {
 			}
 		}
 	}
-	return slices.DeleteFunc([]jobFormGroup{forkGroup, radianceGroup, basaltGroup}, func(g jobFormGroup) bool {
+	if s.strataOn() {
+		for _, inst := range s.strata.Instances() {
+			running := s.strataEngine.status(inst.ID).State == process.StateRunning
+			strataGroup.add(s, benchmark.Target{Kind: benchmark.TargetStrata, Instance: inst.ID, Model: inst.Model.Name}, running)
+		}
+	}
+	return slices.DeleteFunc([]jobFormGroup{forkGroup, radianceGroup, basaltGroup, strataGroup}, func(g jobFormGroup) bool {
 		return len(g.Models) == 0
 	})
 }

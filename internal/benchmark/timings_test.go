@@ -103,6 +103,20 @@ func TestTimingSummaryIgnoresEmptySamples(t *testing.T) {
 	}
 }
 
+// llama.cpp takes the start of the chat template from its cache, from the
+// second request on, and leaves it out of prompt_n. The same prompt is one row
+// all the same, and has the same length as on an engine without the cache.
+func TestPerSizeCountsTheWholePrompt(t *testing.T) {
+	got := computePerSize([]BenchmarkResult{
+		{PromptTokens: 433, PromptTokPerSec: 1600},
+		{PromptTokens: 420, CachedTokens: 13, PromptTokPerSec: 1800},
+		{PromptTokens: 420, CachedTokens: 13, PromptTokPerSec: 1700},
+	})
+	if len(got) != 1 || got[0].PromptTokens != 433 || got[0].Count != 3 || got[0].PPMean != 1700 {
+		t.Errorf("rows = %+v, want one of 433 tokens", got)
+	}
+}
+
 // Per-size reporting is the only form comparable to llama-bench, which
 // publishes one figure per fixed prompt length (pp512, pp2048) and never
 // averages across sizes — prompt throughput rises steeply with length,

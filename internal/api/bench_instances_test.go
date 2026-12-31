@@ -16,6 +16,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/forks"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/strata"
 	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
@@ -245,6 +246,150 @@ func TestBenchmarkJobMeasuresBasaltModels(t *testing.T) {
 	}
 }
 
+// ResolveInstance describes the model of a Strata instance, or says what is
+// missing. A running instance names the context that Strata gave it.
+func TestResolveStrataInstance(t *testing.T) {
+	r := newStrataRig(t)
+	r.add(strataMain)
+	env := newJobEnv(r.Server)
+	for id, want := range map[string]string{
+		"strata:nope/qwen":  `Strata instance "nope" does not exist`,
+		"strata:main/other": `Strata instance "main" does not serve "other"`,
+	} {
+		if _, err := env.ResolveInstance(benchmark.ParseTarget(id)); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", id, err, want)
+		}
+	}
+	target := benchmark.ParseTarget("strata:main/qwen")
+	resolve := func() benchmark.InstanceInfo {
+		t.Helper()
+		info, err := env.ResolveInstance(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	info := resolve()
+	want := benchmark.EngineSnapshot{Kind: "strata", Instance: "main", Name: "Strata", Model: "qwen", Image: strataImage, GPUs: []int{0}, ContextSize: 65536, DraftModel: "on"}
+	if !reflect.DeepEqual(info.Engine, want) || info.DisplayName != "qwen · main" || info.ServedName != "qwen" || info.Quant != "UD-Q4" || info.HFRepoID != "" {
+		t.Errorf("info = %+v", info)
+	}
+	r.start("main")
+	if got := resolve().Engine.ContextSize; got != 98304 {
+		t.Errorf("context of the running instance = %d, want what Strata lists", got)
+	}
+
+	// Another build with the layout of a published one, and the settings that
+	// the user gave.
+	inst := r.instance("main")
+	inst.Model.Custom, inst.Model.KV = true, "int8"
+	if _, err := r.strata.Update(inst); err != nil {
+		t.Fatal(err)
+	}
+	if info := resolve(); info.Quant != "custom (as UD-Q4)" || info.Engine.KVCache != "int8" {
+		t.Errorf("info = %+v", info)
+	}
+
+	r.cfg.StrataEnabled = false
+	if _, err := env.ResolveInstance(target); err == nil || !strings.Contains(err.Error(), "Strata is switched off") {
+		t.Errorf("Strata off: %v", err)
+	}
+	r.strataEngine.stopAll()
+	if started, err := env.StartInstance(context.Background(), target); started || err == nil {
+		t.Errorf("start with Strata off = %v, %v", started, err)
+	}
+}
+
+// The same GGUF file has the same quant on llama.cpp and on Strata.
+func TestStrataQuant(t *testing.T) {
+	for _, c := range []struct {
+		file, build string
+		custom      bool
+		want        string
+	}{
+		{"unsloth--Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "UD-Q4_K_XL", false, "UD_Q4_K_XL"},
+		{"me/tuned-Q4_K_M.gguf", "UD-Q4_K_XL", true, "Q4_K_M"},
+		{"me/tuned.gguf", "UD-Q4_K_XL", true, "custom (as UD-Q4_K_XL)"},
+		{"strata/strata-engine--Qwen4-35B-A3B-Strata/Q4_0/compact.strata", "Compact", false, "Compact"},
+	} {
+		m := strata.Model{Build: c.build, Custom: c.custom, Files: []strata.File{{Path: c.file}}}
+		if got := strataQuant(m); got != c.want {
+			t.Errorf("quant of %s = %q, want %q", c.file, got, c.want)
+		}
+	}
+	if got := strataQuant(strata.Model{Build: "Ultra"}); got != "Ultra" {
+		t.Errorf("quant without files = %q", got)
+	}
+}
+
+func TestStrataModelRepo(t *testing.T) {
+	for file, want := range map[string]string{
+		strata.HubPath("org/my-repo", "sub/model.strata"): "org/my-repo",
+		"unsloth--Qwen4-35B-A3B-GGUF/UD-Q4_K_XL.gguf":     "unsloth/Qwen4-35B-A3B-GGUF",
+		"org--my--model/x.gguf":                           "org/my--model",
+		"mine/x.gguf":                                     "",
+		"loose--file.gguf":                                "",
+	} {
+		if got := strataModelRepo(strata.Model{Files: []strata.File{{Path: file}}}); got != want {
+			t.Errorf("repo of %s = %q, want %q", file, got, want)
+		}
+	}
+	if got := strataModelRepo(strata.Model{}); got != "" {
+		t.Errorf("repo of no file = %q", got)
+	}
+}
+
+// A job starts a stopped Strata instance, leaves the warmup out of the
+// result, records what the running server says, and stops the instance. One
+// that ran before the job goes on running.
+func TestBenchmarkJobMeasuresAStrataModel(t *testing.T) {
+	r := newStrataRig(t)
+	r.timings = func(body map[string]any) string {
+		if body["max_tokens"] == float64(16) { // the warmup
+			return `{"prompt_n":50,"prompt_per_second":10,"predicted_n":16,"predicted_per_second":1}`
+		}
+		return `{"cache_n":0,"prompt_n":200,"prompt_ms":10,"prompt_per_second":20000,"predicted_n":128,"predicted_ms":400,"predicted_per_second":320}`
+	}
+	r.add(strataMain)
+	job, runs := runInstanceJob(t, r.Server, "strata:main/qwen")
+	run := runs[0]
+	if run.Engine == nil || run.Engine.Name != "Strata" || run.Engine.ContextSize != 98304 || run.Quant != "UD-Q4" ||
+		len(run.Results) != 1 || run.Results[0].GenTokPerSec != 320 || run.Results[0].PromptTokPerSec != 20000 || run.MeasuredFromStream() {
+		t.Errorf("run = %+v engine %+v", run, run.Engine)
+	}
+	var asked []string
+	for _, req := range r.requests() {
+		if req.Path == "/v1/chat/completions" {
+			asked = append(asked, fmt.Sprint(req.Body["max_tokens"]))
+			if req.Auth != "Bearer remote-key" {
+				t.Errorf("Strata got auth %q", req.Auth)
+			}
+		}
+	}
+	if want := []string{"16", "128"}; !slices.Equal(asked, want) {
+		t.Errorf("Strata got %v, want the warmup and one test", asked)
+	}
+	r.wait("main", process.StateStopped)
+	if n := r.starts("main"); n != 1 {
+		t.Errorf("the job started the instance %d times", n)
+	}
+	// The job's page names the engine and the image of the run.
+	r.bench.Save(*run)
+	rec := httptest.NewRecorder()
+	r.renderJobDetail(rec, job)
+	for _, want := range []string{"Strata · main", "UD-Q4", benchmark.ImageTag(strataImage)} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("the job's page is missing %q", want)
+		}
+	}
+
+	r.start("main")
+	runInstanceJob(t, r.Server, "strata:main/qwen")
+	if st := r.strataEngine.status("main"); st.State != process.StateRunning {
+		t.Errorf("an instance that ran before the job is %s after it", st.State)
+	}
+}
+
 // instanceJobServer has Radiance (instance "main" running, chat model
 // "minicpm", image model "inkling") and forks on with instance "f1".
 func instanceJobServer(t *testing.T) *Server {
@@ -307,8 +452,8 @@ func TestJobRequestWithInstanceModels(t *testing.T) {
 	}
 }
 
-// The benchmark forms offer each fork instance, and each Radiance and
-// Basalt model.
+// The benchmark forms offer each fork instance, and each Radiance,
+// Basalt and Strata model.
 func TestJobFormInstanceGroups(t *testing.T) {
 	s := instanceJobServer(t)
 	got := s.jobFormInstanceGroups()
@@ -338,6 +483,52 @@ func TestJobFormInstanceGroups(t *testing.T) {
 	if got := r.jobFormInstanceGroups(); len(got) != 0 {
 		t.Errorf("groups with Basalt off = %+v", got)
 	}
+
+	st := newStrataRig(t)
+	st.add(strataMain)
+	want = []jobFormGroup{{Title: "Strata models", Models: []jobFormTarget{{ID: "strata:main/qwen", Label: "qwen · main", Engine: "strata"}}}}
+	if got := st.jobFormInstanceGroups(); !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %+v, want %+v", got, want)
+	}
+	st.start("main")
+	if got := st.jobFormInstanceGroups(); len(got) != 1 || !got[0].Models[0].Running {
+		t.Errorf("groups with a running instance = %+v", got)
+	}
+	st.cfg.StrataEnabled = false
+	if got := st.jobFormInstanceGroups(); len(got) != 0 {
+		t.Errorf("groups with Strata off = %+v", got)
+	}
+}
+
+// A job takes Strata models with the limits of the other instance models.
+func TestJobRequestWithStrataModels(t *testing.T) {
+	r := newStrataRig(t)
+	r.add(strataMain)
+	job := func(model, rest string) string {
+		return `{"name":"j","model_ids":["` + model + `"],` + rest + `}`
+	}
+	for _, rest := range []string{`"presets":["internal-quick"],"params":{"temperature":["0.7"]}`, `"presets":["benchy-quick","benchy-concurrency"]`} {
+		if _, err := decodeJob(r.Server, job("strata:main/qwen", rest)); err != nil {
+			t.Errorf("%s: %v", rest, err)
+		}
+	}
+	const quick = `"presets":["internal-quick"]`
+	for body, want := range map[string]string{
+		job("strata:main/qwen", quick+`,"params":{"temperature":["0.5","0.7"]}`): "or the sweep",
+		job("strata:main/qwen", `"presets":["perplexity-quick"]`):                "capability benchmarks need",
+		job("strata:main/qwen", `"presets":["internal-echo"]`):                   "internal-echo needs llama.cpp router models only",
+		job("strata:main/qwen", quick+`,"params":{"context_size":["8192"]}`):     "take sampling settings only",
+		job("strata:gone/qwen", quick):                                           `Strata instance "gone" does not exist`,
+		job("strata:main/other", quick):                                          `Strata instance "main" does not serve "other"`,
+	} {
+		if _, err := decodeJob(r.Server, body); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s:\n got %v\nwant %q", body, err, want)
+		}
+	}
+	r.cfg.StrataEnabled = false
+	if _, err := decodeJob(r.Server, job("strata:main/qwen", quick)); err == nil || !strings.Contains(err.Error(), "Strata is switched off") {
+		t.Errorf("Strata off: %v", err)
+	}
 }
 
 // A job takes Basalt models with the limits of the other instance models.
@@ -348,9 +539,9 @@ func TestJobRequestWithBasaltModels(t *testing.T) {
 		t.Errorf("Basalt only: %v", err)
 	}
 	for body, want := range map[string]string{
-		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`: "remove the fork, Radiance and Basalt models, or the sweep",
+		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"temperature":["0.5","0.7"]}}`: "remove the fork, Radiance, Basalt and Strata models, or the sweep",
 		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["perplexity-quick"]}`:                                      "capability benchmarks need",
-		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:     "fork, Radiance and Basalt models take sampling settings only",
+		`{"name":"j","model_ids":["basalt:main/qwen4"],"presets":["internal-quick"],"params":{"context_size":["8192"]}}`:     "fork, Radiance, Basalt and Strata models take sampling settings only",
 		`{"name":"j","model_ids":["basalt:gone/qwen4"],"presets":["internal-quick"]}`:                                        `Basalt instance "gone" does not exist`,
 		`{"name":"j","model_ids":["basalt:main/other"],"presets":["internal-quick"]}`:                                        `Basalt instance "main" does not serve "other"`,
 	} {
@@ -364,7 +555,7 @@ func TestJobRequestWithBasaltModels(t *testing.T) {
 	}
 }
 
-// Quick Benchmark takes a fork, Radiance or Basalt model like a batch job
+// Quick Benchmark takes a fork, Radiance, Basalt or Strata model like a batch job
 // does:
 // a one-cell job with no build, which needs no running router, and the
 // same refusals.

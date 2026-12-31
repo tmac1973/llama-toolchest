@@ -126,7 +126,7 @@ func (s *Server) strataSection(ctx context.Context) strataSectionView {
 func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []strata.Instance) strataRow {
 	e := s.strataEngine
 	common, listed := e.row(ctx, inst)
-	row := strataRow{Instance: inst, managedRow: common, Context: inst.Model.Context, shared: common.instanceRow(strataInfo, e.kind.View(inst))}
+	row := strataRow{Instance: inst, managedRow: common, Context: strataContextSize(inst, listed), shared: common.instanceRow(strataInfo, e.kind.View(inst))}
 	row.APIKey = ""
 	s.offerVersions(&row)
 	row.shared.StartTip = "Start Strata. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload."
@@ -140,9 +140,6 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 	} else if common.Status.HealthOK || listed != nil {
 		row.VRAMMiB = s.gpuUsedMiB(inst.GPUs[0])
 	}
-	for _, m := range listed { // Strata lists one model, under a name of its own
-		row.Context = cmp.Or(m.MaxModelLen, row.Context)
-	}
 	if on, known := s.strataDraft(inst); known {
 		switch {
 		case on:
@@ -154,6 +151,16 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 		}
 	}
 	return row
+}
+
+// strataContextSize is the context of an instance: what its running server
+// lists, else what its settings say. 0 means that Strata chooses.
+func strataContextSize(inst strata.Instance, listed map[string]endpoints.RemoteModel) int {
+	size := inst.Model.Context
+	for _, m := range listed { // Strata lists one model, under a name of its own
+		size = cmp.Or(m.MaxModelLen, size)
+	}
+	return size
 }
 
 // strataDeleteNote says how much space a delete of the instance frees.

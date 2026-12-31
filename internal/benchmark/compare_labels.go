@@ -96,6 +96,7 @@ func comparisonDimensions(runs []BenchmarkRun) []runDimension {
 		}},
 		{Name: "flash attention", Value: func(r BenchmarkRun) string { return onOff(r.Config.FlashAttention) }},
 		{Name: "GPU layers", Value: func(r BenchmarkRun) string { return itoaOrEmpty(r.Config.GPULayers) }},
+		{Name: "CPU expert layers", Value: func(r BenchmarkRun) string { return itoaOrEmpty(r.Config.CPUMoE) }},
 		{Name: "GPUs", Value: func(r BenchmarkRun) string { return r.Config.GPUAssign }},
 		{Name: "tensor split", Value: func(r BenchmarkRun) string { return r.Config.TensorSplit }},
 		{Name: "threads", Value: func(r BenchmarkRun) string { return itoaOrEmpty(r.Config.Threads) }},
@@ -122,7 +123,7 @@ func comparisonDimensions(runs []BenchmarkRun) []runDimension {
 		if swept[configFieldForDimension(d.Name)] {
 			continue
 		}
-		// A fork, Radiance or Basalt run has no config of the job's: its
+		// A fork, Radiance, Basalt or Strata run has no config of the job's: its
 		// settings are the instance's own, and only some are known.
 		value := d.Value
 		d.Value = func(r BenchmarkRun) string {
@@ -154,6 +155,8 @@ func sweepDisplayName(field string) string {
 		return "flash attention"
 	case "gpu_layers":
 		return "GPU layers"
+	case "cpu_moe":
+		return "CPU expert layers"
 	case "gpu_assign":
 		return "GPUs"
 	case "tensor_split":
@@ -181,6 +184,8 @@ func configFieldForDimension(name string) string {
 		return "flash_attention"
 	case "GPU layers":
 		return "gpu_layers"
+	case "CPU expert layers":
+		return "cpu_moe"
 	case "GPUs":
 		return "gpu_assign"
 	case "tensor split":
@@ -219,15 +224,15 @@ func onOff(b bool) string {
 }
 
 // compareBuildLabel renders a run's build the way the compare view does:
-// profile and git ref when known, else the build id. A Radiance or Basalt
-// run has no build; its image tag stands in.
+// profile and git ref when known, else the build id. A Radiance, Basalt or
+// Strata run has no build; its image tag stands in.
 func compareBuildLabel(r BenchmarkRun) string {
 	return r.VersionLabel()
 }
 
 // EngineLabel names the engine a run measured: "llama.cpp" for the
 // router, else "<engine> · <instance>" ("Avalon · avalon-1",
-// "Radiance · main", "Basalt · main").
+// "Radiance · main", "Basalt · main", "Strata · main").
 func (r BenchmarkRun) EngineLabel() string {
 	if r.Engine == nil {
 		return "llama.cpp"
@@ -236,7 +241,8 @@ func (r BenchmarkRun) EngineLabel() string {
 }
 
 // VersionLabel names what ran: the build (profile and git ref when known,
-// else its ID), or the image tag of a Radiance or Basalt run.
+// else its ID), or the image tag of a Radiance, Basalt or
+// Strata run.
 func (r BenchmarkRun) VersionLabel() string {
 	if r.Engine != nil && r.Engine.Image != "" {
 		return ImageTag(r.Engine.Image)
