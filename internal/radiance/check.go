@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -80,7 +81,23 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 	if code == 0 {
 		return nil
 	}
-	return fmt.Errorf("Radiance refused the config (exit code %d):\n%s", code, strings.Join(lastN(lines, 20), "\n"))
+	return fmt.Errorf("Radiance refused the config (exit code %d):\n%s%s", code, strings.Join(lastN(lines, 20), "\n"), unknownKeyHint(lines, inst.Image))
+}
+
+// unknownKey is how Radiance refuses a key it does not have:
+// "models.m.preload is not a key", "bogus is not a memory key".
+var unknownKey = regexp.MustCompile(` is not a (?:[a-z-]+ )?key\b`)
+
+// unknownKeyHint says what to do about a key the image does not have; ""
+// when the check failed for another reason. Settings from a model card are
+// sorted by the keys of the release in helpVersion, so an instance on an
+// older image can get a key that its image refuses. After an image update
+// it is the other way round: a key the instance has can be gone.
+func unknownKeyHint(lines []string, image string) string {
+	if !slices.ContainsFunc(lines, unknownKey.MatchString) {
+		return ""
+	}
+	return "\nThe image " + image + " does not have this key. Radiance releases add and remove keys, and forks have keys of their own. Remove the key from the YAML, or choose an image that has it."
 }
 
 // lastN returns the last n items of s.

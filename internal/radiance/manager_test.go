@@ -662,6 +662,33 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// A key that the instance's image does not have, such as a newer
+// release's key from a model card: the error says which image and what to
+// do. Other refusals stay as Radiance wrote them.
+func TestCheckUnknownKeyHint(t *testing.T) {
+	r := newRig(t)
+	inst := testInstance(0)
+	r.eng.CheckExit = 2
+	for line, hint := range map[string]bool{
+		"E radiance.check.yaml:9: models.m.preload is not a key":                                      true,
+		"E radiance.check.yaml:9: models.m.prefill-staging is not a key (did you mean prefill-span?)": true,
+		"E radiance.check.yaml:5: plugin-options is not a top-level key":                              true,
+		"E radiance.check.yaml:5: memory.host-floor-mib is not a memory key":                          true,
+		"E --lora wants NAME=PATH, got '/models/a.safetensors'":                                       false,
+		"E --prefill-room-gate was removed: the scheduler now serves the tuned defaults":              false,
+		"E radiance.check.yaml:9: models.m.preload takes auto, true or false, not 'sometimes'":        false,
+	} {
+		r.eng.CheckLogs = []string{line}
+		err := r.m.Check(context.Background(), inst, r.p)
+		if err == nil || !strings.Contains(err.Error(), line) {
+			t.Fatalf("%s: err = %v", line, err)
+		}
+		if got := strings.Contains(err.Error(), "The image "+inst.Image+" does not have this key."); got != hint {
+			t.Errorf("hint %v, want %v, in %q", got, hint, err)
+		}
+	}
+}
+
 // The engine finishes a create whose client went away, so a check that is
 // cancelled then still removes its container.
 func TestCheckCancelledDuringTheCreate(t *testing.T) {

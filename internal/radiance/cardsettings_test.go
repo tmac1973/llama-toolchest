@@ -1,6 +1,8 @@
 package radiance
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,8 +20,160 @@ func TestParseHelpLevels(t *testing.T) {
 	if knownKeys["override-chat-template"].Value != "PATH" {
 		t.Errorf("override-chat-template value %q, want PATH", knownKeys["override-chat-template"].Value)
 	}
-	if len(knownKeys) < 150 {
+	if len(knownKeys) < 240 {
 		t.Errorf("only %d keys read from the help", len(knownKeys))
+	}
+	levels := map[string]int{}
+	for _, k := range knownKeys {
+		levels[k.Level]++
+	}
+	for level, least := range map[string]int{levelServer: 15, levelMemory: 10, levelScheduler: 7, levelModel: 200} {
+		if levels[level] < least {
+			t.Errorf("only %d %s keys read from the help, want %d or more", levels[level], level, least)
+		}
+	}
+	// flex and park take a word or a mapping, so their help lines have both.
+	for _, key := range []string{"flex", "park", "capabilities", "plugin-options"} {
+		if got := knownKeys[key].Level; got != levelModel {
+			t.Errorf("%s: level %q, want %q", key, got, levelModel)
+		}
+	}
+}
+
+// Every key a card can give has a decision: applied (""), or left out with
+// a reason.
+func TestPlaceKey(t *testing.T) {
+	for key, want := range map[string]string{
+		// In 2.14.0 and not in 2.4.1.
+		"preload": "", "prefill-staging": "", "kv-streaming": "", "request-defaults": "", "flex": "", "park": "",
+		"host-floor-mib": whyInstance, "keep-sweep-buffers": whyInstance,
+		// The older name of kv-streaming, which Radiance still takes.
+		"kv-resident": "",
+		// In 2.4.1 and not in 2.14.0, which refuses them.
+		"long-prefill-token-threshold": whyUnknown, "mixed-step-target-ms": whyUnknown, "prefill-room-gate": whyUnknown,
+		// Only in a fork.
+		"draft-confidence": whyUnknown, "expert-fast-adapt": whyUnknown, "place-shadow-slots": whyUnknown,
+		// Paths, and files that Radiance writes.
+		"control-vector-file": whyPath, "voice-dir": whyPath,
+		"prefix-cache-save": whyOutput, "capabilities-cache": whyToolchest, "kld-progress": whyTest,
+		// It checks the engine and ends the process.
+		"autodiagnose": whyTest,
+		// Radiance refuses these without a part that is left out.
+		"prefix-cache-ttl-stop": whyNeedsSave, "edit-lora": whyNeedsLora, "aligner": whyOtherModel,
+		"prefill-model": whyOtherModel, "handoff-pool-mib": whyOtherModel, "pool-spill": whyToolchest, "balance": whyToolchest,
+	} {
+		if got := placeKey(key); got != want {
+			t.Errorf("placeKey(%s) = %q, want %q", key, got, want)
+		}
+	}
+	for key := range setupKeys {
+		if knownKeys[key].Level != levelModel {
+			t.Errorf("setupKeys has %s, which is not a model key in Radiance %s", key, helpVersion)
+		}
+	}
+	for old, key := range keyAliases {
+		if knownKeys[key].Level != levelModel {
+			t.Errorf("%s stands for %s, which is not a model key in Radiance %s", old, key, helpVersion)
+		}
+	}
+}
+
+// The model keys whose value is a path are listed here, so that a new help
+// text with another one fails until someone decides about it: a file that
+// Radiance writes belongs in setupKeys, since a path key can be matched to
+// a repo file.
+func TestPathKeys(t *testing.T) {
+	var got []string
+	for key := range knownKeys {
+		if placeKey(key) == whyPath {
+			got = append(got, key)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"control-vector-file", "draft-model", "expert-profile", "generation-config", "lora", "lora-dir",
+		"override-chat-template", "voice-dir", "weight-sidecar"}
+	if !slices.Equal(got, want) {
+		t.Errorf("path keys %v, want %v", got, want)
+	}
+}
+
+// The settings of a DeepSeek V4.1 card for a fork of 2.13.0: the keys the
+// stock image has are applied, the fork's own are not.
+func TestFromCardForkKeys(t *testing.T) {
+	c, ok := FromCard("```yaml\nplugin-options:\n  ds41: {tail-min: 512}\nmodels:\n  ds:\n    model: /models/ds.rad\n    tp: 4\n"+
+		"    preload: true\n    prefill-staging: \"off\"\n    kv-resident: 65536\n"+
+		"    draft-confidence: /models/conf.bin\n    expert-fast-adapt: true\n    place-shadow-slots: 2\n```\n", "o--r/ds.rad")
+	if !ok || c.TP != 4 {
+		t.Fatalf("got %+v, %v", c, ok)
+	}
+	if want := "kv-resident: 65536\nprefill-staging: \"off\"\npreload: true\n"; c.ExtraYAML != want {
+		t.Errorf("ExtraYAML %q, want %q", c.ExtraYAML, want)
+	}
+	why := map[string]string{}
+	for _, k := range c.Skipped {
+		why[k.Key] = k.Why
+	}
+	want := map[string]string{"draft-confidence": whyUnknown, "expert-fast-adapt": whyUnknown, "place-shadow-slots": whyUnknown,
+		"plugin-options.ds41": whyInstance}
+	if !maps.Equal(why, want) {
+		t.Errorf("skipped %v, want %v", why, want)
+	}
+	// The fork's file downloads, and its key stays left out with the path
+	// of the copy.
+	extra := c.ExtraYAML
+	c.UseRepoFiles("o--r/ds.rad", []string{"ds.rad", "conf.bin"}, "/rad/o--r")
+	if !slices.Equal(c.Files, []string{"conf.bin"}) || c.ExtraYAML != extra {
+		t.Errorf("Files %v, ExtraYAML %q, want conf.bin and the ExtraYAML unchanged", c.Files, c.ExtraYAML)
+	}
+	if !slices.Contains(c.Skipped, SkippedKey{"draft-confidence", "/rad/o--r/conf.bin", whyUnknown}) || len(c.Skipped) != len(want) {
+		t.Errorf("skipped %+v, want draft-confidence with the copy's path", c.Skipped)
+	}
+}
+
+// A key that needs another part of the publisher's setup is not applied,
+// so nothing downloads for it, although the repo has a file with the name
+// it holds: that can be a second model.
+func TestUseRepoFilesNotForSetupKeys(t *testing.T) {
+	text := "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n"
+	repo := []string{"m.rad"}
+	for _, key := range slices.Sorted(maps.Keys(setupKeys)) {
+		text += "    " + key + ": /models/" + key + ".rad\n"
+		repo = append(repo, key+".rad")
+	}
+	c, ok := FromConfigFile("a.yaml", text, "o--r/m.rad")
+	if !ok {
+		t.Fatal("not read")
+	}
+	before := slices.Clone(c.Skipped)
+	c.UseRepoFiles("o--r/m.rad", repo, "/rad/o--r")
+	if len(c.Files) != 0 || c.ExtraYAML != "" {
+		t.Errorf("Files %v, ExtraYAML %q, want none", c.Files, c.ExtraYAML)
+	}
+	if len(before) != len(setupKeys) || !slices.Equal(c.Skipped, before) {
+		t.Errorf("skipped %+v, want %+v", c.Skipped, before)
+	}
+}
+
+// A file that Radiance writes is never a file of the repo, although the
+// repo has one with its name. An input file is.
+func TestUseRepoFilesNotForOutputs(t *testing.T) {
+	const keys = "    prefix-cache-save: /models/cache.bin\n    kld-progress: /models/progress.json\n" +
+		"    capabilities-cache: /models/caps.json\n    voice-dir: /models/voices\n    control-vector-file: /models/v.gguf\n"
+	repo := []string{"m.rad", "cache.bin", "progress.json", "caps.json", "voices/a.wav", "v.gguf"}
+	c, ok := FromConfigFile("a.yaml", "server:\n  capabilities-cache: /models/caps.json\nmodels:\n  m:\n    model: /models/m.rad\n"+keys, "o--r/m.rad")
+	if !ok || c.ExtraYAML != "" {
+		t.Fatalf("got %+v, %v: a path of the publisher's machine is applied", c, ok)
+	}
+	c.UseRepoFiles("o--r/m.rad", repo, "/rad/o--r")
+	if len(c.Files) != 1 || c.Files[0] != "v.gguf" || c.ExtraYAML != "control-vector-file: /rad/o--r/v.gguf\n" {
+		t.Errorf("Files %v, ExtraYAML %q, want only the control vector", c.Files, c.ExtraYAML)
+	}
+	var left []string
+	for _, k := range c.Skipped {
+		left = append(left, k.Key)
+	}
+	if want := []string{"kld-progress", "prefix-cache-save", "voice-dir"}; !slices.Equal(left, want) {
+		t.Errorf("skipped %v, want %v", left, want)
 	}
 }
 

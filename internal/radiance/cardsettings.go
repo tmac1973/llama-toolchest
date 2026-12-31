@@ -148,7 +148,7 @@ func fromConfigYAML(text, file string) (CardSettings, bool) {
 	}
 	c := settingsFrom(pick, keys)
 	c.Quote = strings.TrimSpace(text)
-	for _, level := range []string{levelMemory, levelScheduler} {
+	for _, level := range []string{levelMemory, levelScheduler, levelPlugins} {
 		if m, ok := doc[level].(map[string]any); ok {
 			for _, k := range sortedKeys(m) {
 				c.Skipped = append(c.Skipped, SkippedKey{Key: level + "." + k, Value: scalarText(m[k]), Why: whyInstance})
