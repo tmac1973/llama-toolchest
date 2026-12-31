@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ const (
 	ProjectSDCpp    = "stable-diffusion.cpp"
 	ProjectAceStep  = "acestep.cpp"
 	ProjectAudioCpp = "audio.cpp"
+	ProjectTrellis  = "trellis.cpp"
 )
 
 // ForkKind is the Kind of a curated fork's project. Its builds run as
@@ -46,7 +48,7 @@ type ExtraFiles struct {
 // programs a build must produce, and how its release tags look.
 type Project struct {
 	ID string
-	// Kind is the generation backend kind ("sd", "ace") the project's
+	// Kind is the generation backend kind ("sd", "trellis") the project's
 	// builds run as; empty for llama.cpp. A plain string, so this package
 	// does not import internal/generation.
 	Kind string
@@ -76,6 +78,10 @@ type Project struct {
 	// programsOnly builds only the Required and Optional programs instead
 	// of every ninja target (see ninjaTargets).
 	programsOnly bool
+	// minVersion is the oldest vX.Y.Z tag the project may be built at;
+	// empty for any. minVersionWhy says what older versions lack, for the
+	// message that refuses one.
+	minVersion, minVersionWhy string
 	// latestRef picks the ref "latest" builds; listRefs lists the release
 	// tags offered in the ref picker, newest first.
 	latestRef func(ctx context.Context, srcDir string) (string, error)
@@ -185,7 +191,36 @@ func projects() []Project {
 		latestRef: latestVersionTag,
 		listRefs:  listVersionTags,
 	}
-	out := []Project{llama, sd, ace, audiocpp}
+	// trellis.cpp: a picture to a textured 3D model with TRELLIS.2. Its
+	// CMake reads the profile's GGML_* backend flags itself and downloads
+	// libwebp's source while it configures. Built and run on gfx1201 at
+	// v0.9.1 on 2026-12-31, with HIP graphs off as here.
+	trellis := Project{
+		ID:            ProjectTrellis,
+		Kind:          "trellis",
+		Repo:          "https://github.com/pwilkin/trellis.cpp",
+		CloneDir:      "trellis.cpp",
+		Submodules:    true,
+		IDPrefix:      "trellis-",
+		BaseCMakeArgs: []string{"-DGGML_HIP_GRAPHS=OFF"},
+		Backends:      gpuOnly,
+		mapFlags:      trellisMapFlags,
+		// Its programs go to the top of the build directory, not to bin/.
+		Required: BinarySpec{"trellis-server", []string{"trellis-server", filepath.Join("bin", "trellis-server")}},
+		Optional: []BinarySpec{{"trellis-cli", []string{"trellis-cli", filepath.Join("bin", "trellis-cli")}}},
+		// The full tree adds dozens of tests and mesh tools.
+		programsOnly:    true,
+		ReleaseNotesURL: "https://github.com/pwilkin/trellis.cpp/releases/tag/{ref}",
+		LatestNotesURL:  "https://github.com/pwilkin/trellis.cpp/releases",
+		// v0.9.1 is only on the default branch so far (the newest tag is
+		// v0.8.1), so "latest" builds that branch until a new enough
+		// version is tagged.
+		minVersion:    trellisMinVersion,
+		minVersionWhy: "older versions ignore the face limit",
+		latestRef:     latestTagFrom(trellisMinVersion),
+		listRefs:      versionTagsFrom(trellisMinVersion),
+	}
+	out := []Project{llama, sd, ace, audiocpp, trellis}
 	for _, f := range forks.Curated() {
 		out = append(out, forkProject(llama, f))
 	}
@@ -250,13 +285,60 @@ func listVersionTags(ctx context.Context, srcDir string) ([]string, error) {
 	return listTags(ctx, srcDir, "v")
 }
 
+// trellisMinVersion is the first trellis.cpp version whose server takes
+// "faces", the limit on the size of the mesh it returns.
+const trellisMinVersion = "v0.9.1"
+
+// versionTagsFrom is listVersionTags for a project that must not be built
+// at a version older than min (a vX.Y.Z tag).
+func versionTagsFrom(min string) func(context.Context, string) ([]string, error) {
+	return func(ctx context.Context, srcDir string) ([]string, error) {
+		tags, err := listVersionTags(ctx, srcDir)
+		return slices.DeleteFunc(tags, func(t string) bool { return versionTagLess(t, min) }), err
+	}
+}
+
+// latestTagFrom is latestVersionTag for a project that must not be built
+// at a version older than min: the default branch stands in while only
+// older versions are tagged.
+func latestTagFrom(min string) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, srcDir string) (string, error) {
+		tags, err := versionTagsFrom(min)(ctx, srcDir)
+		if err != nil {
+			return "", err
+		}
+		if len(tags) > 0 {
+			return tags[0], nil
+		}
+		return defaultBranchRef(ctx, srcDir)
+	}
+}
+
+// versionTagLess compares two vX.Y.Z tags.
+func versionTagLess(a, b string) bool {
+	return versionLess(strings.TrimPrefix(a, "v"), strings.TrimPrefix(b, "v"))
+}
+
+// checkRef refuses a version tag older than the project's minVersion. The
+// ref picker does not offer one, but the API takes any ref. A branch or a
+// commit passes: only a tag says which version it is. git also takes a
+// tag's longer names, tags/v0.8.1 and refs/tags/v0.8.1.
+func (p Project) checkRef(ref string) error {
+	ref = strings.TrimPrefix(strings.TrimPrefix(ref, "refs/"), "tags/")
+	if p.minVersion == "" || !IsVersionTag(ref) || !versionTagLess(ref, p.minVersion) {
+		return nil
+	}
+	return fmt.Errorf("%s builds need %s or newer: %s", p.ID, p.minVersion, p.minVersionWhy)
+}
+
 // ninjaTargets lists the ninja targets a build runs; nil builds them all.
 // A fork builds only the programs the toolchest installs from it: forks
 // add their own tools and benchmarks, and one that does not compile
 // (llamAmpere's bench-aif25v3 builds a CUDA header with the C++
-// compiler) must not fail the build of llama-server. audio.cpp builds
-// only its programs too, to save time. llama.cpp keeps building
-// everything, because its target names change across versions.
+// compiler) must not fail the build of llama-server. audio.cpp and
+// trellis.cpp build only their programs too, to save time. llama.cpp
+// keeps building everything, because its target names change across
+// versions.
 func (p Project) ninjaTargets() []string {
 	if !p.programsOnly {
 		return nil
@@ -363,18 +445,31 @@ func sdMapFlags(flags map[string]string) {
 	// llama.cpp's own option; sd.cpp has no such switch.
 	delete(flags, "LLAMA_OPENSSL")
 	if flags["GGML_HIP"] == "ON" {
-		delete(flags, sdNoLTOFlag)
+		delete(flags, noROCmLTOFlag)
 	}
 }
 
-// sdNoLTOFlag is the profile option ROCm builds of stable-diffusion.cpp
-// leave out. ggml is compiled with the system GCC, and with LTO its
-// objects are GCC LTO objects. Since about master-1122 (2026-11-24) sd.cpp
-// links sd-cli and sd-server with ROCm's clang++ and lld, which cannot
-// read them, so every ggml symbol was undefined at the link ("undefined
-// symbol: ggml_abort"). An explicit -DGGML_LTO=ON in the extra cmake
-// flags still applies.
-const sdNoLTOFlag = "GGML_LTO"
+// trellisMapFlags sets the CUDA architectures, which trellis.cpp would
+// otherwise fix to 86 and 120, and drops the options it cannot use.
+func trellisMapFlags(flags map[string]string) {
+	cudaArchsMapFlags(flags)
+	// llama.cpp's own option; trellis.cpp has no such switch.
+	delete(flags, "LLAMA_OPENSSL")
+	if flags["GGML_HIP"] == "ON" {
+		delete(flags, noROCmLTOFlag)
+	}
+}
+
+// noROCmLTOFlag is the profile option ROCm builds of stable-diffusion.cpp
+// and trellis.cpp leave out. ggml is compiled with the system GCC, and
+// with LTO its objects are GCC LTO objects. Since about master-1122
+// (2026-11-24) sd.cpp links sd-cli and sd-server with ROCm's clang++ and
+// lld, which cannot read them, so every ggml symbol was undefined at the
+// link ("undefined symbol: ggml_abort"). ROCm's clang++ links
+// trellis-server too, so it gets the same treatment; a build with LTO was
+// not tried there. An explicit -DGGML_LTO=ON in the extra cmake flags
+// still applies.
+const noROCmLTOFlag = "GGML_LTO"
 
 // aceSafeCUDAArchs is acestep.cpp's own CUDA architecture list without
 // sm_121a. Forks get the same list (see cudaArchsMapFlags). Upstream picks sm_121a whenever CUDA is 12.8 or newer, but
@@ -499,15 +594,15 @@ func defaultBranchRef(ctx context.Context, srcDir string) (string, error) {
 	return "origin/master", nil
 }
 
-// llamaOnlyOptions are profile options that do nothing for
-// stable-diffusion.cpp and acestep.cpp, although their bundled ggml may
-// define them. Checked against sd.cpp master-1006 and acestep.cpp de858d8
-// on 2026-10-25:
+// llamaOnlyOptions are profile options that do nothing for the generation
+// projects, although their bundled ggml may define them. Checked against
+// sd.cpp master-1006 and acestep.cpp de858d8 on 2026-10-25, and against
+// trellis.cpp v0.9.1 on 2026-12-31:
 //   - GGML_CUDA_FA_ALL_QUANTS: kernels for quantized LLM KV caches, which
-//     neither backend has.
+//     none of them has.
 //   - GGML_HIP_RCCL, GGML_CUDA_NO_PEER_COPY: for one model split across
 //     several GPUs; a generation instance runs on one GPU.
-//   - GGML_HIP_ROCWMMA_FATTN: not defined by either project's ggml.
+//   - GGML_HIP_ROCWMMA_FATTN: not defined by any of these projects' ggml.
 var llamaOnlyOptions = []string{
 	"GGML_CUDA_FA_ALL_QUANTS",
 	"GGML_HIP_RCCL",
@@ -528,14 +623,14 @@ func ProjectOptions(project, profile string) []BuildOption {
 	opts = slices.DeleteFunc(opts, func(o BuildOption) bool {
 		return strings.HasPrefix(o.Flag, "LLAMA_") || slices.Contains(llamaOnlyOptions, o.Flag)
 	})
+	if profile == "rocm" && (project == ProjectSDCpp || project == ProjectTrellis) {
+		opts = slices.DeleteFunc(opts, func(o BuildOption) bool { return o.Flag == noROCmLTOFlag })
+	}
 	// CUDA graphs keep the profile's default (on) for stable-diffusion.cpp
 	// too, although its own build leaves them off (its ggml labels them
 	// "llama.cpp only"): built without them, sd-server crashes in the Wan
 	// VAE decode on RTX A4000s with an illegal memory access in CONCAT.
 	if project == ProjectSDCpp {
-		if profile == "rocm" {
-			opts = slices.DeleteFunc(opts, func(o BuildOption) bool { return o.Flag == sdNoLTOFlag })
-		}
 		_, err := exec.LookPath("pnpm")
 		opts = append(opts, BuildOption{
 			Flag:        sdFrontendFlag,

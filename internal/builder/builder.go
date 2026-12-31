@@ -399,6 +399,9 @@ func (b *Builder) buildProject(ctx context.Context, project, profile string, git
 	if !proj.SupportsBackend(prof.Backend) {
 		return nil, fmt.Errorf("%s can only be built with the %s profiles", proj.ID, strings.Join(proj.Backends, ", "))
 	}
+	if err := proj.checkRef(gitRef); err != nil {
+		return nil, err
+	}
 	var set patchsets.PatchSet
 	if patch != nil {
 		var err error

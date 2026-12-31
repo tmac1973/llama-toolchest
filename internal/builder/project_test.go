@@ -284,7 +284,7 @@ func TestSDKeepsRuntimeLibraryPath(t *testing.T) {
 // Video and upscaler sets run sd-server, so those kinds use
 // stable-diffusion.cpp's builds.
 func TestProjectForKind(t *testing.T) {
-	for kind, want := range map[string]string{"video": ProjectSDCpp, "upscale": ProjectSDCpp, "sd": ProjectSDCpp, "ace": ProjectAceStep, "audiocpp": ProjectAudioCpp} {
+	for kind, want := range map[string]string{"video": ProjectSDCpp, "upscale": ProjectSDCpp, "sd": ProjectSDCpp, "ace": ProjectAceStep, "audiocpp": ProjectAudioCpp, "trellis": ProjectTrellis} {
 		if p, ok := ProjectForKind(kind); !ok || p.ID != want {
 			t.Errorf("ProjectForKind(%q) = %s, %v; want %s", kind, p.ID, ok, want)
 		}

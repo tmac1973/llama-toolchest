@@ -17,7 +17,7 @@ Each trellis instance that is enabled and has a reservation has a **Try it** but
 - `internal/api/gen_3d.go`, `internal/api/server.go` — UI routes outside the API key, like the rest of `/api`: `POST /api/gen/instances/{id}/3d`, and `GET`, `DELETE` and `GET …/model` under `/api/gen/3d/jobs/{id}`. They call the same code as `/v1/3d/jobs`.
 - `web/templates/help.html` — a short section with `id="image-to-3d"` and a "More in the docs" link.
 - `docs/assets/3d-models/goblin.png` and `docs/assets/3d-models/goblin-model.png` (new) — trellis.cpp's test picture (MIT, credited on the page) and a screenshot of the model that the dialog made from it.
-- `docs/guides/3d-models.md` (new), `zensical.toml` (nav, after Sound effects), `docs/guides/generation.md` (a link), `README.md` (the engine list).
+- `docs/guides/3d-models.md` (new), `zensical.toml` (nav, after Sound effects), `docs/guides/generation.md` (a link), `docs/guides/builds.md` (Phase 01 wrote there that nothing uses the build yet; take that sentence out), `README.md` (the engine list).
 
 ## Dialog
 

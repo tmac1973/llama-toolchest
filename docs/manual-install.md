@@ -87,7 +87,7 @@ The package doesn't pull GPU SDKs — install them yourself for the backend you 
 - **CUDA** — `cuda-toolkit` (Fedora/Debian via NVIDIA's repo)
 - **Vulkan** — see [Vulkan section in README](https://github.com/tmac1973/llama-toolchest/blob/main/README.md#vulkan)
 
-## Image and music generation backends
+## Image and music generation backends { #image-and-music-generation-backends }
 
 These are optional (Settings → Generation backends). Two things matter for a
 host install:
@@ -111,11 +111,12 @@ host install:
   Node.js 20+ and npm are already there, and `./setup.sh deps --host` reports
   both. Without pnpm the Builds page leaves the web UI option off, and the
   API still works.
-- **audio.cpp needs hipCUB on a ROCm host.** Its ggml sorts with hipCUB, so a
-  ROCm build of audio.cpp (sound effects) stops at "'hipcub/hipcub.hpp' file
-  not found" without the headers. On Fedora install `hipcub-devel` and
-  `rocprim-devel`; on other distros, the hipCUB and rocPRIM development
-  packages. The container images already have them.
+- **audio.cpp and trellis.cpp need hipCUB on a ROCm host.** Both sort on the
+  GPU with it, so a ROCm build of audio.cpp (sound effects) or trellis.cpp
+  (3D models) stops at "'hipcub/hipcub.hpp' file not found" without the
+  headers. On Fedora install `hipcub-devel` and `rocprim-devel`; on other
+  distros, the hipCUB and rocPRIM development packages. The container images
+  already have them.
 - **ffmpeg, for videos with sound.** LTX and Wan2.2 S2V write a WebM with
   sound through `ffmpeg` with the `libvpx-vp9` and `libopus` encoders. The
   package recommends `ffmpeg` (`ffmpeg-free` on Fedora), `./setup.sh install
