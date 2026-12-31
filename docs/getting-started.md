@@ -82,4 +82,6 @@ The web UI works on a phone. On a touch screen 960 pixels wide or less (a phone 
 
 A section page uses the whole screen. The status is still at the top, but it scrolls away as you move down the page. Once it has gone, the bar pinned at the top shows a one-line summary, such as `VRAM 10.1/32.0GiB · CPU 6% · RAM 20.4/60.2GiB`, with VRAM added up over all GPUs. Tap the summary to jump back to the full status, or tap **Sections** to go back to the home screen.
 
+On the Server page, the engine tabs list each instance as a block with one value per line instead of a wide table row, so you can read it without scrolling sideways. The lists of Radiance, Basalt, Strata and fork models on the Models page work the same way.
+
 A wider window, such as a desktop browser filling half of a 1920 or 1600 pixel screen, keeps the sidebar and opens Server.

@@ -91,7 +91,7 @@
 {{/* What one repo offers Radiance. Data: radianceRepoView. */}}
 {{define "radiance_repo_files"}}
 {{- if or .Files .Whole}}
-<table style="font-size:0.85rem;">
+<table class="phone-rows" style="font-size:0.85rem;">
     <tbody>
     {{- range .Files}}
         <tr><td><code>{{.Target.File}}</code></td><td>{{template "model_download" .Download}}</td></tr>
@@ -116,7 +116,7 @@
 <div hidden hx-get="/api/radiance/models" hx-trigger="every 3s" hx-target="#radiance-models" hx-swap="innerHTML"></div>
 {{- end}}
 {{- if .}}
-<table role="grid">
+<table role="grid" class="phone-rows">
     <thead>
         <tr><th>Model</th><th>Size</th><th title="The Radiance instances with an entry that loads this model.">Used by</th><th></th></tr>
     </thead>
@@ -124,8 +124,8 @@
     {{- range .}}
         <tr>
             <td><code>{{.Path}}</code>{{if .IsDir}} <small class="rec-muted" title="A checkpoint folder: Radiance loads the whole folder.">folder</small>{{end}}{{with .Repo}}<br><small><a href="https://huggingface.co/{{.}}" target="_blank" rel="noopener" title="Opens the model card on Hugging Face.">{{.}}</a></small>{{end}}</td>
-            <td>{{with .Downloading}}{{template "model_download" .Download}}{{else}}{{fmtBytes .SizeBytes}}{{end}}</td>
-            <td>{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
+            <td data-label="Size">{{with .Downloading}}{{template "model_download" .Download}}{{else}}{{fmtBytes .SizeBytes}}{{end}}</td>
+            <td data-label="Used by">{{range $i, $id := .UsedBy}}{{if $i}}, {{end}}{{$id}}{{end}}{{if not .UsedBy}}—{{end}}</td>
             <td style="white-space:nowrap;">
                 {{- if and .Repo (not .Downloading)}}
                 <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"

@@ -976,14 +976,18 @@
         @media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
             /* Each row of a .phone-rows table is a block with one cell per
                line, so the page does not scroll sideways. A cell's data-label
-               stands in for its heading. */
+               stands in for its heading. A long name with no place to break
+               it, such as a file name with underscores, breaks anywhere. */
             .phone-rows thead { display: none; }
             .phone-rows, .phone-rows tbody, .phone-rows tr, .phone-rows td { display: block; }
             .phone-rows tr { padding: 0.6rem 0; border-bottom: 1px solid var(--pico-muted-border-color); }
-            .phone-rows td { padding: 0.15rem 0.75rem; border: none; background: none; }
+            .phone-rows td { padding: 0.15rem 0.75rem; border: none; background: none; overflow-wrap: anywhere; }
             .phone-rows td[data-label]::before { content: attr(data-label) " "; color: var(--pico-muted-color); }
-            .phone-rows .instance-actions { justify-content: flex-start; padding-top: 0.4rem; }
-            .phone-rows .instance-menu > ul { direction: ltr; left: 0; right: auto; }
+            .phone-rows .instance-actions { justify-content: flex-start; padding-top: 0.4rem; position: relative; }
+            /* The menu is as wide as the row of buttons, not placed at its own
+               button, so no item is off the screen wherever that button is. */
+            .phone-rows .instance-menu { position: static; }
+            .phone-rows .instance-menu > ul { direction: ltr; }
             body {
                 flex-direction: column;
                 min-height: 100dvh;

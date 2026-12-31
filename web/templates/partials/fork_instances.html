@@ -4,7 +4,7 @@
 {{- if not .}}
 <p><small>No fork instances yet. Press Add instance to run a fork's model on one GPU, or on two when the fork can use them.</small></p>
 {{- else}}
-<table role="grid">
+<table role="grid" class="phone-rows">
     <thead>
         <tr>
             <th title="The model name clients use in API requests.">Instance</th>
@@ -21,11 +21,11 @@
         {{- $row := .Shared}}
         <tr {{template "instance_row_attrs" $row}}>
             <td>{{.ID}}{{with .DefaultBadge}} <mark style="padding:0 0.3rem;font-size:0.75rem;" title="{{.}}">default</mark>{{end}}{{template "instance_auto_start" $row}}{{template "instance_idle" $row}}</td>
-            <td>{{.ForkName}} <small style="display:block;">{{.SetName}}{{with .PresetLabel}} <span title="The card preset the fork runs with.">({{.}})</span>{{end}}</small>{{if not .SetReady}} <small style="display:block;color:var(--pico-del-color);" title="Download it on the Models page, on the fork's tab.">model not downloaded</small>{{end}}</td>
-            <td>{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build it on the Builds page.">no build</small>{{end}}</td>
-            <td>{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
-            <td>{{.Port}}</td>
-            <td{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
+            <td data-label="Fork">{{.ForkName}} <small style="display:block;">{{.SetName}}{{with .PresetLabel}} <span title="The card preset the fork runs with.">({{.}})</span>{{end}}</small>{{if not .SetReady}} <small style="display:block;color:var(--pico-del-color);" title="Download it on the Models page, on the fork's tab.">model not downloaded</small>{{end}}</td>
+            <td data-label="Build">{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build it on the Builds page.">no build</small>{{end}}</td>
+            <td data-label="GPU">{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
+            <td data-label="Port">{{.Port}}</td>
+            <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>
                 {{- template "instance_state" $row}}
                 {{- template "instance_wakes" $row}}
                 {{- range .Warnings}}<small style="display:block;color:var(--pico-ins-color);">{{.}}</small>{{end}}

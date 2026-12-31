@@ -41,7 +41,7 @@
 {{/* fork_model_table is the table of some sets. Data: forkTableData. */}}
 {{define "fork_model_table"}}
 {{- $list := .List}}
-<table role="grid">
+<table role="grid" class="phone-rows">
     <thead>
         <tr><th>Model</th><th>Size</th><th title="The model files are downloaded from this commit of the model's repository. It is the version tested with the fork.">Version</th><th>Status</th><th></th></tr>
     </thead>
@@ -50,9 +50,9 @@
         <tr>
             <td><a href="https://huggingface.co/{{.Set.Repo}}/tree/{{.Set.Revision}}" target="_blank" rel="noopener"
                    title="{{with .Set.Notes}}{{.}} {{end}}{{.Fork.License}}">{{.Set.Name}}</a></td>
-            <td>{{printf "%.1f" .SizeGB}} GB</td>
-            <td><code>{{slice .Set.Revision 0 7}}</code></td>
-            <td>
+            <td data-label="Size">{{printf "%.1f" .SizeGB}} GB</td>
+            <td data-label="Version"><code>{{slice .Set.Revision 0 7}}</code></td>
+            <td data-label="Status">
                 {{- if .Complete}}{{if $list.Download}}<span title="Delete it on the Models page, on the fork's tab." style="cursor:help;">Downloaded</span>{{else}}Ready{{end}}
                 {{- else if .Downloading}}
                 <progress value="{{.Percent}}" max="100" style="margin:0;" title="{{printf "%.1f" .DoneGB}} of {{printf "%.1f" .SizeGB}} GB downloaded"></progress>
