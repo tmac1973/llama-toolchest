@@ -97,6 +97,9 @@ var toolchestModelKeys = map[string]bool{
 // writes. The others hold a number or a name: a model or an adapter with
 // the name of a repo file would download, maybe a second model of many GB,
 // for a setting that is not applied.
+//
+// edit-lora is the one key here that can be applied: UseRepoFiles does so
+// when it applies lora with the adapter that edit-lora names.
 var setupKeys = map[string]string{
 	"prefix-cache-save":     whyOutput,
 	"prefix-cache-ttl-stop": whyNeedsSave,
