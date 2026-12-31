@@ -18,16 +18,24 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 )
 
-// pickInstance chooses the instance of a kind that serves model: the
-// instance with that ID, or among the instances of the model set with that
-// ID the one whose GPU has the fewest jobs (lowest ID on a tie), or with
-// model empty the only one. Only instances that are enabled, not being
-// measured and have a VRAM reservation are eligible. A stopped one is
-// eligible too, as genReady starts it on request; a running one is picked
-// before it.
+// pickInstance chooses the instance of a kind that serves model: of the
+// usable ones (usableInstances) the readiest (readiestInstance).
 func (s *Server) pickInstance(model string, kind generation.BackendKind) (generation.Instance, *requestError) {
+	usable, pe := s.usableInstances(model, kind)
+	if pe != nil {
+		return generation.Instance{}, pe
+	}
+	return s.readiestInstance(usable), nil
+}
+
+// usableInstances are the instances of a kind that can serve model: the
+// instance with that ID, or the instances of the model set with that ID, or
+// with model empty the only one. Only instances that are enabled, not being
+// measured and have a VRAM reservation are usable. There is at least one
+// when no error is returned.
+func (s *Server) usableInstances(model string, kind generation.BackendKind) ([]generation.Instance, *requestError) {
 	if s.gen == nil {
-		return generation.Instance{}, &requestError{http.StatusNotFound, "model_not_found", "generation backends are not available"}
+		return nil, &requestError{http.StatusNotFound, "model_not_found", "generation backends are not available"}
 	}
 	sets := map[string]generation.ModelSet{}
 	for _, m := range s.gen.ModelSets() {
@@ -51,7 +59,7 @@ func (s *Server) pickInstance(model string, kind generation.BackendKind) (genera
 		}
 	}
 	if len(matches) == 0 {
-		return generation.Instance{}, &requestError{http.StatusNotFound, "model_not_found", "model not found: " + model}
+		return nil, &requestError{http.StatusNotFound, "model_not_found", "model not found: " + model}
 	}
 	var eligible []generation.Instance
 	var reasons []string
@@ -68,17 +76,25 @@ func (s *Server) pickInstance(model string, kind generation.BackendKind) (genera
 		}
 	}
 	if len(eligible) == 0 {
-		return generation.Instance{}, &requestError{http.StatusServiceUnavailable, "backend_unavailable", strings.Join(reasons, "; ")}
+		return nil, &requestError{http.StatusServiceUnavailable, "backend_unavailable", strings.Join(reasons, "; ")}
 	}
 	if model == "" && len(eligible) > 1 {
 		ids := make([]string, len(eligible))
 		for i, inst := range eligible {
 			ids[i] = inst.ID
 		}
-		return generation.Instance{}, &requestError{http.StatusBadRequest, "model_required",
+		return nil, &requestError{http.StatusBadRequest, "model_required",
 			"several backends can serve this request; set model to one of: " + strings.Join(ids, ", ")}
 	}
-	slices.SortFunc(eligible, func(a, b generation.Instance) int {
+	return eligible, nil
+}
+
+// readiestInstance is the instance of insts, at least one, that a job
+// starts on soonest: a running one before a stopped one, which genReady
+// starts on request, then the one whose GPU has the fewest jobs, then the
+// lowest ID.
+func (s *Server) readiestInstance(insts []generation.Instance) generation.Instance {
+	return slices.MinFunc(insts, func(a, b generation.Instance) int {
 		if ra, rb := s.genMgr.IsActive(a.ID), s.genMgr.IsActive(b.ID); ra != rb {
 			if ra {
 				return -1
@@ -90,7 +106,6 @@ func (s *Server) pickInstance(model string, kind generation.BackendKind) (genera
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return eligible[0], nil
 }
 
 // requestModel finds the "model" field of a JSON or multipart body.

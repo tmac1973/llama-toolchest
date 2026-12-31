@@ -378,12 +378,7 @@ func (s *Server) stopGenUntil(gpu int, except, reason string, fits func() bool) 
 		if inst.GPU != gpu || inst.ID == except || inst.KeepRunning || !s.genMgr.IsActive(inst.ID) {
 			continue
 		}
-		share, held := inst.ReservedMiB, inst.ReservedMiB
-		if pid := s.genMgr.PID(inst.ID); pid > 0 {
-			if mib, ok := s.genProcVRAM.read(pid); ok {
-				share, held = max(share, mib), mib
-			}
-		}
+		share, held := s.genHeldMiB(inst)
 		cands = append(cands, candidate{inst, share, held})
 	}
 	slices.SortStableFunc(cands, func(a, b candidate) int { return b.share - a.share })
@@ -392,18 +387,40 @@ func (s *Server) stopGenUntil(gpu int, except, reason string, fits func() bool) 
 		if fits() {
 			break
 		}
-		inst, share := c.inst, c.share
-		before := s.gpuUsedMiB(gpu)
-		stoppedAt := time.Now()
-		if err := s.genMgr.Stop(inst.ID); err != nil {
-			slog.Warn("failed to stop generation backend to make room", "instance", inst.ID, "error", err)
+		if err := s.stopGenFreed(c.inst, c.share, c.held); err != nil {
+			slog.Warn("failed to stop generation backend to make room", "instance", c.inst.ID, "error", err)
 			continue
 		}
-		slog.Info("stopped generation backend to make room", "instance", inst.ID, "gpu", gpu, "for", reason)
-		s.waitGPUFreed(gpu, stoppedAt, before, max(0, before-share), c.held)
+		slog.Info("stopped generation backend to make room", "instance", c.inst.ID, "gpu", gpu, "for", reason)
 		stopped++
 	}
 	return stopped
+}
+
+// genHeldMiB is the GPU memory a running backend holds: held is its
+// measured VRAM, or the reservation when that is unknown, and share the
+// larger of the two.
+func (s *Server) genHeldMiB(inst generation.Instance) (share, held int) {
+	share, held = inst.ReservedMiB, inst.ReservedMiB
+	if pid := s.genMgr.PID(inst.ID); pid > 0 {
+		if mib, ok := s.genProcVRAM.read(pid); ok {
+			share, held = max(share, mib), mib
+		}
+	}
+	return share, held
+}
+
+// stopGenFreed stops a backend and waits for the card to show its memory
+// free, so a fit check after it does not count that memory as another
+// program's. share and held are from genHeldMiB.
+func (s *Server) stopGenFreed(inst generation.Instance, share, held int) error {
+	before := s.gpuUsedMiB(inst.GPU)
+	stoppedAt := time.Now()
+	if err := s.genMgr.Stop(inst.ID); err != nil {
+		return err
+	}
+	s.waitGPUFreed(inst.GPU, stoppedAt, before, max(0, before-share), held)
+	return nil
 }
 
 // genReady makes sure inst is running before its job is sent; the job

@@ -220,18 +220,8 @@ func takeSeed(seed int64, n int) int64 {
 // another kind of instance.
 func (s *Server) pickSoundInstance(model string) (generation.Instance, *requestError) {
 	inst, pe := s.pickInstance(model, generation.KindAudioCpp)
-	if pe == nil || pe.code != "model_not_found" {
-		return inst, pe
-	}
-	if model != "" {
-		for _, i := range s.gen.Instances() {
-			if i.ID == model || i.ModelSetID == model {
-				return inst, &requestError{http.StatusBadRequest, "not_sound_model", "model " + model + " is not a sound-effect model"}
-			}
-		}
-		return inst, pe
-	}
-	return inst, &requestError{http.StatusNotFound, "model_not_found", "there is no sound-effect instance; download a sound-effect set and add an instance on the toolchest's Server page"}
+	return inst, s.otherKindError(pe, model, "not_sound_model", "a sound-effect model",
+		"there is no sound-effect instance; download a sound-effect set and add an instance on the toolchest's Server page")
 }
 
 // submitSound queues a sound job on the instance's GPU and runs it in the

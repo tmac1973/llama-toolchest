@@ -844,9 +844,13 @@ func (s *Server) startGenInstance(id string) error {
 }
 
 // launchGenInstance runs an instance with no checks of its own, except that
-// it does not run already: LaunchSpec makes the instance's folders anew,
-// which would take them from under a running server.
+// llama-toolchest is not shutting down and that the instance does not run
+// already: LaunchSpec makes the instance's folders anew, which would take
+// them from under a running server.
 func (s *Server) launchGenInstance(inst generation.Instance, set generation.ModelSet, opts generation.LaunchOptions) error {
+	if s.closing.Load() {
+		return errors.New("llama-toolchest is shutting down")
+	}
 	if s.genMgr.IsActive(inst.ID) {
 		return fmt.Errorf("instance %s is already %s", inst.Name, s.genMgr.Status(inst.ID).State)
 	}

@@ -7,6 +7,7 @@ require (
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/mewkiz/flac v1.0.14
 	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/image v0.49.0
 )
 
 require (

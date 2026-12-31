@@ -1,9 +1,9 @@
 # Image, video and music generation
 
-Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. They are off until you turn them on. [3D models](#models-3d) from a picture (`trellis-server` of trellis.cpp) are being added.
+Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. [3D models](#models-3d) made from a picture (`trellis-server` of trellis.cpp) work through the API; their page in the app is still to come. All of these are off until you turn them on.
 
 1. **Turn on** *Generation backends* in Settings (`/settings`).
-2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, or audio.cpp for sound effects. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
+2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, audio.cpp for sound effects, or trellis.cpp for 3D models. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
 3. **Get a model set.** A set is the files one model needs, and the settings it runs with.
     - **Download one** with the *Model sets* tab on Download Models (`/models/browse#generation`). Files go in the `gen-models` folder of the models folder. Video upscaler sets (RelayVSR, SeedVR2) carry the *video* tag.
     - **See how a set runs:** press *Details* on a catalog set or on a set on Models (`/models`). It shows each file, each setting with the reason for it, and the command that toolchest starts. Values in angle brackets, such as `<port>`, are set for each instance.
@@ -131,7 +131,7 @@ A measured instance has a *Try it* button on the Server page for making, playing
 
 ## 3D models { #models-3d }
 
-[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). The feature is being added in parts: you can [build trellis.cpp](builds.md#trellis), download a set, and add, measure and start an instance. There is no API and no page to make your own models with yet.
+[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). [Build trellis.cpp](builds.md#trellis), download a set, add an instance and measure it. Then send your pictures to [`/v1/3d/jobs`](../api.md#generation-api). There is no page in the app for it yet.
 
 The catalog has two sets, tagged *image* and *GLB*. They come only from the catalog, and they share two of their ten files, so having both takes less disk space than the two sizes added together.
 
@@ -155,6 +155,16 @@ We measured the peaks with a detailed character on a Radeon AI PRO R9700. Each s
 `trellis-server` has no setting that limits its memory. Toolchest watches the test instead, and stops it when it needs more than the card can give the instance. The memory a model takes depends on the picture as well as the resolution, so an object even more complex than the test character can go past the reservation.
 
 Each instance keeps its temporary files in a folder of its own, `gen-instances/<instance>/tmp` in the data folder, which toolchest empties at each start. Deleting the instance deletes that folder too.
+
+### Jobs { #models-3d-jobs }
+
+A job takes one picture and gives back one GLB file. There is no prompt, so to start from text, make the picture with an image model first. PNG, JPEG and WebP pictures all work, and toolchest checks the picture before the job joins the queue, so a damaged file gets a clear error at once instead of a failure some minutes later.
+
+- **One object, all of it in view.** Use a plain or a transparent background. If the picture has no transparency, the BiRefNet model takes the background out.
+- **Save it upright.** Phone pictures often carry a mark that says how to turn them, and trellis.cpp does not read it.
+- **Set `faces` for games.** The default is up to 300,000 triangles. 5,000 to 25,000 suits most props, and `normal_map` brings back some of the lost detail.
+
+`trellis-server` cannot stop a model once it has begun. When you cancel a running job, toolchest therefore restarts the instance's server, and the next job starts as soon as the server answers again.
 
 ### License { #models-3d-license }
 

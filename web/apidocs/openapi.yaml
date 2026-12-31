@@ -19,8 +19,9 @@ info:
       `/v1/images/edits`, which wait for the result, or image jobs, which
       answer at once with a job ID. `/v1/images/upscale` makes an image
       larger with an upscaler set.
-    - **Video** and **music** have no standard API, so they use jobs:
-      create a job, check it until it has finished, then download the file.
+    - **Video**, **music**, **sound effects** and **3D models** have no
+      standard API, so they use jobs: create a job, check it until it has
+      finished, then download the file.
     - **ACE-Step routes** (`/release_task`, `/query_result`, `/v1/audio`)
       follow the official ACE-Step 1.5 server, so tools written for that
       server can point here.
@@ -37,21 +38,21 @@ info:
     switched on, the llama.cpp fork instances that are running, and the
     models of Radiance, Basalt and Strata instances and external
     endpoints. `meta.kind` is `text`, `image`, `video`, `music`,
-    `upscale`, `vupscale` (video upscale) or `sound`, and
+    `upscale`, `vupscale` (video upscale), `sound` or `3d`, and
     `meta.api` lists which routes serve a generation instance. A fork
     instance is a `text` model with `meta.fork` set; send its ID as
     `model` to the chat and completion routes. The first entry is often
     `default`, a name that stands for one real chat model: `meta.target`
     says which one it goes to now. Add `?kind=image`, or another
-    kind, to list only one kind. For
-    generation routes, `model` is an instance ID or its model set's ID. It
-    may be left out when only one instance of that kind can take the job.
+    kind, to list only one kind. For generation routes, `model` is an
+    instance ID or its model set's ID. It may be left out when only one
+    instance of that kind can take the job.
 
     ## Jobs
 
-    Image, video, music and sound jobs share one life cycle. A job is `queued`
-    while it waits for its GPU (one generation job runs on a GPU at a
-    time), `running` while it has the GPU, and then `succeeded`, `failed`
+    Image, video, music, sound and 3D jobs share one life cycle. A job is
+    `queued` while it waits for its GPU (one generation job runs on a GPU
+    at a time), `running` while it has the GPU, and then `succeeded`, `failed`
     or `cancelled`. `phase` says what a waiting or running job is doing.
     Jobs are saved to disk and survive a restart of llama-toolchest; a job
     that was waiting or running at the restart becomes `failed` with the
@@ -73,7 +74,7 @@ tags:
   - name: Models
     description: |
       Every model this server offers: the LLMs (chat) and the generation
-      models (image, video, music, upscale and sound). Use these IDs as `model`
+      models (image, video, music, upscale, sound and 3D). Use these IDs as `model`
       in any request.
   - name: LLM
     description: |
@@ -101,6 +102,10 @@ tags:
     description: |
       Sound effects with audio.cpp (Stable Audio 3 Small-SFX,
       MOSS-SoundEffect v2): one or more takes of a prompt, each a WAV.
+  - name: 3D
+    description: |
+      Textured 3D models with trellis.cpp (TRELLIS.2 4B): one picture of an
+      object in, one GLB file out.
   - name: ACE-Step compatible
     description: |
       The routes of the official ACE-Step 1.5 server, for tools written
@@ -112,12 +117,12 @@ paths:
     get:
       tags: [Models]
       operationId: listModels
-      summary: List models (LLM, image, video, music, upscale, sound)
+      summary: List models (LLM, image, video, music, upscale, sound, 3D)
       description: |
         Lists every model you can send as `model`: the LLMs for chat, and
-        the image, video, music, sound and upscaler generation models. Each
-        entry's `meta.kind` is `text`, `image`, `video`, `music`, `sound`,
-        `upscale` or `vupscale` (video upscale).
+        the image, video, music, sound, upscaler and 3D generation models.
+        Each entry's `meta.kind` is `text`, `image`, `video`, `music`,
+        `sound`, `upscale`, `vupscale` (video upscale) or `3d`.
 
         Only enabled models are listed. The default model name comes
         first (`meta.virtual` set), when it is on and has a model to go to.
@@ -148,7 +153,7 @@ paths:
             is listed.
           schema:
             type: string
-            enum: [text, image, video, music, upscale, vupscale, sound]
+            enum: [text, image, video, music, upscale, vupscale, sound, 3d]
       responses:
         "200":
           description: The model list.
@@ -1688,6 +1693,179 @@ paths:
         "409":
           $ref: "#/components/responses/NotReady"
 
+  /v1/3d/jobs:
+    post:
+      tags: [3D]
+      operationId: create3DJob
+      summary: Create a 3D model job
+      description: |
+        Makes one textured 3D model from one picture of an object. There is
+        no prompt: to start from text, make the picture with an image model
+        first.
+
+        The picture is checked before the job is made. Its format is read
+        from its content, not from a file name. A WebP picture is converted
+        to PNG, with its transparency; an animated one is refused.
+
+        On a Radeon AI PRO R9700, a detailed object takes about 1.5
+        minutes at resolution 512, 6.5 minutes at 1024 and 15 minutes at
+        1536. A simple one needs less time and less memory.
+      requestBody:
+        required: true
+        description: A multipart form with the picture as the `image` file, or JSON with `image` as base64 or a data URL. Up to 48 MiB, and the picture itself up to 32 MiB.
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Model3DOptions"
+                - type: object
+                  required: [image]
+                  properties:
+                    image:
+                      type: string
+                      format: binary
+                      description: One PNG, JPEG or WebP file, each side from 64 to 8192 pixels, at most 40 megapixels.
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Model3DOptions"
+                - type: object
+                  required: [image]
+                  properties:
+                    image:
+                      type: string
+                      description: One PNG, JPEG or WebP picture as base64 or a data URL, each side from 64 to 8192 pixels, at most 40 megapixels.
+            example:
+              model: trellis2-4b-q8
+              image: "data:image/png;base64,iVBORw0…"
+              resolution: 1024
+              faces: 25000
+              seed: 42
+      responses:
+        "202":
+          $ref: "#/components/responses/JobAccepted"
+        "400":
+          description: |
+            About the picture: `missing_image`, `too_many_images`,
+            `bad_image` (not a PNG, JPEG or WebP picture, damaged, or an
+            animated WebP), `bad_image_size`.
+
+            About the other fields: `bad_resolution`, `bad_seed`,
+            `bad_faces`, `bad_texture_size`, `bad_texture_format`,
+            `bad_normal_map`, `bad_bg_removal`, `bad_uv`, and `bad_request`
+            (not JSON or a form, or an unknown field). The message names
+            the allowed values.
+
+            About the instance: `over_measured_resolution` (the instance
+            was not measured at this resolution; the message says what to
+            do), `model_required`, or `not_3d_model` (`model` names another
+            kind of instance).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GenNotFound"
+        "413":
+          description: "`too_large`: the request is larger than 48 MiB, or the picture is larger than 32 MiB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/QueueFull"
+        "503":
+          $ref: "#/components/responses/BackendUnavailable"
+    get:
+      tags: [3D]
+      operationId: list3DJobs
+      summary: List 3D model jobs
+      description: Newest first. At most 200 finished jobs are kept.
+      parameters:
+        - $ref: "#/components/parameters/StatusFilter"
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object:
+                    const: list
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Model3DJob"
+        "400":
+          $ref: "#/components/responses/BadStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GenNotFound"
+
+  /v1/3d/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [3D]
+      operationId: get3DJob
+      summary: Get a 3D model job
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Model3DJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+    delete:
+      tags: [3D]
+      operationId: delete3DJob
+      summary: Cancel or delete a 3D model job
+      description: |
+        A job that has not finished is cancelled. A waiting job leaves the
+        queue. For a running one, toolchest restarts the instance's server,
+        because trellis-server cannot stop a model it has begun; the next
+        job starts when the server answers again. The cancelled job stays
+        listed; a second DELETE removes it. A finished job is deleted with
+        its file.
+      responses:
+        "204":
+          description: Cancelled, or deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+
+  /v1/3d/jobs/{id}/model:
+    get:
+      tags: [3D]
+      operationId: get3DJobModel
+      summary: Download the 3D model
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: The model, a GLB (binary glTF 2.0) file. Range requests are supported.
+          content:
+            model/gltf-binary:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+        "409":
+          $ref: "#/components/responses/NotReady"
+
   /release_task:
     post:
       tags: [ACE-Step compatible]
@@ -2469,7 +2647,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [image, video, music, upscale, vupscale, sound]
+          enum: [image, video, music, upscale, vupscale, sound, 3d]
         model_set:
           type: string
           description: The model set's ID, which also works as `model`.
@@ -2561,7 +2739,7 @@ components:
           type: array
           items:
             type: string
-            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step, sound.jobs]
+            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step, sound.jobs, 3d.jobs]
           description: |
             The routes that serve this instance: `images.sync`
             (`/v1/images/generations`), `images.jobs`, `images.edits`,
@@ -2570,8 +2748,8 @@ components:
             took only JSON jobs), `images.upscale` (`/v1/images/upscale`,
             upscaler instances only), `video.jobs`, `video.sync`
             (`/v1/videos/generations`), `music.jobs`, `music.ace_step`
-            (the ACE-Step compatible routes) and `sound.jobs`. Versions before this field
-            existed had only the synchronous image routes and music jobs.
+            (the ACE-Step compatible routes), `sound.jobs` and `3d.jobs`.
+            Versions before this field existed had only the synchronous image routes and music jobs.
         tasks:
           type: array
           items:
@@ -2652,6 +2830,35 @@ components:
               type: integer
             guidance_scale:
               type: number
+        resolutions:
+          type: array
+          items:
+            type: integer
+          description: 3D only. The resolutions the model can make.
+          examples: [[512, 1024, 1536]]
+        max_resolution:
+          type: integer
+          enum: [512, 1024, 1536]
+          description: |
+            3D only. The highest `resolution` this instance takes: the one
+            it was measured at, or 512 when it has no valid measurement. A
+            higher one is refused with `over_measured_resolution`.
+        faces:
+          type: object
+          description: 3D only. The range of `faces` a 3D job takes.
+          properties:
+            min:
+              type: integer
+              examples: [1000]
+            max:
+              type: integer
+              examples: [500000]
+        input_formats:
+          type: array
+          items:
+            type: string
+          description: 3D only. The formats of the picture.
+          examples: [[png, jpeg, webp]]
         tracks:
           type: array
           items:
@@ -3395,6 +3602,105 @@ components:
                     type: string
                     description: Only on `succeeded` takes.
                     examples: [/v1/sound/jobs/3f9c0a12b4d5e6f7/takes/0/audio]
+
+    Model3DOptions:
+      type: object
+      description: The fields of a 3D job besides the picture.
+      properties:
+        model:
+          type: string
+          description: A 3D instance or model set. May be left out when there is only one.
+        resolution:
+          type: integer
+          enum: [512, 1024, 1536]
+          description: |
+            How much detail the model gets. Left out, 1024, or the highest
+            resolution the instance takes (`meta.max_resolution`) when that
+            is lower.
+        seed:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: Left out, a random seed is picked and reported in the job.
+        faces:
+          type: integer
+          minimum: 1000
+          maximum: 500000
+          description: The most triangles the model may have. Left out, 150,000 at resolution 512 and 300,000 above it. 5,000 to 25,000 suits most game props.
+        texture_size:
+          type: integer
+          enum: [512, 1024, 2048, 4096]
+          description: The width and height of the texture, in pixels. Left out, 1024 at resolution 512 and 2048 above it.
+        texture_format:
+          type: string
+          enum: [png, webp]
+          default: png
+          description: "`webp` makes a smaller file, but the GLB then needs a program that knows the glTF extension `EXT_texture_webp`."
+        normal_map:
+          type: boolean
+          default: false
+          description: Add a texture with the small bumps of the surface, so that a model with few triangles looks more detailed.
+        bg_removal:
+          type: string
+          enum: [auto, birefnet, threshold]
+          default: auto
+          description: |
+            How the background is taken out of the picture. `auto` keeps
+            the picture's own transparency when it has some, and otherwise
+            uses the BiRefNet model. `birefnet` always uses BiRefNet.
+            `threshold` is only for a plain white background.
+        uv:
+          type: string
+          enum: [xatlas, box]
+          default: xatlas
+          description: How the texture is laid out on the model. `box` is faster and uses the texture less well.
+
+    Model3DJob:
+      allOf:
+        - $ref: "#/components/schemas/JobBase"
+        - type: object
+          required: [model_set, resolution, seed, faces, texture_size, texture_format, normal_map, bg_removal, uv]
+          properties:
+            phase:
+              type: string
+              enum: [queued, starting, preparing, structure, shape, texture, finishing]
+              description: |
+                What the job is doing: `preparing` the picture, finding the
+                rough `structure`, building the `shape`, painting the
+                `texture`, and `finishing` (reducing and packing the
+                model). Left out once the job has finished.
+            model_set:
+              type: string
+            resolution:
+              type: integer
+            seed:
+              type: integer
+              description: The seed, also when it was picked at random.
+            faces:
+              type: integer
+              description: The limit on the triangles. `triangles` is what the model has.
+            texture_size:
+              type: integer
+            texture_format:
+              type: string
+              enum: [png, webp]
+            normal_map:
+              type: boolean
+            bg_removal:
+              type: string
+            uv:
+              type: string
+            triangles:
+              type: integer
+              description: Only on `succeeded` jobs, like `vertices`, `size_bytes` and `model_url`.
+            vertices:
+              type: integer
+            size_bytes:
+              type: integer
+              description: The size of the GLB file.
+            model_url:
+              type: string
+              examples: [/v1/3d/jobs/3f9c0a12b4d5e6f7/model]
 
     AceError:
       type: object
