@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.81.0](https://github.com/tmac1973/llama-toolchest/compare/v2.80.0...v2.81.0) (2026-12-31)
+
+
+### Features
+
+* **benchmark:** run benchmarks on Strata models ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1068](https://github.com/tmac1973/llama-toolchest/issues/1068)) ([34b4bbd](https://github.com/tmac1973/llama-toolchest/commit/34b4bbd6b7f1c0fdfac233bf56af8ddff22daa66))
+* **containers:** add a container network without internet ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1053](https://github.com/tmac1973/llama-toolchest/issues/1053)) ([f584f63](https://github.com/tmac1973/llama-toolchest/commit/f584f6359942ad2cf16775cbff04e3460ac307b1))
+* **radiance:** link downloaded models to their Hugging Face model card ([#1048](https://github.com/tmac1973/llama-toolchest/issues/1048)) ([931e2f8](https://github.com/tmac1973/llama-toolchest/commit/931e2f8eda871bf5a101eadacfa4efa8799241fd))
+* **radiance:** read model card settings with the keys of Radiance 2.14.0 ([#1071](https://github.com/tmac1973/llama-toolchest/issues/1071)) ([e6bb5fc](https://github.com/tmac1973/llama-toolchest/commit/e6bb5fc64f06778d36032d010e90e258bb3e9e04))
+* **settings:** add the Strata switch ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1058](https://github.com/tmac1973/llama-toolchest/issues/1058)) ([7d8c64a](https://github.com/tmac1973/llama-toolchest/commit/7d8c64ad190699794345ec78611452986ecf7cd4))
+* **strata:** download tested builds and missing files ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1061](https://github.com/tmac1973/llama-toolchest/issues/1061)) ([ecf26e7](https://github.com/tmac1973/llama-toolchest/commit/ecf26e7cba9849b1748936b53bd7d15d16628bd2))
+* **strata:** manage Strata instances on the Server page ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1060](https://github.com/tmac1973/llama-toolchest/issues/1060)) ([e964a0d](https://github.com/tmac1973/llama-toolchest/commit/e964a0d63fa4e2958b85dd192fbef33172d2ee93))
+* **strata:** prepare models offline and describe the server's container ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1057](https://github.com/tmac1973/llama-toolchest/issues/1057)) ([f540753](https://github.com/tmac1973/llama-toolchest/commit/f540753a5ed4fa4a2396375a7f91a28c34425f2a))
+* **strata:** run one model on several GPUs ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1069](https://github.com/tmac1973/llama-toolchest/issues/1069)) ([0af30e7](https://github.com/tmac1973/llama-toolchest/commit/0af30e7ffcd608ef59e983923bc563c15e29364e))
+* **strata:** run Strata instances and route their models ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1059](https://github.com/tmac1973/llama-toolchest/issues/1059)) ([e87a0a8](https://github.com/tmac1973/llama-toolchest/commit/e87a0a8aa13607f7f48ae8558c45331c871c144f))
+* **strata:** search Hugging Face for Strata builds ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1062](https://github.com/tmac1973/llama-toolchest/issues/1062)) ([9d6a010](https://github.com/tmac1973/llama-toolchest/commit/9d6a0103bc5af92ae903d57df65d9a5fa08ba81a))
+* **strata:** store Strata instances and recognise model files ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1055](https://github.com/tmac1973/llama-toolchest/issues/1055)) ([bdda613](https://github.com/tmac1973/llama-toolchest/commit/bdda6130d3d5618fc50885d6eb1acd45386dd6a7))
+* **strata:** support host installs with Docker ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1067](https://github.com/tmac1973/llama-toolchest/issues/1067)) ([9091d4f](https://github.com/tmac1973/llama-toolchest/commit/9091d4fea7d5cfc7e4da45dc52b1cc1b5b30bb61))
+* **strata:** update and roll back the Strata image ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1063](https://github.com/tmac1973/llama-toolchest/issues/1063)) ([3820b65](https://github.com/tmac1973/llama-toolchest/commit/3820b6549e1007a96aa062b34e1042d059f8bf64))
+
+
+### Bug Fixes
+
+* **engines:** stop crashed engines from filling the disk with core dumps ([#1056](https://github.com/tmac1973/llama-toolchest/issues/1056)) ([6bbb075](https://github.com/tmac1973/llama-toolchest/commit/6bbb075dc12998de71a40e60d224811913a8e04b))
+* **images:** refuse a long sd_cpp_extra_args block that can crash sd-server ([#1054](https://github.com/tmac1973/llama-toolchest/issues/1054)) ([1fd2e15](https://github.com/tmac1973/llama-toolchest/commit/1fd2e15ea71476b2ae05473ef2b940a023d961f9))
+* **radiance:** download every file a model card's settings name ([#1070](https://github.com/tmac1973/llama-toolchest/issues/1070)) ([c8c2c7d](https://github.com/tmac1973/llama-toolchest/commit/c8c2c7d4090dc16b278c1830a19e6d89415b4c37))
+* **radiance:** keep the adapter name of a model card's lora setting ([#1073](https://github.com/tmac1973/llama-toolchest/issues/1073)) ([e108be5](https://github.com/tmac1973/llama-toolchest/commit/e108be59e47a605f40f2b78fe0668b9268b99e56))
+* **radiance:** leave out a card's LoRA size keys when no adapter is applied ([#1074](https://github.com/tmac1973/llama-toolchest/issues/1074)) ([29245d7](https://github.com/tmac1973/llama-toolchest/commit/29245d7fcedf1666f6a4729ab7efd726a0edac37))
+* **server:** stop a second start before it removes running containers ([#1052](https://github.com/tmac1973/llama-toolchest/issues/1052)) ([682ed73](https://github.com/tmac1973/llama-toolchest/commit/682ed7300a0a99aaf66ca306cf9c94b982cab440))
+* **setup:** keep settings and models on an uninstall ([#1066](https://github.com/tmac1973/llama-toolchest/issues/1066)) ([7e05d90](https://github.com/tmac1973/llama-toolchest/commit/7e05d9025967d62d42d725250f6b5421bd09f852))
+* **strata:** 256K context on 24 GB cards, and install on Docker before 28.3 ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1075](https://github.com/tmac1973/llama-toolchest/issues/1075)) ([bf828a7](https://github.com/tmac1973/llama-toolchest/commit/bf828a7048ace95efb529ee6ca488a409423f26b))
+* **strata:** keep toolchest reachable on rootless Podman, and test all builds on an R9700 ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1065](https://github.com/tmac1973/llama-toolchest/issues/1065)) ([d84ea54](https://github.com/tmac1973/llama-toolchest/commit/d84ea5472a23c89da143b0d2d5c6f824d8ff7827))
+* **strata:** run the field test on an RTX 5080 and fix what it found ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1064](https://github.com/tmac1973/llama-toolchest/issues/1064)) ([1d49fdc](https://github.com/tmac1973/llama-toolchest/commit/1d49fdc75ad023967c9020ed97c58526efb93a20))
+* **strata:** say why images or the draft model are off ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1072](https://github.com/tmac1973/llama-toolchest/issues/1072)) ([94a7b73](https://github.com/tmac1973/llama-toolchest/commit/94a7b730f8ad37d7b7d87da6e2e9a1b944581dd3))
+
+
+### Refactors
+
+* **engines:** share the code that runs Basalt instances ([#1046](https://github.com/tmac1973/llama-toolchest/issues/1046)) ([#1051](https://github.com/tmac1973/llama-toolchest/issues/1051)) ([c1b94a4](https://github.com/tmac1973/llama-toolchest/commit/c1b94a441716ba6e474f383c698a6a569e8799e4))
+
 ## [2.80.0](https://github.com/tmac1973/llama-toolchest/compare/v2.79.0...v2.80.0) (2026-12-27)
 
 
