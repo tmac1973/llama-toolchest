@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/benchmark"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -293,6 +294,39 @@ func TestRadianceDeleteRemovesConfigDir(t *testing.T) {
 		t.Errorf("main's folder is still there: %v", err)
 	}
 	check()
+}
+
+// A failed instance's container stays, so that its log can be read. It goes
+// when the instance is deleted or gets another name.
+func TestRadianceFailedContainerGoesWithItsName(t *testing.T) {
+	for _, tc := range []struct{ method, body string }{
+		{"DELETE", ""},
+		{"PUT", strings.Replace(radianceMainJSON, `"main"`, `"big"`, 1)},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			s, eng, _ := radianceServer(t)
+			if rec := radianceAPI(s, "POST", "/api/radiance/instances", radianceMainJSON); rec.Code != http.StatusCreated {
+				t.Fatal(rec.Body)
+			}
+			radianceAPI(s, "POST", "/api/radiance/instances/main/start", "")
+			waitRadianceState(t, s, "main", process.StateRunning)
+			cid := s.radianceStatus("main").ContainerID
+			eng.ExitCtr(cid, 1)
+			waitRadianceState(t, s, "main", process.StateFailed)
+			if _, err := eng.Inspect(context.Background(), cid); err != nil {
+				t.Fatalf("the failed container is gone too early: %v", err)
+			}
+			if rec := radianceAPI(s, tc.method, "/api/radiance/instances/main", tc.body); rec.Code/100 != 2 {
+				t.Fatalf("%s: %d %s", tc.method, rec.Code, rec.Body)
+			}
+			if _, err := eng.Inspect(context.Background(), cid); !containerapi.IsNotFound(err) {
+				t.Errorf("the failed container is still there (%v)", err)
+			}
+			if st := s.radianceStatus("main"); st.State != process.StateStopped {
+				t.Errorf("state %q, want stopped", st.State)
+			}
+		})
+	}
 }
 
 func TestRadianceStartingAnswers503(t *testing.T) {
