@@ -220,6 +220,10 @@ func (s *Server) genModelsView(store *generation.Store) genModelsData {
 // genSetRowFor reports a set's download progress from its files on disk
 // and its downloads still in flight.
 func (s *Server) genSetRowFor(m generation.ModelSet) genSetRow {
+	dl := s.downloadState(s.genDownloads.get(m.ID))
+	if now, err := s.gen.ModelSet(m.ID); err == nil {
+		m = now // m may be from before its last file arrived
+	}
 	row := genSetRow{ModelSet: m, Resumable: !m.Complete && (m.CatalogID != "" || hasDownload(m)), Attribution: generation.SetAttribution(m)}
 	var done, total int64
 	for _, c := range m.Components {
@@ -232,7 +236,6 @@ func (s *Server) genSetRowFor(m generation.ModelSet) genSetRow {
 			done += c.Bytes
 		}
 	}
-	dl := s.downloadState(s.genDownloads.get(m.ID))
 	row.Downloading, row.FailedError = dl.Running, dl.FailedError
 	done += dl.Bytes
 	if total > 0 {
