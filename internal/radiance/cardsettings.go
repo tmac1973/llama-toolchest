@@ -382,8 +382,16 @@ func scalarText(v any) string {
 // repo has t.jinja. Such a path is where the file sat on the publisher's
 // machine; the file is downloaded beside the model into localDir (the
 // repo's folder), so the key is set to that copy and the file is listed
-// in Files. Path keys that name no repo file stay skipped.
-func (c *CardSettings) UseRepoFiles(repoFiles []string, localDir string) {
+// in Files. Path keys that name no repo file stay skipped, but for an
+// expert profile that the repo has under the name of file, the model
+// (see expertProfileOf).
+//
+// A key that is not in the bundled help can name a repo file too: a fork
+// has keys of its own, such as draft-confidence. Its file is listed in
+// Files, so that it is downloaded, but the key stays skipped, since the
+// stock image refuses a key it does not have. Its Value becomes the copy's
+// path, ready for the Extra YAML of an instance on that fork's image.
+func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir string) {
 	extra := map[string]any{}
 	if c.ExtraYAML != "" {
 		if err := yaml.Unmarshal([]byte(c.ExtraYAML), &extra); err != nil {
@@ -391,30 +399,54 @@ func (c *CardSettings) UseRepoFiles(repoFiles []string, localDir string) {
 		}
 	}
 	kept := c.Skipped[:0]
-	added := false
+	applied := false
 	for _, k := range c.Skipped {
 		f := ""
-		if k.Why == whyPath {
+		if k.Why == whyPath || k.Why == whyUnknown {
 			f = repoFileFor(k.Value, repoFiles)
+		}
+		if f == "" && k.Why == whyPath && k.Key == expertProfileKey {
+			f = expertProfileOf(file, repoFiles)
 		}
 		if f == "" {
 			kept = append(kept, k)
 			continue
 		}
-		extra[k.Key] = filepath.Join(localDir, filepath.FromSlash(f))
+		local := filepath.Join(localDir, filepath.FromSlash(f))
 		if !slices.Contains(c.Files, f) {
 			c.Files = append(c.Files, f)
 		}
-		added = true
+		if k.Why == whyUnknown {
+			k.Value = local
+			kept = append(kept, k)
+			continue
+		}
+		extra[k.Key] = local
+		applied = true
 	}
 	c.Skipped = kept
-	if !added {
+	slices.Sort(c.Files)
+	if !applied {
 		return
 	}
 	if b, err := yaml.Marshal(extra); err == nil {
 		c.ExtraYAML = string(b)
 	}
-	slices.Sort(c.Files)
+}
+
+// expertProfileKey is the model key for an expert profile.
+const expertProfileKey = "expert-profile"
+
+// expertProfileOf finds the expert profile that belongs to the model file
+// by its name: m.profile.json for m.rad. Publishers rename the profile for
+// the upload and leave the old name in the card. "" when the repo has none
+// or several.
+func expertProfileOf(file string, repoFiles []string) string {
+	stem, ok := strings.CutSuffix(path.Base(filepath.ToSlash(file)), ".rad")
+	if !ok {
+		return ""
+	}
+	return repoFileFor(stem+".profile.json", repoFiles)
 }
 
 // repoFileFor finds the repo file a path on the publisher's machine
