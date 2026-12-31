@@ -148,3 +148,25 @@ Set the line also when both engines are installed: without it, toolchest looks f
 You can rerun `./setup.sh install --host` later if you'd rather have the script manage the config and service for you — it's safe to run on top of a manual install.
 
 Open `http://localhost:3000` once the service is running.
+
+## Uninstall { #uninstall }
+
+`./setup.sh uninstall --host` stops the service and removes the package (or the binary, for a build from source). It also works on a manual install; run it with `sudo` if that is a system-scope one. To do it without the script, disable the service and remove the package:
+
+```bash
+systemctl --user disable --now llama-toolchest    # system-scope: sudo systemctl disable --now llama-toolchest
+sudo dnf remove llama-toolchest                   # Debian/Ubuntu: sudo apt-get remove llama-toolchest
+```
+
+Either way, your settings, downloaded models and llama.cpp builds stay, and a later install uses them again:
+
+| | User-scope | System-scope |
+|---|---|---|
+| Config file | `~/.config/llama-toolchest/` | `/etc/llama-toolchest/` |
+| Models, builds, model settings | `~/.local/share/llama-toolchest/` | `/var/lib/llama-toolchest/` |
+
+These are the folders the script uses. If the config sets a `data_dir` or `models_dir` outside them, your files are there instead, and the script never deletes them.
+
+The script asks whether to delete the two folders as well. The default answer is no, and `--yes` keeps them too. When they stay, it prints the command that deletes them, so you can do that later.
+
+A container install works the same way: `./setup.sh uninstall` keeps the data volume and prints the command that removes it.
