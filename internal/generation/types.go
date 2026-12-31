@@ -77,6 +77,9 @@ type VideoSize struct {
 	Height int    `json:"height"`
 	// Window is a video upscaler measurement's window size; 0 otherwise.
 	Window int `json:"window,omitempty"`
+	// Resolution is the resolution a 3D instance is measured at; 0
+	// otherwise. The other sizes are then 0.
+	Resolution int `json:"resolution,omitempty"`
 }
 
 // ModelSet is a named group of component files that a backend loads
@@ -192,6 +195,9 @@ type Instance struct {
 	MeasuredWindow int `json:"measured_window,omitempty"`
 	MeasuredWidth  int `json:"measured_width,omitempty"`
 	MeasuredHeight int `json:"measured_height,omitempty"`
+	// MeasuredResolution is the resolution a 3D instance was last measured
+	// at. See TrellisLimit.
+	MeasuredResolution int `json:"measured_resolution,omitempty"`
 	// MeasuredDecodeFallback is true when the measured decode did not fit
 	// at once and sd.cpp retried it with temporal tiling: the size fits,
 	// but its decode is slower than with more room.

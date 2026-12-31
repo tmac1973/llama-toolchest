@@ -1,7 +1,9 @@
 package generation
 
 import (
-	"errors"
+	_ "embed"
+	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -29,16 +31,62 @@ var TrellisSlots = []string{
 	"tex_flow_512", "tex_flow_1024", "tex_dec",
 }
 
-// ErrTrellisCannotRun is why a trellis instance does not start or measure.
-var ErrTrellisCannotRun = errors.New("3D instances cannot run yet in this version")
+// The resolutions trellis.cpp makes a 3D model at. A higher one has more
+// detail, and needs more memory and time.
+const (
+	TrellisMinResolution     = 512
+	TrellisDefaultResolution = 1024
+	TrellisMaxResolution     = 1536
+)
 
-// CanRun returns why instances of a kind cannot start or be measured, or
-// nil when they can. Callers ask before they stop anything to make room.
-func (k BackendKind) CanRun() error {
-	if k == KindTrellis {
-		return ErrTrellisCannotRun
+// TrellisResolutions are all the resolutions, the smallest first.
+var TrellisResolutions = []int{TrellisMinResolution, TrellisDefaultResolution, TrellisMaxResolution}
+
+// TrellisDetail is the number of faces and the width of the texture that
+// suit a resolution. Measure uses them, so they must stay what a job gets
+// when it does not ask for others.
+func TrellisDetail(resolution int) (faces, atlas int) {
+	if resolution <= TrellisMinResolution {
+		return 150_000, 1024
 	}
-	return nil
+	return 300_000, 2048
+}
+
+// reservationRoundingMiB is the most that rounding to 0.1 GiB takes off a
+// reservation: half a step, 51.2 MiB.
+const reservationRoundingMiB = 52
+
+// TrellisLimit is the highest resolution of an instance's jobs: the one it
+// was last measured at, with measured true, while its reservation still
+// covers what that measurement suggested; otherwise the smallest, with
+// measured false (never measured, or the reservation set by hand below
+// what the measurement needs). The page sends a reservation rounded to
+// 0.1 GiB, so one that is short by that rounding still covers it.
+func TrellisLimit(inst Instance) (resolution int, measured bool) {
+	if inst.MeasuredResolution > 0 && inst.MeasuredSuggestedMiB > 0 && inst.ReservedMiB+reservationRoundingMiB >= inst.MeasuredSuggestedMiB {
+		return inst.MeasuredResolution, true
+	}
+	return TrellisMinResolution, false
+}
+
+// TrellisMeasureImage is the picture Measure makes a 3D model from: a
+// character with many small parts, because a complex object needs more
+// memory and time than a simple one. See trellis/SOURCE.
+//
+//go:embed trellis/goblin.png
+var TrellisMeasureImage []byte
+
+// trellisTempDir empties and returns the folder an instance's server keeps
+// its temporary files in. trellis-server numbers its files from 0 and puts
+// them in the system's temporary folder, so two servers that share one
+// overwrite each other's files and return each other's models. Emptying it
+// at each start also removes what a cancelled job left there.
+func trellisTempDir(dataDir, id string) (string, error) {
+	dir := filepath.Join(InstanceDir(dataDir, id), "tmp")
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	return dir, os.MkdirAll(dir, 0o700)
 }
 
 // DINOv3LicenseURL is the license of the DINOv3 image encoder, which every
@@ -84,7 +132,7 @@ func trellisEntries() []CatalogEntry {
 			License:    license,
 			LicenseURL: DINOv3LicenseURL,
 			Notes: about + "At resolution 1024, a complex object took about 6 minutes on a Radeon AI PRO R9700, " +
-				"with a peak of about 5.9 GiB of VRAM. A simple object takes less of both." + needs,
+				"with a peak of about 5.6 GiB of VRAM. A simple object takes less of both." + needs,
 		},
 		{
 			ID:   "trellis2-4b-f16",

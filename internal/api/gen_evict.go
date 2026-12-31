@@ -457,9 +457,6 @@ func (s *Server) startGenFromUI(ctx context.Context, inst generation.Instance) e
 	if err != nil {
 		return err
 	}
-	if err := set.Kind.CanRun(); err != nil {
-		return err
-	}
 	ticket, err := s.genQueue.Submit(inst.GPU, inst.ID, set.Kind)
 	if err != nil {
 		return err

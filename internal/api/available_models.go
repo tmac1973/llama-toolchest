@@ -102,7 +102,7 @@ func (s *Server) genModelGroup() availableModelGroup {
 		}
 		kind := "image"
 		if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil {
-			if set.Kind.CanRun() != nil {
+			if !kindHasAPI(set.Kind) {
 				continue
 			}
 			kind = genKindLabel(set.Kind)

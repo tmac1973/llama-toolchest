@@ -1,8 +1,11 @@
 package generation
 
 import (
-	"errors"
+	"bytes"
+	"image/png"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -37,7 +40,7 @@ func TestTrellisCatalog(t *testing.T) {
 		bytes int64
 		vram  string
 	}{
-		"trellis2-4b-q8":  {9997159776, "5.9 GiB"},
+		"trellis2-4b-q8":  {9997159776, "5.6 GiB"},
 		"trellis2-4b-f16": {16467590304, "6.4 GiB"},
 	}
 	var ids []string
@@ -152,16 +155,105 @@ func TestTrellisDetails(t *testing.T) {
 	}
 }
 
-// A trellis instance cannot run yet, and other kinds can.
-func TestTrellisCannotRun(t *testing.T) {
-	build := builder.BuildResult{ID: "trellis-main-6b9d57f-rocm", Profile: "rocm", BinaryPath: "/b/trellis-server"}
-	_, err := LaunchSpec(Instance{ID: "goblin", Port: 8090}, trellisSet(t, "trellis2-4b-q8"), build, "127.0.0.1", t.TempDir(), LaunchOptions{})
-	if !errors.Is(err, ErrTrellisCannotRun) {
-		t.Errorf("launch = %v", err)
+// The command, the links to the set's files, the GPU, and a temporary
+// folder that is the instance's own and empty at each start.
+func TestTrellisLaunchSpec(t *testing.T) {
+	outer, dir := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", outer)
+	set := trellisSet(t, "trellis2-4b-q8")
+	inst := Instance{ID: "goblin", Port: 8090, GPU: 1, ExtraArgs: []string{"--threads", "8"}}
+	home := InstanceDir(dir, inst.ID)
+	old := filepath.Join(home, "tmp", "trellis-req-0.png")
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, e := range Catalog() {
-		if err := e.Kind.CanRun(); (err != nil) != (e.Kind == KindTrellis) {
-			t.Errorf("%s (%s): CanRun = %v", e.ID, e.Kind, err)
+	if err := os.WriteFile(old, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for profile, gpuVar := range map[string]string{"rocm": "HIP_VISIBLE_DEVICES", "cuda": "CUDA_VISIBLE_DEVICES", "vulkan": "GGML_VK_VISIBLE_DEVICES"} {
+		build := builder.BuildResult{ID: "trellis-main-6b9d57f-" + profile, Profile: profile, BinaryPath: "/b/trellis-server"}
+		cfg, err := LaunchSpec(inst, set, build, "127.0.0.1", dir, LaunchOptions{MaxVRAMMiB: 9000})
+		if err != nil {
+			t.Fatalf("%s: %v", profile, err)
 		}
+		want := []string{"--host", "127.0.0.1", "--port", "8090", "--models", filepath.Join(home, "models"), "--gpu", "0", "--require-gpu", "--threads", "8"}
+		if !slices.Equal(cfg.Args, want) {
+			t.Errorf("%s args = %v, want %v", profile, cfg.Args, want)
+		}
+		if cfg.Name != "trellis-server:goblin" || cfg.HealthURL != inst.BaseURL()+"/health" || cfg.WorkDir != home {
+			t.Errorf("%s: name %q, health %q, folder %q", profile, cfg.Name, cfg.HealthURL, cfg.WorkDir)
+		}
+		if got, _ := envValue(cfg.Env, gpuVar); got != "1" {
+			t.Errorf("%s: %s = %q, want the instance's GPU", profile, gpuVar, got)
+		}
+		if got, n := envValue(cfg.Env, "TMPDIR"); got != filepath.Join(home, "tmp") || n != 1 {
+			t.Errorf("%s: TMPDIR = %q, want the instance's own folder, not %s", profile, got, outer)
+		}
+		if got, n := envValue(cfg.Env, "GGML_CUDA_REUSE_BUFFERS"); n != 0 {
+			t.Errorf("%s: sd-server's variable is set to %q", profile, got)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Join(home, "tmp")); err != nil || len(left) != 0 {
+		t.Errorf("the temporary folder holds %v, %v; want it empty", left, err)
+	}
+	links, err := os.ReadDir(filepath.Join(home, "models"))
+	if err != nil || len(links) != len(TrellisSlots) {
+		t.Fatalf("model folder = %v, %v", links, err)
+	}
+	for i, slot := range TrellisSlots {
+		if to, err := os.Readlink(filepath.Join(home, "models", slot+".gguf")); err != nil || to != set.Components[i].Path {
+			t.Errorf("%s links to %q, %v; want %q", slot, to, err, set.Components[i].Path)
+		}
+	}
+}
+
+// Two servers with one temporary folder return each other's models.
+func TestTrellisInstancesHaveTheirOwnTempFolder(t *testing.T) {
+	dir := t.TempDir()
+	build := builder.BuildResult{ID: "trellis-main-6b9d57f-rocm", Profile: "rocm", BinaryPath: "/b/trellis-server"}
+	seen := map[string]bool{}
+	for _, id := range []string{"one", "two"} {
+		cfg, err := LaunchSpec(Instance{ID: id, Port: 8090}, trellisSet(t, "trellis2-4b-q8"), build, "127.0.0.1", dir, LaunchOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmp, _ := envValue(cfg.Env, "TMPDIR")
+		seen[tmp] = true
+	}
+	if len(seen) != 2 || seen[""] {
+		t.Errorf("temporary folders = %v, want two", seen)
+	}
+}
+
+func TestTrellisLimit(t *testing.T) {
+	for name, c := range map[string]struct {
+		inst     Instance
+		want     int
+		measured bool
+	}{
+		"new":                       {Instance{}, 512, false},
+		"reservation set by hand":   {Instance{ReservedMiB: 20000}, 512, false},
+		"measured":                  {Instance{ReservedMiB: 6656, MeasuredSuggestedMiB: 6656, MeasuredResolution: 1024}, 1024, true},
+		"raised after measuring":    {Instance{ReservedMiB: 9000, MeasuredSuggestedMiB: 6656, MeasuredResolution: 1024}, 1024, true},
+		"rounded to 13.2 GiB":       {Instance{ReservedMiB: 13517, MeasuredSuggestedMiB: 13550, MeasuredResolution: 1536}, 1536, true},
+		"a step of 0.1 GiB lower":   {Instance{ReservedMiB: 13414, MeasuredSuggestedMiB: 13517, MeasuredResolution: 1536}, 512, false},
+		"lowered below the measure": {Instance{ReservedMiB: 6144, MeasuredSuggestedMiB: 6656, MeasuredResolution: 1024}, 512, false},
+	} {
+		if got, measured := TrellisLimit(c.inst); got != c.want || measured != c.measured {
+			t.Errorf("%s: %d, %v; want %d, %v", name, got, measured, c.want, c.measured)
+		}
+	}
+}
+
+func TestTrellisDetail(t *testing.T) {
+	for res, want := range map[int][2]int{512: {150_000, 1024}, 1024: {300_000, 2048}, 1536: {300_000, 2048}} {
+		if faces, atlas := TrellisDetail(res); faces != want[0] || atlas != want[1] {
+			t.Errorf("%d: %d faces, texture %d", res, faces, atlas)
+		}
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(TrellisMeasureImage))
+	if err != nil || cfg.Width != 512 || cfg.Height != 512 {
+		t.Errorf("test picture = %+v, %v", cfg, err)
 	}
 }

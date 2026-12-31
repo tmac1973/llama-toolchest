@@ -135,7 +135,7 @@ func (s *Server) genV1Models() []map[string]any {
 
 func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	set, err := s.gen.ModelSet(inst.ModelSetID)
-	if err != nil || set.Kind.CanRun() != nil {
+	if err != nil || !kindHasAPI(set.Kind) {
 		return nil
 	}
 	caps := slices.Clone(set.CurrentCapabilities())
