@@ -4,7 +4,7 @@
 {{- if not .Rows}}
 <p><small>No instances yet. To run a downloaded model set, use its New instance button on the <a href="/models#generation">Models</a> page, on the Generation tab.</small></p>
 {{- else}}
-<table role="grid">
+<table role="grid" class="phone-rows">
     <thead>
         <tr>
             <th>Instance</th>
@@ -23,10 +23,10 @@
         <tr data-engine="generation" data-instance-id="{{.ID}}" data-instance-name="{{.Name}}" data-instance-running="{{eq .Status.State "running"}}">
             <td>{{.Name}}{{if .AutoStart}} <small title="Starts when llama-toolchest starts.">auto-start</small>{{end}}{{if and $.EvictOn .KeepRunning}} <small title="Locked: never stopped for an LLM or another instance. Its VRAM reservation counts also when it is stopped.">locked</small>{{end}}</td>
             <td>{{.SetName}} <small>({{kindLabel .Kind}})</small></td>
-            <td>{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build one on the Builds page.">no build</small>{{end}}</td>
-            <td>{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}{{if .TextModelGPU}}<br><small title="The text model runs on this GPU, not on the CPU.">text model on GPU</small>{{end}}</td>
-            <td>{{.Port}}</td>
-            <td>
+            <td data-label="Build">{{with .BuildLabel}}<kbd>{{.}}</kbd>{{else}}<small title="Build one on the Builds page.">no build</small>{{end}}</td>
+            <td data-label="GPU">{{.GPU}}{{with .GPUName}} <small>{{.}}</small>{{end}}{{if .TextModelGPU}}<br><small title="The text model runs on this GPU, not on the CPU.">text model on GPU</small>{{end}}</td>
+            <td data-label="Port">{{.Port}}</td>
+            <td data-label="VRAM reserved">
                 {{- if .ReservedMiB}}<span title="{{if .MeasuredPeakMiB}}Measured peak {{printf "%.1f" .PeakGiB}} GiB on {{.MeasuredAt.Format "2006-01-02 15:04"}}{{if .MeasureEstimated}}, estimated from the use of the whole GPU{{end}}. {{end}}{{if eq .Kind "ace"}}ace-server has no limit. This is the measured peak plus a margin.{{else if eq .Kind "acemusic"}}The ACE Music service has no limit. {{if .MeasuredPeakMiB}}This is the measured peak plus a margin.{{else}}This is an estimate. Measure the instance to get the real peak.{{end}}{{else if eq .Kind "trellis"}}trellis-server has no limit. This is the measured peak plus a margin.{{else if eq .Kind "upscale"}}The upscaler has no limit. This is the measured peak plus a margin.{{else if and (eq .Kind "vupscale") .VUpscaleLimited}}sd-server stays within this amount. Clips up to the measured size are allowed.{{else if eq .Kind "vupscale"}}The video upscaler has no limit. This is the measured peak plus a margin. Clips up to the measured size are allowed.{{else}}sd-server stays within this amount.{{end}}" style="cursor:help;">{{printf "%.1f" .ReservedGiB}} GiB</span>
                 {{- else}}<small title="Not measured yet. The instance cannot start until it has a reservation.">none</small>{{end}}
                 {{- if eq .Kind "video"}}
@@ -74,10 +74,10 @@
                     </form>
                 </details>
             </td>
-            <td{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>{{if .Measuring}}<span aria-busy="true">measuring…</span>{{else if and (not .Enabled) (not (or (eq .Status.State "running") (eq .Status.State "starting")))}}<span title="A disabled instance cannot run. Press Enable to let it start." style="cursor:help;">disabled</span>{{else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
+            <td data-label="State"{{with .Status.Error}} title="{{.}}" style="cursor:help;"{{end}}>{{if .Measuring}}<span aria-busy="true">measuring…</span>{{else if and (not .Enabled) (not (or (eq .Status.State "running") (eq .Status.State "starting")))}}<span title="A disabled instance cannot run. Press Enable to let it start." style="cursor:help;">disabled</span>{{else}}{{.Status.State}}{{if eq .Status.State "running"}} <small>{{.Status.Uptime}}</small>{{end}}{{end}}
                 {{- if .MeasureNote}}<small style="display:block;color:var(--pico-ins-color);" title="Result of the last measurement. Shown until the next one or a restart. The peak stays under VRAM reserved.">Measured at {{.MeasureAt.Format "15:04"}}: {{.MeasureNote}}</small>{{end}}
                 {{- if .MeasureError}}<small style="display:block;color:var(--pico-del-color);">Measurement failed at {{.MeasureAt.Format "15:04"}}: {{.MeasureError}}</small>{{end}}</td>
-            <td>{{if or .GPUJobsRunning .GPUJobsWaiting}}{{.GPUJobsRunning}} running{{if .GPUJobsWaiting}}, {{.GPUJobsWaiting}} waiting{{end}}{{else if not .GPUHeldBy}}<small>idle</small>{{end}}
+            <td data-label="GPU jobs">{{if or .GPUJobsRunning .GPUJobsWaiting}}{{.GPUJobsRunning}} running{{if .GPUJobsWaiting}}, {{.GPUJobsWaiting}} waiting{{end}}{{else if not .GPUHeldBy}}<small>idle</small>{{end}}
                 {{- with .GPUHeldBy}}<small style="display:block;" title="Something other than a job uses this GPU: an LLM measurement (benchmark, Autotune or Autoconfigure), an LLM load, or Measure. Jobs wait until it finishes.">GPU in use by: {{.}}</small>{{end}}</td>
             <td>
                 {{- with .WebUIURL}}
@@ -112,6 +112,9 @@
                 {{- end}}
                 {{- if and .SoundJSON .Enabled .ReservedMiB (not .Measuring)}}
                     <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;white-space:nowrap;" data-id="{{$id}}" data-name="{{.Name}}" data-sound="{{.SoundJSON}}" onclick="soundTry.open(this)" title="Make sound effects with this instance, play them and download them. Starts the instance if it is stopped.">Try it</button>
+                {{- end}}
+                {{- if and .TryJSON3D .Enabled .ReservedMiB (not .Measuring)}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;white-space:nowrap;" data-id="{{$id}}" data-name="{{.Name}}" data-try3d="{{.TryJSON3D}}" onclick="model3dTry.open(this)" title="Make a 3D model from a picture with this instance, turn it around and download it. Starts the instance if it is stopped.">Try it</button>
                 {{- end}}
                 {{- template "instance_menu_open" .Name}}
                 {{- if $active}}

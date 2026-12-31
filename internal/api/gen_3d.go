@@ -600,9 +600,13 @@ func model3DPhase(line string) string {
 }
 
 // model3DResponse is a job as the /v1/3d/jobs routes return it.
-func model3DResponse(j model3DJob) model3DJob {
+func model3DResponse(j model3DJob) model3DJob { return model3DResponseAt("/v1/3d/jobs/", j) }
+
+// model3DResponseAt is a job with a finished model's model_url under
+// prefix.
+func model3DResponseAt(prefix string, j model3DJob) model3DJob {
 	if j.Status == jobSucceeded {
-		j.ModelURL = "/v1/3d/jobs/" + j.ID + "/model"
+		j.ModelURL = prefix + j.ID + "/model"
 	}
 	return j
 }
@@ -617,6 +621,12 @@ func (s *Server) model3DRoutes() jobRoutes[model3DJob] {
 // --- /v1/3d/jobs ------------------------------------------------------------
 
 func (s *Server) handle3DCreate(w http.ResponseWriter, r *http.Request) {
+	s.create3D(w, r, "")
+}
+
+// create3D submits a 3D job. A non-empty instID (the Try it dialog's route)
+// replaces the request's model.
+func (s *Server) create3D(w http.ResponseWriter, r *http.Request, instID string) {
 	if !s.genEnabled() {
 		writeNotEnabled(w, "3D")
 		return
@@ -625,6 +635,9 @@ func (s *Server) handle3DCreate(w http.ResponseWriter, r *http.Request) {
 	if pe != nil {
 		writeRequestError(w, pe)
 		return
+	}
+	if instID != "" {
+		p.model = instID
 	}
 	inst, resolution, pe := s.pick3DInstance(p.model, p.resolution)
 	if pe != nil {
@@ -656,6 +669,12 @@ func (s *Server) handle3DDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handle3DModel(w http.ResponseWriter, r *http.Request) {
+	s.serve3DModel(w, r, true)
+}
+
+// serve3DModel answers with a finished job's GLB file. With named, the
+// answer is a download with a file name.
+func (s *Server) serve3DModel(w http.ResponseWriter, r *http.Request, named bool) {
 	j, ok := s.model3DRoutes().jobOr404(w, chi.URLParam(r, "id"))
 	if !ok {
 		return
@@ -665,6 +684,8 @@ func (s *Server) handle3DModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "model/gltf-binary")
-	attachment(w, j.ModelSet+"-"+j.ID+".glb")
+	if named {
+		attachment(w, j.ModelSet+"-"+j.ID+".glb")
+	}
 	http.ServeFile(w, r, j.path)
 }

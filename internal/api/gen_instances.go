@@ -60,6 +60,9 @@ type genInstanceRow struct {
 	Resolution         int  `json:"resolution_limit,omitempty"`
 	ResolutionMeasured bool `json:"resolution_limit_measured,omitempty"`
 	MeasureResolution  int  `json:"-"`
+	// TryJSON3D is what a 3D instance's Try it dialog offers
+	// (model3DTryJSON); empty for other kinds.
+	TryJSON3D string `json:"-"`
 	// SoundJSON is what a sound-effect instance's Try it dialog offers
 	// (soundTryJSON); empty for other kinds.
 	SoundJSON string `json:"-"`
@@ -319,6 +322,7 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		if row.Kind == generation.KindTrellis {
 			row.Resolution, row.ResolutionMeasured = generation.TrellisLimit(inst)
 			row.MeasureResolution = trellisMeasureResolution(inst)
+			row.TryJSON3D = model3DTryJSON(inst)
 		}
 		if !row.Kind.UsesBuild() {
 			// The Build column names the image instead.

@@ -10,6 +10,7 @@ llama-toolchest is a web app that runs local AI models on your own GPUs. It sets
 - [Curated llama.cpp forks](guides/forks.md), which are much faster than upstream for the models they were made for.
 - [stable-diffusion.cpp and acestep.cpp](guides/generation.md), for images, video and music.
 - [audio.cpp](guides/sound-effects.md), for sound effects.
+- [trellis.cpp](guides/3d-models.md), for 3D models made from a picture.
 
 **Downloaded as a container.** Toolchest pulls a ready-made image and runs it with Docker or Podman, so there is nothing to build:
 

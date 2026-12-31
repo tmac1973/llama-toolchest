@@ -24,7 +24,7 @@ ROCm builds of stable-diffusion.cpp have no *Link-Time Optimization* toggle. New
 
 ## trellis.cpp { #trellis }
 
-[trellis.cpp](https://github.com/pwilkin/trellis.cpp) turns a picture into a textured 3D model. Once it is built, download [its models](generation.md#models-3d), add an instance and measure it. Clients then send pictures to [`/v1/3d/jobs`](../api.md#generation-api).
+[trellis.cpp](https://github.com/pwilkin/trellis.cpp) turns a picture into a textured 3D model. Once it is built, download one of its [model sets](3d-models.md#sets), add an instance and measure it. [3D models](3d-models.md) has the rest.
 
 The project shows on Builds while generation backends are on. A build makes `trellis-server` and `trellis-cli`, and takes about 3 minutes on a 16-core CPU. While it configures, it downloads the source of libwebp from GitHub, so the machine needs internet access. On a ROCm host install it also needs the hipCUB headers; see [Manual install](../manual-install.md#image-and-music-generation-backends).
 
