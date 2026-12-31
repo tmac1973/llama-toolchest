@@ -8,6 +8,7 @@ llama-toolchest runs Strata's own published images, in containers without intern
 
 - **A GPU that Strata's images support.** See [the list below](#gpus).
 - **Docker 25 or newer, or Podman 5.4 or newer**, for an NVIDIA GPU. Older versions cannot give one to a container that toolchest starts. The NVIDIA Container Toolkit must be there too, with its CDI file: `nvidia-ctk cdi list` shows the GPUs that containers can use.
+- **Docker 26 or newer, if toolchest itself runs in a Docker container.** This holds for AMD and NVIDIA GPUs.
 - **Access to that container engine.** It is the same access Radiance, ACE Music and Basalt use. Allow it when `setup.sh` asks, or run `./setup.sh install --radiance-socket`. [Access to the container engine](radiance.md#engine-access) has the details, and says what this access allows.
 - **On a host install**, Podman, or Docker Engine on the same machine. Rootless Docker and Docker Desktop do not work. See [Host installs](#host-install).
 - **Enough RAM.** Strata keeps the experts of a mixture-of-experts model in RAM as well as on the GPU. On our test machine, Qwen4-35B-A3B with 36 GB of files took about 36 GiB of RAM. Compact with an RTX 5080 took about 12 GiB. Strata also keeps past conversations there, up to 32,000 MiB on that machine, which has 126 GiB.

@@ -158,9 +158,9 @@
         <p class="engine-panel-about"><small>Turn on the engines that run next to llama-server. Each engine that is on gets a tab on the Server and Models pages.</small></p>
         <article id="generation">
             <header>Generation backends</header>
-            <p>Lets llama-toolchest also run image generation
-               (stable-diffusion.cpp) and music generation (acestep.cpp) next to
-               llama-server. While this is off, nothing about them is shown or run.</p>
+            <p>Lets llama-toolchest also run image and video generation
+               (stable-diffusion.cpp), music generation (acestep.cpp and ACE
+               Music) and sound effects (audio.cpp) next to llama-server. While this is off, nothing about them is shown or run.</p>
             <form hx-put="/api/settings"
                   hx-target="#generation-status"
                   hx-swap="innerHTML"
@@ -170,7 +170,7 @@
                 <label title="With eviction set to llama.cpp, llama-toolchest decides what to unload while this is on. Applies at the next server start.">
                     <input type="checkbox" role="switch" name="generation_enabled"
                            {{if .GenerationEnabled}}checked{{end}}>
-                    Enable image and music generation backends
+                    Enable image, video, music and sound generation backends
                 </label>
             </form>
             <div id="generation-status"></div>

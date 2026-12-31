@@ -6,7 +6,7 @@ A reservation is the VRAM that one generation instance needs for a job. Toolches
 
 A generation backend holds almost no VRAM while it waits. It takes its memory, often 10 to 20 GB, only when a job starts. Without a reservation, an LLM could load into that free room, and the next job would run out of memory. The reservation keeps the room free.
 
-With no generation backends, there are no reservations.
+With no generation backends, there are no generation reservations. Radiance, Basalt, Strata and fork instances do not need one, because they take whole GPUs.
 
 ## How Measure sets it { #measure }
 
@@ -62,7 +62,7 @@ If you have the VRAM to spare, open an instance's *Edit* dialog and set *Text mo
 
 ## Measure again { #remeasure }
 
-An instance measured before its set settings or files changed shows *Measured with other files or settings*. Measure it again: it can need more or less memory now. Changes made with *Edit*, other than auto-start, clear the reservation. Moving an instance to another GPU of the same model is the exception: the cards have the same name, memory and architecture, so the instance needs the same memory there, and it keeps its measurement. A move to a different card clears it.
+An instance measured before its set settings or files changed shows *Measured with other files or settings*. Measure it again: it can need more or less memory now. Changes made with *Edit*, other than auto-start and the port, clear the reservation. Moving an instance to another GPU of the same model is the exception: the cards have the same name, memory and architecture, so the instance needs the same memory there, and it keeps its measurement. A move to a different card clears it.
 
 ## Related { #related }
 

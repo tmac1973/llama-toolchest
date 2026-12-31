@@ -11,7 +11,7 @@
     <rect x="40" y="310" width="120" height="30" fill="var(--tc-other)"/>
     <rect x="40" y="20" width="120" height="320" fill="none" stroke="currentColor"/>
     <text x="175" y="39">Free, 1.5 GiB</text>
-    <text x="175" y="64" font-weight="bold">Margin, 1 GiB (the smallest)</text>
+    <text x="175" y="64" font-weight="bold">Margin, 1 GiB (the default)</text>
     <text x="175" y="84">Buffers, 1 GiB</text>
     <text x="175" y="124">KV cache, 3 GiB</text>
     <text x="175" y="234">Model weights, 8 GiB</text>

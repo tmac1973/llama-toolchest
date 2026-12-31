@@ -38,7 +38,7 @@ Toolchest also starts llama-server with `LLAMA_SHARE_COMPUTE_BUFFERS=0`, which s
 
 ## Backup & Restore { #backup-restore }
 
-One JSON file with settings, environment, flag sets and per-model configs. Configs match by repo and quant, so they restore on another machine. Secrets only if you tick the box. Restore merges and never deletes. Configs for models you do not have wait as *pending* until the download. Benchmark history is not included. Scripts: `GET /api/backup`, `POST /api/restore`.
+One JSON file with settings, environment, flag sets and per-model configs. Configs match by repo and quant, so they restore on another machine. Secrets only if you tick the box. Restore merges and never deletes. Configs for models you do not have wait as *pending* until the download. Benchmark history is not included, and neither are external endpoints or the instances and model sets of the other engines: generation backends, forks, Radiance, Basalt and Strata. Scripts: `GET /api/backup`, `POST /api/restore`.
 
 A backup with secrets holds your Hugging Face and ModelScope tokens and the API key in plain text, so keep the file somewhere private. Without a [secure install](../secure.md), `/api` has no login, which means anyone who can reach port 3000 can download that same file with `GET /api/backup?secrets=1`. On a network you don't fully trust, use the secure install, or publish the ports on this machine only (see [Who can reach the API](../secure.md#who-can-reach-the-api)).
 
@@ -56,14 +56,14 @@ A model name that clients can send in place of a real one. Point a client at `de
 
 - **Answer requests to the default model name** turns it on or off. It is on after an upgrade.
 - **Name** is what clients send. Leave it blank for `default`. Letters, digits and `. _ - : /` are allowed. You can't save a name that a model, an alias or a fork instance already has.
-- **Pinned model** is the chat model or fork instance that always answers. A pinned model that isn't loaded loads on the next request. A pinned fork instance that is stopped answers 503 until you start it.
+- **Pinned model** is the chat model or fork instance that always answers. A pinned model that isn't loaded loads on the next request. A pinned fork instance that is stopped answers 503 until you start it, unless it has an [idle stop](forks.md): then the request starts it.
 - **No pin** sends each request to the loaded chat model, or running fork instance, that answered last. With nothing loaded, the chat model you used last loads, even after a restart.
 
 The *Now* line under the form says where requests go at the moment and why. If you delete or disable the pinned model, or remove its fork instance, the pin is cleared. A fork pin stays while forks, or that instance's fork, are switched off. The [API page](../api.md#default-model) covers which routes take the name and what clients see in `/v1/models`.
 
 ## Generation backends { #generation-backends }
 
-Turns on image, video and music generation. See [Image, video and music generation](generation.md).
+Turns on image, video, music and sound-effect generation. See [Image, video and music generation](generation.md).
 
 ## External endpoints { #external-endpoints }
 
@@ -71,13 +71,13 @@ Sends requests for some model names to an OpenAI-compatible server that llama-to
 
 ## Crash dumps { #crash-dumps }
 
-When a program crashes, Linux can save a copy of its memory to a file, called a core dump. For an engine with a model loaded that file is often several gigabytes, and it can be more than 20 GB. Toolchest never deletes dumps, so they are off by default. [Engine notes](server.md#engine-notes) record every crash with its cause and last log lines, whether dumps are on or off.
+When a program crashes, Linux can save a copy of its memory to a file, called a core dump. For an engine with a model loaded that file is often several gigabytes, and it can be more than 20 GB. Toolchest never deletes dumps, so they are off by default. [Engine notes](server.md#engine-notes) record every crash of llama-server and of the generation backends, with its cause and last log lines, whether dumps are on or off. For a fork, Radiance, Basalt or Strata instance, look at its log on the Server page.
 
 Turn on *Let engines write crash dumps* when you want to look at a crash with a debugger, or when an engine's developers ask for a dump. It applies to each engine the next time it starts. Turn it off again afterwards. The config file calls it `core_dumps`.
 
 Your system decides where a dump goes. `cat /proc/sys/kernel/core_pattern` on the host shows how:
 
-- **A plain name, such as `core`** (the Debian default): the dump lands in the folder the engine runs in, as `core.<process ID>`. For a generation instance that is `gen-instances/<instance>` in the data folder. llama-server runs in `/` in a container install, so its dumps are lost when the container is rebuilt.
+- **A plain name, such as `core`** (the Debian default): the dump lands in the folder the engine runs in, as `core.<process ID>`. For a generation instance that is `gen-instances/<instance>` in the data folder, and for a fork instance the folder of its model files. llama-server runs in `/` in a container install, so its dumps are lost when the container is rebuilt.
 - **A line that starts with `|`**: a crash handler on the host gets the dump. With systemd (Fedora, Arch), `coredumpctl list` shows them.
 
 A dump needs the exact build that crashed, so read it before you delete that build. To find and delete old dumps in a container install:

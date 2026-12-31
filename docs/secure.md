@@ -32,18 +32,22 @@ nothing but Caddy faces the network.
 |---|---|---|
 | Web UI (`/`, `/server`, `/settings`, …) | open, HTTP | HTTPS + admin login |
 | Management API (`/api/*`) | open, HTTP | HTTPS + admin login |
-| OpenAI API (`/v1/*`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key` (no Basic Auth, so clients work) |
+| OpenAI API (`/v1/*`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key` if you [set one](#set-an-api-key) (no Basic Auth, so clients work) |
 | Router chat UI / raw inference (`:8080`) | open, HTTP, bypasses the key | HTTPS + admin login via Caddy; raw port no longer LAN-exposed |
 | ACE-Step music API (`/release_task`, `/query_result`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
 | Text-to-speech (`/tts`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
 | Reranking (`/rerank`) | optional Bearer key, HTTP | HTTPS; Bearer `api_key`, like `/v1/*` |
-| Generation backend web UIs (`:8081`–`:8088`, opt-in) | open, HTTP | HTTPS + admin login via Caddy, one site per port |
+| Web UIs of generation backends and fork instances (`:8081`–`:8088`, opt-in) | open, HTTP | HTTPS + admin login via Caddy, one site per port |
+
+### Set an API key { #set-an-api-key }
+
+The admin login does not cover the API routes that use the Bearer key: `/v1/*`, `/tts`, `/rerank`, `/release_task` and `/query_result`. The installer does not set a key. Until you set one under Settings → API Key, these routes are open to everyone who can reach the server, also in a secure install.
 
 ### Who can reach the API { #who-can-reach-the-api }
 
-Without the secure install, the management API is open to anyone who can reach port 3000. They can change any setting, and they can download the backup with secrets (`GET /api/backup?secrets=1`), which returns the Hugging Face and ModelScope tokens and the API key in one file. The settings pages never show those values, so this download is the one way to read them. It is open by design for a trusted LAN, but it is the easiest way for the secrets to leak.
+Without the secure install, the management API is open to anyone who can reach port 3000. They can change any setting, and they can download the backup with secrets (`GET /api/backup?secrets=1`), which returns the Hugging Face and ModelScope tokens, the API key and any secret environment variables in one file. The settings pages never show those values, so this download is the one way to read them. It is open by design for a trusted LAN, but it is the easiest way for the secrets to leak.
 
-If you don't need the UI from other machines, publish the ports on this machine only: put `LLAMA_TOOLCHEST_BIND=127.0.0.1:` (with the trailing colon) in `.env` and run `docker compose up -d` again. The secure install sets this for you, so that only Caddy faces the network.
+If you don't need the UI from other machines, publish the ports on this machine only: put `LLAMA_TOOLCHEST_BIND=127.0.0.1:` (with the trailing colon) in `.env` and run `./setup.sh up` again. `install`, `rebuild` and `quick` write `.env` anew, so add the line again after them. It has no effect with rootless Podman when auto-start is on, because that setup does not read it. The secure install sets this for you, so that only Caddy faces the network.
 
 **Not** addressed (your responsibility): OS/container hardening, firewalling,
 keeping images patched, rate limiting, DDoS, securing the host itself, and
@@ -191,7 +195,7 @@ the browser chat UI — not for programmatic clients.
   app's own copy of the range is on loopback only, at `127.0.0.1:18081`
   onwards, and its loopback debug port moves from
   `8081` to `18080` so it doesn't clash. The installer prints that move. With
-  no (the default) none of this is added. The image and music APIs work
+  no (the default) none of this is added. The image, video, music and sound APIs work
   either way, because they go through `443`.
 - **`ExternalURL`.** The installer sets `LLAMA_TOOLCHEST_EXTERNAL_URL=https://…`
   so the UI's chat/API links render with the externally reachable URL. If you

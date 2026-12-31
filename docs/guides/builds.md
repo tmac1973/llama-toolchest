@@ -1,16 +1,20 @@
 # Builds
 
-Builds compile `llama-server` from a `ggml-org/llama.cpp` ref for one backend. Several builds can be kept; choose one on the Server tab.
+The Builds page compiles the engines that toolchest builds from source. llama.cpp is always there. Its [forks](forks.md) and the generation projects (stable-diffusion.cpp, acestep.cpp, audio.cpp and trellis.cpp) show while they are turned on in Settings (`/settings#engines`).
+
+Each build is one version of one project, for one backend, and you can keep several. Choose the llama.cpp build on the Server tab. A generation instance has its own build setting.
+
+[Radiance](radiance.md), [Basalt](basalt.md), [Strata](strata.md) and [ACE Music](acemusic.md) are not on this page. They run from container images, so there is nothing to build.
 
 ## Profiles { #profiles }
 
-Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolkit. **ROCm**: AMD; toolchest detects the GPU arch (set `GPU_TARGETS` in Extra CMake Flags to change it). With more than one ROCm, a *ROCm Install* picker shows. **Vulkan**: any vendor; host installs only. **Metal**: Apple Silicon Macs; needs `cmake` and `ninja` from Homebrew (see [macOS](../macos.md)). **CPU**: always available.
+Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolkit. **ROCm**: AMD; toolchest detects the GPU arch (set `GPU_TARGETS` in Extra CMake Flags to change it). With more than one ROCm, a *ROCm Install* picker shows. **Vulkan**: any vendor; host installs only. **Metal**: Apple Silicon Macs; needs `cmake` and `ninja` from Homebrew (see [macOS](../macos.md)). **CPU**: always available, for llama.cpp only. The page turns off the profiles that the chosen project cannot use.
 
 ## Ref { #ref }
 
-A release tag (`b*`) or `latest`. rocWMMA FlashAttention was removed at `b10332`, but it is still the fastest prompt reading on RDNA4. To use it, pin an older ref.
+For llama.cpp, a release tag (`v*` or `b*`) or `latest`, which is the newest `b*` tag. rocWMMA FlashAttention was removed at `b10332`, but it is still the fastest prompt reading on RDNA4. To use it, pin an older ref.
 
-The generation projects have their own refs. stable-diffusion.cpp offers its `master-N` tags. acestep.cpp builds its default branch. audio.cpp offers its `vX.Y.Z` release tags, and `latest` is the newest of them. Its side-build tags, such as `v0.9.8-mr3-acemusic`, are not offered. trellis.cpp needs v0.9.1 or newer, because older versions ignore the limit on the number of faces. Upstream has not tagged v0.9.1 yet, so for now `latest` builds the `main` branch and the list has no tags. As soon as a new enough version is tagged, `latest` builds that instead.
+The forks have their own refs: Avalon builds only its newest commit, and llamAmpere offers its `vX.Y.Z` releases. So do the generation projects. stable-diffusion.cpp offers its `master-N` tags. acestep.cpp builds its default branch. audio.cpp offers its `vX.Y.Z` release tags, and `latest` is the newest of them. Its side-build tags, such as `v0.9.8-mr3-acemusic`, are not offered. trellis.cpp needs v0.9.1 or newer, because older versions ignore the limit on the number of faces. Upstream has not tagged v0.9.1 yet, so for now `latest` builds the `main` branch and the list has no tags. As soon as a new enough version is tagged, `latest` builds that instead.
 
 ## Options and Extra CMake Flags { #options-and-extra-cmake-flags }
 

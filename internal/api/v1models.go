@@ -73,7 +73,7 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("kind")
 	if kind != "" && !slices.Contains(v1ModelKinds, kind) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_kind",
-			fmt.Sprintf("unknown kind %q: use text, image, video, music, upscale or vupscale", kind))
+			fmt.Sprintf("unknown kind %q: use text, image, video, music, sound, upscale or vupscale", kind))
 		return
 	}
 
