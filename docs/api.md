@@ -1,6 +1,6 @@
 # Using the API
 
-The server speaks the OpenAI `/v1/*` API. Point any OpenAI-compatible client at it. The full API reference is in the app, at `/docs/api` on your own install. It lists every route with a form to try it, and `/openapi.json` has the same for code generators.
+The server speaks the OpenAI `/v1/*` API. Point any OpenAI-compatible client at it. The API reference is in the app, at `/docs/api` on your own install. It lists the `/v1` routes that toolchest handles or checks itself, `/tts`, `/rerank` and the ACE-Step routes, with a form to try each one. `/openapi.json` has the same for code generators. The `/api` routes for [Basalt](#basalt-api), [Strata](#strata-api) and the [Radiance Converter](#radiance-convert-api) are described only on this page.
 
 ```bash
 curl $BASE/v1/chat/completions \
@@ -13,15 +13,15 @@ curl $BASE/v1/chat/completions \
 
 ## Default model name { #default-model }
 
-Set a client's model to `default` and it works with whichever chat model you use, so you don't have to edit each client when you switch models. Real model names and aliases still work as before. On each chat request, `default` becomes one real model, picked in this order:
+Set a client's model to `default` and it works with whichever chat model you use, so you don't have to edit each client when you switch models. It can stand for a llama.cpp chat model or a fork instance. For a model of Radiance, Basalt, Strata or an external endpoint, send its own name. Real model names and aliases still work as before. On each chat request, `default` becomes one real model, picked in this order:
 
 1. The model or fork instance you pinned.
 2. The loaded chat model, or running fork, that answered a chat request most recently.
 3. The chat model you used last before the server restarted. It loads with the usual room checks.
 
-If none of these exists, the request gets a `503` with the code `no_default_model`. A pinned model that is not loaded loads as it would under its own name. A pinned fork that is stopped answers `503`, as a fork does. When a pinned model is deleted or disabled, or its fork instance is removed, the pin is cleared.
+If none of these exists, the request gets a `503` with the code `no_default_model`. A pinned model that is not loaded loads as it would under its own name. A pinned fork that is stopped answers `503`, unless it has an idle stop: then the request starts it. When a pinned model is deleted or disabled, or its fork instance is removed, the pin is cleared.
 
-The name applies to `/chat/completions`, `/completions`, `/messages` and `/responses`, with or without `/v1`. A chat request with no `model` field counts as `default`. On any other route, `default` gets a `400` with the code `default_model_chat_only`, because embedding, reranking and generation models keep their own names. The response's `model` field names the model that actually answered.
+The name applies to `/v1/chat/completions`, `/v1/completions`, `/v1/messages` and `/v1/responses`. A chat request with no `model` field counts as `default`. On any other route, `default` gets a `400` with the code `default_model_chat_only`, because embedding, reranking and generation models keep their own names. The response's `model` field names the model that actually answered.
 
 `/v1/models` lists the name first, so a client's model picker shows it. Its `meta` says that it's virtual and which model it goes to right now, and why: `pinned`, `loaded` (the loaded model used last) or `last used` (the next request loads it). The entry is left out while the name is off or has nowhere to go.
 
@@ -114,8 +114,8 @@ Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upsc
 | Sound | – | `POST /v1/sound/jobs` | `…/jobs/{id}/takes/{n}/audio` |
 | 3D model | – | `POST /v1/3d/jobs` | `…/jobs/{id}/model` |
 
-- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound,3d}/jobs?status=…` lists jobs.
-- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop; a running video can, a running video upscale stops its instance, and a running 3D job restarts its instance. Results stay 24 hours, up to 200 image, music, sound or 3D jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
+- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound,3d}/jobs?status=…` lists jobs, and `GET /v1/videos/upscale/jobs` the video upscales.
+- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop. A running video or video upscale can; on stable-diffusion.cpp builds before master-1132, cancelling a video upscale stops its instance. Cancelling a running 3D job restarts its instance. Results stay 24 hours, up to 200 image, music, sound or 3D jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
 - **Image:** a job takes the JSON of `/v1/images/generations`, or the multipart form of `/v1/images/edits` for an edit. Edits need a set with the `edit` capability.
 - **Masked edits:** add a `mask` file to an edit to change only part of the picture: white where it may change, black where it stays. sd-server's edit route gives the pictures to the model only as references, and stable-diffusion.cpp builds with DGL refuse a mask without a start picture (`mask_image requires init_image`). So toolchest sends a masked edit to sd-server's `/sdapi/v1/img2img` route instead, with the first picture as the start picture and `strength` 1.0, and gives the answer back in the usual edit shape. To use another strength, set `strength` in the prompt's `<sd_cpp_extra_args>` block. A masked edit always comes back as PNG. A photo is too long for that block, which has a [length limit](#extra-args-limit). Outside the mask, the picture can still change a little, because it goes through the model's VAE.
 - **Upscale:** JSON with `image` (base64) and, if you like, `repeats` (1–4), `tile_size` and `output_format`. It needs an upscaler set, such as Real-ESRGAN x4plus: each run makes the image 4 times wider and higher, up to 8192 pixels. stable-diffusion.cpp master-1119 removed sd-server's own upscale route, so on builds with DGL (master-1116 and newer) toolchest runs the upscale as a DGL script. The answer has the same form, but the image must be PNG, JPEG or GIF, and the result is PNG or JPEG (no WebP). The upscaler sees only the colors; when the image has transparency, a PNG result gets it back, scaled to the new size. A JPEG result, and the result on older builds, has no transparency.
@@ -199,7 +199,7 @@ Save the transparent image as a PNG with normal compression, so that it fits in 
 
 **Length limit of the `<sd_cpp_extra_args>` block**{ #extra-args-limit }: at most 32,768 bytes between the tags. Toolchest refuses an image request, edit or job with a longer block (HTTP 400, `extra_args_too_long`). A block with no closing tag counts to the end of the prompt. The limit protects sd-server: when it is built with an older compiler, such as GCC 13 or 14, a long block overflows its stack, and it crashes for every client of that instance. To work from a photo, send it as the `image[]` file of an edit, on a set with the `edit` capability. Toolchest does not check requests that go straight to a backend's own port.
 
-*Open web UI →* on the Server page opens the own web page of each backend and each running fork instance (port 8081 and up). In a container, toolchest publishes those ports only if you chose that in `setup.sh`.
+*Open web UI →* on the Server page opens the own web page of a running stable-diffusion.cpp, acestep.cpp or fork instance (port 8081 and up). Sound-effect, 3D and ACE Music instances have no such link. In a container, toolchest publishes those ports only if you chose that in `setup.sh`.
 
 ## Basalt instances API { #basalt-api }
 
@@ -358,4 +358,4 @@ curl http://localhost:3000/api/strata/models/download -H 'Content-Type: applicat
 
 When Radiance is turned on in Settings, the model converter exposes its management routes under `/api/radiance/convert/*`: image probing (`/probe`), pre-download TP/VRAM fit planning (`/inspect`), conversion job lifecycle (`/jobs`, `/jobs/{id}/logs`, `/resume`, `/cancel`, `/restore-gpus`), reusable Hessian calibrations and JSONL corpora (`/calibrations`, `/corpora`), on-demand LLM assistant endpoints (`/assistant/*`), and Hugging Face LFS publishing (`/publish/whoami`, `/jobs/{id}/readme`, `/jobs/{id}/publish`).
 
-Assistant routes return HTTP `202` (`{"status": "restoring", "instance": "…"}`) when the selected Radiance model is still warming back up after a GPU swap; poll `GET /api/radiance/convert/assistant/readiness?model=<ref>` until `status` is `ready`. Job creation returns `409` if a locked Radiance instance holds a selected GPU, if the single-swap pause confirmation was omitted, or if disk space on the models volume is insufficient. See the full endpoint table in [Radiance Model Converter](guides/radiance-convert.md#api).
+Assistant routes return HTTP `202` (`{"status": "restoring", "instance": "…"}`) when the selected Radiance model is still warming back up after a GPU swap; poll `GET /api/radiance/convert/assistant/readiness?model=<ref>` until `status` is `ready`. Job creation returns `409` if a locked Radiance instance holds a selected GPU. Without the confirmation to pause a running instance, the job is created, but it fails when its GPU stage starts. `/inspect` reports whether the disk has enough room. See the full endpoint table in [Radiance Model Converter](guides/radiance-convert.md#api).

@@ -71,7 +71,7 @@ models/
     └── my-merge-Q8_0.gguf
 ```
 
-Toolchest turns the folder name back into a repository name: `unsloth--Qwen3.5-27B-GGUF` becomes `unsloth/Qwen3.5-27B-GGUF`. The Models page groups models by this name, with the part before the `/` as the publisher. This is also the layout that Download Models uses, so downloaded, uploaded and hand-copied models sit side by side.
+Toolchest turns the folder name back into a repository name: `unsloth--Qwen3.5-27B-GGUF` becomes `unsloth/Qwen3.5-27B-GGUF`. The Models page shows the model under this name, with the part before the `/` as the publisher. This is also the layout that Download Models uses, so downloaded, uploaded and hand-copied models sit side by side.
 
 If the folder name matches a real repository on Hugging Face, the model gets the same links as a downloaded one: ↗ opens the repository page, ⤓ lists its other files, and *Update* can compare your files with it. A folder name without `--`, such as `my-merge` above, works too. The model then has no publisher and no repository links. A folder name can have letters, digits, `.`, `_` and `-`.
 
@@ -117,7 +117,7 @@ Five folders directly inside the models folder belong to other parts of toolches
 
 | Folder | Holds |
 |---|---|
-| `gen-models/` | Image, video and music model files ([Image, video and music](generation.md)) |
+| `gen-models/` | Image, video, music and sound-effect model files ([Image, video and music](generation.md)) |
 | `fork-models/` | Model sets for the [llama.cpp forks](forks.md) |
 | `rad/` | [Radiance](radiance.md) models |
 | `basalt/` | [Basalt](basalt.md#files) models |
@@ -131,4 +131,4 @@ The scan also skips files that are not finished: downloads (`.part`) and uploads
 
 New models appear on the Models page, already turned on, just like a finished download. Use [Autoconfigure](autoconfigure.md) or [Configure](model-config.md) to set them up. A converted draft head (EAGLE-3 or DFlash) is the exception: it starts off, because it only runs as the draft of another model.
 
-If you delete or move a file by hand later, its entry stays and is marked *orphan*. Use *Remove* → *Keep Files* to clear the entry. If you moved the file, scan again to add it from its new place.
+If you delete or move a file by hand later, its entry stays and is marked *missing*. Click *Remove* to clear the entry. If you moved the file, scan again to add it from its new place.

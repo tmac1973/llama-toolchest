@@ -1,6 +1,6 @@
 # macOS { #macos }
 
-llama-toolchest runs natively on Apple Silicon Macs (M1 and newer). It builds llama.cpp, stable-diffusion.cpp and acestep.cpp with Metal, so chat, image and music models all run on the GPU. There is no container on a Mac: the program runs as a launchd agent of your user and starts when you log in.
+llama-toolchest runs natively on Apple Silicon Macs (M1 and newer). It builds llama.cpp, stable-diffusion.cpp and acestep.cpp with Metal, so chat, image, video and music models all run on the GPU. There is no container on a Mac: the program runs as a launchd agent of your user and starts when you log in.
 
 Working macOS support starts with release 2.63.0. Older macOS downloads start, but their llama.cpp builds cannot run.
 
@@ -11,7 +11,9 @@ Working macOS support starts with release 2.63.0. Older macOS downloads start, b
 | llama.cpp builds | Metal and CPU |
 | Image, video and music (sd.cpp, acestep.cpp) | Metal |
 | Autoconfigure, load checks, eviction | Yes, against the Mac's GPU memory limit |
+| Sound effects (audio.cpp) | Metal, but not tested on a Mac yet |
 | Curated llama.cpp forks | No: they need ROCm or CUDA |
+| Radiance, Basalt, Strata and ACE Music | No: they run in containers, on AMD or NVIDIA GPUs |
 | Container and secure (Caddy) installs | No: Linux only |
 
 Intel Macs are not supported, and there is no release download for them.

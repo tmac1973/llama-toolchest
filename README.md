@@ -4,7 +4,7 @@ Click this screenshot to watch the explainer video:
 
 [![Watch the video](https://img.youtube.com/vi/-HOuApAhLp4/maxresdefault.jpg)](https://youtu.be/-HOuApAhLp4)
 
-A self-hosted web app for running local AI models on your own GPUs. Llama Toolchest builds the inference engines from source, downloads their models, works out what fits in VRAM, and serves everything behind one OpenAI-compatible API.
+A self-hosted web app for running local AI models on your own GPUs. Llama Toolchest sets up the inference engines, downloads their models, works out what fits in VRAM, and serves everything behind one OpenAI-compatible API. Some engines it compiles from source for your GPU; others it runs from ready-made container images.
 
 It started as a front end for [llama.cpp](https://github.com/ggml-org/llama.cpp), and llama.cpp is still the default engine. Today it also runs:
 
@@ -34,7 +34,7 @@ The engines share the GPUs. Toolchest decides what can load, what has to make ro
 - **Radiance (experimental)** — On AMD GPUs, run Radiance instances in their own containers on whole GPUs, with curated models and a Hugging Face search for community `.rad` models. On one R9700 it generated text 3 to 8 times faster than llama.cpp on Inkling 2 Mini. See [Radiance](https://tmac1973.github.io/llama-toolchest/guides/radiance/) in the docs.
 - **Basalt (experimental)** — On NVIDIA Blackwell GPUs, run Basalt instances in their own containers, with tested models and a Hugging Face search. It runs mixture-of-experts models that are larger than the GPU's memory: on a 16 GB RTX 5080, Qwen4-35B-A3B answers a chat at about 290 tokens per second. See [Basalt](https://tmac1973.github.io/llama-toolchest/guides/basalt/) in the docs.
 - **Strata (experimental)** — Run Strata instances in their own containers without internet access, with the GGUF files you already have. Strata itself says which of them it can run. On an RTX 4090 it wrote about 1.5 times as fast as llama.cpp with the same Qwen4-35B-A3B file. See [Strata](https://tmac1973.github.io/llama-toolchest/guides/strata/) in the docs.
-- **Image, video and music generation** — Run stable-diffusion.cpp and acestep.cpp next to your LLMs, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, image edit, video, video upscale and music endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes. See [Image, video and music](https://tmac1973.github.io/llama-toolchest/guides/generation/) in the docs.
+- **Image, video, music and sound generation** — Run stable-diffusion.cpp, acestep.cpp, audio.cpp and ACE Music next to your LLMs, with one-click model sets from a tested catalog, VRAM reservations measured on your own card, and OpenAI-style image, image edit, video, video upscale, music and sound endpoints. Every set has a *Details* view that shows its files, each setting with the reason for it, and the exact command it runs. You can copy any set into a custom set to use your own files, quants or fine-tunes. See [Image, video and music](https://tmac1973.github.io/llama-toolchest/guides/generation/) in the docs.
 - **External endpoints** — Route chosen model names to another OpenAI-compatible server. Clients keep one address and one API key, and the endpoint's models show in `/v1/models` next to the local ones.
 - **Shared GPUs** — LLMs, generation backends, forks, Radiance, Basalt and Strata take turns on the same cards. A per-GPU memory margin, measured reservations and an allocation map show what fits where. See [How toolchest shares a GPU](https://tmac1973.github.io/llama-toolchest/gpu/).
 
@@ -54,7 +54,7 @@ The engines share the GPUs. Toolchest decides what can load, what has to make ro
 
 ### Serving and testing
 
-- **OpenAI-compatible API** — Chat completions (streaming, tool calling, JSON schema), completions, embeddings, reranking, images, video, music and speech, model listing. Every engine answers on the same address. Optional Bearer auth.
+- **OpenAI-compatible API** — Chat completions (streaming, tool calling, JSON schema), completions, embeddings, reranking, images, video, music, sound effects and speech, model listing. Every engine answers on the same address. Optional Bearer auth.
 - **Coding agent configs** — Ready-made config files for opencode, Kilo Code, pi, Goose and Crush, listing the models the server is serving with each one's context and capabilities (Server tab → API Endpoint → *Agent Configs*). See [Coding agents](#coding-agents).
 - **Live traffic and performance** — Watch proxied requests and their rendered prompts as they arrive, and see speed and prompt-cache hits for every running engine.
 - **Benchmarks** — Batch jobs sweeping models × builds × presets × any model parameter, with results compared across runs and exported to CSV/JSON. Each cell also records the memory its load actually used, so a sweep shows what a setting costs in VRAM as well as what it buys in speed — as a column, a visualization metric, and export columns. Jobs can also measure fork instances, and Radiance, Basalt and Strata models.
@@ -80,7 +80,7 @@ The setup script detects your GPU and container runtime, installs missing prereq
 
 On an Apple Silicon Mac the same `./setup.sh install` runs a macOS setup: it checks for the Xcode Command Line Tools and Homebrew, offers to `brew install cmake ninja`, installs the latest release in `~/.local/bin`, and runs it as a launchd agent that starts at login. There are no containers or install modes on a Mac. `./setup.sh up`, `down`, `restart`, `logs`, `status` and `uninstall` manage it.
 
-Chat, image and music models run on the GPU with Metal; the curated llama.cpp forks and the secure (Caddy) install are Linux only. Working macOS support starts with release 2.63.0. See [macOS](https://tmac1973.github.io/llama-toolchest/macos/) in the docs for details, a manual install and how memory works on a Mac.
+Chat, image and music models run on the GPU with Metal; the curated llama.cpp forks, the engines that run in containers (Radiance, Basalt, Strata and ACE Music) and the secure (Caddy) install are Linux only. Working macOS support starts with release 2.63.0. See [macOS](https://tmac1973.github.io/llama-toolchest/macos/) in the docs for details, a manual install and how memory works on a Mac.
 
 ### Install modes
 
@@ -90,7 +90,7 @@ Chat, image and music models run on the GPU with Metal; the curated llama.cpp fo
 | `--host` (default: `--from-package`) | You already have a working GPU driver and want a leaner setup, faster startup, or Vulkan support. | Downloads the latest released `.deb`/`.rpm` for your distro from the GitHub release, verifies its checksum, and installs via `dnf`/`apt`. Writes a config, registers a systemd user unit, and (optionally) enables the service. |
 | `--host --from-source` | You're testing uncommitted changes from the source tree. | Builds the binary via `go build` and drops it in `~/.local/bin/llama-toolchest`. Otherwise the same flow. |
 
-Host mode is managed via `systemctl --user start|stop|status llama-toolchest` (user install) or `sudo systemctl ...` (system install). Container `up`/`down`/`logs`/`enable`/`disable` are container-mode-only.
+Host mode is managed via `systemctl --user start|stop|status llama-toolchest` (user install) or `sudo systemctl ...` (system install). `./setup.sh up`, `down` and `logs` work for both modes; `enable`, `disable`, `quick` and `rebuild` are for container installs only.
 
 ### Backend SDK selection (host mode)
 
@@ -117,7 +117,9 @@ For multi-GPU SDK installs, prefer the additive flags over `GPU=`.
 
 Migration refuses to run if the destination side is already populated — uninstall the unwanted side first (`./setup.sh uninstall` or `./setup.sh uninstall --host`). An uninstall keeps your settings and models, so what it leaves behind can also stop a migration; the script then names the file or volume to remove. The source's snapshot is kept at `~/llt-migrate-<timestamp>` as a safety net.
 
-`builds.json` is wiped during migration: container-built `llama-server` binaries don't run on the host (different glibc/CUDA/ROCm runtime) and vice versa. Open the **Builds** page after migration and rebuild.
+Fork, Radiance, Basalt, Strata and generation instances don't move, and neither do the eviction settings or the switches that turn those engines on (except the one for generation backends). Set these up again on the new side.
+
+`builds.json` is wiped during migration: engines built in the container don't run on the host (different glibc/CUDA/ROCm runtime) and vice versa. Open the **Builds** page after migration and rebuild.
 
 ### Uninstalling
 
@@ -139,9 +141,9 @@ Lifecycle:
               If the release changes the image itself, offers a full rebuild
   rebuild     Container only: full rebuild with no cache, then start
 
-Runtime (container only):
+Runtime:
   up / down / logs           Start, stop, follow logs
-  enable / disable           Auto-start on boot
+  enable / disable           Container only: auto-start on boot
 
 Info:
   status      Show detected environment and planned actions
@@ -205,8 +207,9 @@ active_build: ""            # Active llama.cpp build ID
 models_max: 1               # Max simultaneously loaded models (0 = unlimited)
 eviction: off               # What unloads when a model needs room: off (by count),
                             # llamacpp (the router, by VRAM; b11930+) or toolchest (by VRAM).
-                            # llamacpp gives way to toolchest with generation backends or forks on
-vram_margin_mib: 0          # VRAM on each GPU not planned for models, in MiB (0 = the 1 GiB minimum)
+                            # llamacpp gives way to toolchest with generation backends, forks,
+                            # Radiance, Basalt or Strata on
+vram_margin_mib: 1024       # VRAM on each GPU not planned for models, in MiB (0 keeps nothing free)
 vram_margin_by_gpu: {}      # Per-GPU margins by GPU index, e.g. {0: 1024} for the desktop GPU
 auto_start: false           # Start the inference router when llama-toolchest starts
 core_dumps: false           # Let an engine that crashes write a core dump (many GB, never deleted)
@@ -228,6 +231,7 @@ By default the UI, management API, and inference ports are served over plain HTT
 |------|---------|
 | 3000 | Management UI + OpenAI proxy (`/v1`) |
 | 8080 | llama.cpp router + built-in chat UI |
+| 8081–8088 | Generation backends and fork instances, one port each (a larger range is possible) |
 
 In a [secure install](docs/secure.md), Caddy fronts these on `443` (UI/API/`/v1`) and `8080` (chat UI) with `80` redirecting to HTTPS, and the app itself is bound to loopback.
 
@@ -393,7 +397,7 @@ internal/
   config/            YAML configuration
   endpoints/         external OpenAI-compatible endpoints
   forks/             curated llama.cpp forks: recipes, model sets, instances
-  generation/        stable-diffusion.cpp and acestep.cpp instances and jobs
+  generation/        image, video, music and sound instances and jobs
   huggingface/       HF API client and model downloader
   modelscope/        ModelScope search and downloads
   models/            Registry, GGUF parser, VRAM estimation, preset INI
@@ -452,7 +456,7 @@ All scripts include an interactive model picker; pass a model name to skip selec
 
 ### OpenAI-compatible (`/v1/*`)
 
-All requests are forwarded to llama.cpp's router. Per-model sampling defaults are injected for requests that don't specify them; user-defined model aliases work in the `model` field. Sampling precedence is: request parameters > per-model config > GGUF-embedded defaults (`general.sampling.*`, applied by llama-server itself) > llama.cpp built-ins.
+Each request goes to the engine that serves its model: the llama.cpp router, a fork, Radiance, Basalt or Strata instance, a generation backend or an external endpoint. The rest of this section is about models on the router. Per-model sampling defaults are injected for requests that don't specify them; user-defined model aliases work in the `model` field. Sampling precedence is: request parameters > per-model config > GGUF-embedded defaults (`general.sampling.*`, applied by llama-server itself) > llama.cpp built-ins.
 
 A model can also have a saved **system prompt**, for fine-tunes whose model card asks for a fixed one. llama-server has no option for this, so the proxy adds it: as the first `system` message on `/v1/chat/completions`, as `system` on `/v1/messages`, and as `instructions` on `/v1/responses`. A request that already has a system (or developer) message keeps its own, and raw `/completion` prompts are never changed.
 
@@ -465,13 +469,15 @@ A model can also have a saved **system prompt**, for fine-tunes whose model card
 - `GET /v1/realtime` — realtime voice sessions over WebSocket (OpenAI realtime protocol; llama.cpp v0.8.0 or newer). The model is loaded first, and generation jobs wait for an open session instead of unloading its model. Browser clients may send the API key as the `openai-insecure-api-key.<key>` subprotocol.
 - `POST /tts` — text to speech with a TTS model (llama.cpp v0.8.0 or newer); JSON, or multipart with a `speaker_ref` file. At the root, as llama-server has it.
 
+The image, video, music and sound routes are in [Using the API](https://tmac1973.github.io/llama-toolchest/api/) in the docs, and every field is in the API reference at `/docs/api` on your own server.
+
 ```bash
 curl http://localhost:3000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model": "qwen35", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-When `api_key` is set, all `/v1/*`, `/tts` and `/rerank` requests require `Authorization: Bearer <key>`. The management UI is unaffected.
+When `api_key` is set, all `/v1/*`, `/tts` and `/rerank` requests, and the ACE-Step routes `/release_task` and `/query_result`, require `Authorization: Bearer <key>`. The management UI is unaffected.
 
 ### Coding agents
 

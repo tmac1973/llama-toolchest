@@ -1,9 +1,9 @@
 # Image, video and music generation
 
-Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server. They are off until you turn them on.
+Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp) and sound effects (`audiocpp_server` of audio.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. [3D models](#models-3d) made from a picture (`trellis-server` of trellis.cpp) work through the API; their page in the app is still to come. All of these are off until you turn them on.
 
 1. **Turn on** *Generation backends* in Settings (`/settings`).
-2. **Build** stable-diffusion.cpp and/or acestep.cpp on Builds (`/builds`) (ROCm, CUDA, Vulkan in host installs, or Metal on a Mac).
+2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, audio.cpp for sound effects, or trellis.cpp for 3D models. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
 3. **Get a model set.** A set is the files one model needs, and the settings it runs with.
     - **Download one** with the *Model sets* tab on Download Models (`/models/browse#generation`). Files go in the `gen-models` folder of the models folder. Video upscaler sets (RelayVSR, SeedVR2) carry the *video* tag.
     - **See how a set runs:** press *Details* on a catalog set or on a set on Models (`/models`). It shows each file, each setting with the reason for it, and the command that toolchest starts. Values in angle brackets, such as `<port>`, are set for each instance.
@@ -14,7 +14,7 @@ Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-se
     - **Files in a container:** the models folder is `/data/models` inside the container. Toolchest cannot see other host folders. Put the files under the models folder, or mount their folder under it.
 4. **Create an instance**: on Models (`/models`), on the *Generation* tab, press *New instance* and choose a build and GPU. It shows on Server (`/server`), on the *Generation* tab.
 5. **Measure it.** One test generation records the peak VRAM. The reservation is that plus 10%, rounded up to 512 MiB. *Start* on an unmeasured instance offers to measure first. [Generation reservations](../gpu/reservations.md#measure) explains video sizes, edits, budgets and when Measure stops.
-6. **Start it**, or turn on auto-start. Change it with *Edit* while it is stopped. Changes other than auto-start clear the reservation, except a move to an identical GPU, which keeps it ([Measure again](../gpu/reservations.md#remeasure)).
+6. **Start it**, or turn on auto-start. Change it with *Edit* while it is stopped. Changes other than auto-start and the port clear the reservation, except a move to an identical GPU, which keeps it ([Measure again](../gpu/reservations.md#remeasure)).
 
 ## Where recipes come from { #recipes }
 
@@ -107,7 +107,7 @@ What helps:
 - **A clip made without `keep_latent` cannot be continued.** stable-diffusion.cpp has no encoder for LTX sound, so the held sound must come from the kept latent, not from a video file.
 - **Files.** A kept job's latent is about 3 MB at 768×512. It is deleted with its job, like the video (50 video jobs, 24 hours). A continuation takes its own copy of what it needs when it is accepted, so deleting the earlier job does not break a continuation that is waiting.
 - **Memory and speed.** A continuation fits in the reservation Measure sets for normal jobs, and a long chain needs no more GPU memory than one clip: the joining happens on disk. On a 32 GB Radeon AI PRO R9700 a 121-frame 1280×720 continuation took 206 s, about 40 s more than a normal clip. With the text model on the CPU and a 23 GiB budget (a 24 GB card), it still fit, but took 470 s: the model then has to stream its weights, and a continuation does that once per step. Medium sizes are as fast as normal clips there. Chains do take disk space, as each continuation keeps the whole video so far, and an AVI cannot pass 4 GiB.
-- **Which models:** only LTX-2.5 for now, on stable-diffusion.cpp builds with DGL. `/v1/models` lists `continue` in such an instance's `capabilities`, and the Generation page tags the catalog set. On a build without DGL, `keep_latent` is refused with `backend_unavailable`. Its instance starts with `--model-dir` for the set's folders, because sd-server only lets a DGL script load models from there. Other models will follow once each has been tested.
+- **Which models:** only LTX-2.5 for now, on stable-diffusion.cpp builds with DGL. `/v1/models` lists `continue` in such an instance's `capabilities`, and the *Model sets* tab on Download Models tags the set *continue*. On a build without DGL, `keep_latent` is refused with `backend_unavailable`. Its instance starts with `--model-dir` for the set's folders, because sd-server only lets a DGL script load models from there. Other models will follow once each has been tested.
 
 ## Speech-to-video { #speech-to-video }
 
@@ -121,11 +121,11 @@ Wan2.2 S2V (the `wan22-s2v` recipe) makes the person in a picture speak or sing 
 
 ## ACE Music { #acemusic }
 
-[ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step, with clearly better sound in our tests. It runs on AMD and NVIDIA GPUs, from a container image that toolchest pulls and starts, so it needs Docker or Podman and no build. It makes new songs through `/v1/music/jobs`; covers, repaints and stems stay with ACE-Step. Its license asks for the "ACE Music" credit, and offering music generation to other people needs a separate license. [ACE Music](acemusic.md) has the setup, the request fields, the VRAM figures and the license terms.
+[ACE Music](https://acemusic.ai) v1 Flash is a second music model, next to ACE-Step, with clearly better sound in our tests. It runs on AMD and NVIDIA GPUs, from a container image that toolchest pulls and starts, so it needs Docker or Podman and no build. Through `/v1/music/jobs` it makes new songs, covers that follow the score of an earlier song, and retakes. Covers of uploaded songs, repaints and stems stay with ACE-Step. Its license asks for the "ACE Music" credit, and offering music generation to other people needs a separate license. [ACE Music](acemusic.md) has the setup, the request fields, the VRAM figures and the license terms.
 
 ## Sound effects { #sound-effects }
 
-Sound effects for games and videos come from [audio.cpp](https://github.com/0xShug0/audio.cpp), a separate engine you build on Builds (`/builds`) like the others. The catalog has two sets, both tagged *sound*: **Stable Audio 3 Small-SFX**, fast and the better-sounding of the two in our tests, and **MOSS-SoundEffect v2**, slower but under Apache-2.0. Sound-effect sets come only from the catalog. An instance runs `audiocpp_server` with a config file that toolchest writes into the instance's folder at each start; *Details* shows both the command and the file.
+Sound effects for games and videos come from [audio.cpp](https://github.com/0xShug0/audio.cpp), a separate engine you build on Builds (`/builds`) like the others. The catalog has two sets, both with *Sound* in the Backend column: **Stable Audio 3 Small-SFX**, fast and the better-sounding of the two in our tests, and **MOSS-SoundEffect v2**, slower but under Apache-2.0. Sound-effect sets come only from the catalog. An instance runs `audiocpp_server` with a config file that toolchest writes into the instance's folder at each start; *Details* shows both the command and the file.
 
 A measured instance has a *Try it* button on the Server page for making, playing and downloading takes, and clients use [`/v1/sound/jobs`](../api.md#generation-api). [Sound effects](sound-effects.md) has the setup, the dialog, prompt tips and the licenses.
 
@@ -260,7 +260,7 @@ The frame count matters as well as the size: RelayVSR ×2 at 832×480 needed 6.8
 
 On stable-diffusion.cpp master-1129 and newer, a video upscaler instance runs inside `--max-vram`, as image and video instances do. Measure runs the test clip inside the room the card can give the instance, and the instance then keeps to its reservation. If a step needs more than the limit, sd.cpp keeps part of the weights in system RAM, which is a little slower.
 
-Older builds run video upscalers without `--max-vram`. Their DGL engine plans for far more memory than the run uses and fails under a limit (*diffusion output shape [] does not match input*), even when the limit is above the measured peak. On those builds, as for the ESRGAN upscaler and ace-server, the reservation is only used for planning. When a clip does not fit, the job fails with *sd.cpp ran out of GPU memory for this clip size or window*. From master-1129, sd.cpp's part of that message also says which step ran short and how much memory it needed and had.
+Older builds run video upscalers without `--max-vram`. Their DGL engine plans for far more memory than the run uses and fails under a limit (*diffusion output shape [] does not match input*), even when the limit is above the measured peak. On those builds, as for the ESRGAN upscaler, ace-server and audiocpp_server, the reservation is only used for planning. When a clip does not fit, the job fails with *sd.cpp ran out of GPU memory for this clip size or window*. From master-1129, sd.cpp's part of that message also says which step ran short and how much memory it needed and had.
 
 ### Cancelling { #video-upscaling-cancel }
 

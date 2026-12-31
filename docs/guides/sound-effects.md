@@ -4,7 +4,7 @@ Llama-toolchest can make short sound effects for games and videos: a sword hitti
 
 ## The two models { #models }
 
-The catalog has two sound-effect sets, both tagged *sound*. Both write 16-bit WAV files of up to 30 seconds.
+The catalog has two sound-effect sets, both with *Sound* in the Backend column. Both write 16-bit WAV files of up to 30 seconds.
 
 | | Stable Audio 3 Small-SFX | MOSS-SoundEffect v2 |
 | --- | --- | --- |
@@ -19,9 +19,9 @@ The catalog has two sound-effect sets, both tagged *sound*. Both write 16-bit WA
 ## Set it up { #setup }
 
 1. **Turn on generation backends** in Settings (`/settings`), if they are not on already.
-2. **Build audio.cpp** on Builds (`/builds`): pick the *audio.cpp* project and a release tag (`latest` is the newest). The container images have everything it needs. On a host install with ROCm on Fedora, install `hipcub-devel` and `rocprim-devel` first; the build stops with a missing-header error without them.
-3. **Download a set** on Models → Generation: *Stable Audio 3 Small-SFX* (about 1.4 GB) or *MOSS-SoundEffect v2*.
-4. **Add an instance** of the set on the Server page, on the GPU you want.
+2. **Build audio.cpp** on Builds (`/builds`): pick the *audio.cpp* project and a release tag (`latest` is the newest). The ROCm 10 and CUDA container images have everything it needs. On a host install with ROCm on Fedora, install `hipcub-devel` and `rocprim-devel` first; the build stops with a missing-header error without them.
+3. **Download a set** on Download Models (`/models/browse#generation`), on the *Model sets* tab: *Stable Audio 3 Small-SFX* (about 1.7 GB) or *MOSS-SoundEffect v2* (about 4 GB).
+4. **Add an instance** on Models (`/models`), on the *Generation* tab: press *New instance* and choose the build and the GPU. It then shows on the Server page.
 5. **Measure it.** Measure makes one 30-second take alone on the GPU and reserves its peak plus a margin. A sound-effect instance can only start once it has a reservation, so the first *Start* measures for you.
 
 ## Try it { #try-it }

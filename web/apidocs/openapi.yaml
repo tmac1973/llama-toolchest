@@ -35,23 +35,24 @@ info:
     ## Which model to use
 
     `GET /v1/models` lists the LLMs, the generation instances that are
-    switched on, and the llama.cpp fork instances that are running.
-    `meta.kind` is `text`, `image`, `video`, `music`, `upscale`,
-    `vupscale`, `sound` or `3d`, and `meta.api` lists which routes serve a
-    generation instance. A fork instance is a `text` model with `meta.fork`
-    set; send its ID as `model` to the chat and completion routes. The
-    first entry is often
+    switched on, the llama.cpp fork instances that are running, and the
+    models of Radiance, Basalt and Strata instances and external
+    endpoints. `meta.kind` is `text`, `image`, `video`, `music`,
+    `upscale`, `vupscale` (video upscale), `sound` or `3d`, and
+    `meta.api` lists which routes serve a generation instance. A fork
+    instance is a `text` model with `meta.fork` set; send its ID as
+    `model` to the chat and completion routes. The first entry is often
     `default`, a name that stands for one real chat model: `meta.target`
-    says which one it goes to now. Add `?kind=image` (or `text`, `video`,
-    `music`, `upscale`, `vupscale`, `sound`, `3d`) to list only one kind.
-    For generation routes, `model` is an instance ID or its model set's ID. It
-    may be left out when only one instance of that kind can take the job.
+    says which one it goes to now. Add `?kind=image`, or another
+    kind, to list only one kind. For generation routes, `model` is an
+    instance ID or its model set's ID. It may be left out when only one
+    instance of that kind can take the job.
 
     ## Jobs
 
-    Image, video, music, sound and 3D jobs share one life cycle. A job is `queued`
-    while it waits for its GPU (one generation job runs on a GPU at a
-    time), `running` while it has the GPU, and then `succeeded`, `failed`
+    Image, video, music, sound and 3D jobs share one life cycle. A job is
+    `queued` while it waits for its GPU (one generation job runs on a GPU
+    at a time), `running` while it has the GPU, and then `succeeded`, `failed`
     or `cancelled`. `phase` says what a waiting or running job is doing.
     Jobs are saved to disk and survive a restart of llama-toolchest; a job
     that was waiting or running at the restart becomes `failed` with the
@@ -119,9 +120,9 @@ paths:
       summary: List models (LLM, image, video, music, upscale, sound, 3D)
       description: |
         Lists every model you can send as `model`: the LLMs for chat, and
-        the image, video, music, upscaler, sound and 3D generation models.
+        the image, video, music, sound, upscaler and 3D generation models.
         Each entry's `meta.kind` is `text`, `image`, `video`, `music`,
-        `upscale`, `vupscale` (video upscale), `sound` or `3d`.
+        `sound`, `upscale`, `vupscale` (video upscale) or `3d`.
 
         Only enabled models are listed. The default model name comes
         first (`meta.virtual` set), when it is on and has a model to go to.
@@ -169,7 +170,7 @@ paths:
                     items:
                       $ref: "#/components/schemas/Model"
         "400":
-          description: "`invalid_kind`: `kind` is not `text`, `image`, `video` or `music`."
+          description: "`invalid_kind`: `kind` is not one of the values above."
           content:
             application/json:
               schema:

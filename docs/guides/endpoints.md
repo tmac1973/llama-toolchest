@@ -28,7 +28,7 @@ The card then shows whether the endpoint answers, and the state of each model na
     - multipart forms such as audio transcription (`/v1/audio/transcriptions`), sent on byte for byte;
     - OpenAI-style video jobs at `/v1/videos` (see [Video jobs at /v1/videos](../api.md#upstream-videos));
     - realtime sessions at `/v1/realtime` (the WebSocket goes to the endpoint with its key).
-- Toolchest's own image, video and music job routes (`/v1/images/jobs`, `/v1/videos/jobs`, `/v1/music/jobs`) stay with the generation backends.
+- Toolchest's own generation routes (`/v1/images/jobs`, `/v1/images/upscale`, `/v1/videos/jobs`, `/v1/videos/upscale/jobs`, `/v1/music/jobs`, `/v1/sound/jobs`, `/v1/3d/jobs`) stay with the generation backends.
 
 ## Model list and state { #models }
 
@@ -52,11 +52,11 @@ When the endpoint's chat answers carry llama.cpp's `timings` object, the speeds 
 
 ## Names that clash { #names }
 
-A model name can go to only one place. Toolchest refuses to save an endpoint name that is already a downloaded model, the [default model name](settings.md#default-model), a fork instance, a generation instance, or a name another endpoint routes. If you add a fork instance with an endpoint's name later, the fork instance gets the requests. If you download a model with that name later, the endpoint still gets them.
+A model name can go to only one place. Toolchest refuses to save an endpoint name that is already a downloaded model, the [default model name](settings.md#default-model), a fork instance, a generation instance, a model of a Radiance, Basalt or Strata instance, or a name another endpoint routes. It also refuses a new instance with an endpoint's name. If you download a model with that name later, the endpoint still gets them.
 
 ## GPUs and memory { #gpus }
 
-Toolchest does not know which GPUs an external server uses. If the server runs on this machine, the router and the generation backends can still load models onto its GPUs, and those loads can run out of memory. Radiance keeps its GPU memory even after it parks or unloads a model. For now, keep the router's models and the generation instances off the GPUs the server holds. Instances that toolchest runs itself, with the whole-GPU reservation, are planned (issue #746).
+Toolchest does not know which GPUs an external server uses. If the server runs on this machine, the router and the generation backends can still load models onto its GPUs, and those loads can run out of memory. Radiance keeps its GPU memory even after it parks or unloads a model. For now, keep the router's models and the generation instances off the GPUs the server holds. To let toolchest reserve the GPUs, use a [Radiance](radiance.md), [Basalt](basalt.md) or [Strata](strata.md) instance instead of an endpoint.
 
 ## Radiance example { #radiance }
 

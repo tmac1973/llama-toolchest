@@ -12,11 +12,11 @@ While the switch is on, toolchest treats Radiance like the generation backends a
 
 ## Give toolchest access to the container engine { #engine-access }
 
-To start Radiance containers, toolchest needs the container engine's API socket: Docker's, or Podman's. [ACE Music](acemusic.md) uses the same access. On a container install, `setup.sh install` asks once, on machines with AMD or NVIDIA GPUs:
+To start Radiance containers, toolchest needs the container engine's API socket: Docker's, or Podman's. [ACE Music](acemusic.md), [Basalt](basalt.md) and [Strata](strata.md) use the same access. On a container install, `setup.sh install` asks once, on machines with AMD or NVIDIA GPUs:
 
 > Let llama-toolchest start Radiance, ACE Music and Strata containers?
 
-On an NVIDIA machine the question names ACE Music, [Basalt](basalt.md) and [Strata](settings.md#strata), since Radiance needs AMD GPUs.
+On an NVIDIA machine the question names ACE Music, [Basalt](basalt.md) and [Strata](strata.md), since Radiance needs AMD GPUs.
 
 The answer is no unless you say yes. With yes, setup.sh finds the socket of the engine it uses, starts Podman's socket unit if it is not running, and adds `docker-compose.radiance.yml` to the compose files (or the same lines to the Quadlet unit). That file mounts the socket into the toolchest container at `/run/llama-toolchest/engine.sock`. The choice and the socket path are saved in `.env` as `LLAMA_TOOLCHEST_RADIANCE_SOCKET=1` and `LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST`, so `rebuild` and `quick` keep it.
 
@@ -43,7 +43,7 @@ LLAMA_TOOLCHEST_ENGINE_SOCKET_HOST=$XDG_RUNTIME_DIR/podman/podman.sock \
 
 ### Host installs { #host-install }
 
-A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance (and its `rad-convert` model converter) still runs in containers. On AMD machines `install --host` asks the same question; if an RDNA4 (such as R9700) or RDNA3 GPU is detected and neither Podman nor Docker is installed yet, it offers (opt-in, default no) to install rootless Podman and enable `podman.socket`. With yes, setup.sh picks Podman when it is installed (else Docker, and also when Podman is older than 5.4 on an NVIDIA machine), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
+A host install (`./setup.sh install --host`) runs toolchest as a systemd service, not in a container, but Radiance (and its `rad-convert` model converter) still runs in containers. On machines with AMD or NVIDIA GPUs, `install --host` asks the same question; if an RDNA4 (such as R9700) or RDNA3 GPU is detected and neither Podman nor Docker is installed yet, it offers (opt-in, default no) to install rootless Podman and enable `podman.socket`. With yes, setup.sh picks Podman when it is installed (else Docker, and also when Podman is older than 5.4 on an NVIDIA machine), starts Podman's socket unit if needed, and writes the socket path into the unit's override (`llama-toolchest.service.d/override.conf`) as `Environment=LLAMA_TOOLCHEST_ENGINE_SOCKET=…`. A later `install --host` keeps the answer as its default.
 
 - **Rootless Podman** is the recommended engine here too: the socket is your own user's.
 - **Docker** on a user install: your user must be in the `docker` group to reach the socket, and that group is root access to the machine. setup.sh does not add you. If you are not in it, it prints `sudo usermod -aG docker <you>` and leaves Radiance off; run setup.sh again after you log in again.
@@ -57,7 +57,7 @@ On a host install, Radiance containers run on the host network. Each instance li
 
 An instance is one Radiance server that toolchest runs in its own container, named `llama-toolchest-radiance-<instance>`, on one or more whole GPUs. It serves the model entries you give it.
 
-With the switch on, the Server page has a **Radiance** tab. It lists each instance with its GPUs, its models (each with its [context](#context) and what fits), its image and its state. Each row has Start or Stop, and a **⋯** menu with Restart, Logs, Edit, Roll back and Delete (each where it applies). The log of one instance shows under the list; choose the instance there, or press Logs in its menu. The copy button next to a model's name copies the name clients send in the `model` field. Under a running instance sits a small table of its models, read from Radiance's `/admin/fleet`: whether each one is resident, parked or cold, the GPU memory it holds, and its requests in flight and waiting. A multi-GPU instance also shows what Radiance says about direct memory access between its GPUs; without it, data between them goes through host memory, which is slower.
+With the switch on, the Server page has a **Radiance** tab. It lists each instance with its GPUs, its models (each with its [context](#context) and what fits), its image and its state. Each row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit, Roll back and Delete (each where it applies). The log of one instance shows under the list; choose the instance there, or press Logs in its menu. The copy button next to a model's name copies the name clients send in the `model` field. Under a running instance sits a small table of its models, read from Radiance's `/admin/fleet`: whether each one is resident, parked or cold, the GPU memory it holds, and its requests in flight and waiting. A multi-GPU instance also shows what Radiance says about direct memory access between its GPUs; without it, data between them goes through host memory, which is slower.
 
 If toolchest cannot reach the container engine, the section says why and how to give it access instead.
 
@@ -101,7 +101,7 @@ You can steer this with Radiance's own settings:
 | `ttl: 30m` | the model's Extra YAML | Parks the model after this long with no requests. |
 | `park: ram`, `disk` or `unload` | the model's Extra YAML | Where a parked model goes. |
 
-These are the names in Radiance 2.9.0. `radiance --help` lists them for your image.
+These are the names in Radiance 2.14.0. `radiance --help` lists them for your image.
 
 toolchest sets no limit on how many models an instance has. Each model must fit on its own `tp` GPUs. The host RAM warning adds up the `host-pool-mib` of every model, and saving runs `radiance --check` on the whole config.
 
@@ -257,6 +257,7 @@ Scripts can manage instances through a small JSON API:
 | `PUT /api/radiance/instances/<id>` | Replaces an instance. A body without `api_key` keeps the old key, and an `env` line sent back as `NAME=********` keeps its stored value. Like the dialog, it pulls the image, runs `radiance --check`, and applies the change to a running instance: a reload, or a restart on a new image. A change that needs a restart is saved but not applied, and `message` in the answer says to restart. |
 | `DELETE /api/radiance/instances/<id>` | Removes a stopped instance and its config folder. |
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
+| `POST /api/radiance/instances/<id>/lock`, `/unlock` | Turns the [lock](#idle-stop) on or off. Locking a stopped instance is refused while something else holds its GPUs. |
 | `POST /api/radiance/instances/<id>/load?model=<name>` | Asks a running instance to load one of its models now. Answers `202` at once; the load goes on in the background, and Radiance parks another model if it needs the room. |
 | `POST /api/radiance/instances/<id>/update` | Moves it to the newest Radiance image on Docker Hub: pulls the image, checks the config, saves, and restarts a running instance. Answers when the check is done (the pull can take minutes), with the instance, or `409` when it already has the newest image. |
 | `POST /api/radiance/instances/<id>/rollback` | Goes back to the image before the last change. |
@@ -268,14 +269,14 @@ Each request answers `409` with the reason when Radiance is switched off, when n
 Radiance takes nearly all of a GPU's memory once it loads a model, so a starting or running instance holds each of its GPUs whole, the way a fork instance does. A [locked](#idle-stop) instance holds them while it is stopped too. While it holds them:
 
 - the router does not plan models on those GPUs, and generation instances do not fit there;
-- fork instances and other Radiance instances refuse to start on them;
+- fork instances, Strata instances and other Radiance instances refuse to start on them;
 - the instance itself refuses to start while anything else holds one of its GPUs, and says what. Router models that are loaded there but idle are the exception: the start unloads them first. A later request for one of them loads it again where it fits; one whose plan needs that GPU is refused until the instance stops. A model that is answering a request still blocks the start.
 
 An instance without an [idle stop](#idle-stop) is never stopped to make room: stop it yourself to free its GPUs. One with an idle stop can also be stopped early when something else needs its GPUs; see [Stopped to make room](#make-room).
 
 ### Idle stop and lock { #idle-stop }
 
-A Radiance instance can hold its GPUs for hours with nobody sending it anything. Set *Idle stop (minutes)* in the instance dialog and toolchest stops the container once that many minutes pass with no request. The GPUs are then free for LLMs, generation backends and fork instances. Leave the field empty to keep the instance running. The clock starts when the instance is ready, not when the container starts, so a long load does not count as idle time. A request that is still streaming keeps the instance up however long it takes.
+A Radiance instance can hold its GPUs for hours with nobody sending it anything. Set *Idle stop (minutes)* in the instance dialog and toolchest stops the container once that many minutes pass with no request. The GPUs are then free for LLMs, generation backends, and fork and Strata instances. Leave the field empty to keep the instance running. The clock starts when the instance is ready, not when the container starts, so a long load does not count as idle time. A request that is still streaming keeps the instance up however long it takes.
 
 The next request for one of its models starts it again. Toolchest first makes room the way a start does: it unloads idle LLMs on the instance's GPUs. With [taking turns](../gpu/taking-turns.md#take-turns) on, it also stops the generation backends there that are not locked, after any job they are running finishes. If something busy or locked is still in the way, the request gets a `503` that names it. The request waits up to two minutes for the instance. A Radiance load usually takes longer than that, so the client most often gets a `503` with `Retry-After: 30` and "is loading", and the retry goes through once the model is up. Clients that retry on `503` handle this on their own.
 
@@ -295,11 +296,11 @@ This only happens when the LLM's plan needs memory on the instance's GPU. On a m
 
 ### Requests and model lists { #routing }
 
-A request that names one of an instance's models goes straight to that instance, past the router, with the instance's own API key in place of the client's. Model names are checked when you save: a name that already belongs to a downloaded model, a fork or generation instance, an external endpoint or another Radiance instance is refused. External endpoints are checked first, then Radiance instances. The same goes for the media routes: image generation and edits, multipart forms such as audio transcription, video jobs at `/v1/videos` and realtime sessions at `/v1/realtime` (see [How requests are routed](endpoints.md#routing)).
+A request that names one of an instance's models goes straight to that instance, past the router, with the instance's own API key in place of the client's. Model names are checked when you save: a name that already belongs to a downloaded model, a fork, Strata or generation instance, an external endpoint or another Radiance instance is refused. External endpoints are checked first, then Radiance instances. The same goes for the media routes: image generation and edits, multipart forms such as audio transcription, video jobs at `/v1/videos` and realtime sessions at `/v1/realtime` (see [How requests are routed](endpoints.md#routing)).
 
 While an instance starts, a request for its models waits up to two minutes, then answers `503` with "is loading" and a `Retry-After` header. A stopped instance with [idle stop](#idle-stop) is started by the request; a stopped instance without it answers `503` and says to start it. This holds on every route, media routes included.
 
-The models of running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
+The models of starting and running instances show in `/v1/models`, with `owned_by` set to `radiance:<instance>` and `meta.radiance` and `meta.gpus` naming the instance and its GPUs, and in the Server page's model list, with the state Radiance reports (it parks and loads models itself). Their speeds show in Live Performance under the model name, with the engine `Radiance · <instance>`.
 
 Each model also shows how many requests Radiance serves at once: `meta.parallel` in `/v1/models`, and `parallel` in the capabilities in `/api/service/loaded-models`, which Haruspex reads. It is the model's `max-num-seqs`, or Radiance's default of 256 when the model's YAML does not set it. `context_shared` is `true`: all requests share one cache, and each can use the whole context. Clients such as Haruspex use this to send requests at the same time instead of one after another. `meta.capabilities` lists `vision` when Radiance says the model takes images. Radiance leaves this out for a cold model, so for a cold model toolchest shows what it saw last, also after a restart of toolchest. A model that has not loaded once yet shows no vision.
 
@@ -340,7 +341,7 @@ An integrated GPU next to a discrete one is not counted: on a desktop with an RD
 ## Troubleshooting { #troubleshooting }
 
 - **"Radiance instances need access to the container engine, and none answered."** Toolchest has no socket, or nothing listens on it. Check that the engine answers: `curl --unix-socket "$XDG_RUNTIME_DIR/podman/podman.sock" http://localhost/_ping` should print `OK`. Stopping `podman.socket` leaves the socket file behind with nothing behind it; start it again with `systemctl --user enable --now podman.socket`. On a container install, run setup.sh again with `--radiance-socket`.
-- **"Containers that llama-toolchest starts need Docker 26 or newer, or Podman."** On a container install with Docker, the models and config are mounted from toolchest's volume with a subpath, which older Docker cannot do. Update Docker, or keep the models folder on a bind mount. Podman ignores a volume subpath, so on Podman toolchest bind-mounts those folders from the volume's folder on the host.
+- **"Containers that llama-toolchest starts need Docker 26 or newer, or Podman."** On a container install with Docker, the models and config are mounted from toolchest's volume with a subpath, which older Docker cannot do. Update Docker to version 26 or newer, or use Podman. Podman ignores a volume subpath, so on Podman toolchest bind-mounts those folders from the volume's folder on the host.
 - **"Radiance refused the config".** The dialog shows Radiance's own message with the line of the config file it means, for example `models.inkling-2-mini.bogus-key is not a key`. Fix that key in the model's or the instance's YAML. A key that is spelled correctly can still be missing from the instance's image, because releases add and remove keys and forks have their own. That happens with settings from a [model card](#card-settings), and after an update to a new image. Remove the key, or choose an image that has it. Radiance does not check that model files exist, so a wrong path shows only when the model loads; the instance's log (**⋯** → Logs) then says which file.
 - **An instance stays in `starting`.** Open its log (**⋯** → Logs). Loading the first model can take minutes. Toolchest asks Radiance's `/v1/models` to learn that it is up. It does not use `/health`, which answers `503` while a model it must load is not loaded, or `/ping`, which a server with several models refuses unless the request names one. After 15 minutes without an answer, toolchest stops the container and the instance shows `failed`.
 - **The wrong GPU, or "GPU 1 not found".** Toolchest gives Radiance each GPU's unique ID (`ROCR_VISIBLE_DEVICES=GPU-<id>`), not its index, so an instance keeps its card when the device order changes. If a card is replaced or removed, edit the instance and pick its GPUs again.
