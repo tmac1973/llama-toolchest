@@ -1,0 +1,174 @@
+I device: built with HIP but no device is visible -- using the host backend
+I device: host backend, 1 device(s) [0:host]
+I plugin 'libhalo' declines this machine and is not loaded
+I plugin 'libr3d' declines this machine and is not loaded
+plugins on /opt/radiance/share/radiance
+   0 glm              0.1.0    kernels          4 kernel(s),   1 schema(s), built for gfx1201,gfx12-generic
+     /opt/radiance/share/radiance/kernels/glm.so
+   1 libavx           0.1.0    kernels        391 kernel(s), 391 schema(s), built for host
+     /opt/radiance/share/radiance/kernels/libavx.so
+   2 libr4d           0.5.0    kernels        668 kernel(s), 207 schema(s), built for gfx1201
+     /opt/radiance/share/radiance/kernels/libr4d.so
+   3 spechub          0.1.0    kernels          8 kernel(s),   4 schema(s), built for gfx1201,gfx12-generic,gfx11-generic,gfx1150,gfx1151,gfx1152
+     /opt/radiance/share/radiance/kernels/spechub.so
+   4 libgeneric       0.1.0    kernels        359 kernel(s), 296 schema(s), built for gfx1201 gfx12-generic gfx11-generic
+     /opt/radiance/share/radiance/kernels/libgeneric.so
+   5 libref           0.1.0    kernels        391 kernel(s), 391 schema(s), built for host, a reference implementation
+     /opt/radiance/share/radiance/kernels/libref.so
+   6 anima            0.1.0    architecture  anima @ (unquantised)
+     /opt/radiance/share/radiance/architectures/anima.so
+   7 bailing_hybrid   0.1.0    architecture  bailinghybrid @ (unquantised), bailinghybrid @ gguf_ftype_7, bailinghybrid @ gguf_ftype_15, bailinghybrid @ gguf_ftype_17, bailinghybrid @ gguf_ftype_18, bailinghybrid @ gguf_ftype_25
+     /opt/radiance/share/radiance/architectures/bailing_hybrid.so
+   8 ben2             0.1.0    architecture  ben2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/ben2.so
+   9 breeze           0.1.0    architecture  breeze @ (unquantised)
+     /opt/radiance/share/radiance/architectures/breeze.so
+  10 clef             0.1.0    architecture  clef @ (unquantised), clef @ fp8_e4m3, clef @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/clef.so
+  11 clef4            0.1.0    architecture  clef4 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/clef4.so
+  12 cohereasrv2_bf16 0.1.0    architecture  cohereasrv2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/cohereasrv2_bf16.so
+  13 d1set            0.1.0    architecture  d1set @ (unquantised)
+     /opt/radiance/share/radiance/architectures/d1set.so
+  14 dat              0.1.0    architecture  dat @ (unquantised)
+     /opt/radiance/share/radiance/architectures/dat.so
+  15 decider          0.1.0    architecture  decider @ (unquantised), decider @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/decider.so
+  16 deepseek41       0.1.0    architecture  deepseek41 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/deepseek41.so
+  17 embgemma2        0.1.0    architecture  embeddinggemma2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/embgemma2.so
+  18 ernie55          0.1.0    architecture  ernie55 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/ernie55.so
+  19 esrgan           0.1.0    architecture  esrgan @ (unquantised)
+     /opt/radiance/share/radiance/architectures/esrgan.so
+  20 fishomni         0.1.0    architecture  fishomni @ bsgemm-moe
+     /opt/radiance/share/radiance/architectures/fishomni.so
+  21 fvsr             0.1.0    architecture  flashvsr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/flashvsr.so
+  22 flint            0.1.0    architecture  flint @ (unquantised)
+     /opt/radiance/share/radiance/architectures/flint.so
+  23 flux2            0.1.0    architecture  flux2klein @ (unquantised)
+     /opt/radiance/share/radiance/architectures/flux2.so
+  24 flux3            0.1.0    architecture  flux3 @ (unquantised), flux3distilled @ (unquantised)
+     /opt/radiance/share/radiance/architectures/flux3.so
+  25 gemma3           0.1.0    architecture  gemma3 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/gemma3.so
+  26 gemma4           0.1.0    architecture  gemma4 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/gemma4.so
+  27 gemma4_bf16      0.1.0    architecture  gemma4 @ compressed-tensors
+     /opt/radiance/share/radiance/architectures/gemma4_bf16.so
+  28 glm5next         0.1.0    architecture  glm5next @ (unquantised)
+     /opt/radiance/share/radiance/architectures/glm5next.so
+  29 gptoss           0.1.0    architecture  gptoss @ (unquantised)
+     /opt/radiance/share/radiance/architectures/gptoss.so
+  30 hunyuan3d2       0.1.0    architecture  hunyuan3d2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/hunyuan3d2.so
+  31 hyv3             0.2.0    architecture  hyv3 @ (unquantised), hyv3 @ fp8, hyv3 @ gguf_ftype_15
+     /opt/radiance/share/radiance/architectures/hyv3.so
+  32 hyv4flash        0.2.0    architecture  hyv4flash @ (unquantised)
+     /opt/radiance/share/radiance/architectures/hyv4flash.so
+  33 ideogram46       0.1.0    architecture  ideogram46 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/ideogram46.so
+  34 inkling2         0.1.0    architecture  inkling2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/inkling2.so
+  35 k6sr             0.1.0    architecture  kandinsky6sr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/kandinsky6sr.so
+  36 kisr             0.1.0    architecture  kandinskyimagesr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/kandinskyimagesr.so
+  37 krea2            0.1.0    architecture  krea2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/krea2.so
+  38 laguna           0.1.0    architecture  laguna @ (unquantised), laguna @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/laguna.so
+  39 laya             0.1.0    architecture  laya @ (unquantised)
+     /opt/radiance/share/radiance/architectures/laya.so
+  40 lfm2_bf16        0.2.0    architecture  lfm2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/lfm2_bf16.so
+  41 lfm3_bf16        0.1.0    architecture  lfm3 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/lfm3_bf16.so
+  42 llama_fp8        0.1.0    architecture  llama @ fp8_e4m3, llama @ (unquantised), mistral @ fp8_e4m3, mistral @ (unquantised), nanbeige @ fp8_e4m3, nanbeige @ (unquantised)
+     /opt/radiance/share/radiance/architectures/llama_fp8.so
+  43 ltx2             0.1.0    architecture  ltx2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/ltx2.so
+  44 ming3tts         0.1.0    architecture  ming3tts @ (unquantised)
+     /opt/radiance/share/radiance/architectures/ming3tts.so
+     option voc-chunk          int    a whole number           default 4        latents a vocoder pass plays, 1 to 7 (each 80 ms of audio): fewer start the audio sooner
+  45 minicpm5moe      0.1.0    architecture  minicpm5moe @ (unquantised)
+     /opt/radiance/share/radiance/architectures/minicpm5moe.so
+  46 minimaxh3        0.1.0    architecture  minimaxh3 @ (unquantised), minimaxh3image @ (unquantised)
+     /opt/radiance/share/radiance/architectures/minimaxh3.so
+  47 minimaxmusic3    0.1.0    architecture  minimaxmusic3 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/minimaxmusic3.so
+  48 mistrallarge5    0.1.0    architecture  mistrallarge5 @ (unquantised), mistrallarge5 @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/mistrallarge5.so
+     option mtp-draft-head-q2  enum   auto | on | off          default on       2-bit MTP draft head: on uses it when present, auto skips it when unreranked (world > 1 without vocab sharding), off always uses lm_head
+     option draft-vocab        string text                     default          a file of token ids, most frequent first: the MTP head drafts over its first draft-vocab-rows (coupled drafting; the output is unchanged)
+     option draft-vocab-rows   int    a whole number           default 49152    how many of draft-vocab's ids the MTP head drafts over, split evenly over the ranks
+     option expert-split       enum   experts | width          default experts  TP expert sharding: experts keeps whole experts per rank (default, best prefill), width slices every expert across ranks (faster Flash decode)
+     option mtp-kv-fp8         enum   auto | on | off          default auto     FP8 KV cache for the MTP draft head when the trunk uses --kv-cache-dtype fp8: auto follows the container (a BF16 head in its own core KV group when mtp.dsa.fp8_kv_cache is 0), on forces FP8 (the head shares kv_sdsa_core; the trunk verifies every draft, so outputs are unchanged; same as auto with a BF16 trunk), off forces BF16
+     option drafter            enum   auto | dflash2 | mtp     default auto     which drafter a container holding both runs: auto and dflash2 take DFlash2, mtp the release's MTP head
+  49 modernbert       0.1.0    architecture  modernbert @ (unquantised)
+     /opt/radiance/share/radiance/architectures/modernbert.so
+  50 mossimage        0.1.0    architecture  mossimage @ (unquantised)
+     /opt/radiance/share/radiance/architectures/mossimage.so
+     option references         enum   none | prefix-t0         default none     reference pictures for /v1/images/edits: none, or prefix-t0, each picture encoded once at timestep 0 attending only to the pictures, its keys and values kept for every block and attended by the prompt and the image (what edit adapters for this model are trained on; about 2.5 GiB of VRAM at tp 1 for each picture --image-gen-max-refs allows, 1 by default)
+     option tp-split           enum   auto | weights | branches default auto     what two cards divide: branches, the whole model on each card and one of a guided step's two passes each (faster, the one-card picture, more VRAM a card); weights, every linear sharded (less VRAM a card, unguided requests gain too); auto is branches at tp 2, weights at any other tp
+  51 museglimmer      0.1.0    architecture  museglimmer @ (unquantised), museglimmer @ compressed-tensors
+     /opt/radiance/share/radiance/architectures/museglimmer.so
+  52 nemotron35_embed 0.5.0    architecture  mistral3 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/nemotron35_embed.so
+     option ffn-chunk          int    a whole number           default 8192     tokens the FFN runs at a time within a step; its buffers are sized by it, 0 = the whole step
+  53 nemotronh        0.1.0    architecture  nemotronh @ (unquantised), nemotronh @ gguf_ftype_7, nemotronh @ gguf_ftype_16, nemotronh @ gguf_ftype_17, nemotronh @ gguf_ftype_18
+     /opt/radiance/share/radiance/architectures/nemotronh.so
+  54 nomicbert        0.1.0    architecture  nomicbert @ (unquantised)
+     /opt/radiance/share/radiance/architectures/nomicbert.so
+  55 qwen35_bf16      0.1.0    architecture  qwen35 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/qwen35_bf16.so
+  56 qwen35_fp8       0.1.0    architecture  qwen35 @ fp8_e4m3, qwen35moe @ fp8_e4m3, qwen35 @ w8a8_fwht128, qwen35moe @ w8a8_fwht128, qwen35 @ w2a8_hadamard
+     /opt/radiance/share/radiance/architectures/qwen35_fp8.so
+  57 qwen3_embed      0.1.0    architecture  qwen3 @ (unquantised), qwen3 @ w8a8_ffn_fwht128
+     /opt/radiance/share/radiance/architectures/qwen3_embed.so
+     option ffn-chunk          int    a whole number           default 8192     tokens the FFN runs at a time within a step; its buffers are sized by it, 0 = the whole step
+  58 qwen3asr_bf16    0.2.0    architecture  qwen3asr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/qwen3asr_bf16.so
+     option align-seconds      int    a whole number           default 300      Qwen3-ForcedAligner: the longest clip timed, 30 to 300 s; its audio encoder's memory grows with it, and a longer clip is refused
+  59 qwen3vl          0.1.0    architecture  qwen3vl @ (unquantised)
+     /opt/radiance/share/radiance/architectures/qwen3vl.so
+  60 qwen4exp_fp8     0.1.0    architecture  qwen4exp @ (unquantised), qwen4exp @ gguf_ftype_15
+     /opt/radiance/share/radiance/architectures/qwen4exp_fp8.so
+     option mtp-draft-head-q2  enum   auto | on | off          default on       2-bit MTP draft head: on uses it when present, auto skips it when unreranked (world > 1 without vocab sharding), off always uses lm_head
+  61 qwenimage21      0.1.0    architecture  qwenimage21 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/qwenimage21.so
+  62 qwenimageeditplus 0.1.0    architecture  qwenimageeditplus @ (unquantised)
+     /opt/radiance/share/radiance/architectures/qwenimageeditplus.so
+  63 raon1mini        0.1.0    architecture  raon1mini @ (unquantised)
+     /opt/radiance/share/radiance/architectures/raon1mini.so
+  64 readout_bf16     0.1.0    architecture  readout @ (unquantised)
+     /opt/radiance/share/radiance/architectures/readout_bf16.so
+  65 readout_w8a8     0.1.0    architecture  readout @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/readout_w8a8.so
+  66 realplksr        0.1.0    architecture  realplksr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/realplksr.so
+  67 relicy2k         0.1.0    architecture  relicy2k @ (unquantised)
+     /opt/radiance/share/radiance/architectures/relicy2k.so
+  68 sdxl             0.1.0    architecture  sdxl @ (unquantised)
+     /opt/radiance/share/radiance/architectures/sdxl.so
+  69 seedvr2          0.1      architecture  seedvr2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/seedvr2.so
+  70 spark25_bf16     0.1.0    architecture  spark25 @ (unquantised), spark25 @ w8a8_fwht128
+     /opt/radiance/share/radiance/architectures/spark25_bf16.so
+  71 u2net            0.1.0    architecture  u2net @ (unquantised)
+     /opt/radiance/share/radiance/architectures/u2net.so
+  72 unlimitedocr_bf16 0.1.0    architecture  unlimitedocr @ (unquantised)
+     /opt/radiance/share/radiance/architectures/unlimitedocr_bf16.so
+  73 voxcpm2          0.1.0    architecture  voxcpm2 @ (unquantised)
+     /opt/radiance/share/radiance/architectures/voxcpm2.so
+     option voc-chunk          int    a whole number           default 2        patches a vocoder pass plays, 1 to 4 (each 160 ms of 48 kHz audio)
+     option clone-mode         enum   continuation | reference default continuation reference cloning layout: continuation (ref_text + input + ref_audio) or reference (isolated audio prompt tags before input)
+  74 wan              0.1.0    architecture  wan @ (unquantised)
+     /opt/radiance/share/radiance/architectures/wan.so
+  75 zimage           0.1.0    architecture  zimage @ (unquantised)
+     /opt/radiance/share/radiance/architectures/zimage.so
+  76 libquant         0.2.0    quantizers    rtn gptq gptqsim cast awq autoround paroquant ggml m2xfp4 bf16x12
+     /opt/radiance/share/radiance/quantizers/libquant.so
