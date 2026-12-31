@@ -270,7 +270,7 @@ func TestRadianceModelsListAndDelete(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleRadianceModels(rec, htmxReq("GET", "/api/radiance/models", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, "o--r/inkling.rad") || !strings.Contains(body, "<td>main</td>") || !strings.Contains(body, "Stop it on the Server page first") {
+	if !strings.Contains(body, "o--r/inkling.rad") || !strings.Contains(body, `<td data-label="Used by">main</td>`) || !strings.Contains(body, "Stop it on the Server page first") {
 		t.Errorf("models section: %s", body)
 	}
 

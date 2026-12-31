@@ -184,7 +184,7 @@ func TestRadianceTableWithFleet(t *testing.T) {
 		t.Errorf("table shows the key or Delete while running:\n%s", body)
 	}
 	// A loading model says so once; another task shows next to its state.
-	if !strings.Contains(body, "<td>loading</td>") || strings.Contains(body, "(loading)") || !strings.Contains(body, "parked <small>(restoring)</small>") {
+	if !strings.Contains(body, `<td data-label="State">loading</td>`) || strings.Contains(body, "(loading)") || !strings.Contains(body, "parked <small>(restoring)</small>") {
 		t.Errorf("fleet states:\n%s", body)
 	}
 	// The GPU map shows it as whole GPUs.
