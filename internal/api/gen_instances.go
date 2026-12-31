@@ -55,6 +55,11 @@ type genInstanceRow struct {
 	Limit         generation.VideoSize `json:"video_limit,omitzero"`
 	LimitMeasured bool                 `json:"video_limit_measured,omitempty"`
 	VideoJSON     string               `json:"-"`
+	// 3D instances only: the highest resolution of the instance's jobs
+	// (TrellisLimit), and the one its Measure dialog starts at.
+	Resolution         int  `json:"resolution_limit,omitempty"`
+	ResolutionMeasured bool `json:"resolution_limit_measured,omitempty"`
+	MeasureResolution  int  `json:"-"`
 	// SoundJSON is what a sound-effect instance's Try it dialog offers
 	// (soundTryJSON); empty for other kinds.
 	SoundJSON string `json:"-"`
@@ -310,6 +315,10 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		}
 		if set := sets[inst.ModelSetID]; set.Kind == generation.KindVUpscale {
 			row.VUpscaleJSON = vupscaleMeasureJSON(set, inst)
+		}
+		if row.Kind == generation.KindTrellis {
+			row.Resolution, row.ResolutionMeasured = generation.TrellisLimit(inst)
+			row.MeasureResolution = trellisMeasureResolution(inst)
 		}
 		if !row.Kind.UsesBuild() {
 			// The Build column names the image instead.
@@ -625,7 +634,7 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	if inst.ModelSetID != set.ID || !slicesEqual(inst.ExtraArgs, args) || inst.BuildID != buildID || gpuChanged || inst.TextModelGPU != textGPU {
 		inst.ReservedMiB, inst.MeasuredPeakMiB, inst.MeasuredAt, inst.MeasureEstimated = 0, 0, time.Time{}, false
 		inst.MeasuredSuggestedMiB, inst.MeasuredFrames, inst.MeasuredWidth, inst.MeasuredHeight = 0, 0, 0, 0
-		inst.MeasuredWindow = 0
+		inst.MeasuredWindow, inst.MeasuredResolution = 0, 0
 		inst.MeasuredDecodeFallback, inst.LastVideo = false, generation.LastVideo{}
 		inst.MeasuredArgs, inst.MeasuredRAMMiB, inst.MeasuredFiles = nil, 0, nil
 		inst.BudgetMiB, inst.MeasurePoints = 0, nil
@@ -819,9 +828,6 @@ func (s *Server) startGenInstance(id string) error {
 	if err != nil {
 		return err
 	}
-	if err := set.Kind.CanRun(); err != nil {
-		return err
-	}
 	if err := s.genMove.busy(); err != nil {
 		return err
 	}
@@ -837,8 +843,13 @@ func (s *Server) startGenInstance(id string) error {
 	return s.launchGenInstance(inst, set, generation.LaunchOptions{})
 }
 
-// launchGenInstance runs an instance with no checks of its own.
+// launchGenInstance runs an instance with no checks of its own, except that
+// it does not run already: LaunchSpec makes the instance's folders anew,
+// which would take them from under a running server.
 func (s *Server) launchGenInstance(inst generation.Instance, set generation.ModelSet, opts generation.LaunchOptions) error {
+	if s.genMgr.IsActive(inst.ID) {
+		return fmt.Errorf("instance %s is already %s", inst.Name, s.genMgr.Status(inst.ID).State)
+	}
 	if set.Kind == generation.KindAceMusic {
 		return s.launchAceMusic(inst, set)
 	}
@@ -925,7 +936,16 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	// Read first: the set can be deleted as soon as no instance uses it.
+	set, _ := store.ModelSet(inst.ModelSetID)
 	if deleteStoppedInstance(w, s.genMgr.Instances, inst.ID, store.DeleteInstance) {
+		if set.Kind == generation.KindTrellis {
+			// Its temporary folder can hold the last picture and model.
+			// The rest is links to model files, which stay.
+			if err := os.RemoveAll(generation.InstanceDir(s.cfgCopy().DataDir, inst.ID)); err != nil {
+				slog.Warn("remove a 3D instance's folder", "instance", inst.ID, "error", err)
+			}
+		}
 		if inst.Image != "" {
 			// An ACE Music instance's songs and kernel caches.
 			if err := os.RemoveAll(generation.AceMusicDataDir(s.cfgCopy().DataDir, inst.ID)); err != nil {

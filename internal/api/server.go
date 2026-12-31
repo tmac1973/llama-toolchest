@@ -304,6 +304,9 @@ type Server struct {
 	// gpuReadings, for tests of the real free-memory check. Nil in
 	// production.
 	testGPUReadings func() []monitor.GPUInfo
+	// testMeasureTimeout replaces measureTimeout, for a test of a
+	// measurement that ends at its time limit. Zero in production.
+	testMeasureTimeout time.Duration
 
 	// memoryMode is how the running router shares GPU memory between
 	// LLMs, fixed at its start (llm_room.go). llmLoadMu keeps loads in

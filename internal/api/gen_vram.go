@@ -471,7 +471,11 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 		// room when the peak is above it.
 		over := inst.MeasuredPeakMiB - suggest
 		note += "Reservation capped at " + mibText(suggest) + ", all this card can give the instance. The peak is " + mibText(over) + " above it, "
-		if over <= measureOverheadMiB {
+		if over <= measureOverheadMiB && inst.MeasuredResolution > 0 {
+			// trellis-server has no memory limit of its own, so the reason
+			// below would be wrong.
+			note += "within the " + mibText(measureOverheadMiB) + " that Measure allows."
+		} else if over <= measureOverheadMiB {
 			note += "within the " + mibText(measureOverheadMiB) + " allowed for memory the backend's own limit does not count, such as the GPU runtime's."
 		} else {
 			// Image sets are not refused for this (video sets are, in
@@ -484,7 +488,7 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 	case capped && inst.ReservedMiB == suggest:
 		note += "Reservation capped at " + mibText(suggest) + " to fit this card, leaving up to " + mibText(reserveSlackMiB) +
 			" free for other programs' memory to change."
-	case before == 0 || (inst.MeasuredFrames > 0 && inst.ReservedMiB == suggest):
+	case before == 0 || ((inst.MeasuredFrames > 0 || inst.MeasuredResolution > 0) && inst.ReservedMiB == suggest):
 		note += "Reservation set to " + mibText(inst.ReservedMiB) + "."
 	case before == suggest:
 		note += "Reservation stays at " + mibText(before) + ", as suggested."
@@ -546,10 +550,6 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := set.Kind.CanRun(); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
 	if err := s.canMeasure(inst); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -571,6 +571,11 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 		}
 	case generation.KindVUpscale:
 		if size, err = vupscaleMeasureSize(r, set); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	case generation.KindTrellis:
+		if size, err = trellisMeasureSize(r); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -607,6 +612,9 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 		}
 		if set.Kind == generation.KindVUpscale {
 			note = fmt.Sprintf("Measured for %d frames at %dx%d, window %d: ", size.Frames, size.Width, size.Height, size.Window) + note
+		}
+		if set.Kind == generation.KindTrellis {
+			note = fmt.Sprintf("Measured for resolution %d: ", size.Resolution) + note
 		}
 		s.genMeasure.set(inst.ID, measureOutcome{Note: note, At: time.Now()})
 	}()
@@ -707,10 +715,12 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	// sd-server runs inside the room the card can give the instance, so
 	// it does not fill a smaller card and the suggestion always fits.
 	// ace-server takes no memory limit and is measured as it is.
-	sdKind := set.Kind == generation.KindSD || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale
+	// trellis-server takes none either, but its test is stopped when it
+	// goes past the room.
+	held := heldToRoom(set.Kind)
 	room, haveRoom := s.genRoomMiB(inst)
 	opts := generation.LaunchOptions{}
-	if sdKind && haveRoom {
+	if held && haveRoom && set.Kind != generation.KindTrellis {
 		opts.MaxVRAMMiB = room
 	}
 	if budget > 0 {
@@ -723,13 +733,17 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	// sd.cpp goes a little past its budget, and the reservation may take
 	// the whole room.
 	limit := 0
-	if sdKind && haveRoom {
+	if held && haveRoom {
 		limit = room
 	}
 	if err := s.launchGenInstance(inst, set, opts); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), measureTimeout(set.Kind, editImages))
+	timeLimit := measureTimeout(set.Kind, editImages)
+	if s.testMeasureTimeout > 0 {
+		timeLimit = s.testMeasureTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeLimit)
 	defer cancel()
 	if err := s.genMgr.WaitRunning(ctx, id); err != nil {
 		return fmt.Errorf("the instance did not start: %w", err)
@@ -771,8 +785,8 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	video := set.Kind == generation.KindVideo
 	// A video upscale is stopped early the same way: a stuck run, or a
 	// peak past the room. Stopping the backend is also the only way to
-	// end a DGL job.
-	abortable := video || set.Kind == generation.KindVUpscale
+	// end a DGL job, or a 3D model.
+	abortable := video || set.Kind == generation.KindVUpscale || set.Kind == generation.KindTrellis
 	stop := make(chan struct{})
 	sampled := make(chan struct{})
 	go func() {
@@ -800,6 +814,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 				abortErr = measureAbort(measureRunState{
 					peak: peak, room: limit, sawBusy: sawBusy,
 					quiet: time.Since(latestTime(busyAt, mlog.lastLine(), started)), size: videoSizeText(size, set), stage: mlog.stage(),
+					resolution: size.Resolution,
 				})
 				if abortErr != nil {
 					abortPeak, abortOver = peak, limit > 0 && peak > limit+measureOverheadMiB
@@ -818,6 +833,9 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	// Read before the Stop below, which leaves every backend stopped: a
 	// stopped one now was stopped by the user, not by a crash.
 	userStopped := s.genMgr.Status(id).State == process.StateStopped
+	if runErr != nil && set.Kind == generation.KindTrellis && trellisGone(runErr) {
+		userStopped = s.waitStopped(id, 5*time.Second)
+	}
 	close(stop)
 	<-sampled
 	if runErr == nil && abortErr == nil && !procOK {
@@ -843,7 +861,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	// own reservation not fit.
 	waitGPUReleased(func() int { return s.gpuUsedMiB(inst.GPU) }, baseline, 20*time.Second, 500*time.Millisecond)
 	if abortErr != nil {
-		if abortOver {
+		if abortOver && size.Frames > 0 {
 			// What this size needs is known to be more than the room: a
 			// point for predicting the sizes above it.
 			point := generation.MeasurePoint{Frames: size.Frames, Width: size.Width, Height: size.Height, PeakMiB: abortPeak, BudgetMiB: budget, Over: true}
@@ -856,6 +874,9 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 		return abortErr
 	}
 	if runErr != nil {
+		if set.Kind == generation.KindTrellis {
+			return withPeak(trellisRunError(runErr, s.genMgr.RecentLogs(id), size.Resolution, timeLimit, userStopped), peak)
+		}
 		if backendGone(runErr) {
 			if userStopped {
 				return withPeak(errors.New("the instance was stopped during the test generation"), peak)
@@ -878,7 +899,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	inst.MeasuredEditImages = editImages
 	// The room is worked out again now the backend has stopped: other
 	// programs on the card may have grown during a long test run.
-	if sdKind {
+	if held {
 		room, haveRoom = s.genRoomMiB(inst)
 	} else {
 		haveRoom = false
@@ -916,16 +937,28 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	return nil
 }
 
+// heldToRoom says a kind's measurement keeps to the room the card can give
+// the instance, and its reservation is capped at it. sd-server gets the
+// room as its memory limit. trellis-server has no limit, so Measure stops
+// it when it goes past the room.
+func heldToRoom(kind generation.BackendKind) bool {
+	switch kind {
+	case generation.KindSD, generation.KindVideo, generation.KindVUpscale, generation.KindTrellis:
+		return true
+	}
+	return false
+}
+
 // applyMeasurement records what a measurement suggests on inst, whose
-// MeasuredPeakMiB is already set. For sd-server instances the suggestion
-// is capped at room (the memory the card could give the instance, when
-// haveRoom) and kept in MeasuredSuggestedMiB. A video measurement always
-// applies, with the size it was made at, since the user chose that size,
-// and so does an ACE Music measurement; any other applies only to an
-// instance without a reservation. A
-// suggestion that does not fit is not applied (a video instance keeps the
-// size it was last measured for), and an instance left with no
-// reservation is disabled; the error says why.
+// MeasuredPeakMiB is already set. For a kind held to the room (heldToRoom)
+// the suggestion is capped at room (the memory the card could give the
+// instance, when haveRoom) and kept in MeasuredSuggestedMiB. A video or a
+// 3D measurement always applies, with the size it was made at, since the
+// user chose that size, and so does an ACE Music measurement; any other
+// applies only to an instance without a reservation. A suggestion that
+// does not fit is not applied (such an instance keeps the size it was last
+// measured for), and an instance left with no reservation is disabled; the
+// error says why.
 func (s *Server) applyMeasurement(inst generation.Instance, set generation.ModelSet, size generation.VideoSize, budget, room int, haveRoom bool) (generation.Instance, error) {
 	// sd-server can go past --max-vram decoding a video (tiled decoding
 	// crashes for the Wan2.2 VAE, so the decode cannot shrink): a video
@@ -938,20 +971,28 @@ func (s *Server) applyMeasurement(inst generation.Instance, set generation.Model
 		}
 		return inst, err
 	}
+	if set.Kind == generation.KindTrellis && haveRoom && inst.MeasuredPeakMiB > room+measureOverheadMiB {
+		err := fmt.Errorf("resolution %d needs about %s, but this card can give the instance %s; %s",
+			size.Resolution, mibText(inst.MeasuredPeakMiB), mibText(room), trellisTooBig(size.Resolution))
+		if inst.ReservedMiB == 0 {
+			inst.Enabled = false
+		}
+		return inst, err
+	}
 	// Inside a budget the reservation is at least the budget: sd-server
 	// may use all of it on another video, though the test did not (TI2V
 	// 5B at 81 frames peaked at 10.6 GiB inside 14 GiB; R9700,
 	// 2026-10-29).
 	suggest := max(generation.SuggestReservation(inst.MeasuredPeakMiB), budget)
-	sdKind := set.Kind == generation.KindSD || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale
-	if sdKind && haveRoom {
+	held := heldToRoom(set.Kind)
+	if held && haveRoom {
 		suggest = capReservation(suggest, inst.MeasuredPeakMiB, room)
 	}
 	// An ACE Music instance starts with an estimated reservation. Its
 	// memory is set by its launch flags, not by the request, so a
 	// measurement always replaces the reservation.
 	apply := inst.ReservedMiB == 0 || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale ||
-		set.Kind == generation.KindAceMusic
+		set.Kind == generation.KindAceMusic || set.Kind == generation.KindTrellis
 	if apply {
 		if err := s.genFitCheck(inst, suggest); err != nil {
 			// A video instance keeps the size it was last measured for:
@@ -968,10 +1009,13 @@ func (s *Server) applyMeasurement(inst generation.Instance, set generation.Model
 		case generation.KindVUpscale:
 			inst.MeasuredFrames, inst.MeasuredWidth, inst.MeasuredHeight = size.Frames, size.Width, size.Height
 			inst.MeasuredWindow = size.Window
+		case generation.KindTrellis:
+			inst.MeasuredResolution = size.Resolution
 		}
 	}
-	// Kept for "Use suggested" (image re-measurements) and for VideoLimit.
-	if sdKind {
+	// Kept for "Use suggested" (image re-measurements), VideoLimit and
+	// TrellisLimit.
+	if held {
 		inst.MeasuredSuggestedMiB = suggest
 	}
 	return inst, nil
@@ -1114,6 +1158,9 @@ func waitGPUSettled(read func() (time.Time, int), since time.Time, from int, lim
 // for a GPU: when it was taken and the card's used VRAM.
 func (s *Server) gpuReading(gpu int) func() (time.Time, int) {
 	return func() (time.Time, int) {
+		if s.testGPUReadings != nil {
+			return time.Now(), s.gpuUsedMiB(gpu)
+		}
 		m := s.monitor.Current()
 		for _, g := range m.GPU {
 			if g.Index == gpu {
@@ -1134,16 +1181,18 @@ const (
 	measureStuckAfter  = 5 * time.Minute
 )
 
-// measureRunState is what a video measurement's sampler knows at one
+// measureRunState is what a video or 3D measurement's sampler knows at one
 // reading. room is 0 when the run has no room to keep to.
 type measureRunState struct {
 	peak, room  int
 	sawBusy     bool
 	quiet       time.Duration
 	size, stage string
+	// resolution is the resolution of a 3D measurement; 0 for the others.
+	resolution int
 }
 
-// measureAbort says why a video measurement must be stopped now, or nil:
+// measureAbort says why a video or 3D measurement must be stopped now, or nil:
 // its peak has gone past the room (plus what the backend's own limit does
 // not count), or the GPU has been idle with a silent log for
 // measureStuckAfter, after it was seen busy (so a card without a use
@@ -1154,11 +1203,19 @@ type measureRunState struct {
 // it worked for HunyuanVideo 1.5 at 1280x720 (225 s, R9700, 2026-10-29),
 // whose untiled decode needs more than a 32 GB card has.
 func measureAbort(st measureRunState) error {
+	over := st.room > 0 && st.peak > st.room+measureOverheadMiB
+	stuck := st.sawBusy && st.quiet > measureStuckAfter
 	switch {
-	case st.room > 0 && st.peak > st.room+measureOverheadMiB:
+	case over && st.resolution > 0:
+		return fmt.Errorf("%s needed more than %s, more than the %s this card can give the instance; %s",
+			st.size, mibText(st.peak), mibText(st.room), trellisTooBig(st.resolution))
+	case stuck && st.resolution > 0:
+		return fmt.Errorf("the test model stopped making progress: the GPU was idle and the server wrote nothing for %d minutes; its log on the Server page says more",
+			int(measureStuckAfter.Minutes()))
+	case over:
 		return fmt.Errorf("%s needed more than %s %s, more than the %s this card can give the instance; measure a smaller size",
 			st.size, mibText(st.peak), st.stage, mibText(st.room))
-	case st.sawBusy && st.quiet > measureStuckAfter:
+	case stuck:
 		return fmt.Errorf("the test video stopped making progress %s (the GPU was idle and the backend wrote nothing for %s; it reached %s). On Radeon cards sd.cpp's tiled decode can hang; measure a smaller size, or with more room",
 			st.stage, measureStuckAfter, mibText(st.peak))
 	}
@@ -1190,9 +1247,12 @@ func withPeak(err error, peak int) error {
 	return fmt.Errorf("%w (it reached %s before it stopped)", err, mibText(peak))
 }
 
-// videoSizeText names a video size for a message, e.g. "81 frames at
-// 1280x704".
+// videoSizeText names a measured size for a message, e.g. "81 frames at
+// 1280x704", or "resolution 1536" for a 3D model.
 func videoSizeText(size generation.VideoSize, set generation.ModelSet) string {
+	if size.Resolution > 0 {
+		return fmt.Sprintf("resolution %d", size.Resolution)
+	}
 	if size.Frames == 0 {
 		size = generation.VideoSize{Frames: set.DefaultFrames, Width: set.DefaultWidth, Height: set.DefaultHeight}
 	}
@@ -1219,6 +1279,9 @@ const measureFreshReadingWait = 10 * time.Second
 // and returns gpu's used VRAM from it. ok is false when none came, or the
 // reading has no such GPU.
 func (s *Server) gpuUsedAfter(gpu int, t time.Time, timeout time.Duration) (int, bool) {
+	if s.testGPUReadings != nil {
+		return s.gpuUsedMiB(gpu), true
+	}
 	ch := s.monitor.Subscribe()
 	defer s.monitor.Unsubscribe(ch)
 	deadline := time.After(timeout)
@@ -1250,8 +1313,8 @@ func (s *Server) gpuUsedMiB(gpu int) int {
 }
 
 // runMeasureGeneration sends the instance one fixed generation directly:
-// an image at the set's test size, a 60-second song, or an upscale of a
-// 1024x1024 image. A set that can
+// an image at the set's test size, a 60-second song, an upscale of a
+// 1024x1024 image, or a 3D model at the chosen resolution. A set that can
 // edit then also edits the image it just made: an edit holds the
 // reference image as well, and on Qwen-Image-Edit 2511 it peaked at
 // about 21 GiB against 17.4 GiB for a plain image (R9700, 2026-10-25),
@@ -1317,7 +1380,8 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		return err
 	}
 	if set.Kind == generation.KindTrellis {
-		return generation.ErrTrellisCannotRun
+		_, err := runTrellis(ctx, base, measureTrellisRequest(size.Resolution))
+		return err
 	}
 	if set.Kind == generation.KindAceMusic {
 		_, err := runAceMusicSong(ctx, base, "/api/sessions", measureAceMusicRequest, "mp3", func(string) {}, false)
@@ -1369,6 +1433,9 @@ func measureUpscaleImage() ([]byte, error) {
 func measureTimeout(kind generation.BackendKind, editImages int) time.Duration {
 	if kind == generation.KindVideo || kind == generation.KindVUpscale {
 		return 2 * time.Hour
+	}
+	if kind == generation.KindTrellis {
+		return measureTrellisTimeout
 	}
 	// An ACE Music container may pull its image (5.4 GB) and builds its
 	// GPU kernels on a cold start.

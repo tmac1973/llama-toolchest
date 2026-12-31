@@ -131,16 +131,32 @@ A measured instance has a *Try it* button on the Server page for making, playing
 
 ## 3D models { #models-3d }
 
-[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). The feature is being added in parts: you can [build trellis.cpp](builds.md#trellis), download a set and add an instance, but *Start* and *Measure* answer "3D instances cannot run yet in this version".
+[trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs Microsoft's TRELLIS.2-4B, which turns one picture of an object into a textured 3D model (a GLB file). The feature is being added in parts: you can [build trellis.cpp](builds.md#trellis), download a set, and add, measure and start an instance. There is no API and no page to make your own models with yet.
 
 The catalog has two sets, tagged *image* and *GLB*. They come only from the catalog, and they share two of their ten files, so having both takes less disk space than the two sizes added together.
 
 | Set | Download | Peak VRAM at resolution 1024 |
 | --- | --- | --- |
-| **TRELLIS.2 4B Q8** | 10.0 GB | about 5.9 GiB |
+| **TRELLIS.2 4B Q8** | 10.0 GB | 5.6 GiB |
 | **TRELLIS.2 4B F16** | 16.5 GB | about 6.4 GiB |
 
-We measured the peaks with a detailed character on a Radeon AI PRO R9700. Each set took about 6 minutes for it; simpler objects need less time and less memory.
+We measured the peaks with a detailed character on a Radeon AI PRO R9700. Each set took about 6 minutes for it; simpler objects need less time and less memory. The Q8 figures on this page come from *Measure*. The F16 ones are the use of the whole card in a test outside toolchest, so they can be a little high.
+
+### Measure { #models-3d-measure }
+
+*Measure* asks for a resolution: 512, 1024 or 1536. A higher one gives a more detailed model and needs more time and memory. Toolchest then makes one model from a test picture, a character with many small parts, with nothing else on the GPU, and reserves the peak plus 10%. The row shows the result as *measured for up to 1024*, for example. That is the highest resolution the instance takes; to allow more, measure again at a higher one. An instance whose reservation you typed in by hand takes 512 only.
+
+| Resolution | Time on an R9700 | Peak VRAM, Q8 set | Peak VRAM, F16 set |
+| --- | --- | --- | --- |
+| 512 | about 1.5 minutes | 2.4 GiB | about 3.6 GiB |
+| 1024 | about 6.5 minutes | 5.6 GiB | about 6.4 GiB |
+| 1536 | about 15 minutes | not measured | about 13.4 GiB |
+
+`trellis-server` has no setting that limits its memory. Toolchest watches the test instead, and stops it when it needs more than the card can give the instance. The memory a model takes depends on the picture as well as the resolution, so an object even more complex than the test character can go past the reservation.
+
+Each instance keeps its temporary files in a folder of its own, `gen-instances/<instance>/tmp` in the data folder, which toolchest empties at each start. Deleting the instance deletes that folder too.
+
+### License { #models-3d-license }
 
 The models are under the MIT license, except for the DINOv3 image encoder, which has Meta's [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license). That license rules out some uses, such as weapons, so read it before you use the models in a product.
 

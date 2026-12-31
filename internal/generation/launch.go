@@ -121,13 +121,12 @@ func InstanceDir(dataDir, id string) string {
 
 // LaunchSpec returns how to run an instance: its program, arguments,
 // environment and health URL. host is the address it listens on (the same
-// one the router uses). For an ace instance it also (re)creates the
-// directory of links to the set's files that ace-server scans.
+// one the router uses). For an ace or a trellis instance it also
+// (re)creates the directory of links to the set's files that the server
+// reads, and for a trellis one it empties the server's temporary folder, so
+// it must not be called for an instance that runs.
 func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, dataDir string, opts LaunchOptions) (process.SupervisorConfig, error) {
 	var cfg process.SupervisorConfig
-	if err := set.Kind.CanRun(); err != nil {
-		return cfg, err
-	}
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
@@ -193,6 +192,12 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 			return cfg, err
 		}
 		cfg.Name, cfg.HealthURL = "ace-server:"+inst.ID, base+"/health"
+	case KindTrellis:
+		p.ModelsDir = filepath.Join(InstanceDir(dataDir, inst.ID), "models")
+		if err := linkModelFiles(p.ModelsDir, set); err != nil {
+			return cfg, err
+		}
+		cfg.Name, cfg.HealthURL = "trellis-server:"+inst.ID, base+"/health"
 	case KindAudioCpp:
 		ac, err := AudioCppConfig(set, backend, host, inst.Port)
 		if err != nil {
@@ -245,6 +250,15 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 			}
 		}
 		env = builder.SetEnv(env, envVar, value)
+	}
+	if set.Kind == KindTrellis {
+		// Not through BuildEnv either: with a TMPDIR around toolchest, all
+		// trellis instances would share that folder (see trellisTempDir).
+		tmp, err := trellisTempDir(dataDir, inst.ID)
+		if err != nil {
+			return cfg, err
+		}
+		env = builder.SetEnv(env, "TMPDIR", tmp)
 	}
 
 	cfg.BinaryPath = build.BinaryPath

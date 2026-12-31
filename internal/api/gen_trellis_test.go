@@ -1,8 +1,6 @@
 package api
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -115,30 +113,11 @@ func TestTrellisFormMissingBuild(t *testing.T) {
 	}
 }
 
-// Until Phase 03, Start and Measure refuse a trellis instance before they
-// stop anything else, and clients do not see it.
-func TestTrellisCannotRunYet(t *testing.T) {
+// Clients do not see a 3D instance until it has job routes, though it can
+// run.
+func TestTrellisNotServedYet(t *testing.T) {
 	s := trellisServer(t)
-	inst, _ := trellisInstance(t, s, 6656)
-
-	if err := s.startGenInstance(inst.ID); !errors.Is(err, generation.ErrTrellisCannotRun) {
-		t.Errorf("start = %v", err)
-	}
-	if err := s.startGenFromUI(context.Background(), inst); !errors.Is(err, generation.ErrTrellisCannotRun) {
-		t.Errorf("start from the page = %v", err)
-	}
-	if err := s.runMeasureGeneration(context.Background(), inst, mustSet(t, s, inst.ModelSetID), generation.VideoSize{}, 0); !errors.Is(err, generation.ErrTrellisCannotRun) {
-		t.Errorf("measure run = %v", err)
-	}
-	rec := httptest.NewRecorder()
-	s.handleGenMeasure(rec, instanceReq("POST", "/", inst.ID, "", nil))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "3D instances cannot run yet in this version") {
-		t.Errorf("measure: %d %s", rec.Code, rec.Body.String())
-	}
-	if s.genMgr.IsMeasuring(inst.ID) {
-		t.Error("the refused instance is marked as being measured")
-	}
-
+	trellisInstance(t, s, 6656)
 	if got := s.genV1Models(); len(got) != 0 {
 		t.Errorf("/v1/models lists %+v", got)
 	}
@@ -173,5 +152,46 @@ func TestTrellisKindLabels(t *testing.T) {
 	}
 	if strings.Join(labels, ",") != "image,GLB" {
 		t.Errorf("catalog tags = %v", labels)
+	}
+}
+
+// Deleting a 3D instance removes its folder, which can hold the last
+// picture and model. The model files that the folder links to stay, and so
+// does the folder when the instance is not deleted.
+func TestTrellisDeleteRemovesFolder(t *testing.T) {
+	s := trellisServer(t)
+	inst, _ := trellisInstance(t, s, 6656)
+	dir := generation.InstanceDir(s.cfg.DataDir, inst.ID)
+	model := filepath.Join(t.TempDir(), "ss_dec.gguf")
+	for _, f := range []string{model, filepath.Join(dir, "tmp", "trellis-req-0.png")} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(model, filepath.Join(dir, "models", "ss_dec.gguf")); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	s.handleGenDeleteInstance(rec, instanceReq("DELETE", "/", "no-such-instance", "", nil))
+	if _, err := os.Stat(dir); rec.Code != http.StatusNotFound || err != nil {
+		t.Fatalf("delete of another instance: HTTP %d, folder: %v", rec.Code, err)
+	}
+	rec = httptest.NewRecorder()
+	s.handleGenDeleteInstance(rec, instanceReq("DELETE", "/", inst.ID, "", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete: HTTP %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the instance's folder is still there: %v", err)
+	}
+	if _, err := os.Stat(model); err != nil {
+		t.Errorf("the model file is gone: %v", err)
 	}
 }
