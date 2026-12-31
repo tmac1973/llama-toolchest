@@ -98,12 +98,15 @@ var toolchestModelKeys = map[string]bool{
 // the name of a repo file would download, maybe a second model of many GB,
 // for a setting that is not applied.
 //
-// edit-lora is the one key here that can be applied: UseRepoFiles does so
-// when it applies lora with the adapter that edit-lora names.
+// The LoRA keys here can be applied: UseRepoFiles does so when it applies
+// lora, and edit-lora must name one of its adapters. The loraSizeKeys are
+// applied with max-loras too.
 var setupKeys = map[string]string{
 	"prefix-cache-save":     whyOutput,
 	"prefix-cache-ttl-stop": whyNeedsSave,
 	"edit-lora":             whyNeedsLora,
+	"max-lora-rank":         whyNeedsLora,
+	"lora-target-modules":   whyNeedsLora,
 	"aligner":               whyOtherModel,
 	"prefill-model":         whyOtherModel,
 	"handoff-pool-mib":      whyOtherModel,

@@ -60,6 +60,7 @@ func TestPlaceKey(t *testing.T) {
 		"autodiagnose": whyTest,
 		// Radiance refuses these without a part that is left out.
 		"prefix-cache-ttl-stop": whyNeedsSave, "edit-lora": whyNeedsLora, "aligner": whyOtherModel,
+		"max-lora-rank": whyNeedsLora, "lora-target-modules": whyNeedsLora, "max-loras": "", "lora-merge": "",
 		"prefill-model": whyOtherModel, "handoff-pool-mib": whyOtherModel, "pool-spill": whyToolchest, "balance": whyToolchest,
 	} {
 		if got := placeKey(key); got != want {
@@ -431,6 +432,15 @@ func TestUseRepoFilesLora(t *testing.T) {
 			"lora: " + turbo + "\n", "turbo.safetensors", "edit-lora"},
 		{"edit-lora of an adapter left out", "lora: turbo=/models/gone.safetensors\n    edit-lora: turbo", "", "", "edit-lora,lora"},
 		{"edit-lora alone", "edit-lora: turbo", "", "", "edit-lora"},
+
+		{"size keys", "lora: turbo=/models/turbo.safetensors\n    max-lora-rank: 8\n    lora-target-modules: q_proj,k_proj",
+			"lora: " + turbo + "\nlora-target-modules: q_proj,k_proj\nmax-lora-rank: 8\n", "turbo.safetensors", ""},
+		{"size keys of an adapter left out", "lora: turbo=/models/gone.safetensors\n    max-lora-rank: 8\n    lora-target-modules: q_proj",
+			"", "", "lora,lora-target-modules,max-lora-rank"},
+		{"size keys with max-loras", "lora: turbo=/models/gone.safetensors\n    max-lora-rank: 8\n    max-loras: 2",
+			"max-lora-rank: 8\nmax-loras: 2\n", "", "lora"},
+		{"size keys with both", "lora: turbo=/models/turbo.safetensors\n    max-lora-rank: 8\n    max-loras: 2",
+			"lora: " + turbo + "\nmax-lora-rank: 8\nmax-loras: 2\n", "turbo.safetensors", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, ok := FromConfigFile("a.yaml", "models:\n  m:\n    model: /models/m.rad\n    "+tc.keys+"\n", "o--r/m.rad")
@@ -456,6 +466,34 @@ func TestUseRepoFilesLora(t *testing.T) {
 				t.Errorf("skipped %q, want %q", got, tc.skipped)
 			}
 		})
+	}
+}
+
+// Radiance refuses the keys that size adapter slots when there is no slot.
+// They stay out until UseRepoFiles applies lora, which does not run when the
+// repo's file list cannot be read, but for a max-loras of 1 or more.
+func TestLoraSizeKeys(t *testing.T) {
+	const sizes = "max-lora-rank: 8\n    lora-target-modules: q_proj"
+	for keys, applied := range map[string]bool{
+		sizes: false,
+		sizes + "\n    lora: turbo=/models/turbo.safetensors": false,
+		sizes + "\n    lora-dir: /models/loras":               false,
+		sizes + "\n    max-loras: 0":                          false,
+		sizes + "\n    max-loras: 1":                          true,
+		sizes + "\n    max-loras: \"2\"":                      true,
+	} {
+		c, ok := FromConfigFile("a.yaml", "models:\n  m:\n    model: /models/m.rad\n    "+keys+"\n", "o--r/m.rad")
+		if !ok {
+			t.Fatal("not read")
+		}
+		for _, want := range []SkippedKey{{"max-lora-rank", "8", whyNeedsLora}, {"lora-target-modules", "q_proj", whyNeedsLora}} {
+			if inYAML := strings.Contains(c.ExtraYAML, want.Key+": "+want.Value+"\n"); inYAML != applied {
+				t.Errorf("%q: %s in the ExtraYAML is %v, want %v: %q", keys, want.Key, inYAML, applied, c.ExtraYAML)
+			}
+			if skipped := slices.Contains(c.Skipped, want); skipped == applied {
+				t.Errorf("%q: %s skipped is %v, want %v: %+v", keys, want.Key, skipped, !applied, c.Skipped)
+			}
+		}
 	}
 }
 
