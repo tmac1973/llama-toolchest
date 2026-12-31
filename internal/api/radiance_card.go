@@ -99,6 +99,7 @@ func (s *Server) radianceCardGet(ctx context.Context, url string) ([]byte, error
 // Path keys that name a file of the repo (a chat template, an expert
 // profile) are set to that file's copy beside the model, and listed in
 // Files: a download of the model fetches them too (radianceCompanions).
+// Files also lists repo files named by keys that toolchest does not know.
 func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
 	c, found, err = s.radianceCardSource(ctx, repo, file)
 	if !found {
@@ -109,7 +110,7 @@ func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c
 		for _, f := range files {
 			paths = append(paths, f.Path)
 		}
-		c.UseRepoFiles(paths, filepath.Join(s.radModelsDir(), models.SafeModelID(repo)))
+		c.UseRepoFiles(file, paths, filepath.Join(s.radModelsDir(), models.SafeModelID(repo)))
 	}
 	return c, true, nil
 }

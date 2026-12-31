@@ -293,17 +293,20 @@ func TestGitBlobSHA1(t *testing.T) {
 }
 
 // companionRepo is a .rad repo whose config file names a chat template
-// and an expert profile of the repo.
+// and an expert profile of the repo, and a third file by a key that
+// toolchest does not know (a fork's).
 const companionRepo = "acme/ds"
 
 func companionFixture(t *testing.T) *radUpdateFixture {
 	t.Helper()
 	cfgText := "models:\n  ds:\n    model: /models/ds.rad\n    tp: 2\n" +
-		"    override-chat-template: /models/ds-chat.jinja\n    expert-profile: /models/ds-profile.json\n"
+		"    override-chat-template: /models/ds-chat.jinja\n    expert-profile: /models/ds-profile.json\n" +
+		"    fork-only-head: /models/ds-head.bin\n"
 	f := newRadUpdateFixture(t, map[string]map[string]string{companionRepo: {
 		"ds.rad":                  "weights",
 		"ds-chat.jinja":           "{{ messages }}",
 		"ds-profile.json":         `{"decode":[]}`,
+		"ds-head.bin":             "head",
 		"configs/tp2-2x32gb.yaml": cfgText,
 		"README.md":               "# DS\n",
 		"patches/fix.patch":       "diff",
@@ -333,7 +336,7 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 		// The job still writes (the next file, its hash) after a file
 		// lands, so wait for it to end, or the temp dir cleanup races it.
 		return f.read(t, "acme--ds/ds.rad") == "weights" && f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" &&
-			f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}` &&
+			f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}` && f.read(t, "acme--ds/ds-head.bin") == "head" &&
 			f.s.radianceDownloadView(radianceTarget{Repo: companionRepo, File: "ds.rad"}).State != "downloading"
 	}, "the model and its companion files are not all downloaded")
 	for _, p := range []string{"configs/tp2-2x32gb.yaml", "README.md", "patches/fix.patch"} {
@@ -345,7 +348,8 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 	page := getRadianceCard(t, f.s, "acme--ds/ds.rad")
 	local := filepath.Join(f.root, "acme--ds")
 	for _, want := range []string{"override-chat-template: " + local + "/ds-chat.jinja", "expert-profile: " + local + "/ds-profile.json",
-		"Files from the repo: <code>ds-chat.jinja</code>, <code>ds-profile.json</code>"} {
+		"Files from the repo: <code>ds-chat.jinja</code>, <code>ds-head.bin</code>, <code>ds-profile.json</code>",
+		"<li><small>fork-only-head: " + local + "/ds-head.bin — not a key in Radiance"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("dialog lacks %q:\n%s", want, page)
 		}
@@ -360,11 +364,11 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 func TestRadianceUpdateAddsCompanionFiles(t *testing.T) {
 	f := companionFixture(t)
 	f.put(t, "acme--ds/ds.rad", "weights")
-	if page := getRadianceCard(t, f.s, "acme--ds/ds.rad"); !strings.Contains(page, "Not downloaded yet: <code>ds-chat.jinja</code>, <code>ds-profile.json</code>") {
+	if page := getRadianceCard(t, f.s, "acme--ds/ds.rad"); !strings.Contains(page, "Not downloaded yet: <code>ds-chat.jinja</code>, <code>ds-head.bin</code>, <code>ds-profile.json</code>") {
 		t.Errorf("dialog does not name the missing files:\n%s", page)
 	}
 	v := f.check(t, "acme--ds/ds.rad")
-	if got := changedPaths(v); got != "ds-chat.jinja (new), ds-profile.json (new)" {
+	if got := changedPaths(v); got != "ds-chat.jinja (new), ds-head.bin (new), ds-profile.json (new)" {
 		t.Fatalf("changed = %q", got)
 	}
 	if rec := radianceAPI(f.s, "POST", "/api/radiance/models/update?path=acme--ds/ds.rad", ""); rec.Code != http.StatusOK {
@@ -374,6 +378,7 @@ func TestRadianceUpdateAddsCompanionFiles(t *testing.T) {
 		// The files land before the job is marked done, and a check
 		// while it still says "downloading" is refused with 409.
 		return f.read(t, "acme--ds/ds-chat.jinja") == "{{ messages }}" && f.read(t, "acme--ds/ds-profile.json") == `{"decode":[]}` &&
+			f.read(t, "acme--ds/ds-head.bin") == "head" &&
 			f.s.radianceDownloadView(radianceTarget{Repo: companionRepo, File: "ds.rad"}).State != "downloading"
 	}, "companion files not downloaded")
 	if n := f.count(companionRepo + "/ds.rad"); n != 0 {

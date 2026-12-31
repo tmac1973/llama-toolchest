@@ -147,7 +147,7 @@ func TestUseRepoFiles(t *testing.T) {
 	if !ok {
 		t.Fatal("not read")
 	}
-	c.UseRepoFiles([]string{"m.rad", "t.jinja", "profiles/p.json", "other/p.json", "README.md"}, "/data/models/rad/o--r")
+	c.UseRepoFiles("o--r/m.rad", []string{"m.rad", "t.jinja", "profiles/p.json", "other/p.json", "README.md"}, "/data/models/rad/o--r")
 	if want := []string{"profiles/p.json", "t.jinja"}; strings.Join(c.Files, ",") != strings.Join(want, ",") {
 		t.Errorf("Files = %v, want %v", c.Files, want)
 	}
@@ -158,6 +158,81 @@ func TestUseRepoFiles(t *testing.T) {
 	}
 	if len(c.Skipped) != 1 || c.Skipped[0].Key != "generation-config" {
 		t.Errorf("Skipped = %+v", c.Skipped)
+	}
+}
+
+// A key that toolchest does not know can name a repo file, such as a
+// fork's draft-confidence: the file is downloaded and the key stays
+// skipped, with the path of the copy. Other unknown keys, and test keys
+// that name a repo file, do not change.
+func TestUseRepoFilesUnknownKey(t *testing.T) {
+	text := "models:\n  m:\n    model: /models/m.rad\n    tp: 4\n    kv-cache-dtype: i8\n" +
+		"    fork-head: /models/conf.bin\n    fork-mode: true\n    fork-gone: /models/gone.bin\n    kld-ref: /models/ref.bin\n"
+	c, ok := FromConfigFile("a.yaml", text, "o--r/m.rad")
+	if !ok {
+		t.Fatal("not read")
+	}
+	c.UseRepoFiles("o--r/m.rad", []string{"m.rad", "conf.bin", "ref.bin"}, "/rad/o--r")
+	if len(c.Files) != 1 || c.Files[0] != "conf.bin" {
+		t.Errorf("Files = %v, want conf.bin", c.Files)
+	}
+	if c.ExtraYAML != "kv-cache-dtype: i8\n" {
+		t.Errorf("ExtraYAML %q: a key the stock image may refuse is applied", c.ExtraYAML)
+	}
+	got := map[string]SkippedKey{}
+	for _, k := range c.Skipped {
+		got[k.Key] = k
+	}
+	for key, want := range map[string]SkippedKey{
+		"fork-head": {"fork-head", "/rad/o--r/conf.bin", whyUnknown},
+		"fork-mode": {"fork-mode", "true", whyUnknown},
+		"fork-gone": {"fork-gone", "/models/gone.bin", whyUnknown},
+		"kld-ref":   {"kld-ref", "/models/ref.bin", whyTest},
+	} {
+		if got[key] != want {
+			t.Errorf("%s skipped as %+v, want %+v", key, got[key], want)
+		}
+	}
+	if len(c.Skipped) != 4 {
+		t.Errorf("Skipped = %+v", c.Skipped)
+	}
+}
+
+// An expert profile that the card names and the repo does not have is the
+// repo's profile with the model's name. A profile the repo has under the
+// card's name comes first, and no other path key gets a stand-in.
+func TestUseRepoFilesExpertProfileOfTheModel(t *testing.T) {
+	for _, tc := range []struct {
+		name, key string
+		repo      []string
+		want      string
+	}{
+		{"named after the model", "expert-profile", []string{"m-v3.rad", "m-v3.profile.json"}, "m-v3.profile.json"},
+		{"in a folder", "expert-profile", []string{"m-v3.rad", "profiles/m-v3.profile.json"}, "profiles/m-v3.profile.json"},
+		{"the card's own name first", "expert-profile", []string{"m-v3.rad", "m-v3.profile.json", "live.json"}, "live.json"},
+		{"another model's", "expert-profile", []string{"m-v3.rad", "m-v2.profile.json"}, ""},
+		{"several", "expert-profile", []string{"m-v3.rad", "a/m-v3.profile.json", "b/m-v3.profile.json"}, ""},
+		{"another key", "generation-config", []string{"m-v3.rad", "m-v3.profile.json"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, ok := FromCard("```yaml\nmodels:\n  m:\n    model: /models/m-v3.rad\n    "+tc.key+": /models/live.json\n```\n", "o--r/m-v3.rad")
+			if !ok {
+				t.Fatal("not read")
+			}
+			c.UseRepoFiles("o--r/m-v3.rad", tc.repo, "/rad/o--r")
+			if got := strings.Join(c.Files, ","); got != tc.want {
+				t.Fatalf("Files = %q, want %q", got, tc.want)
+			}
+			if tc.want == "" {
+				if c.ExtraYAML != "" || len(c.Skipped) != 1 {
+					t.Errorf("got %+v, want the key skipped", c)
+				}
+				return
+			}
+			if want := tc.key + ": /rad/o--r/" + tc.want + "\n"; c.ExtraYAML != want || len(c.Skipped) != 0 {
+				t.Errorf("ExtraYAML %q, want %q (skipped %+v)", c.ExtraYAML, want, c.Skipped)
+			}
+		})
 	}
 }
 

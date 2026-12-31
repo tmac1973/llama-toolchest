@@ -123,7 +123,7 @@ Some keys are left out, and **What the publisher wrote** lists them with the rea
 - `memory` and `scheduler` keys such as `gpu-headroom-mib` and `load-timeout`. They apply to the whole instance, so add them to the Instance YAML if you want them;
 - keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine. The exception is a path that names a file of the model's repo: see [Files the settings name](#companion-files);
 - test and debug keys (`diagnose`, `debug-…`, `kld-…`);
-- keys that Radiance 2.4.1 does not list. A newer Radiance may take them: add them to the Extra YAML yourself if your image does.
+- keys that Radiance 2.4.1 does not list. A newer Radiance or a fork may take them: add them to the Extra YAML yourself if your image does. When such a key names a file of the repo, the line shows the path of [the downloaded copy](#companion-files), ready to paste.
 
 #### Files the settings name { #companion-files }
 
@@ -132,6 +132,11 @@ Some publishers ship files that their settings point to, next to the `.rad` file
 - downloading the `.rad` file downloads those files too, into the same folder;
 - the settings point to that copy, so **Use these** puts a path in the Extra YAML that the instance can read;
 - the line under the file lists them, and names any that are not on the disk yet, for example for a model downloaded before toolchest did this. **Update** on the model's row downloads them, and later checks them for changes like the model itself.
+
+Two cases need more than a matching path:
+
+- **A setting toolchest does not know.** Forks add settings of their own, such as `draft-confidence` for a DeepSeek V4.1 build. The file downloads with the model, but **Use these** leaves the setting out, because the stock image refuses a setting it does not have. **What the publisher wrote** lists it with the path of the copy: add that line to the Extra YAML when your instance runs the fork's image.
+- **An expert profile with an old name.** Some cards name an `expert-profile` that the repo does not have, because the publisher renamed it for the upload. toolchest then takes the profile with the model's name: `model.profile.json` for `model.rad`.
 
 The files come from the settings the line shows. A file that only another preset of the repo names is not downloaded.
 
