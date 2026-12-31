@@ -239,6 +239,8 @@ The ACE Music code is Apache-2.0. The weights use the [ACE Music v1 Flash Commun
 
 **The instance stays *starting* for a long time.** The first start downloads the image and compiles the GPU kernels, which can take several minutes; the log shows what it is doing. Toolchest gives up after 10 minutes of starting, or at once when the service reports that its models failed to load. The end of the instance's log says why.
 
+**"Docker has CDI devices turned off."** Docker before 28.3 needs a setting before a container can get a GPU by its CDI name. Run `./setup.sh install` again, which turns it on, or [do it yourself](../getting-started.md#docker-nvidia). Then start the instance again.
+
 **"…CDI devices…" when the instance starts on NVIDIA.** The engine could not find the GPU's CDI name. Install the NVIDIA Container Toolkit and write its CDI file (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`), then start the instance again. See [NVIDIA GPUs](#nvidia).
 
 **"The NVIDIA driver on your system is too old" in the instance's log.** The CUDA image needs driver 580 or later. Update the driver on the host and restart it.

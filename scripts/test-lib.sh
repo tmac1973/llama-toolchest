@@ -2016,6 +2016,47 @@ test_podman_cdi() (
     check_false "cdi written: podman 5.1, no such texts" grep -q "again\|cannot" "${TMP_ROOT}/cdi-text"
 )
 
+# The compose file for NVIDIA has a CDI device, which Docker refuses before
+# 28.3 until somebody turns CDI on.
+test_docker_cdi() (
+    load_setup_fns docker_cdi_off docker_nvidia_command configure_docker_nvidia install_nvidia_toolkit_apt check_prerequisites
+    local cdi_dirs runtime=true toolkit=true calls="${TMP_ROOT}/docker-cdi-calls"
+    docker() { [[ -n "$cdi_dirs" ]] && echo "$cdi_dirs"; }
+    docker_has_nvidia_runtime() { $runtime; }
+    has_nvidia_toolkit() { $toolkit; }
+    selinux_enforcing() { return 1; }
+    dockerfile() { echo Dockerfile.cuda; }
+    log() { :; }
+    ok() { :; }
+    run_sudo() { echo "$*" >> "$calls"; }
+    local GPU_VENDOR=cuda CONTAINER_CMD=docker PREREQS ACTIONS
+    prereqs() { check_prerequisites; echo "${PREREQS[*]:-}"; }
+
+    cdi_dirs='["/etc/cdi","/run/cdi"]'
+    check_eq "docker cdi: on, nothing to do" "" "$(prereqs)"
+    check_eq "docker cdi: on, command" "nvidia-ctk runtime configure --runtime=docker" "$(docker_nvidia_command)"
+    runtime=false
+    check_eq "docker cdi: on, no nvidia runtime" "configure_docker_nvidia" "$(prereqs)"
+    runtime=true cdi_dirs='[]'
+    check_eq "docker cdi: off" "configure_docker_nvidia" "$(prereqs)"
+    toolkit=false
+    check_eq "docker cdi: off, no toolkit" "install_nvidia_toolkit configure_docker_nvidia" "$(prereqs)"
+    toolkit=true cdi_dirs=""
+    check_eq "docker cdi: a Docker that does not say" "" "$(prereqs)"
+
+    cdi_dirs='[]'; : > "$calls"
+    configure_docker_nvidia
+    check_eq "docker cdi: turned on" "nvidia-ctk runtime configure --runtime=docker --cdi.enabled
+systemctl restart docker" "$(cat "$calls")"
+
+    # The key of the toolkit's repository can be there already. Without --yes,
+    # gpg asks on the terminal then, and an install with --yes ends.
+    curl() { :; }
+    : > "$calls"
+    install_nvidia_toolkit_apt
+    check_true "nvidia toolkit: replaces an old key" grep -q "^gpg --batch --yes --dearmor" "$calls"
+)
+
 # Before 5.4, Docker Compose starts the container without its NVIDIA GPU, so
 # podman-compose does the work there.
 test_podman_compose_choice() (
@@ -2176,6 +2217,7 @@ for t in \
     test_gen_port_count \
     test_gen_ports_secure \
     test_radiance_socket \
+    test_docker_cdi \
     test_podman_cdi \
     test_podman_compose_choice \
     test_compat_compose_file \

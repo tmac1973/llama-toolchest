@@ -8,7 +8,8 @@ The results of `check/run.sh`, one section for each machine. The decision of Pha
 | compute2 | Three RTX A4000, 16 GB each | Three models pass through toolchest on one card and on two, and one of them on three |
 | baphomet | RTX 5080, 16 GB | Compact passes all checks, with the script and through toolchest, on a container install and on a host install |
 | Google Colab | RTX PRO 6000 Blackwell, 96 GB (Colab calls it G4) | All checks pass with three builds |
-| Rented | RTX 4090, 24 GB | Fast enough by the rule. One check fails with the two GGUF builds |
+| Rented | RTX 4090, 24 GB | Without toolchest: fast enough by the rule. One check fails with the two GGUF builds |
+| Rented | RTX 4090 with 48 GB, limited to 24 GB | The three builds for 24 GB pass through toolchest with a context of 256K |
 
 ## asmodean, 2026-12-27
 
@@ -504,3 +505,43 @@ Speeds are tokens per second at temperature 0, one run each.
 - Toolchest said "Strata found no draft model for this file" when the file was there and Strata had left it off.
 
 compute2 has the build, the settings, the models and the running instances from before the test.
+
+## Rented RTX 4090 with toolchest, 2026-12-30
+
+A virtual machine from Vast.ai: 30 threads of an EPYC 7532, 73 GB of RAM, PCIe 4.0 x16, Ubuntu 22.04, Docker 28.1.1, driver 580.95.05. **The card is an RTX 4090 that somebody changed to 48 GB** (49,140 MiB, `sm_89`). So the test has two parts: the whole card, and a card with 24 GB. For the second part, a small program kept half of the memory, so that 24,180 MiB were free, and a test build of toolchest told Strata's setup that the card has 24,564 MiB. The run configs are the same in both parts.
+
+`main` at `94a7b730`, installed with `setup.sh` as a container, Strata `0.2.44-cuda13`, one request at a time, the draft model on, images on the GPU.
+
+| Build, with 24 GB | Context | Save | Load | Prose | Code | Read 104K | Read 230K | VRAM | RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| UD-IQ4_XS | 256K | 122 s | 29 s | 286 | 450 | 9,900 | 8,940 | 23.1 GiB | 28 GiB |
+| Muse Glimmer GSQ-RCO-IQ3_S | 64K | 8 s | 65 s | 85 | 277 | - | - | 21.5 GiB | 5 GiB |
+| Muse Glimmer GSQ-RCO-IQ3_S | 256K | 5 s | 21 s | 85 | 277 | 3,550 | 2,840 | 22.6 GiB | 5 GiB |
+| Balanced | 256K | 268 s | 52 s | 22 to 102 | 32 to 60 | 6,500 | 5,000 (240K) | 23.0 GiB | 8 GiB |
+
+- Each build answered a chat, a stream, a question about a picture and a tool call correctly. UD-IQ4_XS and Glimmer also answered `/v1/messages`, `/v1/completions` and `/v1/responses`.
+- **Contexts.** All three start with 256K on 24 GB and pass prompts of 230K tokens. With 23,000 MiB free, as with a desktop on the card, UD-IQ4_XS and Glimmer still pass. By the rule of Phase 12, all three get 256K as their stored context.
+- **UD-IQ4_XS fits completely**, also at 256K: all 10,240 experts are on the card, and the speed is the same as on the whole 48 GB. Strata keeps 32,768 tokens of the conversation on the card and the rest in RAM.
+- **Balanced depends on the processor.** 8,313 of its 10,240 experts are on the card. The first rented machine wrote 174 (prose) and 136 (code) with almost the same number. This virtual machine shows 30 sockets with one core each, and Strata warns about that. It stays on the list, after UD-IQ4_XS.
+
+### Long prompts (Strata issue 11872)
+
+The report is about Windows: with `--prefill` 4,096 or more, prompts of 220K to 248K tokens stall or crash now and then. Toolchest's run configs have `--prefill 4096` and the draft model on. So we sent new random text again and again, with a temperature of 1.0 and an answer of 400 tokens:
+
+| Build | Prompts | Result |
+| --- | --- | --- |
+| UD-IQ4_XS | 14, of 238K to 254K tokens | All correct, no restart of the engine. Reading 7,830 to 8,730 tokens per second, writing 198 to 221 |
+| Balanced | 4, of 239K to 244K tokens | All correct, no restart of the engine. Reading 4,890 to 5,140, writing 18 to 21 |
+
+The fault did not show on Linux, so toolchest offers 256K for `sm_89` too. Strata 0.2.47 has a limit against it on Windows.
+
+### Fixed after the test
+
+- **The installer stopped on Ubuntu 22.04** when the key of the NVIDIA repository was there from an earlier install: `gpg` asks before it replaces a file. It replaces it now.
+- **Toolchest's container did not start with Docker 28.1**: "could not select device driver "cdi"". Docker has CDI devices off before 28.3, and the compose file for NVIDIA needs them. `setup.sh` now turns them on, and `setup.sh doctor` shows it. The message for an instance says it too.
+- **"Scan again" did not find a GGUF file that was copied into the models folder by hand.** It now looks for new files first.
+
+### Other results
+
+- A download of 37.7 GB through toolchest, next to a second one of 32.9 GB, and both files passed the checksum.
+- Deleting a model is refused while an instance uses it. Deleting the instance also freed its 21 GB of prepared files.

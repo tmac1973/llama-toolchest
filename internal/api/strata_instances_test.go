@@ -24,6 +24,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/presets"
 	"github.com/tmac1973/llama-toolchest/internal/process"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
@@ -116,10 +117,18 @@ func setupStrata(t *testing.T, s *Server) *strataRig {
 		imageSize: func(context.Context, string, string) (int64, error) { return 0, http.ErrNotSupported }}
 	r.eng.Images = map[string]bool{strataImage: true, strataNewImage: true, strataAMDImage: true}
 	r.eng.OnStart = r.onStart
+	// A model that a scan adds gets its sampling settings later. The rig's
+	// server has none.
+	s.presets = presets.NewFetcher(t.TempDir(), "")
+	s.presets.HFBase, s.presets.DocsBase = srv.URL+"/none", srv.URL+"/none"
+	pause := presetBackfillPause
+	presetBackfillPause = func() {}
 	s.initStrata(s.cfg.DataDir)
 	t.Cleanup(func() {
 		s.strataEngine.stopAll()
 		<-s.scanStrataLibrary()
+		s.presetBackfills.Wait()
+		presetBackfillPause = pause
 	})
 	for _, f := range []string{"q/qwen.gguf", "q/mmproj-F16.gguf", "g/glimmer.gguf", "u/unknown.gguf", "t/no-table.gguf", "o/no-draft.gguf", "p/nemo.strata"} {
 		r.writeModel(f, 1000)

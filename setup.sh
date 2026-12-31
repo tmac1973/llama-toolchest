@@ -483,6 +483,21 @@ has_nvidia_toolkit() {
     need_cmd nvidia-ctk
 }
 
+# docker_cdi_off reports whether Docker refuses CDI devices, which the compose
+# file for NVIDIA has. They are off by default before Docker 28.3.
+docker_cdi_off() {
+    local dirs
+    dirs="$(docker info --format '{{json .CDISpecDirs}}' 2>/dev/null)" || return 1
+    [[ "$dirs" == "[]" || "$dirs" == "null" ]]
+}
+
+# docker_nvidia_command prints the command that sets Docker up for NVIDIA GPUs.
+docker_nvidia_command() {
+    local cmd="nvidia-ctk runtime configure --runtime=docker"
+    docker_cdi_off && cmd+=" --cdi.enabled"
+    echo "$cmd"
+}
+
 # podman_cdi_dirs prints the folders where Podman looks for CDI files, with
 # commas between them. From 5.5 on its help shows them, and 5.5 itself reads
 # only /etc/cdi. Older versions read both folders.
@@ -602,7 +617,12 @@ container_deps() {
                 printf "    %-25s %s\n" "Docker NVIDIA runtime" "OK"
             else
                 printf "    %-25s %s\n" "Docker NVIDIA runtime" "not configured"
-                echo "            sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"
+                echo "            sudo $(docker_nvidia_command) && sudo systemctl restart docker"
+                rc=1
+            fi
+            if docker_cdi_off; then
+                printf "    %-25s %s\n" "Docker CDI devices" "turned off"
+                echo "            sudo $(docker_nvidia_command) && sudo systemctl restart docker"
                 rc=1
             fi
         fi
@@ -687,11 +707,8 @@ check_prerequisites() {
         fi
 
         if [[ "$CONTAINER_CMD" == "docker" ]]; then
-            if has_nvidia_toolkit && ! docker_has_nvidia_runtime; then
-                PREREQS+=("configure_docker_nvidia")
-                ACTIONS+=("Configure Docker NVIDIA runtime + restart Docker daemon")
-            elif ! has_nvidia_toolkit; then
-                # Will need to configure after install
+            # Without the toolkit, Docker needs this after its install.
+            if ! has_nvidia_toolkit || ! docker_has_nvidia_runtime || docker_cdi_off; then
                 PREREQS+=("configure_docker_nvidia")
                 ACTIONS+=("Configure Docker NVIDIA runtime + restart Docker daemon")
             fi
@@ -730,9 +747,10 @@ install_nvidia_toolkit_apt() {
     run_sudo apt-get update -qq
     run_sudo apt-get install -y -qq curl gpg
 
-    # Add NVIDIA GPG key and repo
+    # Add NVIDIA GPG key and repo. The key can be there from an earlier
+    # install, and gpg asks on the terminal before it replaces a file.
     curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
-        | run_sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+        | run_sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
     curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
         | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
         | run_sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list > /dev/null
@@ -779,7 +797,8 @@ install_nvidia_toolkit() {
 
 configure_docker_nvidia() {
     log "Configuring Docker NVIDIA runtime..."
-    run_sudo nvidia-ctk runtime configure --runtime=docker
+    # shellcheck disable=SC2046 # a command and its arguments
+    run_sudo $(docker_nvidia_command)
     log "Restarting Docker daemon..."
     run_sudo systemctl restart docker
     ok "Docker NVIDIA runtime configured"

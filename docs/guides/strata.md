@@ -21,7 +21,7 @@ An instance uses one whole GPU, or [several](#several-gpus) for a model that is 
 
 | GPU | Tested with toolchest |
 | --- | --- |
-| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080, and on one to three RTX A4000. On a rented RTX 4090 without toolchest |
+| NVIDIA RTX 20, 30, 40 and 50 series, with driver 580 or newer | On an RTX 5080, on a rented RTX 4090, and on one to three RTX A4000 |
 | AMD RX 9000 series, Radeon AI PRO R9700 | On an R9700 |
 | AMD RX 7000 series | Not yet |
 
@@ -50,7 +50,14 @@ All the [tested builds](#files) on the R9700, with a context of 128K. The last c
 | Qwen4-35B-A3B Compact | 105 | 176 | 6,620 | 21.7 GiB |
 | Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S | 47 | 138 | 850 | 22.2 GiB |
 
-On a smaller card, Strata keeps a part of a Qwen4 model in RAM, so these builds also run with less VRAM than here. Muse Glimmer always thinks before it answers.
+Two of the builds for 24 GB on a rented RTX 4090, with a context of 256K. That card had more memory, and we limited it to 24 GB:
+
+| Build | Prose | Code | Reading a prompt of 100K | Of 230K | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen4-35B-A3B UD-IQ4_XS | 286 | 450 | 9,900 | 8,940 | 23.1 GiB |
+| Muse Glimmer 1.5 30B GSQ-RCO-IQ3_S | 85 | 277 | 3,550 | 2,840 | 22.6 GiB |
+
+On a smaller card, Strata keeps a part of a Qwen4 model in RAM, so these builds also run with less VRAM than here. The processor then counts too. Balanced leaves about a fifth of its experts in RAM on a 24 GB card. For prose, it wrote 174 tokens per second on a rented machine with a recent Threadripper, and between 22 and 102 on one with an older EPYC. UD-IQ4_XS fits on the card completely, so it is the better choice there. Muse Glimmer always thinks before it answers.
 
 On RX 9000 cards, versions of Strata before 0.2.45 have a fault: a long prompt for Qwen4 can stop the engine, which then has to load the model again. Toolchest avoids it by setting `STRATA_R9700_Q4_PF_SEL_H16=0` for these versions. That makes reading a prompt about 9% slower, and writing is as fast as before. If you set the variable yourself, under **More** in the instance's dialog, toolchest leaves yours alone.
 
@@ -270,6 +277,8 @@ A benchmark job and *Quick Benchmark* can measure a Strata model, with the speed
 
 **The tab says that no container engine answered.** Toolchest has no access to Docker or Podman. On a container install, run `./setup.sh install --radiance-socket`. See [What you need](#needs).
 
+**"Docker has CDI devices turned off."** Docker before 28.3 needs a setting before a container can get a GPU by its CDI name. Run `./setup.sh install` again, which turns it on, or [do it yourself](../getting-started.md#docker-nvidia). Then start the instance again.
+
 **"The container engine has no CDI file for the NVIDIA GPUs."** The engine finds the GPU in a file that the NVIDIA Container Toolkit writes. Install the toolkit, then write the file and check it:
 
 ```sh
@@ -290,7 +299,7 @@ docker start llama-toolchest
 
 **"Strata needs rootful Docker or Podman on a host install", or "This machine has no address on the network llama-toolchest-isolated-host".** Toolchest cannot reach a container without internet access through this container engine. Use Podman, or Docker Engine that runs as root on the same machine. See [Host installs](#host-install).
 
-**My model is not in the list.** Strata does not know it, or the file came after the last scan. Press **Scan again**, then open the line below the list to read the reason.
+**My model is not in the list.** Strata does not know it, or the file came after the last scan. Press **Scan again**, which also finds files that you copied into the models folder yourself. Then open the line below the list to read the reason.
 
 **A model needs a file that I do not have.** Press **Download** next to its name in the dialog. If there is no button, see [Missing files](#missing).
 
