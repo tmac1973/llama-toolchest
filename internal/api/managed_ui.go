@@ -334,6 +334,23 @@ func (f *formReader) gpu() int {
 	return f.number("gpu", "GPU")
 }
 
+// gpus reads the check boxes of a dialog whose instances can have several
+// GPUs.
+func (f *formReader) gpus() (gpus []int) {
+	for _, raw := range f.r.Form["gpu"] {
+		gpu, err := strconv.Atoi(formText(raw))
+		if err != nil {
+			f.keep(fmt.Errorf("GPU %q is not a number", raw))
+			continue
+		}
+		gpus = append(gpus, gpu)
+	}
+	if len(gpus) == 0 {
+		f.keep(errors.New("choose a GPU"))
+	}
+	return gpus
+}
+
 // image is the chosen image, or the one that the user typed.
 func (f *formReader) image() string {
 	image := f.text("image")

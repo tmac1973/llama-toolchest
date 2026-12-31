@@ -115,7 +115,7 @@ The switch shows on machines with at least one of these GPUs. Others in the same
 | AMD RX 9000 series, Radeon AI PRO R9700 | |
 | AMD RX 7000 series | Not tested yet. |
 
-Strata runs in its own containers, one GPU each, without internet access. That is why toolchest needs access to the container engine, as for Radiance and Basalt. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it. On a host install, it [does not work with rootless Docker](strata.md#host-install).
+Strata runs in its own containers, each on one GPU or on several, without internet access. That is why toolchest needs access to the container engine, as for Radiance and Basalt. The card says so when no engine answered at startup. [Access to the container engine](radiance.md#engine-access) tells you how to allow it. On a host install, it [does not work with rootless Docker](strata.md#host-install).
 
 With eviction set to llama.cpp, toolchest decides what to unload while the switch is on.
 

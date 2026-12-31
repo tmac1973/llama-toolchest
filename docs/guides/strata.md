@@ -17,7 +17,7 @@ Then turn Strata on in [Settings](settings.md#strata). The switch shows only on 
 
 ### GPUs { #gpus }
 
-An instance uses one whole GPU. Other GPUs in the same machine do not matter.
+An instance uses one whole GPU, or [several](#several-gpus) for a model that is too large for one. Other GPUs in the same machine do not matter.
 
 | GPU | Tested with toolchest |
 | --- | --- |
@@ -90,7 +90,7 @@ A host install was tested with Docker 29 on Ubuntu 24.04 with an RTX 5080, and w
 
 ## Instances { #instances }
 
-An instance is one Strata server in its own container, named `llama-toolchest-strata-<instance>`, with **one model** on one whole GPU. With the switch on, the Server page has a **Strata** tab.
+An instance is one Strata server in its own container, named `llama-toolchest-strata-<instance>`, with **one model** on one whole GPU or on several. With the switch on, the Server page has a **Strata** tab.
 
 The tab starts with one button, **Get Strata**, which downloads the image. Toolchest needs it first, because it is Strata itself that says which of your models it can run. When the image is there, Strata looks at the files, which takes a few seconds for a large library.
 
@@ -99,11 +99,11 @@ The tab starts with one button, **Get Strata**, which downloads the image. Toolc
 **Add instance** opens the dialog:
 
 - **Name**: the instance's name, with lowercase letters, digits, `.`, `_` and `-`. Clients do not use it.
-- **GPU**: the list has the GPUs that Strata supports, and says what uses each one now. You can choose a GPU that is in use, but the instance starts only when it is free.
+- **GPUs**: the list has the GPUs that Strata supports, and says what uses each one now. You can choose a GPU that is in use, but the instance starts only when it is free. If you choose more than one, a second field asks for the **Main card**. See [Several GPUs](#several-gpus).
 - **Model**: the models on your disk that Strata knows. *Ready* ones have all their files. Under *Files missing* are models that Strata knows but cannot start yet. The dialog names each file that is not there and offers to [download it](#missing). **Scan again** looks at the files again.
 - **Name for clients**: what clients send as `model`. The dialog suggests one. No other model, instance or endpoint may use it.
 - **Context**: the longest prompt and reply together. A larger one needs more VRAM, and Strata then keeps more of the model in RAM, which is slower. A tested build fills in the context it is meant for, until you choose one yourself.
-- **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM.
+- **Requests at the same time**: 1 to 16. Each one has the whole context and needs its own VRAM. With several GPUs, it is always 1.
 - **Image input**: on the GPU, on the CPU or off. The model needs its image file (`mmproj`) for it.
 - **Use the draft model**: a small model that guesses the next tokens, which makes Strata write faster. If Strata finds none for your file, the dialog says so after the save.
 - **Version**: the version of Strata. A new instance gets the one that this version of toolchest was tested with. **Another image…** takes the full name of any image. See [Updates and roll back](#updates).
@@ -120,9 +120,20 @@ When you save, toolchest gets the image if it is not there, and Strata checks th
 
 Then press **Start** in the new row. Strata loads the whole model before it answers, which takes between half a minute and a little more than a minute for a model of 36 GB on a fast disk, and about 15 seconds for Compact.
 
+### Several GPUs { #several-gpus }
+
+Several GPUs make room for a larger model, or for a larger context. They do not make a small model faster: when the model fits on one GPU, one is often the better choice.
+
+Strata splits the model by layers, and decides itself which card gets how many. One card is the **Main card**. It holds the last layers and the draft model, so choose your fastest one. Toolchest suggests the card with the most VRAM.
+
+- **Not every model can be split.** Strata says so only after it has prepared the model, which can take several minutes. The save then fails with "Strata runs this model on one GPU only", nothing is saved, and the new files are deleted. With version 0.2.44, Muse Glimmer runs on two cards and Qwen4-35B-A3B on one.
+- **The GPUs must be of one kind**, because an image of Strata has the code for one kind only: NVIDIA cards, RX 9000 cards or RX 7000 cards.
+- **The model answers one request at a time.** Others wait.
+- **Each GPU is used whole.** The instance starts only when all of them are free.
+
 ### The list { #list }
 
-Each row shows the model with its context, whether the draft model is on, the version and the state. While the instance runs, it also shows how much VRAM the GPU has in use. The row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit, Delete and, after a change of the version, [Roll back](#updates). The log of one instance shows under the list.
+Each row shows the model with its context, whether the draft model is on, the version and the state. While the instance runs, it also shows how much VRAM its GPUs have in use. Point at the GPUs of an instance with several to see which one is the Main card. The row has Start or Stop, and a **⋯** menu with Restart, Logs, Lock or Unlock, Edit, Delete and, after a change of the version, [Roll back](#updates). The log of one instance shows under the list.
 
 You can edit an instance while it runs. The dialog asks before it saves, because most changes restart the instance. The old settings stay in use until Strata has accepted the new ones.
 
@@ -229,7 +240,7 @@ If you run two installs of llama-toolchest that both use Strata, give each its o
 
 ## Sharing the GPU { #sharing }
 
-A running instance holds its whole GPU, as a [Radiance instance](radiance.md#whole-gpus) does. Nothing else is placed there, and an instance does not start while something else holds the GPU. Idle models of llama-server are the exception: a start unloads them. A generation instance that is stopped can still hold the GPU: with eviction off, its reservation stays. Then disable that instance, or turn on [eviction](../gpu/taking-turns.md).
+A running instance holds each of its GPUs whole, as a [Radiance instance](radiance.md#whole-gpus) does. Nothing else is placed there, and an instance does not start while something else holds the GPU. Idle models of llama-server are the exception: a start unloads them. A generation instance that is stopped can still hold the GPU: with eviction off, its reservation stays. Then disable that instance, or turn on [eviction](../gpu/taking-turns.md).
 
 With an **idle stop**, toolchest stops the instance after that many minutes without a request, or up to a minute later, which frees the GPU and the RAM. The next request for its model starts it again and waits, up to 5 minutes. If the model needs longer than that, the client gets HTTP 503 with a `Retry-After` header while the model goes on loading. An LLM load or a generation job that needs the GPU can stop an idle instance sooner, after two idle minutes. An instance that you stop with the Stop button stays stopped: a request does not start it. Toolchest forgets this when it restarts.
 
@@ -286,6 +297,8 @@ docker start llama-toolchest
 **An update is refused.** The new version does not accept the model or one of the settings. The instance stays on its old version and keeps running. See [Updates and roll back](#updates).
 
 **"not enough free disk space"** in the output of a save. Strata writes [prepared files](#prepared) for each model, and stops when too little space would be left. Delete models that you do not need, or prepared files that no instance uses, on the Strata tab of the Models page. Then save again.
+
+**"Strata runs this model on one GPU only."** Strata cannot split this model. Choose one GPU, and a smaller build or context if the model does not fit. See [Several GPUs](#several-gpus).
 
 **A save fails.** Read the message, then open **Show output**: the last lines say what Strata was doing. A message about an option comes from the fields under **More**.
 

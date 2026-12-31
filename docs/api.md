@@ -245,7 +245,7 @@ curl http://localhost:3000/api/basalt/models/download -H 'Content-Type: applicat
 
 ## Strata instances API { #strata-api }
 
-With Strata turned on in [Settings](guides/settings.md#strata), you manage its instances under `/api/strata/instances`. They are the same ones that the Server page shows on its [Strata](guides/strata.md) tab. An instance is one Strata server in its own container, without internet access. It has one model on one whole GPU, and loads the model when it starts.
+With Strata turned on in [Settings](guides/settings.md#strata), you manage its instances under `/api/strata/instances`. They are the same ones that the Server page shows on its [Strata](guides/strata.md) tab. An instance is one Strata server in its own container, without internet access. It has one model on one whole GPU, or on several, and loads the model when it starts.
 
 ```bash
 curl http://localhost:3000/api/strata/library
@@ -283,7 +283,7 @@ An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` 
 | Field | Meaning |
 | --- | --- |
 | `id` | The instance's name. |
-| `gpus` | A list with the number of its GPU. |
+| `gpus` | A list with the numbers of its GPUs, up to 8 of one kind. With more than one, the last one is the [Main card](guides/strata.md#several-gpus). A model that Strata cannot split gives `400` at the end of the save. |
 | `image` | The container image. Left out, a new instance gets the one this version of toolchest was made for, in the build for its GPU, and an edit keeps the old one. |
 | `port` | On a host install with Podman only: the port on 127.0.0.1. Left out, toolchest takes a free one of the generation port range. With Docker the instance has none. |
 | `api_key` | The key toolchest uses with the server. Left out, a new instance gets a random one and an edit keeps the old one. No answer contains it. |
@@ -293,7 +293,7 @@ An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` 
 | `model.files[].path` | The model's files, inside the models folder and with the model itself first. Toolchest adds the other parts of a split GGUF. An image file (`mmproj`) or a file with a draft model goes in the list too. |
 | `model.family`, `model.build` | Strata's names for the model, as the library lists them. Needed only when several models share the files. |
 | `model.context` | The context in tokens. Left out, Strata decides. |
-| `model.parallel` | How many requests the model answers at once, 1 to 16. Each has the whole context. |
+| `model.parallel` | How many requests the model answers at once, 1 to 16. Each has the whole context. With several GPUs, it must be 1. |
 | `model.vision` | Where the model reads images: `gpu`, `cpu` or `no`. Left out, it is `gpu` when the files include an image file. |
 | `model.kv` | The format of the KV cache, such as `int8`. Left out, Strata decides. |
 | `model.no_draft` | `true` turns the draft model off. |
@@ -302,7 +302,7 @@ An instance has these fields. Only `id`, `gpus`, `model.name` and `model.files` 
 
 A save does more than store the settings. It pulls the image when it is not there, lets Strata look at the files, and then lets it prepare the model, which writes files next to your models that can take several GB. That can last minutes the first time. Later instances of the same model use the same prepared files. A model that Strata cannot start, a missing file or an option it does not know gives HTTP `400` with Strata's own words and changes nothing; so does a disk that would have less than 5 GB left. When the draft model is wanted and Strata found none for the file, the save works and `message` says so. A running instance goes on until the end of the save and then starts again when the change needs it, and `message` says so. A change of the name for requests, `auto_start` or `idle_stop_min` is stored at once. An instance takes one save at a time: a second one gets `409`.
 
-A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds the GPU, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. Large models take a while to load, so a request that wakes an instance waits up to 5 minutes. After that it gets `503` with a `Retry-After` header, and the model goes on loading.
+A start answers `202` and goes on in the background: read `status.state` until it is `running`. It answers `409` when something else holds one of its GPUs, and says what. Models of llama-server that are loaded there but idle do not count, since the start unloads them. Large models take a while to load, so a request that wakes an instance waits up to 5 minutes. After that it gets `503` with a `Retry-After` header, and the model goes on loading.
 
 On a host install, a save and a start answer `409` with rootless Docker, and a start does with Docker Desktop: toolchest cannot reach [the containers](guides/strata.md#host-install) there.
 

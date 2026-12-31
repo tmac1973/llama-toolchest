@@ -16,10 +16,11 @@ package strata
 //
 //	LIVE_GPU=1 LIVE_BUILDS="qwen4-35b-a3b/UD-Q4_K_XL,glimmer/" LIVE_PORT=18097
 //
-// LIVE_GPU is toolchest's number of the card. LIVE_BUILDS are parts of the
-// names that TestLiveLibrary prints. It prepares each build, starts it, asks
-// it a question and stops it. It writes prepared files below the models
-// folder, about 24 GB for the first build here, and deletes those it made.
+// LIVE_GPU is toolchest's number of the card, or of several, such as 0,1, with
+// the Main card last. LIVE_BUILDS are parts of the names that TestLiveLibrary
+// prints. It prepares each build, starts it, asks it a question and stops it.
+// It writes prepared files below the models folder, about 24 GB for the first
+// build here, and deletes those it made.
 
 import (
 	"bytes"
@@ -104,14 +105,14 @@ func TestLiveLibrary(t *testing.T) {
 type liveServer struct {
 	eng   *containerapi.Client
 	place managed.Place
-	gpu   monitor.GPUInfo
+	gpus  []monitor.GPUInfo
 	port  int
 }
 
 func TestLiveServer(t *testing.T) {
 	image, modelsDir, builds := os.Getenv("LIVE_STRATA_IMAGE"), os.Getenv("LIVE_MODELS_DIR"), os.Getenv("LIVE_BUILDS")
-	index, err := strconv.Atoi(os.Getenv("LIVE_GPU"))
-	if image == "" || modelsDir == "" || builds == "" || err != nil {
+	numbers := os.Getenv("LIVE_GPU")
+	if image == "" || modelsDir == "" || builds == "" || numbers == "" {
 		t.Skip("LIVE_STRATA_IMAGE, LIVE_MODELS_DIR, LIVE_BUILDS or LIVE_GPU not set")
 	}
 	l := liveServer{port: 18097}
@@ -119,23 +120,28 @@ func TestLiveServer(t *testing.T) {
 		l.port = p
 	}
 	ctx := context.Background()
-	if l.eng, err = containerapi.Discover(ctx); err != nil {
+	eng, err := containerapi.Discover(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	l.eng = eng
 	pl, err := radiance.NewHostPlacement(ctx, l.eng, t.TempDir(), modelsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.place = managed.NewPlace(pl)
-	gpu, ok := liveGPU(index)
-	if !ok {
-		t.Fatalf("no GPU %d", index)
-	}
-	l.gpu = gpu
-	t.Logf("%s %s, rootless %v; GPU %d %s %s, %d of %d MiB used", l.place.Engine.Engine, l.place.Engine.Version, l.place.Rootless,
-		gpu.Index, gpu.Name, gpu.Arch, gpu.VRAMUsedMiB, gpu.VRAMTotalMiB)
-	if gpu.VRAMUsedMiB > 1024 {
-		t.Fatal("the GPU is not free")
+	t.Logf("%s %s, rootless %v", l.place.Engine.Engine, l.place.Engine.Version, l.place.Rootless)
+	for _, number := range strings.Split(numbers, ",") {
+		index, err := strconv.Atoi(number)
+		gpu, ok := liveGPU(index)
+		if err != nil || !ok {
+			t.Fatalf("no GPU %q", number)
+		}
+		t.Logf("GPU %d %s %s, %d of %d MiB used", gpu.Index, gpu.Name, gpu.Arch, gpu.VRAMUsedMiB, gpu.VRAMTotalMiB)
+		if gpu.VRAMUsedMiB > 1024 {
+			t.Fatal("the GPU is not free")
+		}
+		l.gpus = append(l.gpus, gpu)
 	}
 	if _, err := l.eng.EnsureInternalNetwork(ctx, NetworkOf(l.place), true); err != nil {
 		t.Fatal(err)
@@ -171,8 +177,11 @@ func liveGPU(index int) (monitor.GPUInfo, bool) {
 func (l liveServer) run(t *testing.T, image string, b Build) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	inst := Instance{ID: "live", GPUs: []int{l.gpu.Index}, Image: image, Port: l.port, APIKey: "live-test-key",
+	inst := Instance{ID: "live", Image: image, Port: l.port, APIKey: "live-test-key",
 		Model: Model{Name: "live", Family: b.Family, Build: b.Build, Custom: b.Custom, Files: b.Files, Context: 32768, Vision: VisionGPU}}
+	for _, gpu := range l.gpus {
+		inst.GPUs = append(inst.GPUs, gpu.Index)
+	}
 	step := time.Now()
 	lap := func(what string) {
 		t.Logf("%s: %s", what, time.Since(step).Round(100*time.Millisecond))
@@ -181,7 +190,7 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 	root, dir := preparedRoot(l.place.ModelsDir), Folders.Dir(l.place.DataDir, inst.ID)
 	had := names(t, root)
 	var output []string
-	opts := PrepareOptions{GPU: l.gpu, OnLine: func(line string) { output = append(output, line) }}
+	opts := PrepareOptions{GPUs: l.gpus, OnLine: func(line string) { output = append(output, line) }}
 	prepare := func(inst Instance) string {
 		t.Helper()
 		output = nil
@@ -235,7 +244,7 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 	}
 	lap("second prepare, draft model off")
 
-	spec, err := Spec(inst, l.place, l.gpu)
+	spec, err := Spec(inst, l.place, l.gpus)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +269,9 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 		t.Fatalf("%v\n%s", err, strings.Join(r.RecentLogs(), "\n"))
 	}
 	lap("ready")
-	if g, ok := liveGPU(l.gpu.Index); ok {
-		t.Logf("%d MiB used on the GPU", g.VRAMUsedMiB)
+	for _, gpu := range l.gpus {
+		g, _ := liveGPU(gpu.Index)
+		t.Logf("%d MiB used on GPU %d", g.VRAMUsedMiB, gpu.Index)
 	}
 	chat := func(key string) (int, string) {
 		body, _ := json.Marshal(map[string]any{"model": "any-name", "max_tokens": 1000,
@@ -291,8 +301,10 @@ func (l liveServer) run(t *testing.T, image string, b Build) {
 	if _, err := l.eng.Inspect(ctx, spec.Name); !containerapi.IsNotFound(err) {
 		t.Errorf("container still there after the stop: %v", err)
 	}
-	if g, _ := liveGPU(l.gpu.Index); g.VRAMUsedMiB > l.gpu.VRAMUsedMiB+200 {
-		t.Errorf("%d MiB used on the GPU after the stop, %d before", g.VRAMUsedMiB, l.gpu.VRAMUsedMiB)
+	for _, gpu := range l.gpus {
+		if g, _ := liveGPU(gpu.Index); g.VRAMUsedMiB > gpu.VRAMUsedMiB+200 {
+			t.Errorf("%d MiB used on GPU %d after the stop, %d before", g.VRAMUsedMiB, gpu.Index, gpu.VRAMUsedMiB)
+		}
 	}
 	if !maps.Equal(before, list()) {
 		t.Error("the server changed the prepared files")

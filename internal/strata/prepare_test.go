@@ -1,6 +1,7 @@
 package strata
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +43,8 @@ type prepareRig struct {
 	needs map[string][]string
 	// draftWorks false is a draft model that setup cannot use.
 	draftWorks bool
+	// maxGPUs is on how many GPUs Strata runs the model, 0 for any number.
+	maxGPUs int
 	// specs are the containers that ran, claims the claimed folders.
 	specs  []containerapi.CreateSpec
 	claims []string
@@ -54,7 +58,7 @@ func newPrepareRig(t *testing.T) *prepareRig {
 	r.place = managed.NewPlace(radiance.Placement{Mode: radiance.PlaceHost, DataDir: filepath.Join(root, "data"), ModelsDir: filepath.Join(root, "models"),
 		Engine: containerapi.Version{Engine: "podman"}, KeepGroups: true, LabelDisable: true})
 	r.needs = map[string][]string{r.inst.Image: {"models/trunk.gguf", "packs/tokenizer.json"}}
-	r.opts = PrepareOptions{GPU: radeon1,
+	r.opts = PrepareOptions{GPUs: []monitor.GPUInfo{radeon1},
 		OnLine: func(l string) { r.lines = append(r.lines, l) },
 		Claim:  func(name string) { r.claims = append(r.claims, name) }}
 	// The first shard has a draft layer, as Unsloth's Qwen4 has.
@@ -88,13 +92,29 @@ func mountAt(spec containerapi.CreateSpec, target string) (containerapi.Mount, b
 	return spec.Mounts[i], true
 }
 
+// configGPU is the GPU part of the run config: the numbers as setup got them,
+// or one of them for a model that it does not split.
+func (r *prepareRig) configGPU(cmd []string) any {
+	var numbers []int
+	for _, n := range strings.Split(option(cmd, "--gpus"), ",") {
+		if n, err := strconv.Atoi(n); err == nil {
+			numbers = append(numbers, n)
+		}
+	}
+	if len(numbers) < 2 || r.maxGPUs == 1 {
+		n, _ := strconv.Atoi(cmp.Or(option(cmd, "--gpu"), "0"))
+		return n
+	}
+	return numbers[:min(len(numbers), cmp.Or(r.maxGPUs, len(numbers)))]
+}
+
 // setup is Strata's setup.
 func (r *prepareRig) setup(spec containerapi.CreateSpec) (bool, int, []string) {
 	r.specs = append(r.specs, spec)
 	data := spec.Mounts[0].Source
 	needs := slices.Clone(r.needs[spec.Image])
 	args := []string{"--native", "/data/Strata-data/models/trunk.gguf"}
-	config := map[string]any{"exe": "component:strata-engine", "gpu": 1, "big": json.Number("12345678901234567890"), "text": "a<b"}
+	config := map[string]any{"exe": "component:strata-engine", "gpu": r.configGPU(spec.Cmd), "big": json.Number("12345678901234567890"), "text": "a<b"}
 	if option(spec.Cmd, "--mtp") == "on" && r.draftWorks {
 		needs = append(needs, "mtp/dense.bin")
 		config["qwen4_mtp_mode"] = "on"
@@ -489,7 +509,7 @@ func TestPrepareSpec(t *testing.T) {
 
 	// An NVIDIA card is there as a device, and is the only one that Strata
 	// sees.
-	r.opts.GPU = rtx1
+	r.opts.GPUs = []monitor.GPUInfo{rtx1}
 	script := ""
 	r.eng.OnStart = func(spec containerapi.CreateSpec) (bool, int, []string) {
 		text, _ := os.ReadFile(filepath.Join(spec.Mounts[0].Source, "bin", "nvidia-smi"))
@@ -519,7 +539,7 @@ func TestPrepareSpec(t *testing.T) {
 
 func TestSetupCommand(t *testing.T) {
 	r := newPrepareRig(t)
-	command := func(change func(*Instance), gpu monitor.GPUInfo) string {
+	command := func(change func(*Instance), gpus ...monitor.GPUInfo) string {
 		t.Helper()
 		inst := testInstance()
 		inst.SetupArgs = ""
@@ -528,7 +548,7 @@ func TestSetupCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd, err := (&preparer{inst: inst, opts: PrepareOptions{GPU: gpu}}).setupCommand(options)
+		cmd, err := (&preparer{inst: inst, opts: PrepareOptions{GPUs: gpus}}).setupCommand(options)
 		if err != nil {
 			t.Fatal(err)
 		}

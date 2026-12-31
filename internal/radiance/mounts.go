@@ -148,13 +148,13 @@ func (p Placement) CheckNVIDIA() error {
 		"LLAMA_TOOLCHEST_ENGINE_SOCKET names the socket of the one to use", name, p.Engine.Version)
 }
 
-// NVIDIAAccess returns what a container needs to use one NVIDIA GPU:
-// its CDI device (as CDIDevice names it), and SELinux labels off where
+// NVIDIAAccess returns what a container needs to use NVIDIA GPUs: their
+// CDI devices (as CDIDevice names them), and SELinux labels off where
 // the placement needs it. The NVIDIA Container Toolkit's CDI file adds
 // the device nodes and the driver's libraries, so no groups are needed.
-func (p Placement) NVIDIAAccess(device string) func(*containerapi.CreateSpec) {
+func (p Placement) NVIDIAAccess(devices ...string) func(*containerapi.CreateSpec) {
 	return func(spec *containerapi.CreateSpec) {
-		spec.CDIDevices = []string{device}
+		spec.CDIDevices = devices
 		if p.LabelDisable {
 			spec.SecurityOpt = append(spec.SecurityOpt, "label=disable")
 		}

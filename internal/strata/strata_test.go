@@ -84,28 +84,30 @@ func TestValidate(t *testing.T) {
 		change func(*Instance)
 		want   string
 	}{
-		"id":              {func(i *Instance) { i.ID = "a+b" }, "instance name"},
-		"no GPU":          {func(i *Instance) { i.GPUs = nil }, "choose a GPU"},
-		"two GPUs":        {func(i *Instance) { i.GPUs = []int{0, 1} }, "one GPU only"},
-		"GPU -1":          {func(i *Instance) { i.GPUs = []int{-1} }, "does not exist"},
-		"no image":        {func(i *Instance) { i.Image = "" }, "choose an image"},
-		"port":            {func(i *Instance) { i.Port = 70000 }, "port"},
-		"model name":      {func(i *Instance) { i.Model.Name = "a b" }, "model name"},
-		"no files":        {func(i *Instance) { i.Model.Files = nil }, "choose a model file"},
-		"no model first":  {func(i *Instance) { i.Model.Files[0].Role = RoleImage }, "choose a model file"},
-		"role":            {func(i *Instance) { i.Model.Files[1].Role = "loop" }, "unknown role"},
-		"file outside":    {func(i *Instance) { i.Model.Files[0].Path = "../m.gguf" }, "not a path inside"},
-		"absolute file":   {func(i *Instance) { i.Model.Files[0].Path = "/m.gguf" }, "not a path inside"},
-		"path not clean":  {func(i *Instance) { i.Model.Files[0].Path = "a//m.gguf" }, "not a path inside"},
-		"name for setup":  {func(i *Instance) { i.Model.Files[1].Name = "../m.gguf" }, "not a file name"},
-		"same name twice": {func(i *Instance) { i.Model.Files[2].Path = "other/m-00001-of-00002.gguf" }, "same name"},
-		"no family":       {func(i *Instance) { i.Model.Family = "" }, "Strata's name"},
-		"context":         {func(i *Instance) { i.Model.Context = -1 }, "context"},
-		"parallel":        {func(i *Instance) { i.Model.Parallel = 17 }, "1 to 16"},
-		"vision":          {func(i *Instance) { i.Model.Vision = "off" }, "gpu, cpu or no"},
-		"kv":              {func(i *Instance) { i.Model.KV = "--port" }, "one word"},
-		"setup options":   {func(i *Instance) { i.SetupArgs = "--port 1" }, "setup options: --port may not be set"},
-		"variables":       {func(i *Instance) { i.Env = []string{"PATH=/x"} }, "variables: PATH may not be set"},
+		"id":                     {func(i *Instance) { i.ID = "a+b" }, "instance name"},
+		"no GPU":                 {func(i *Instance) { i.GPUs = nil }, "choose a GPU"},
+		"two GPUs, two requests": {func(i *Instance) { i.GPUs = []int{0, 1} }, "one request at a time"},
+		"same GPU twice":         {func(i *Instance) { i.GPUs, i.Model.Parallel = []int{1, 0, 1}, 1 }, "GPU 1 is in the list twice"},
+		"nine GPUs":              {func(i *Instance) { i.GPUs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8} }, "8 GPUs at most"},
+		"GPU -1":                 {func(i *Instance) { i.GPUs = []int{-1} }, "does not exist"},
+		"no image":               {func(i *Instance) { i.Image = "" }, "choose an image"},
+		"port":                   {func(i *Instance) { i.Port = 70000 }, "port"},
+		"model name":             {func(i *Instance) { i.Model.Name = "a b" }, "model name"},
+		"no files":               {func(i *Instance) { i.Model.Files = nil }, "choose a model file"},
+		"no model first":         {func(i *Instance) { i.Model.Files[0].Role = RoleImage }, "choose a model file"},
+		"role":                   {func(i *Instance) { i.Model.Files[1].Role = "loop" }, "unknown role"},
+		"file outside":           {func(i *Instance) { i.Model.Files[0].Path = "../m.gguf" }, "not a path inside"},
+		"absolute file":          {func(i *Instance) { i.Model.Files[0].Path = "/m.gguf" }, "not a path inside"},
+		"path not clean":         {func(i *Instance) { i.Model.Files[0].Path = "a//m.gguf" }, "not a path inside"},
+		"name for setup":         {func(i *Instance) { i.Model.Files[1].Name = "../m.gguf" }, "not a file name"},
+		"same name twice":        {func(i *Instance) { i.Model.Files[2].Path = "other/m-00001-of-00002.gguf" }, "same name"},
+		"no family":              {func(i *Instance) { i.Model.Family = "" }, "Strata's name"},
+		"context":                {func(i *Instance) { i.Model.Context = -1 }, "context"},
+		"parallel":               {func(i *Instance) { i.Model.Parallel = 17 }, "1 to 16"},
+		"vision":                 {func(i *Instance) { i.Model.Vision = "off" }, "gpu, cpu or no"},
+		"kv":                     {func(i *Instance) { i.Model.KV = "--port" }, "one word"},
+		"setup options":          {func(i *Instance) { i.SetupArgs = "--port 1" }, "setup options: --port may not be set"},
+		"variables":              {func(i *Instance) { i.Env = []string{"PATH=/x"} }, "variables: PATH may not be set"},
 	} {
 		inst := testInstance()
 		tc.change(&inst)
@@ -113,8 +115,13 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 	}
-	// Strata looks for its tokenizer files in a folder of their own.
 	inst := testInstance()
+	inst.GPUs, inst.Model.Parallel = []int{7, 6, 5, 4, 3, 2, 1, 0}, 0
+	if err := Validate(inst); err != nil {
+		t.Errorf("eight GPUs: %v", err)
+	}
+	// Strata looks for its tokenizer files in a folder of their own.
+	inst = testInstance()
 	inst.Model.Files = append(inst.Model.Files, File{Path: "a/tokenizer.json", Role: RoleTokenizer}, File{Path: "b/tokenizer.json", Role: RoleTable})
 	if err := Validate(inst); err != nil {
 		t.Errorf("a tokenizer file with the name of another file: %v", err)
@@ -353,19 +360,24 @@ func TestCheckImage(t *testing.T) {
 	}
 	for _, c := range []struct {
 		image string
-		gpu   monitor.GPUInfo
+		gpus  []monitor.GPUInfo
 		words string
 	}{
-		{cuda, rtx, ""},
-		{"localhost/strata:mine", radeon, ""},
-		{ImageRepo + ":latest", rtx, ""},
-		{cuda, radeon, "GPU 0 needs an image for the Radeon RX 9000 series, whose name ends in -" + FlavorRDNA4 + "."},
-		{rdna3, rtx, "is for the Radeon RX 7000 series. GPU 1 needs an image for NVIDIA GPUs"},
-		{cuda, monitor.GPUInfo{Arch: "gfx1030"}, "does not support this GPU"},
+		{cuda, []monitor.GPUInfo{rtx}, ""},
+		{cuda, []monitor.GPUInfo{rtx, {Index: 2, Arch: "sm_86"}}, ""},
+		{"localhost/strata:mine", []monitor.GPUInfo{radeon}, ""},
+		{ImageRepo + ":latest", []monitor.GPUInfo{rtx}, ""},
+		{cuda, []monitor.GPUInfo{radeon}, "GPU 0 needs an image for the Radeon RX 9000 series, whose name ends in -" + FlavorRDNA4 + "."},
+		{rdna3, []monitor.GPUInfo{rtx}, "is for the Radeon RX 7000 series. GPU 1 needs an image for NVIDIA GPUs"},
+		{cuda, []monitor.GPUInfo{{Arch: "gfx1030"}}, "does not support this GPU"},
+		{cuda, []monitor.GPUInfo{rtx, {Arch: "gfx1030"}}, "does not support this GPU"},
+		// Also with an image that says nothing.
+		{"localhost/strata:mine", []monitor.GPUInfo{rtx, radeon}, "One instance cannot use GPU 1 and GPU 0. GPU 1 needs an image for NVIDIA GPUs, and GPU 0 one for the Radeon RX 9000 series."},
+		{rdna3, []monitor.GPUInfo{{Index: 1, Arch: "gfx1101"}, radeon}, "One instance cannot use GPU 1 and GPU 0."},
 	} {
-		err := CheckImage(c.image, c.gpu)
+		err := CheckImage(c.image, c.gpus)
 		if c.words == "" && err != nil || c.words != "" && (err == nil || !strings.Contains(err.Error(), c.words)) {
-			t.Errorf("%s on %s: %v; want %q", c.image, c.gpu.Arch, err, c.words)
+			t.Errorf("%s on %+v: %v; want %q", c.image, c.gpus, err, c.words)
 		}
 	}
 }

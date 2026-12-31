@@ -18,7 +18,8 @@ import (
 type Instance struct {
 	// ID names the instance in the UI, its container and its folder.
 	ID string `json:"id"`
-	// GPUs are toolchest GPU indexes. An instance has one GPU for now.
+	// GPUs are toolchest GPU indexes. Of several, the last one is the Main
+	// card (OrderGPUs).
 	GPUs []int `json:"gpus"`
 	// Port is a host install's port, from the generation port range; 0
 	// on a container install.
@@ -65,7 +66,7 @@ type Model struct {
 	// Context is the context in tokens; 0 lets Strata choose.
 	Context int `json:"context,omitempty"`
 	// Parallel is how many requests it answers at once, up to MaxParallel;
-	// 0 is 1.
+	// 0 is 1. On several GPUs it is always 1.
 	Parallel int `json:"parallel,omitempty"`
 	// Vision is where the model reads images: one of the Vision constants.
 	Vision string `json:"vision"`

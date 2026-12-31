@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/containerrun"
@@ -14,7 +15,7 @@ import (
 )
 
 // Strata instances (#1046): Strata servers that toolchest runs in their own
-// containers without internet access, each with one model on one whole GPU.
+// containers without internet access, each with one model on whole GPUs.
 // The package internal/strata has the data, the work on the model files and
 // the container. The code that the managed engines share
 // (managed_engine.go) starts and stops the instances. This file tells it
@@ -61,9 +62,7 @@ func (s *Server) strataKind() managedKind[strata.Instance] {
 			return nil
 		},
 		BeforeLaunch: s.joinStrataNetwork,
-		Spec: func(inst strata.Instance, p managed.Place, gpus []monitor.GPUInfo) (containerapi.CreateSpec, error) {
-			return strata.Spec(inst, p, gpus[0])
-		},
+		Spec:         strata.Spec,
 		Direct:       strata.Direct,
 		Started:      s.findStrata,
 		BaseURL:      s.strataBaseURL,
@@ -168,22 +167,22 @@ func (s *Server) strataNVIDIAOnly() (only bool) {
 	return only
 }
 
-// strataGPU is the reading of an instance's GPU. ok is false when this host
-// does not have the GPU.
-func (s *Server) strataGPU(inst strata.Instance) (gpu monitor.GPUInfo, ok bool) {
+// strataGPUs are the readings of an instance's GPUs, without those that this
+// host does not have.
+func (s *Server) strataGPUs(inst strata.Instance) (gpus []monitor.GPUInfo) {
 	for _, g := range s.gpuReadings() {
-		if len(inst.GPUs) > 0 && g.Index == inst.GPUs[0] {
-			return g, true
+		if slices.Contains(inst.GPUs, g.Index) {
+			gpus = append(gpus, g)
 		}
 	}
-	return monitor.GPUInfo{}, false
+	return gpus
 }
 
 // strataFlavor is the flavor of the image that an instance needs: that of its
-// GPU. Without one that Strata runs on, which a save and a start refuse, it
+// GPUs. Without one that Strata runs on, which a save and a start refuse, it
 // is the flavor that the instance has.
 func (s *Server) strataFlavor(inst strata.Instance) string {
-	if gpu, ok := s.strataGPU(inst); ok {
+	for _, gpu := range s.strataGPUs(inst) {
 		if flavor, err := strata.FlavorFor(gpu); err == nil {
 			return flavor
 		}
@@ -195,7 +194,7 @@ func (s *Server) strataFlavor(inst strata.Instance) string {
 }
 
 // checkStrataAccess refuses a container engine that cannot give a container
-// the GPU of the instance.
+// the GPUs of the instance.
 func (s *Server) checkStrataAccess(inst strata.Instance, p managed.Place) error {
 	if s.strataFlavor(inst) != strata.FlavorCUDA {
 		return nil

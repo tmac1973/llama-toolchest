@@ -54,10 +54,10 @@ type managedKind[I any] struct {
 	// give them the GPUs.
 	Place func(radiance.Placement) (managed.Place, error)
 	// CheckGPU refuses a GPU that the engine does not run on, and CheckImage
-	// an image that is not for the GPU. CheckImage is nil for an engine with
-	// one image for all GPUs.
+	// an image that is not for the GPUs of an instance. CheckImage is nil
+	// for an engine with one image for all GPUs.
 	CheckGPU   func(monitor.GPUInfo) error
-	CheckImage func(image string, gpu monitor.GPUInfo) error
+	CheckImage func(image string, gpus []monitor.GPUInfo) error
 	// CheckStart, before anything is unloaded, refuses an instance that
 	// cannot start, such as one without its model files.
 	CheckStart func(I, managed.Place) error
@@ -260,12 +260,12 @@ func (e *managedEngine[I]) gpus(v managedView) ([]monitor.GPUInfo, error) {
 		if err := e.kind.CheckGPU(readings[i]); err != nil {
 			return nil, err
 		}
-		if e.kind.CheckImage != nil {
-			if err := e.kind.CheckImage(v.Image, readings[i]); err != nil {
-				return nil, err
-			}
-		}
 		out = append(out, readings[i])
+	}
+	if e.kind.CheckImage != nil {
+		if err := e.kind.CheckImage(v.Image, out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

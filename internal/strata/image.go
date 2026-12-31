@@ -61,7 +61,7 @@ func FlavorFor(gpu monitor.GPUInfo) (string, error) {
 }
 
 // Supported returns nil when Strata runs on at least one of the GPUs. An
-// instance uses one, so others next to it do not matter. Else the error is
+// instance names its GPUs, so others next to them do not matter. Else the error is
 // the reason for the GPU that comes closest: one that only needs a newer
 // driver, then one that is not part of the CPU.
 func Supported(gpus []monitor.GPUInfo) error {
@@ -125,15 +125,26 @@ func ImageFlavor(image string) string {
 	return ""
 }
 
-// CheckImage refuses an image of ImageRepo that is a build for other GPUs
-// than this one. It cannot tell for any other image.
-func CheckImage(image string, gpu monitor.GPUInfo) error {
-	needs, err := FlavorFor(gpu)
-	if err != nil {
-		return err
+// CheckImage refuses GPUs that need different images, and an image of
+// ImageRepo that is a build for other GPUs than these. It cannot tell for any
+// other image.
+func CheckImage(image string, gpus []monitor.GPUInfo) error {
+	var needs string // of the first GPU
+	for i, gpu := range gpus {
+		flavor, err := FlavorFor(gpu)
+		if err != nil {
+			return err
+		}
+		if i == 0 {
+			needs = flavor
+		}
+		if flavor != needs {
+			return fmt.Errorf("One instance cannot use GPU %d and GPU %d. GPU %d needs an image for %s, and GPU %d one for %s.",
+				gpus[0].Index, gpu.Index, gpus[0].Index, flavorGPUs[needs], gpu.Index, flavorGPUs[flavor])
+		}
 	}
-	if has := ImageFlavor(image); has != "" && has != needs {
-		return fmt.Errorf("The image %s is for %s. GPU %d needs an image for %s, whose name ends in -%s.", image, flavorGPUs[has], gpu.Index, flavorGPUs[needs], needs)
+	if has := ImageFlavor(image); has != "" && needs != "" && has != needs {
+		return fmt.Errorf("The image %s is for %s. GPU %d needs an image for %s, whose name ends in -%s.", image, flavorGPUs[has], gpus[0].Index, flavorGPUs[needs], needs)
 	}
 	return nil
 }

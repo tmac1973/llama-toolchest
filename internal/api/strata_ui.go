@@ -50,7 +50,7 @@ type strataRow struct {
 	// Draft is "on" or "off", "" when it is not known, and DraftTip why it
 	// is off.
 	Draft, DraftTip string
-	// VRAMMiB is what the whole GPU shows used while the instance runs.
+	// VRAMMiB is what the whole GPUs show used while the instance runs.
 	VRAMMiB int
 	// Tested is the version that this toolchest was tested with, when the
 	// instance is older and Update is another one; "" when not.
@@ -64,13 +64,21 @@ type strataRow struct {
 // Shared is what the row has in common with the other engines' rows.
 func (r strataRow) Shared() instanceRow { return r.shared }
 
-// GPU is the number of each GPU.
+// GPU is the number of each GPU, in the order of GPUName.
 func (r strataRow) GPU() string {
 	var out []string
-	for _, gpu := range r.GPUs {
+	for _, gpu := range slices.Sorted(slices.Values(r.GPUs)) {
 		out = append(out, strconv.Itoa(gpu))
 	}
 	return strings.Join(out, ", ")
+}
+
+// MainText says which one of several GPUs is the Main card.
+func (r strataRow) MainText() string {
+	if len(r.GPUs) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("The Main card is GPU %d. It holds the last layers and the draft model.", r.GPUs[len(r.GPUs)-1])
 }
 
 // ContextShort is Context as "64K".
@@ -130,6 +138,9 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 	row.APIKey = ""
 	s.offerVersions(&row)
 	row.shared.StartTip = "Start Strata. It uses the whole GPU, so nothing else may hold it. Idle LLMs on it unload."
+	if len(inst.GPUs) > 1 {
+		row.shared.StartTip = "Start Strata. It uses each of its GPUs whole, so nothing else may hold one of them. Idle LLMs on them unload."
+	}
 	row.shared.StartingTip = "Strata loads the model from the disk. It does not say how much is done. A large model can take several minutes."
 	row.shared.StartingText = "Loading the model"
 	if at := common.Status.StartedAt; !at.IsZero() {
@@ -138,7 +149,9 @@ func (s *Server) strataRowOf(ctx context.Context, inst strata.Instance, all []st
 	if !common.Active() {
 		row.shared.DeleteNote = s.strataDeleteNote(inst, all)
 	} else if common.Status.HealthOK || listed != nil {
-		row.VRAMMiB = s.gpuUsedMiB(inst.GPUs[0])
+		for _, gpu := range inst.GPUs {
+			row.VRAMMiB += s.gpuUsedMiB(gpu)
+		}
 	}
 	if on, known := s.strataDraft(inst); known {
 		switch {
@@ -199,12 +212,25 @@ type strataFormView struct {
 	managedForm
 	Inst   strata.Instance
 	Models strataModelField
+	// MainCards are the choices of the Main card, the best one first.
+	MainCards []strataMainCard
 	// Contexts are the choices of the context, and the others are the texts
 	// of their fields.
 	Contexts      []strataContext
 	Parallel, Env string
 	// Output are the lines of a save that failed.
 	Output []string
+}
+
+// Several reports whether the instance has more than one GPU.
+func (v strataFormView) Several() bool { return len(v.Inst.GPUs) > 1 }
+
+// strataMainCard is one choice of the Main card. On is set when the instance
+// has this GPU, and Main when it is its Main card.
+type strataMainCard struct {
+	Index    int
+	Name     string
+	On, Main bool
 }
 
 // strataContext is one choice of the context, in tokens.
@@ -453,6 +479,7 @@ func (s *Server) strataFormData(inst strata.Instance, originalID string) strataF
 		Models:   s.strataModels(strataKey(m.Family, m.Build, m.Files), originalID, m),
 		Parallel: strconv.Itoa(inst.Parallel()), Env: strings.Join(inst.Env, "\n")}
 	v.Inst.APIKey = ""
+	v.MainCards = s.strataMainCards(v.GPUs, inst.GPUs)
 	for _, n := range strataContexts {
 		v.Contexts = append(v.Contexts, strataContext{Tokens: n, Checked: n == m.Context})
 	}
@@ -471,6 +498,22 @@ func (s *Server) strataFreeGPU() []int {
 	}
 	i := max(0, slices.IndexFunc(choices, func(c managedGPUChoice) bool { return c.Holds == "" }))
 	return []int{choices[i].Index}
+}
+
+// strataMainCards are the GPUs of the dialog in the order in which it proposes
+// them as the Main card. A GPU that this host does not have comes last. gpus
+// are those of the instance.
+func (s *Server) strataMainCards(choices []managedGPUChoice, gpus []int) (out []strataMainCard) {
+	best, rank := strata.ByMain(s.gpuReadings()), map[int]int{}
+	for i, g := range best {
+		rank[g.Index] = i - len(best) // below 0, which is that of a missing GPU
+	}
+	for _, c := range choices {
+		out = append(out, strataMainCard{Index: c.Index, Name: c.Name, On: c.Checked,
+			Main: len(gpus) > 1 && gpus[len(gpus)-1] == c.Index})
+	}
+	slices.SortStableFunc(out, func(a, b strataMainCard) int { return cmp.Compare(rank[a.Index], rank[b.Index]) })
+	return out
 }
 
 // handleStrataForm is the Add dialog, or with ?id= the Edit dialog. ?file= is
@@ -508,14 +551,14 @@ func (s *Server) handleStrataForm(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "strata_form", s.strataFormData(inst, id))
 }
 
-// handleStrataFormImage is the image field of the dialog for another GPU,
+// handleStrataFormImage is the image field of the dialog for other GPUs,
 // which can need another build of the image.
 func (s *Server) handleStrataFormImage(w http.ResponseWriter, r *http.Request) {
 	if !s.strataEngine.apiReady(w, r) {
 		return
 	}
 	f := newFormReader(r)
-	inst := strata.Instance{GPUs: []int{f.gpu()}, Image: f.image()}
+	inst := strata.Instance{GPUs: f.gpus(), Image: f.image()}
 	if has := strata.ImageFlavor(inst.Image); inst.Image == "" || has != "" && has != s.strataFlavor(inst) {
 		inst.Image = s.strataEngine.kind.DefaultImage(strata.Instance{GPUs: inst.GPUs})
 	}
@@ -551,7 +594,7 @@ func (s *Server) strataFromForm(r *http.Request, old strata.Instance) (strata.In
 		m.Vision = strata.VisionOff
 	}
 	inst := strata.Instance{
-		ID: f.text("id"), GPUs: []int{f.gpu()}, Image: f.image(), Port: f.number("port", "port"),
+		ID: f.text("id"), GPUs: s.strataFormGPUs(f), Image: f.image(), Port: f.number("port", "port"),
 		AutoStart: f.on("auto_start"), IdleStopMin: f.idleStop(), SetupArgs: f.text("setup_args"), Model: m,
 	}
 	for _, line := range strings.Split(f.text("env"), "\n") {
@@ -560,6 +603,24 @@ func (s *Server) strataFromForm(r *http.Request, old strata.Instance) (strata.In
 		}
 	}
 	return inst, f.err
+}
+
+// strataFormGPUs are the GPUs of the dialog, the Main card last. Without a
+// Main card, it is the one that the dialog proposes.
+func (s *Server) strataFormGPUs(f *formReader) []int {
+	gpus := f.gpus()
+	if len(gpus) < 2 {
+		return gpus
+	}
+	main := f.number("main_gpu", "Main card")
+	if f.text("main_gpu") == "" || !slices.Contains(gpus, main) {
+		for _, gpu := range strata.ByMain(s.gpuReadings()) {
+			if main = gpu.Index; slices.Contains(gpus, main) {
+				break
+			}
+		}
+	}
+	return strata.OrderGPUs(gpus, main)
 }
 
 // strataChosen is the model that the dialog names with key, without its

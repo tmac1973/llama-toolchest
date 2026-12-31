@@ -1,6 +1,7 @@
 // The Strata dialog (web/static/strata-form.js): the chosen model shows what
 // Strata says about it and fills in its name and its context without losing
-// what the user chose, and the output of a save stays as the user left it.
+// what the user chose, several GPUs need a Main card, and the output of a save
+// stays as the user left it.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -138,6 +139,40 @@ assert.ok(!poll(600).details.open, 'another dialog starts with it closed');
   assert.ok(!dialog.open);
   assert.deepStrictEqual(asked, ['GET /api/strata/instances/form?file=strata%2Fa--b%2Fq+%26+4.gguf']);
   assert.deepStrictEqual(urls, ['/server?x=1#strata']);
+}
+
+// Several GPUs: the dialog asks for the Main card, and there is one request at
+// a time.
+{
+  const form = el('form', {}, dialog);
+  const gpus = el('fieldset', { id: 'strata-gpus' }, form);
+  const boxes = ['0', '1', '2'].map(value => el('input', { name: 'gpu', type: 'checkbox', value }, gpus));
+  const several = el('div', { id: 'strata-several', hidden: true }, form);
+  // The best one is first.
+  const main = el('select', { name: 'main_gpu', value: '2' }, several);
+  main.options = ['2', '0', '1'].map(value => ({ value, disabled: true, hidden: true }));
+  const parallel = el('input', { name: 'parallel', value: '4', readOnly: false }, form);
+  const choose = (...on) => {
+    boxes.forEach(box => { box.checked = on.includes(box.value); });
+    strataForm.gpusChanged(gpus);
+    return [several.hidden, main.value, parallel.value, parallel.readOnly];
+  };
+  assert.deepStrictEqual(choose('0'), [true, '0', '4', false]);
+  assert.deepStrictEqual(choose('0', '1'), [false, '0', '1', true]);
+  assert.deepStrictEqual(main.options.map(o => [o.disabled, o.hidden]), [[true, true], [false, false], [false, false]]);
+  assert.deepStrictEqual(choose('0', '1', '2'), [false, '2', '1', true], 'a better card is the proposal');
+  main.value = '1';
+  main.dataset.chosen = 'true';
+  assert.deepStrictEqual(choose('1', '2'), [false, '1', '1', true], 'the choice of the user stays');
+  assert.deepStrictEqual(choose('0', '2'), [false, '2', '1', true], 'without this card, the proposal is back');
+  assert.deepStrictEqual(choose('0', '1'), [false, '0', '1', true], 'and it is a proposal again');
+  assert.deepStrictEqual(choose('1'), [true, '1', '4', false], 'the number of requests is back');
+  assert.deepStrictEqual(choose(), [true, '1', '4', false]);
+  // The dialog of an instance that has two GPUs.
+  parallel.value = '1';
+  parallel.readOnly = true;
+  delete parallel.dataset.before;
+  assert.deepStrictEqual(choose('0'), [true, '0', '1', false]);
 }
 
 strataForm.done();

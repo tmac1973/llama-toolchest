@@ -28,6 +28,7 @@ var reservedOptions = []struct{ name, why string }{
 	{"--mtp-sidecar", "use the draft model field"},
 	{"--gpu", "use the GPU field"},
 	{"--gpus", "use the GPU field"},
+	{"--gpu-roles", "use the GPU field"},
 	{"--model", setByModel},
 	{"--family", setByModel},
 	{"--gguf-dir", setByModel},
