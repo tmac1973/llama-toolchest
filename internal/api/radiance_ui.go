@@ -817,6 +817,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 		s.radianceFits.rename(old.ID, saved.ID, saved)
 		stopped := s.wholeUse.stoppedByUser(radianceKey(old.ID))
+		s.discardRadiance(old.ID)
 		s.forgetRadiance(old.ID)
 		s.wholeUse.setUserStopped(radianceKey(saved.ID), stopped)
 	}

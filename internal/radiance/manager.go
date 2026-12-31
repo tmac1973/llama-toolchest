@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,9 @@ const (
 	pollInterval  = 2 * time.Second
 	logHistory    = 500
 	tailLines     = 20
+	// errLines is how many errors of a start a failure message shows. The
+	// first ones name the cause.
+	errLines = 8
 	// logDrainTimeout is how long an exit waits for the log stream to
 	// deliver its last lines: the engine can report the exit first, and
 	// those lines hold the error for the failure message.
@@ -55,6 +59,9 @@ const (
 	// launchEndTimeout is how long a stop waits for a start it cancelled
 	// to end. That takes a moment, unless the engine hangs.
 	launchEndTimeout = 90 * time.Second
+	// discardTimeout is how long the engine may take to remove the
+	// container of an instance that is gone.
+	discardTimeout = 30 * time.Second
 )
 
 // Status is an instance's state, shaped like a fork instance's.
@@ -120,7 +127,13 @@ type run struct {
 	cancel      context.CancelFunc
 	// stopping is set when the stop was asked for.
 	stopping bool
+	// tail is the last lines of the log. errs is the first error lines of
+	// the start, and moreErrs how many came after them: Radiance can log
+	// more than tailLines lines after the error that ends it. Both are
+	// empty once it runs. Guarded by the instance's mu.
 	tail     []string
+	errs     []string
+	moreErrs int
 }
 
 // NewManager returns a manager with nothing running.
@@ -369,17 +382,10 @@ func (m *Manager) watch(in *instance, r *run, p Placement, since time.Time) {
 		}
 		in.mu.Lock()
 		stopping := r.stopping
-		tail := strings.Join(r.tail, "\n")
+		msg := r.exitMessage(code, err)
 		in.mu.Unlock()
 		if stopping || ctx.Err() != nil {
 			return
-		}
-		msg := fmt.Sprintf("Radiance exited with code %d", code)
-		if err != nil {
-			msg = "Lost track of the Radiance container: " + err.Error()
-		}
-		if tail != "" {
-			msg += ":\n" + tail
 		}
 		m.finish(in, r, process.StateFailed, msg)
 		cancel()
@@ -402,9 +408,51 @@ func p2pText(line string) string {
 // with the model it is about: "I", "W[inkling-tp2]".
 var logLevelTag = regexp.MustCompile(`^[A-Z](\[[^\]]*\])?$`)
 
+// errorLine reads a line that Radiance logged as an error, "E text" or
+// "E[model] text", without its level: "text", "[model] text".
+func errorLine(line string) (text string, ok bool) {
+	first, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+	if !strings.HasPrefix(first, "E") || !logLevelTag.MatchString(first) {
+		return "", false
+	}
+	tag, text := splitLogLine(line)
+	if tag != "" {
+		text = "[" + tag + "] " + text
+	}
+	return text, true
+}
+
+// exitMessage says how the run ended: the exit code, or err when it is
+// not known, then the errors of the start and the last lines of the log.
+// The caller holds the instance's mu.
+func (r *run) exitMessage(code int, err error) string {
+	msg := fmt.Sprintf("Radiance exited with code %d", code)
+	if err != nil {
+		msg = "Lost track of the Radiance container: " + err.Error()
+	}
+	var lines []string
+	for _, l := range r.errs {
+		text, _ := errorLine(l)
+		lines = append(lines, text)
+	}
+	if r.moreErrs > 0 {
+		lines = append(lines, fmt.Sprintf("… and %d more. The log has all errors.", r.moreErrs))
+	}
+	for _, l := range r.tail {
+		if !slices.Contains(r.errs, l) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 0 {
+		msg += ":\n" + strings.Join(lines, "\n")
+	}
+	return msg
+}
+
 // followLogs copies the container's log lines to the instance log,
-// keeping the last lines for a failure message and the P2P line, and
-// passing the fits the lines give to fitHook.
+// keeping the errors of the start and the last lines for a failure
+// message, and the P2P line, and passing the fits the lines give to
+// fitHook.
 func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 	fits := newFitScanner(r.inst, &m.fits)
 	for line := range ch {
@@ -421,6 +469,13 @@ func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 			r.tail = r.tail[len(r.tail)-tailLines:]
 		}
 		if in.run == r {
+			if _, ok := errorLine(line); ok && in.status.State == process.StateStarting {
+				if len(r.errs) < errLines {
+					r.errs = append(r.errs, line)
+				} else {
+					r.moreErrs++
+				}
+			}
 			switch {
 			case strings.Contains(line, p2pPhrase):
 				in.status.P2P = p2pText(line)
@@ -452,6 +507,9 @@ func (m *Manager) pollReady(ctx context.Context, in *instance, r *run, p Placeme
 			if in.run == r && in.status.State == process.StateStarting {
 				in.status.State = process.StateRunning
 				in.status.HealthOK = true
+				// Errors that did not end the start do not explain a
+				// crash after it.
+				r.errs, r.moreErrs = nil, 0
 			}
 			in.mu.Unlock()
 			m.logf(r.inst.ID)("Radiance answers at " + m.baseURL(r.inst, p))
@@ -576,6 +634,41 @@ func (m *Manager) Stop(id string) error {
 	}
 	in.mu.Unlock()
 	return err
+}
+
+// Discard removes the container that an instance which failed left, and
+// forgets its state and its log. It is for an instance that is deleted
+// or has another name now; one that is starting or running is an error.
+func (m *Manager) Discard(id string) error {
+	in := m.existing(id)
+	if in == nil {
+		return nil
+	}
+	in.mu.Lock()
+	if s := in.status.State; s == process.StateStarting || s == process.StateRunning {
+		in.mu.Unlock()
+		return fmt.Errorf("Radiance instance %s is %s", id, s)
+	}
+	r := in.run
+	var cid string
+	var endWatch context.CancelFunc
+	if r != nil {
+		cid, endWatch = r.containerID, r.cancel
+	}
+	in.run = nil
+	in.status = Status{Status: process.Status{State: process.StateStopped}}
+	in.mu.Unlock()
+	in.logs.ClearHistory()
+	if endWatch != nil {
+		endWatch()
+	}
+	if cid == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), discardTimeout)
+	defer cancel()
+	// By its ID: a new instance can have the name already.
+	return m.eng.Remove(ctx, cid, true)
 }
 
 // Restart stops and starts an instance.

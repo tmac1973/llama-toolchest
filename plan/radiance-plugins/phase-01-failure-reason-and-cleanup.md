@@ -23,16 +23,16 @@ Two bugs that the hand test found are fixed. When Radiance exits during its star
 2. **Build the message.** Move the text from `watch` into `func (r *run) exitMessage(code int, err error) string`:
    - The first line stays "Radiance exited with code N:" or "Lost track of the Radiance container: …".
    - Then the lines of `errs`, without the level. A line about a model keeps its name: "[inkling] …".
-   - With `moreErrs > 0`: "… and N more errors; the log has them."
+   - With `moreErrs > 0`: "… and N more. The log has all errors."
    - Then `tail`, without the lines that are in `errs` already.
    - A run without error lines gives the same message as today.
 3. **Remove the container of a stopped or failed instance.** `Stop` does nothing for an instance that is not active, so the container of a failed one stays.
-   - Add `func (m *Manager) Discard(ctx context.Context, id string) error`. It returns an error for an active instance. Otherwise it calls `m.eng.Remove(ctx, ContainerName(id), true)`, which is no error when there is no such container, and drops `id` from `m.insts`.
+   - Add `func (m *Manager) Discard(id string) error`. It returns an error for an active instance. Otherwise it removes the last run's container by its ID, since a new instance can have the name already, and sets the instance's state to stopped with an empty log.
    - `handleRadianceDeleteInstance` calls it after `s.radiance.Delete`, when `s.radianceMgr` and `s.engine` are not nil. A failure is logged with `slog.Warn` and does not fail the request: `Adopt` removes the container at the next start of toolchest.
    - `runRadianceSave` calls it for `old.ID` after a successful rename. A running instance was stopped before, so the call is safe in both cases.
 4. **Tests.**
    - A run that logs one `E ` line, then 40 lines without a level, then exits with 1: the status has the `E ` line's text and the last lines.
-   - A run with 30 `E ` lines: the first 8 show, then "and 22 more errors".
+   - A run with 30 `E ` lines: the first 8 show, then "and 22 more".
    - A line that is in both `errs` and `tail` shows once.
    - `E[m] cannot load` counts as an error; `Error: x` and `EXL3 …` do not.
    - An `E ` line during the start, then the state running, then a crash: the message does not have that line.

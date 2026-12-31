@@ -743,12 +743,25 @@ func (s *Server) handleRadianceDeleteInstance(w http.ResponseWriter, r *http.Req
 	if err := radiance.RemoveConfigDir(s.cfgCopy().DataDir, id); err != nil {
 		slog.Warn("remove Radiance config folder", "instance", id, "error", err)
 	}
+	s.discardRadiance(id)
 	s.forgetRadiance(id)
 	if isHTMX(r) {
 		s.radianceChanged(w, r)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// discardRadiance removes the container that an instance which failed
+// left. A container that cannot be removed now goes when toolchest starts
+// again.
+func (s *Server) discardRadiance(id string) {
+	if s.radianceMgr == nil {
+		return
+	}
+	if err := s.radianceMgr.Discard(id); err != nil {
+		slog.Warn("remove the container of a Radiance instance", "instance", id, "error", err)
+	}
 }
 
 // forgetRadiance drops what toolchest keeps outside the store of an

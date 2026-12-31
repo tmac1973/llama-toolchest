@@ -593,6 +593,101 @@ func TestUnaskedExitFails(t *testing.T) {
 	}
 }
 
+// Radiance logs its hardware report after the error that ends a start, and
+// that report is longer than the lines a failure message ends with.
+func TestFailedStartShowsTheErrors(t *testing.T) {
+	const cause = "no architecture plugin claims 'mistrallarge5' at quantisation 'ktq'"
+	fail := func(t *testing.T, lines ...string) string {
+		t.Helper()
+		r := newRig(t) // the server does not answer: the instance stays starting
+		cid := r.start(testInstance(0))
+		for _, l := range lines {
+			r.eng.Emit(cid, l)
+		}
+		r.eng.ExitCtr(cid, 1)
+		return r.waitState("main", process.StateFailed).Error
+	}
+	var report []string
+	for i := range 40 {
+		report = append(report, fmt.Sprintf("  report line %d", i))
+	}
+
+	got := fail(t, slices.Concat([]string{"I loading", "E " + cause}, report)...)
+	want := "Radiance exited with code 1:\n" + cause + "\n" + strings.Join(report[len(report)-tailLines:], "\n")
+	if got != want {
+		t.Errorf("an early error: got\n%s\nwant\n%s", got, want)
+	}
+
+	// A line that names its model, and lines that only look like errors.
+	got = fail(t, slices.Concat([]string{"E[inkling] cannot load", "Error: x", "EXL3 y", "W z"}, report)...)
+	if !strings.HasPrefix(got, "Radiance exited with code 1:\n[inkling] cannot load\n  report line 20\n") {
+		t.Errorf("an error of one model:\n%s", got)
+	}
+
+	// An error among the last lines shows once.
+	if got = fail(t, "I loading", "E "+cause); got != "Radiance exited with code 1:\n"+cause+"\nI loading" {
+		t.Errorf("a late error:\n%s", got)
+	}
+
+	var many []string
+	for i := range 30 {
+		many = append(many, fmt.Sprintf("E error %d", i))
+	}
+	got = fail(t, slices.Concat(many, report)...)
+	if !strings.HasPrefix(got, "Radiance exited with code 1:\nerror 0\n") ||
+		!strings.Contains(got, "\nerror 7\n… and 22 more. The log has all errors.\n  report line 20\n") {
+		t.Errorf("30 errors:\n%s", got)
+	}
+}
+
+// An error that did not end the start does not explain a crash after it.
+func TestCrashAfterTheStartLeavesOutItsErrors(t *testing.T) {
+	r := newRig(t)
+	cid := r.start(testInstance(0))
+	r.eng.Emit(cid, "E tune cache is not readable")
+	testutil.Eventually(t, func() bool { return slices.Contains(r.m.RecentLogs("main"), "E tune cache is not readable") }, "the line did not arrive")
+	r.up.Store(true)
+	r.waitState("main", process.StateRunning)
+	for i := range tailLines {
+		r.eng.Emit(cid, fmt.Sprintf("I step %d", i))
+	}
+	r.eng.ExitCtr(cid, 139)
+	if st := r.waitState("main", process.StateFailed); strings.Contains(st.Error, "tune cache") || !strings.Contains(st.Error, "I step 19") {
+		t.Errorf("error:\n%s", st.Error)
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	r := newRig(t)
+	if err := r.m.Discard("main"); err != nil {
+		t.Errorf("an instance that never ran: %v", err)
+	}
+	r.up.Store(true)
+	cid := r.start(testInstance(0))
+	r.waitState("main", process.StateRunning)
+	if err := r.m.Discard("main"); err == nil || !r.m.IsActive("main") {
+		t.Errorf("a running instance was discarded (%v)", err)
+	}
+	if _, err := r.eng.Inspect(context.Background(), cid); err != nil {
+		t.Fatalf("its container is gone: %v", err)
+	}
+
+	r.eng.ExitCtr(cid, 1)
+	r.waitState("main", process.StateFailed)
+	if err := r.m.Discard("main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.eng.Inspect(context.Background(), cid); !containerapi.IsNotFound(err) {
+		t.Errorf("the failed container is still there (%v)", err)
+	}
+	if st := r.m.Status("main"); st.State != process.StateStopped || st.Error != "" || len(r.m.RecentLogs("main")) != 0 {
+		t.Errorf("status %+v, log %q", st, r.m.RecentLogs("main"))
+	}
+	// The name is free for a new instance.
+	r.start(testInstance(0))
+	r.waitState("main", process.StateRunning)
+}
+
 func TestP2P(t *testing.T) {
 	t.Run("line", func(t *testing.T) {
 		r := newRig(t)
