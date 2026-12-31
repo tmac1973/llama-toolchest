@@ -49,9 +49,9 @@ type CardSettings struct {
 	// Files are the repo files the settings name, by their path in the
 	// repo: a chat template, an expert profile. UseRepoFiles finds them.
 	Files []string
-	// lora is the lora key's value as the source has it, one NAME=PATH or
-	// a list of them, for UseRepoFiles: Skipped has it only as text.
-	lora any
+	// keys are the model's keys as the source has them, for UseRepoFiles:
+	// Skipped has their values only as text.
+	keys map[string]any
 }
 
 // SkippedKey is a key of the source that is not applied.
@@ -310,15 +310,18 @@ func flagValue(v string) any {
 // max-model-len into their fields, the other model keys into ExtraYAML,
 // the rest into Skipped.
 func settingsFrom(name string, keys map[string]any) CardSettings {
-	var c CardSettings
+	c := CardSettings{keys: keys}
 	if endpoints.ValidModelName(name) {
 		c.Name = name
 	}
-	c.lora = keys[loraKey]
 	extra := map[string]any{}
 	for _, k := range sortedKeys(keys) {
 		v := keys[k]
-		if why := placeKey(k); why == whyToolchest {
+		why := placeKey(k)
+		if loraSizeKeys[k] && hasLoraSlots(keys) {
+			why = ""
+		}
+		if why == whyToolchest {
 			continue
 		} else if why != "" {
 			c.Skipped = append(c.Skipped, SkippedKey{Key: k, Value: scalarText(v), Why: why})
@@ -408,7 +411,8 @@ func scalarText(v any) string {
 // path, ready for the Extra YAML of an instance on that fork's image.
 //
 // The paths of lora are inside its value, NAME=PATH: see adaptersOf. With
-// lora applied, edit-lora is applied too when it names one of the adapters.
+// lora applied, the loraSizeKeys are applied too, and edit-lora when it
+// names one of the adapters.
 func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir string) {
 	extra := map[string]any{}
 	if c.ExtraYAML != "" {
@@ -423,7 +427,7 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 		}
 		return filepath.Join(localDir, filepath.FromSlash(f))
 	}
-	adapters := adaptersOf(c.lora, repoFiles)
+	adapters := adaptersOf(c.keys[loraKey], repoFiles)
 	kept := c.Skipped[:0]
 	applied := false
 	for _, k := range c.Skipped {
@@ -441,6 +445,10 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 			continue
 		case k.Key == editLoraKey && namesAdapter(k.Value, adapters):
 			extra[k.Key] = k.Value
+			applied = true
+			continue
+		case loraSizeKeys[k.Key] && len(adapters) > 0:
+			extra[k.Key] = c.keys[k.Key]
 			applied = true
 			continue
 		case k.Key == loraKey:
@@ -476,12 +484,26 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 	}
 }
 
-// The model keys for LoRA adapters: loraKey serves them, editLoraKey names
-// the one that image edits run with.
+// The model keys for LoRA adapters: loraKey serves them, maxLorasKey is the
+// number of slots for them, and editLoraKey names the one that image edits
+// run with.
 const (
 	loraKey     = "lora"
+	maxLorasKey = "max-loras"
 	editLoraKey = "edit-lora"
 )
+
+// loraSizeKeys size the adapter slots. Radiance refuses them, and the whole
+// config with them, when there is no slot: no lora, and no max-loras of 1 or
+// more. It takes them with a lora-dir too, which is never applied.
+var loraSizeKeys = map[string]bool{"max-lora-rank": true, "lora-target-modules": true}
+
+// hasLoraSlots reports whether a model's keys make adapter slots without
+// lora.
+func hasLoraSlots(keys map[string]any) bool {
+	n, err := strconv.Atoi(scalarText(keys[maxLorasKey]))
+	return err == nil && n > 0
+}
 
 // adapter is a LoRA adapter of a card: its name, and its file in the repo.
 type adapter struct{ name, file string }
