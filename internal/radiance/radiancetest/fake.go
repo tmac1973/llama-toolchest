@@ -45,6 +45,12 @@ type FakeEngine struct {
 	// CheckExit and CheckLogs are a --check container's result.
 	CheckExit int
 	CheckLogs []string
+	// PluginsExit and PluginsLogs are the result of a rad-info --plugins
+	// container, and PluginsRuns are the specs of those that ran. Without
+	// logs it is an image that does not list its plugins.
+	PluginsExit int
+	PluginsLogs []string
+	PluginsRuns []containerapi.CreateSpec
 	// CheckEnv is the environment of the last --check container.
 	CheckEnv []string
 	// ImageIDs maps image refs to inspect IDs; default is "sha256:" + ref.
@@ -249,7 +255,12 @@ func (f *FakeEngine) Start(ctx context.Context, id string) error {
 		f.addresses++
 		c.address = fmt.Sprintf("127.0.0.%d", 2+f.addresses)
 	}
-	if c.spec.Labels["llama-toolchest.check"] != "" {
+	if slices.Equal(c.spec.Entrypoint, []string{"rad-info"}) {
+		f.PluginsRuns = append(f.PluginsRuns, c.spec)
+		c.history = f.PluginsLogs
+		c.running = false
+		c.exit <- f.PluginsExit
+	} else if c.spec.Labels["llama-toolchest.check"] != "" {
 		f.CheckEnv = c.spec.Env
 		c.history = f.CheckLogs
 		c.running = false

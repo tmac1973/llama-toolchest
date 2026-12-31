@@ -1,0 +1,5 @@
+I device: built with HIP but no device is visible -- using the host backend
+I device: host backend, 1 device(s) [0:host]
+I plugin 'libhalo' declines this machine and is not loaded
+I plugin 'libr3d' declines this machine and is not loaded
+E plugin '/plugins/architectures/old_mistral.so' was built against ABI version 53; this engine is version 54 -- refused
