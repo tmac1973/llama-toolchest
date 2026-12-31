@@ -3412,9 +3412,9 @@ SDKs in a single run; each implies --host):
                   you a portable fallback alongside the vendor backend.
 
 Experimental ROCm container (AMD, container mode; these do NOT imply --host,
-unlike --rocm above — ROCm 10 is published only as a container image):
+unlike --rocm above — for ROCm 10 on a host install, see HOST_ROCM below):
   --rocm-next     Build on AMD's own ROCm image instead of Fedora + RPMs,
-                  which is the only way to get ROCm 10. Supports RDNA 1 and
+                  which is how a container gets ROCm 10. Supports RDNA 1 and
                   newer and the CDNA cards; the host kernel your card needs
                   depends on the card, and setup.sh checks it.
   --rocm-image T  Same, with the base image pinned to tag T (for example
@@ -3612,8 +3612,8 @@ main() {
             --rocm)         INSTALL_MODE="host"; INSTALL_MODE_EXPLICIT=true; HOST_SDK_BACKENDS+=("rocm") ;;
             --vulkan)       INSTALL_MODE="host"; INSTALL_MODE_EXPLICIT=true; HOST_SDK_BACKENDS+=("vulkan") ;;
             # The ROCm container variant. Unlike --rocm (which installs the host
-            # SDK), these are container-only and do NOT imply --host: ROCm 10
-            # exists only as a container image. --rocm-image both selects the
+            # SDK), these are container-only and do NOT imply --host; a host
+            # install gets ROCm 10 through HOST_ROCM. --rocm-image both selects the
             # experimental variant and pins the release, so one flag is enough.
             --rocm-next)      ROCM_VARIANT="next"; ROCM_VARIANT_EXPLICIT=true ;;
             --rocm-image)     ROCM_BASE_IMAGE="$(require_value "$1" "${2:-}")"; ROCM_VARIANT="next"; ROCM_VARIANT_EXPLICIT=true; shift ;;
@@ -3862,13 +3862,15 @@ main() {
         done
         unset _b
 
-        # The experimental ROCm variant is container-only. Say so rather than
-        # silently installing 7.2.4 when the user asked for 10: repo.radeon.com
-        # has no 10.x packages in any path, so a host install cannot provide it.
+        # ROCM_VARIANT chooses the container image, so a host install ignores
+        # it. Say so rather than silently installing the distro's ROCm when the
+        # user asked for 10: on a host, HOST_ROCM is the choice (host_choose_rocm).
         if [[ "${ROCM_VARIANT:-}" == "next" && "$command" == "install" ]]; then
-            warn "ROCm 10 is published only as a container image, so a host install cannot use it."
-            log "Host mode will install the ROCm SDK from repo.radeon.com as usual."
-            log "For ROCm 10, use container mode:  ./setup.sh install --rocm-image ${ROCM_NEXT_DEFAULT_TAG}"
+            warn "--rocm-next and --rocm-image choose the ROCm container image, so a host install ignores them."
+            log "On a host install, HOST_ROCM chooses the ROCm. For AMD's ROCm ${HOST_ROCM10_VERSION} packages:"
+            log "    HOST_ROCM=10 ./setup.sh install --host    (HOST_ROCM=both adds your distro's ROCm)"
+            log "For the container image:"
+            log "    ./setup.sh install --container --rocm-image ${ROCM_NEXT_DEFAULT_TAG}"
             echo ""
         fi
 
