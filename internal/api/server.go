@@ -312,6 +312,9 @@ type Server struct {
 	// gpuReadings, for tests of the real free-memory check. Nil in
 	// production.
 	testGPUReadings func() []monitor.GPUInfo
+	// testVulkanDevices replaces monitor.VulkanDevices, for tests of what
+	// a Vulkan build of llama.cpp sees. Nil in production.
+	testVulkanDevices func(env []string) ([]monitor.VulkanDevice, error)
 	// testMeasureTimeout replaces measureTimeout, for a test of a
 	// measurement that ends at its time limit. Zero in production.
 	testMeasureTimeout time.Duration

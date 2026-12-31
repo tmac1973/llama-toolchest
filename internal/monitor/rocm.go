@@ -103,6 +103,7 @@ func (r *rocmBackend) collectROCmSMI() ([]GPUInfo, error) {
 		}
 		seen[idx] = true
 		gpu.Index = idx
+		gpu.PCIAddress = bdf
 		if i, ok := colIdx["GPU use (%)"]; ok && i < len(fields) {
 			gpu.UtilPercent, _ = strconv.Atoi(strings.TrimSpace(fields[i]))
 		}
@@ -313,8 +314,13 @@ func (r *rocmBackend) collectSysfs() ([]GPUInfo, error) {
 
 		gpu.Name = readGPUNameSysfs(idx)
 		tagROCmGPU(&gpu)
-		if resolved, err := filepath.EvalSymlinks(deviceDir); err == nil && !gpu.IsIGPU {
-			gpu.PCIe = readPCIeLink(filepath.Base(resolved))
+		if resolved, err := filepath.EvalSymlinks(deviceDir); err == nil {
+			if bdf := strings.ToLower(filepath.Base(resolved)); bdfRE.MatchString(bdf) {
+				gpu.PCIAddress = bdf
+			}
+			if !gpu.IsIGPU {
+				gpu.PCIe = readPCIeLink(filepath.Base(resolved))
+			}
 		}
 		gpus = append(gpus, gpu)
 	}

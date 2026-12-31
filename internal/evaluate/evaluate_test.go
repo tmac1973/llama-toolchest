@@ -394,3 +394,35 @@ func TestMapConfigFlagsDirectIOUsesTheBuildsSpelling(t *testing.T) {
 		t.Errorf("want the build's --direct-io only: %s", got)
 	}
 }
+
+// The tool names GPUs in --device flags, so it must number them as the
+// router does: CUDA in PCI order, and Vulkan by the list in Env.
+func TestRunNumbersGPUsLikeTheRouter(t *testing.T) {
+	t.Setenv("CUDA_DEVICE_ORDER", "")
+	os.Unsetenv("CUDA_DEVICE_ORDER")
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "env.txt")
+	bin := writeFakeBinary(t, dir, "env > '"+envPath+"'\necho 'Final estimate: PPL = 9.0123 +/- 0.00456'\n", "", 0)
+	base := Spec{
+		Binary: bin, ModelPath: "/models/m.gguf", Mode: ModePerplexity,
+		DatasetPath: "/data/wiki.txt", KLBasePath: filepath.Join(dir, "base"), Env: []string{"GGML_VK_VISIBLE_DEVICES=2,1"},
+	}
+	for name, run := range map[string]func() error{
+		"Run":            func() error { _, err := Run(context.Background(), base); return err },
+		"GenerateKLBase": func() error { return GenerateKLBase(context.Background(), base) },
+	} {
+		os.Remove(envPath)
+		if err := run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, err := os.ReadFile(envPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"CUDA_DEVICE_ORDER=PCI_BUS_ID\n", "GGML_VK_VISIBLE_DEVICES=2,1\n"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: the tool ran without %q", name, want)
+			}
+		}
+	}
+}

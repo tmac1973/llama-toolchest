@@ -243,7 +243,7 @@ var riskyEnvVars = map[string]string{
 	"CUDA_VISIBLE_DEVICES":     "hides GPUs from the router and every model instance, fighting the per-model GPU assignment (--device) set in model config",
 	"HIP_VISIBLE_DEVICES":      "hides GPUs from the router and every model instance, fighting the per-model GPU assignment (--device) set in model config",
 	"ROCR_VISIBLE_DEVICES":     "hides GPUs from the router and every model instance, fighting the per-model GPU assignment (--device) set in model config",
-	"GGML_VK_VISIBLE_DEVICES":  "hides GPUs from the router and every model instance, fighting the per-model GPU assignment (--device) set in model config",
+	"GGML_VK_VISIBLE_DEVICES":  "replaces the list with which toolchest makes Vulkan0 your GPU 0, Vulkan1 your GPU 1, and so on; unless you name your GPUs in the order toolchest shows them, the per-model GPU assignment (--device) set in model config picks other cards",
 	"HSA_OVERRIDE_GFX_VERSION": "only needed for GPUs ROCm doesn't support natively (setup.sh already handles that case); on a natively supported card it selects the wrong kernels and hurts correctness and performance",
 }
 

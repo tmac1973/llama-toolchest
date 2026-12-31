@@ -174,6 +174,9 @@ func TestNVIDIACollectReadsTheLink(t *testing.T) {
 	if len(got) != 2 || got[0].PCIe.Label() != "PCIe 4.0 x4, shared" || got[1].PCIe.Label() != "PCIe 4.0 x8" {
 		t.Errorf("links = %q, %q; want the chipset card and the CPU card", got[0].PCIe.Label(), got[1].PCIe.Label())
 	}
+	if got[0].PCIAddress != "0000:03:00.0" || got[1].PCIAddress != "0000:0e:00.0" {
+		t.Errorf("PCI addresses = %q, %q", got[0].PCIAddress, got[1].PCIAddress)
+	}
 }
 
 // The last two fields are the driver and compute_cap, which becomes the

@@ -321,7 +321,7 @@ Vulkan is **host-install only** — container mode would need GPU driver / ICD p
 | Debian / Ubuntu | `glslc libvulkan-dev spirv-headers vulkan-tools` |
 | Fedora / RHEL | `glslc vulkan-headers vulkan-loader-devel spirv-headers-devel vulkan-tools` |
 
-`vulkan-tools` provides `vulkaninfo`, which the backend probe uses to enumerate hardware Vulkan devices. The runtime loader (`libvulkan1` / `vulkan-loader`) is typically already installed by your GPU driver.
+`vulkan-tools` provides `vulkaninfo`, which the backend probe uses to enumerate hardware Vulkan devices. Toolchest also uses it to [start Vulkan builds on the right GPU](https://tmac1973.github.io/llama-toolchest/guides/builds/#vulkan-gpus) when there are several. The runtime loader (`libvulkan1` / `vulkan-loader`) is typically already installed by your GPU driver.
 
 ### Multi-GPU
 

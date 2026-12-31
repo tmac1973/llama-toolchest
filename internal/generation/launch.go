@@ -22,8 +22,12 @@ type LaunchOptions struct {
 	MaxVRAMMiB int
 	// GPUs is the monitor's list. A ROCm launch selects its card by unique
 	// id (ROCR_VISIBLE_DEVICES) when the list has one, and
-	// HIP_VISIBLE_DEVICES is 0 for that one card.
+	// HIP_VISIBLE_DEVICES is 0 for that one card. A Vulkan launch finds
+	// its card in Vulkan's list by PCI address (see vulkanEnv).
 	GPUs []monitor.GPUInfo
+	// VulkanDevices lists the devices that a Vulkan program started with
+	// env sees; nil means monitor.VulkanDevices. Tests set it.
+	VulkanDevices func(env []string) ([]monitor.VulkanDevice, error)
 }
 
 // sdMaxVRAM is sd-server's --max-vram for an instance: the test run's room,
@@ -70,7 +74,7 @@ func videoMaxVRAMMiB(limit int) int {
 var deviceEnvVar = map[string]string{
 	"rocm":   "HIP_VISIBLE_DEVICES",
 	"cuda":   "CUDA_VISIBLE_DEVICES",
-	"vulkan": "GGML_VK_VISIBLE_DEVICES",
+	"vulkan": monitor.VulkanDevicesEnv,
 }
 
 // sdSlotFlags maps a model set slot to sd-server's flag for it.
@@ -233,7 +237,9 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 	// The device selector must not follow BuildEnv's "inherited wins"
 	// rule: a stray HIP_VISIBLE_DEVICES around toolchest would put the
 	// backend on the wrong GPU.
-	if envVar != "" {
+	if backend == "vulkan" {
+		env = vulkanEnv(env, set.Kind, inst, opts)
+	} else if envVar != "" {
 		value := strconv.Itoa(models.BackendDeviceIndex(backend, inst.GPU))
 		if backend == "rocm" {
 			id := ""

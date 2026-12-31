@@ -844,6 +844,7 @@ func (e *jobEnv) EnsureKLBase(ctx context.Context, ref benchmark.ModelInfo, unde
 		Chunks:      chunks,
 		KLBasePath:  partial,
 		Flags:       flags,
+		Env:         e.EvalEnv(buildID),
 	}
 	genErr := evaluate.GenerateKLBase(ctx, spec)
 	close(done)

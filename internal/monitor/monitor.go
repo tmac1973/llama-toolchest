@@ -41,7 +41,11 @@ type GPUInfo struct {
 	// lower-case hex digits ("076bfd618766e98c"); "" when the GPU has
 	// none (integrated GPUs) and on other vendors. ROCrDevice uses it.
 	UniqueID string `json:"unique_id,omitempty"`
-	IsIGPU   bool   `json:"is_igpu,omitempty"` // integrated GPU (APU)
+	// PCIAddress is where the card sits on the PCI bus, as sysfs writes it
+	// ("0000:03:00.0"); "" when it is not known. It is the one name that
+	// the vendor tools and Vulkan share for a card (see VulkanDevices).
+	PCIAddress string `json:"pci_address,omitempty"`
+	IsIGPU     bool   `json:"is_igpu,omitempty"` // integrated GPU (APU)
 	// SharesRAM says the GPU's memory is the machine's RAM (Apple
 	// Silicon): what a model keeps on the GPU is not free for the parts
 	// it keeps in system memory.

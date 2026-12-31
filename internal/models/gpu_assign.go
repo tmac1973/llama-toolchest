@@ -298,6 +298,12 @@ func DeviceList(backend string, gpus []int) string {
 // A ROCm process that is limited to particular cards does not use this
 // number for HIP_VISIBLE_DEVICES. That process gets ROCR_VISIBLE_DEVICES
 // from ROCmDeviceList, and HIP ordinals 0, 1, … of the filtered list.
+//
+// Vulkan has its own order, and lists cards the monitor does not, such as
+// another vendor's. llama.cpp gets the monitor's GPUs in the monitor's
+// order (vulkanDevicesEnv in internal/api), so Vulkan<N> is GPU N there. A
+// generation backend finds its one card by PCI address (vulkanEnv in
+// internal/generation), and uses this number only when that fails.
 func BackendDeviceIndex(backend string, gpu int) int {
 	return gpu
 }
