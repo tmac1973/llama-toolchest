@@ -45,7 +45,7 @@ A registry on the machine held two builds under the tag `latest`. Two instances 
 3. **"tp must be from 1 to 1, the number of GPUs"** was the answer to a card's TP 2 with one GPU chosen. Fixed here: "TP 2 needs 2 GPUs, but the instance has 1. Choose more GPUs or a smaller TP".
 4. **Docker 29 keeps old builds too.** The docs said that `docker image prune` removes a build that has only a digest. A labelled test image showed that it does not. Fixed here.
 5. **"context deadline exceeded"** was the reason in the refusal of **Update** when a registry was silent, after the whole address of the request. Fixed here: "… did not answer in time", and the address is gone from the other reasons too.
-6. **Models in parts.** Several community repos split a model into `.rad.part-00`, `.rad.part-01` and so on. toolchest says that such a repo has no `.rad` files. Not changed here.
+6. **Models in parts.** Several community repos split a model into `.rad.part-00`, `.rad.part-01` and so on. toolchest said that such a repo has no `.rad` files. Not changed here; #1127 added the download of such models on the same day.
 
 ## Not tested
 
