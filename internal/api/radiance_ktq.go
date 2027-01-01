@@ -55,9 +55,22 @@ func ktqArchive(tag, file string, size int64) wantedFile {
 }
 
 // ktqBuildList lists the published builds, newest first. It waits at most
-// wait for the site when its list is old.
+// wait for the site when its list is old. Without an error there is at
+// least one.
 func (s *Server) ktqBuildList(ctx context.Context, wait time.Duration) ([]radiance.KTQBuild, error) {
-	return s.ktqBuilds.get(ctx, wait, s.ktq.Builds)
+	list, err := s.ktqBuilds.get(ctx, wait, s.ktq.Builds)
+	if err == nil && len(list) == 0 {
+		err = errors.New("it has no builds")
+	}
+	if err != nil {
+		return nil, ktqUnread(err)
+	}
+	return list, nil
+}
+
+// ktqUnread is an error of radiance-ktq's site for the user.
+func ktqUnread(err error) error {
+	return fmt.Errorf("The list of radiance-ktq's builds could not be read: %w", err)
 }
 
 // ktqManifest reads the manifest of a build. The one that was read last
@@ -282,9 +295,6 @@ func (o ktqOffer) OthersOpen() bool {
 func (s *Server) ktqOfferFor(ctx context.Context, image string) (ktqOffer, error) {
 	o := ktqOffer{Version: s.radianceImageVersion(ctx, image)}
 	builds, err := s.ktqBuildList(ctx, radianceTagsWait)
-	if err == nil && len(builds) == 0 {
-		err = errors.New("it has no builds")
-	}
 	var fits []radiance.KTQBuild
 	for _, b := range builds {
 		if b.RadianceVersion == o.Version {
@@ -294,10 +304,11 @@ func (s *Server) ktqOfferFor(ctx context.Context, image string) (ktqOffer, error
 	var m radiance.KTQManifest
 	if err == nil {
 		// The GPUs are those of the newest build that could be used.
-		m, err = s.ktqManifest(ctx, append(slices.Clone(fits), builds...)[0].Tag, false)
+		if m, err = s.ktqManifest(ctx, append(slices.Clone(fits), builds...)[0].Tag, false); err != nil {
+			err = ktqUnread(err)
+		}
 	}
 	if err != nil {
-		err = fmt.Errorf("The list of radiance-ktq's builds could not be read: %w", err)
 		o.Note = err.Error()
 		// radiance-ktq is for RDNA4, so its site does not matter to others.
 		o.Hidden = !slices.ContainsFunc(s.radianceArchs(), func(a string) bool { return slices.Contains(radianceRDNA4, a) })

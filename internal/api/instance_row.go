@@ -61,14 +61,15 @@ type instanceSaveView struct {
 	// Engine is "radiance", "basalt" or "strata", as in the save's address.
 	Engine string
 	Token  string
-	// Phase is what the save does now: "image", "check", "prepare" (Strata),
-	// "apply" (not Radiance), "reload" (Radiance) or "done".
+	// Phase is what the save does now: "image", "plugins" (Radiance),
+	// "check", "prepare" (Strata), "apply" (not Radiance), "reload"
+	// (Radiance) or "done".
 	Phase string
-	// Line is the last line of the pull of Image or of the preparation, and
-	// Output has all of them (Strata). ImageSize is about how large an image
-	// is ("" to say nothing), and CheckText and PrepareText are the texts of
-	// these phases.
-	Line, Image, ImageSize, CheckText, PrepareText string
+	// Line is the last line of the pull of Image or of the preparation, or
+	// the progress of the download of Plugins (a label). Output has all the
+	// lines (Strata). ImageSize is about how large an image is ("" to say
+	// nothing), and CheckText and PrepareText are the texts of these phases.
+	Line, Image, ImageSize, Plugins, CheckText, PrepareText string
 	// Note is one more sentence for the "prepare" phase, "" for none.
 	Note string
 
@@ -81,5 +82,5 @@ type instanceSaveView struct {
 
 // Busy reports whether the save is in a phase that instance_save_busy shows.
 func (v instanceSaveView) Busy() bool {
-	return v.Phase == "image" || v.Phase == "check" || v.Phase == "prepare" || v.Phase == "apply"
+	return v.Phase == "image" || v.Phase == "plugins" || v.Phase == "check" || v.Phase == "prepare" || v.Phase == "apply"
 }

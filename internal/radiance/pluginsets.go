@@ -19,12 +19,7 @@ const stockHome = "/opt/radiance/share/radiance"
 // pluginDirs are the folders of a plugin set that Radiance looks in.
 var pluginDirs = []string{"kernels", "architectures", "quantizers"}
 
-var (
-	pluginSetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	// ktqSetName is the name of a radiance-ktq build: the Radiance
-	// release it is for, then the build.
-	ktqSetName = regexp.MustCompile(`^radiance-ktq-(\d+\.\d+\.\d+)-(r\d+(?:\.\d+)*)$`)
-)
+var pluginSetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // PluginSet is a folder of Radiance plugins in <models>/rad-plugins/.
 type PluginSet struct {
@@ -43,8 +38,8 @@ func (s PluginSet) Label() string { return PluginSetLabel(s.Name) }
 // on the disk: "radiance-ktq r0.7.19 (Radiance 2.14.0)", or the folder's
 // name.
 func PluginSetLabel(name string) string {
-	if m := ktqSetName.FindStringSubmatch(name); m != nil {
-		return fmt.Sprintf("radiance-ktq %s (Radiance %s)", m[2], m[1])
+	if b, ok := KTQSetBuild(name); ok {
+		return fmt.Sprintf("radiance-ktq %s (Radiance %s)", b.Build, b.RadianceVersion)
 	}
 	return name
 }
@@ -69,8 +64,8 @@ func ListPluginSets(modelsDir string) []PluginSet {
 			continue
 		}
 		s := PluginSet{Name: e.Name(), SizeBytes: dirSize(dir)}
-		if m := ktqSetName.FindStringSubmatch(s.Name); m != nil {
-			s.RadianceVersion, s.Build = m[1], m[2]
+		if b, ok := KTQSetBuild(s.Name); ok {
+			s.RadianceVersion, s.Build = b.RadianceVersion, b.Build
 		}
 		out = append(out, s)
 	}

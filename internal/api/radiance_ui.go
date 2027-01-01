@@ -54,9 +54,9 @@ type radianceRow struct {
 	radiance.Instance
 	GPUList []genGPUChoice
 	// ImageLabel is the image's tag for Hub images, else the whole
-	// reference. UpdateTag is a newer Hub tag, "" when there is none.
+	// reference.
 	ImageLabel string
-	UpdateTag  string
+	Updates    radianceUpdateOffer
 	Status     radiance.Status
 	Fleet      []radianceFleetModel
 	FleetErr   string
@@ -166,7 +166,8 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 		for _, g := range inst.GPUs {
 			row.GPUList = append(row.GPUList, genGPUChoice{Index: g, Name: gpuNames[g]})
 		}
-		row.ImageLabel, row.UpdateTag = radianceImageInfo(inst.Image, tags)
+		row.ImageLabel, _ = radianceImageInfo(inst.Image, tags)
+		row.Updates, _ = s.radianceUpdatesOf(ctx, inst, tags, 0)
 		if row.Status.State == process.StateRunning {
 			row.Fleet, row.FleetErr = s.radianceFleet(ctx, inst)
 			if row.FleetErr == "" {
@@ -588,15 +589,22 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 	return inst, nil
 }
 
-// radianceSaveJob is a dialog save in progress: the image pull, the
-// config check, then the save and what follows it.
+// radianceSaveJob is a dialog save or an update in progress: the image
+// pull, for an update the download of its plugins, the config check, then
+// the save and what follows it.
 type radianceSaveJob struct {
+	// IsUpdate is set before the save starts, for a move to another image or
+	// radiance-ktq build that changes nothing else of the instance.
+	IsUpdate bool
+
 	mu sync.Mutex
-	// Phase is "image", "check", "reload" or "done"; Line is the pull's
-	// last line.
+	// Phase is "image", "plugins", "check", "reload" or "done"; Line is the
+	// last line of the pull, or the progress of the plugins.
 	Phase string
 	Line  string
 	Image string
+	// Plugins is the label of the instance's plugin set.
+	Plugins string
 	// Form is the dialog to show again when the save fails, with Err.
 	Form radianceFormView
 	Err  error
@@ -639,7 +647,7 @@ func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 // the only one that has the job.
 func (j *radianceSaveJob) view(token string) instanceSaveView {
 	return instanceSaveView{Engine: "radiance", Token: token, Phase: j.Phase, Line: j.Line,
-		Image: j.Image, ImageSize: "about 1 GB", CheckText: "Checking the config…",
+		Image: j.Image, ImageSize: "about 1 GB", Plugins: j.Plugins, CheckText: "Checking the config…",
 		ID: j.ID, Message: j.Message, AskRestart: j.AskRestart}
 }
 
@@ -703,12 +711,15 @@ func (s *Server) handleRadianceSaveForm(w http.ResponseWriter, r *http.Request, 
 		fail(err)
 		return
 	}
-	s.startRadianceSave(w, r, inst, old, editing, p)
+	s.startRadianceSave(w, r, &radianceSaveJob{}, inst, old, editing, p)
 }
 
-// startRadianceSave starts the save job and answers with its progress.
-func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, inst, old radiance.Instance, editing bool, p radiance.Placement) {
-	job := &radianceSaveJob{Phase: "check", Image: inst.Image, ID: inst.ID}
+// startRadianceSave starts a new save job and answers with its progress.
+func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
+	job.Phase, job.Image, job.ID, job.Plugins = "check", inst.Image, inst.ID, radiance.PluginSetLabel(inst.Plugins)
+	if _, get := s.ktqToGet(job, inst); get {
+		job.Phase = "plugins"
+	}
 	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
 		job.Phase = "image"
 	}
@@ -716,60 +727,6 @@ func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, inst,
 	go s.runRadianceSave(job, inst, old, editing, p)
 	respondHTML(w)
 	s.renderPartial(w, "radiance_save", view)
-}
-
-// handleRadianceUpdateImage moves an instance to the newest Hub image:
-// the same pull, check and save as an edit that changes only the image,
-// so a running instance restarts on it and Roll back goes back. The
-// dialog shows the progress; a failed check opens the form with the
-// error. Without htmx it runs to the end and answers with the instance.
-func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Request) {
-	if !s.radianceAPIReady(w, r) {
-		return
-	}
-	old, err := s.radiance.Instance(chi.URLParam(r, "id"))
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	tags, err := s.radianceTags(r.Context())
-	if err != nil {
-		answerError(w, r, http.StatusBadGateway, fmt.Errorf("the image tags on Docker Hub could not be read: %w", err))
-		return
-	}
-	_, tag := radianceImageInfo(old.Image, tags)
-	if tag == "" {
-		writeInstanceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
-		return
-	}
-	inst := old
-	inst.Image = radianceImageWithTag(old.Image, tag)
-	inst.PrevImage, inst.PrevPlugins = old.Image, old.Plugins
-	p, err := s.radiancePlacement(r.Context())
-	if err == nil {
-		err = s.checkRadianceInstance(inst, old.ID)
-	}
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	if isHTMX(r) {
-		s.startRadianceSave(w, r, inst, old, true, p)
-		return
-	}
-	job := &radianceSaveJob{}
-	s.runRadianceSave(job, inst, old, true, p)
-	if job.Err != nil {
-		writeInstanceError(w, r, job.Err)
-		return
-	}
-	// Answer with the instance as the save stored it.
-	saved, err := s.radiance.Instance(inst.ID)
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	respondJSON(w, s.radianceInstanceView(saved))
 }
 
 // radianceImageWithTag is image with its tag replaced, keeping the
@@ -782,10 +739,32 @@ func radianceImageWithTag(image, tag string) string {
 	return image + ":" + tag
 }
 
-// runRadianceSave pulls the image, checks that its plugins can load the
-// models and that Radiance takes the config, saves, and applies
-// the change to a running instance: a new image or plugin set replaces the
-// container, a change that needs a restart is asked about, anything else reloads.
+// answerRadianceSave runs a save of a stored instance to its end for the
+// API, and answers with the instance and what was done.
+func (s *Server) answerRadianceSave(w http.ResponseWriter, r *http.Request, job *radianceSaveJob, inst, old radiance.Instance, p radiance.Placement) {
+	s.runRadianceSave(job, inst, old, true, p)
+	if job.Err != nil {
+		writeInstanceError(w, r, job.Err)
+		return
+	}
+	saved, err := s.radiance.Instance(inst.ID)
+	if err != nil {
+		writeInstanceError(w, r, err)
+		return
+	}
+	view := s.radianceInstanceView(saved)
+	view.Message = job.Message
+	if job.AskRestart {
+		view.Message = "Saved. Restart the instance to apply the change."
+	}
+	respondJSON(w, view)
+}
+
+// runRadianceSave pulls the image and gets the plugins of an update, checks
+// that the plugins can load the models and that Radiance takes the config,
+// saves, and applies the change to a running instance: a new image or plugin
+// set replaces the container, a change that needs a restart is asked about,
+// anything else reloads.
 func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
 	ctx := context.Background()
 	renamed := editing && inst.ID != old.ID
@@ -795,7 +774,15 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		job.mu.Unlock()
 	}
 	fail := func(err error) {
-		v := s.radianceFormData(ctx, inst, editing)
+		shown := inst
+		if job.IsUpdate {
+			// A save from the dialog must not take back what was changed since
+			// the update began.
+			if now, err := s.radiance.Instance(old.ID); err == nil {
+				shown = radianceMoved(now, inst.Image, inst.Plugins)
+			}
+		}
+		v := s.radianceFormData(ctx, shown, editing)
 		if editing {
 			v.OriginalID = old.ID
 		}
@@ -809,6 +796,16 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		fail(err)
 		return
 	}
+	if b, get := s.ktqToGet(job, inst); get {
+		set(func() { job.Phase, job.Line = "plugins", "" })
+		wait, cancel := context.WithTimeout(ctx, ktqWaitMax)
+		err := s.getKTQSet(wait, b, func(line string) { set(func() { job.Line = line }) })
+		cancel()
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
 	set(func() { job.Phase = "check" })
 	if err = s.radianceMgr.CheckPlugins(ctx, inst, p); err == nil {
 		err = s.radianceMgr.Check(ctx, inst, p)
@@ -819,6 +816,19 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 		fail(err)
 		return
+	}
+	if job.IsUpdate {
+		// The pull and the download can take minutes, in which the user can
+		// lock or edit the instance.
+		now, err := s.radiance.Instance(old.ID)
+		if err == nil && radianceEdited(old, now, p) {
+			err = conflictf("Radiance instance %s was changed during the update, so it was not updated. Try again.", old.ID)
+		}
+		if err != nil {
+			fail(err)
+			return
+		}
+		inst, old = radianceMoved(now, inst.Image, inst.Plugins), now
 	}
 	wasActive := editing && s.radianceActive(old.ID)
 	if renamed && wasActive {

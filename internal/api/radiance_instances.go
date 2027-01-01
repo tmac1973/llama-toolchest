@@ -502,8 +502,8 @@ type radianceInstanceJSON struct {
 	radiance.Instance
 	APIKey string          `json:"api_key,omitempty"`
 	Status radiance.Status `json:"status"`
-	// Message says how an edit was applied to a running instance; only
-	// PUT sets it.
+	// Message says how an edit or an update was applied to a running
+	// instance; only these set it.
 	Message string `json:"message,omitempty"`
 }
 
@@ -713,23 +713,7 @@ func (s *Server) handleRadianceEditInstance(w http.ResponseWriter, r *http.Reque
 	}
 	// The same check, save and apply as the dialog: a running instance
 	// reloads its config, or restarts on a new image.
-	job := &radianceSaveJob{}
-	s.runRadianceSave(job, inst, old, true, p)
-	if job.Err != nil {
-		writeInstanceError(w, r, job.Err)
-		return
-	}
-	saved, err := s.radiance.Instance(inst.ID)
-	if err != nil {
-		writeInstanceError(w, r, err)
-		return
-	}
-	view := s.radianceInstanceView(saved)
-	view.Message = job.Message
-	if job.AskRestart {
-		view.Message = "Saved. Restart the instance to apply the change."
-	}
-	respondJSON(w, view)
+	s.answerRadianceSave(w, r, &radianceSaveJob{}, inst, old, p)
 }
 
 // handleRadianceDeleteInstance removes a stopped instance and its config

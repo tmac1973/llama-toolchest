@@ -73,6 +73,16 @@ func ParseKTQTag(tag string) (KTQBuild, bool) {
 // SetName is the name of the plugin set that the build becomes.
 func (b KTQBuild) SetName() string { return "radiance-" + b.Tag }
 
+// KTQSetBuild is the build that a plugin set is, by its name; false for
+// every other set, and for no set.
+func KTQSetBuild(name string) (KTQBuild, bool) {
+	tag, ok := strings.CutPrefix(name, "radiance-")
+	if !ok {
+		return KTQBuild{}, false
+	}
+	return ParseKTQTag(tag)
+}
+
 // KTQManifest is what a release says of its archive.
 type KTQManifest struct {
 	File      string
@@ -135,14 +145,14 @@ func (c KTQClient) Builds(ctx context.Context) ([]KTQBuild, error) {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b KTQBuild) int {
-		return cmp.Or(compareNumbers(b.RadianceVersion, a.RadianceVersion), compareNumbers(b.Build, a.Build))
+		return cmp.Or(CompareVersions(b.RadianceVersion, a.RadianceVersion), CompareVersions(b.Build, a.Build))
 	})
 	return out, nil
 }
 
-// compareNumbers compares two versions or two builds number by number, so
+// CompareVersions compares two versions or two builds number by number, so
 // that r0.7.10 is newer than r0.7.9.
-func compareNumbers(a, b string) int {
+func CompareVersions(a, b string) int {
 	numbers := func(s string) (out []int) {
 		for _, p := range strings.Split(strings.TrimPrefix(s, "r"), ".") {
 			n, _ := strconv.Atoi(p)
