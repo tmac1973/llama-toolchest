@@ -27,7 +27,7 @@ Prove the whole flow on AMD and NVIDIA through toolchest itself, and record the 
 1. Build skin-tokens.cpp from the Builds page, in the image as it is. Record the time and the build ID.
 2. Download the set, add an instance, press Measure. Record the time, the peak and the reservation. On baphomet, the memory of one process cannot be read in a container: check that Measure found a peak, and compare it with `nvidia-smi` on the host.
 3. Rig the golem from an upload, and a new TRELLIS.2 character through Rig it. Each takes less than a minute. Record the times and the peaks; no peak is above its reservation.
-4. The same seed twice: identical files. Five other seeds: how many give a different skeleton, and is any better or worse?
+4. The same seed twice: identical files. The [seed test](overview.md#what-the-seed-test-found) covered the golem and the knight on ROCm, with the engine alone. Here, rig the knight with the seeds 0, 1 and 3: on ROCm the sword is stiff for 1 and 3. Record if CUDA gives the same skeletons. Then five seeds on a new TRELLIS.2 character: how many give a different skeleton, and is any better or worse?
 5. Run the Khronos glTF validator on the input and the result of each job. The result has no error that the input did not have.
 6. Cancel during a run: the GPU is free within 5 seconds, and the next job works.
 7. Queue and eviction: a rig job waits while a 3D job holds the GPU, then runs. With eviction on, an LLM loads into the whole card while the instance is idle, and a rig job then unloads it. With eviction off, the reservation is held.
