@@ -50,9 +50,27 @@ A registry on the machine held two builds under the tag `latest`. Two instances 
 ## Not tested
 
 - A running model with Docker, because baphomet has no AMD GPU.
-- A KTQ model with radiance-ktq r0.8.0. The instance that ran with the set had an IQ8R model.
 - A real phone. The pages were checked in a browser at 375 px.
 
 ## Afterwards
 
 The test instances, models, images, the plugin set r0.8.0 and the registries were removed from both machines. asmodean runs the build it had before, with its `radiance.json` from before the test.
+
+## With release 2.83.0
+
+Run on asmodean later the same day, after `./setup.sh quick` had moved it from a build of `main` to 2.83.0. Both tests passed.
+
+**A model in parts (#1127).** `dad-vibes/Qwen3.8-Flash-Next-GSQ-RCO-Coder-IQ1_M-MTP-rad` has 6 parts and 57.2 GiB.
+
+- During the third part, toolchest was stopped and one byte of the second part was changed on the disk.
+- After the start the download went on by itself. toolchest read the file again, logged that part 2 is not the repository's, and continued from there.
+- The joined file had the SHA-256 that the publisher gives for it. The download took 8 min 36 s, including the stop and the part that came twice.
+- The unfinished file was not offered as a model. The check for updates found no change.
+- The model was not started. It needs plugins that the stock image does not have. Before the download, toolchest answered that the stock image does not load it.
+
+**A KTQ model with radiance-ktq r0.8.0.** The model was `nemochonk-nano-95b-a7b-preview-uncensored-ktq-v1-m357.rad` on both GPUs at 1,048,576 tokens, with the publisher's settings from **Use these**.
+
+- It loaded in 28 s. A sum, a tool call and a picture were answered correctly.
+- The work buffers take 1.16 GiB per card with `max-num-batched-tokens: 4096`. With r0.7.20 they took 5.54 GiB, and the model did not fit without a smaller value.
+
+asmodean stays on 2.83.0. The model in parts, the plugin set r0.8.0 and the test instance were deleted.
