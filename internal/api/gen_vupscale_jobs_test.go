@@ -69,6 +69,19 @@ func testClip(t *testing.T, w, h, frames int) []byte {
 	return b.Bytes()
 }
 
+// largeClip is a small file whose six frames decode to 288 MiB: an animated
+// WebP with 4096x4096 in its header. A real clip of that size costs several
+// GB of memory under the race detector, more than a CI runner has to spare.
+func largeClip(t *testing.T) []byte {
+	t.Helper()
+	b := fixture(t, "anim-64x48-6f.webp")
+	if string(b[12:16]) != "VP8X" {
+		t.Fatal("the WebP does not start with its canvas size")
+	}
+	copy(b[24:30], []byte{0xff, 0x0f, 0, 0xff, 0x0f, 0}) // width and height, less 1
+	return b
+}
+
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "videofile", "testdata", name))
@@ -232,7 +245,7 @@ func TestVUpscaleJobRefusals(t *testing.T) {
 		"one frame":     {multipartReq(t, map[string]string{"model": "vup"}, fixture(t, "still-64x48.webp")), 400, "at least 2 frames"},
 		"wrong kind":    {multipartReq(t, map[string]string{"model": "img"}, webm), 400, "not a video upscaler"},
 		"unknown model": {multipartReq(t, map[string]string{"model": "nope"}, webm), 404, "model not found"},
-		"too large":     {multipartReq(t, map[string]string{"model": "vup"}, testClip(t, 1280, 720, 100)), 400, "sd.cpp reads at most 256 MiB"},
+		"too large":     {multipartReq(t, map[string]string{"model": "vup"}, largeClip(t)), 400, "the clip decodes to 288 MiB; sd.cpp reads at most 256 MiB"},
 	} {
 		rec := serve(s, tc.r)
 		if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.want) {

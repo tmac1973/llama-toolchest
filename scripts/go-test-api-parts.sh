@@ -26,6 +26,10 @@ if [[ "$total" -eq 0 ]]; then
     exit 1
 fi
 
+# All parts together have to fit in the 16 GB of a CI runner. With the race
+# detector they need more than 12, so Go collects its garbage earlier.
+export GOMEMLIMIT="${GOMEMLIMIT:-1GiB}"
+
 pids=()
 for ((i = 0; i < parts; i++)); do
     # Every parts-th test, so that tests of one file, which often take about
