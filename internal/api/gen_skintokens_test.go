@@ -310,7 +310,7 @@ func TestSkinTokensDetailsDialog(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("details: %d %s", rec.Code, body)
 	}
-	for _, want := range []string{"skintokens-cli", "F16/mesh-encoder.gguf", "F16/skin-vae.gguf", "F16/tokenrig.gguf", "comes only from the catalog", "14 to 40 seconds",
+	for _, want := range []string{"skintokens-cli", "F16/mesh-encoder.gguf", "F16/skin-vae.gguf", "F16/tokenrig.gguf", "comes only from the catalog", "12 to 42 seconds",
 		"Copy command", "&lt;input&gt; &lt;output&gt; --device auto --beams 4 --seed &lt;seed&gt;", "were not better in our tests", "set for each model"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the dialog lacks %q", want)

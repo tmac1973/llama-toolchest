@@ -218,7 +218,7 @@ To rig a file of your own, send it in a form: `curl $BASE/v1/3d/rig/jobs -F file
 - **Bone names:** `skeleton` in the finished job is `humanoid` when toolchest found the body parts of a human-like figure. The bones then get the names of Mixamo or of Godot's humanoid profile, so other tools can match them to animations made for those skeletons. The names do not turn the bones: an animation still has to be fitted to the new skeleton (retargeting). With `other`, and with `none`, they are named `bone_0`, `bone_1` and so on. `GET …/model?bone_names=godot` gives the finished file with other names, without a new job.
 - **Seeds:** another seed gives another skeleton. When one is not good, try a few. Things that a character holds or wears, such as a sword or a cape, often bend with the body.
 - **One file at a time:** reading a large model takes much memory, so toolchest reads one at a time. A request, a download with other bone names, and a job can wait for that for a short time. A rig job gives its GPU back before it adds the skeleton (`phase` `finishing`).
-- **Time:** in our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds. A run that takes more than 10 minutes fails.
+- **Time:** in our tests, a character took 12 to 42 seconds on a Radeon AI PRO R9700, and 6 to 21 seconds on a GeForce RTX 5080. A run that takes more than 10 minutes fails.
 
 ### Video jobs at /v1/videos { #upstream-videos }
 

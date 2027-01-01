@@ -36,7 +36,7 @@ func TestSkinTokensCatalog(t *testing.T) {
 	if !slices.Equal(slots, []string{"mesh-encoder", "skin-vae", "tokenrig"}) || !slices.Equal(slots, SkinTokensSlots) {
 		t.Errorf("slots = %v", slots)
 	}
-	for _, text := range []string{"14 to 40 seconds", "needs 5.5 GiB of VRAM", "Needs a skin-tokens.cpp build"} {
+	for _, text := range []string{"12 to 42 seconds", "6 to 21 seconds", "needs 5.5 GiB of VRAM", "Needs a skin-tokens.cpp build"} {
 		if !strings.Contains(e.Notes, text) {
 			t.Errorf("notes lack %q: %s", text, e.Notes)
 		}
