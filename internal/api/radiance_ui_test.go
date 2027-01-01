@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -423,6 +424,66 @@ func TestRadianceUpdateImage(t *testing.T) {
 	s.radianceMgr.Stop("main")
 }
 
+// A model that no plugin of the image loads is refused at every save, and
+// the instance stays as it is.
+func TestRadianceSaveNeedsAPlugin(t *testing.T) {
+	const refusal = "No plugin of %s can load inkling: it needs one for mistrallarge5 at ktq."
+	s, eng, _ := radianceUIServer(t)
+	eng.Images["stilldeadcode/radiance:2.4.1"] = true
+	eng.PluginsLogs = radiancetest.PluginLines("mistrallarge5 @ (unquantised), mistrallarge5 @ ktq")
+	radiancetest.WriteRadFile(t, s.cfg.ModelsPath(), "o--r/inkling.rad", "mistrallarge5", "ktq")
+
+	// The image has the plugin: saved, and started.
+	rec := waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances", radianceForm("2.4.1", "0")))
+	if !strings.Contains(rec.Header().Get("HX-Trigger"), "radianceFormDone") {
+		t.Fatalf("a model with a plugin: %s", rec.Body)
+	}
+	stored, _ := s.radiance.Instance("main")
+	stored.APIKey = "remote-key" // the fake server's
+	stored, err := s.radiance.Update(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	radianceHTMX(s, "POST", "/api/radiance/instances/main/start", nil)
+	waitRadianceState(t, s, "main", process.StateRunning)
+	cid := s.radianceStatus("main").ContainerID
+
+	// The next release does not have it.
+	eng.PluginsLogs = radiancetest.PluginLines("mistrallarge5 @ (unquantised)")
+	check := func(what string) {
+		t.Helper()
+		if now, _ := s.radiance.Instance("main"); !reflect.DeepEqual(now, stored) {
+			t.Errorf("%s changed the instance: %+v", what, now)
+		}
+		if st := s.radianceStatus("main"); st.State != process.StateRunning || st.ContainerID != cid {
+			t.Errorf("%s changed the container: %+v", what, st)
+		}
+	}
+
+	want := fmt.Sprintf(refusal, "stilldeadcode/radiance:2.5.0")
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "PUT", "/api/radiance/instances/main", radianceForm("2.5.0", "0")))
+	if body := rec.Body.String(); !strings.Contains(body, want+" There are plugins for mistrallarge5 (unquantised). The radiance-ktq plugin set") || !strings.Contains(body, "radiance-edit-form") {
+		t.Errorf("dialog:\n%s", body)
+	}
+	check("the dialog")
+
+	rec = waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances/main/update", nil))
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("Update:\n%s", rec.Body)
+	}
+	check("Update")
+
+	// Under another name too, and no folder is left for that name.
+	body := strings.NewReplacer(`"main"`, `"big"`, "radiance:1", "stilldeadcode/radiance:2.5.0").Replace(radianceMainJSON)
+	if rec := radianceAPI(s, "PUT", "/api/radiance/instances/main", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("JSON PUT: %d %s", rec.Code, rec.Body)
+	}
+	check("the JSON PUT")
+	if _, err := os.Stat(radiance.ConfigDir(s.cfg.DataDir, "big")); !os.IsNotExist(err) {
+		t.Errorf("big has a folder (%v)", err)
+	}
+}
+
 func TestRadianceImageWithTag(t *testing.T) {
 	for in, want := range map[string]string{
 		"stilldeadcode/radiance:2.4.1":           "stilldeadcode/radiance:2.5.0",
@@ -514,6 +575,49 @@ func TestRadianceWarnings(t *testing.T) {
 	form = radianceForm("2.4.1", "0")
 	if body := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", form).Body.String(); strings.Contains(body, "<li>") {
 		t.Errorf("unexpected warnings:\n%s", body)
+	}
+}
+
+// The dialog says before a save which model has no plugin.
+func TestRadianceWarnsOfAMissingPlugin(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	eng.PluginsLogs = radiancetest.PluginLines("mistrallarge5 @ (unquantised)")
+	radiancetest.WriteRadFile(t, s.cfg.ModelsPath(), "o--r/inkling.rad", "mistrallarge5", "ktq")
+	const want = "<li><small>No plugin of stilldeadcode/radiance:2.4.1 can load inkling: it needs one for mistrallarge5 at ktq."
+	warned := func(change func(url.Values)) bool {
+		t.Helper()
+		form := radianceForm("2.4.1", "0")
+		if change != nil {
+			change(form)
+		}
+		rec := radianceHTMX(s, "POST", "/api/radiance/instances/warnings", form)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return strings.Contains(rec.Body.String(), want)
+	}
+
+	if warned(nil) || eng.Called("pull ") != 0 {
+		t.Error("an image that is not pulled was checked")
+	}
+	eng.Images["stilldeadcode/radiance:2.4.1"] = true
+	if !warned(nil) || !warned(nil) {
+		t.Error("no note about the model")
+	}
+	// Nothing runs for a form that cannot be saved, or while Radiance is
+	// off, and the first answer is kept.
+	if warned(func(f url.Values) { f["id"] = []string{"../x"} }) {
+		t.Error("a form with a bad name was checked")
+	}
+	s.cfg.RadianceEnabled = false
+	if warned(nil) {
+		t.Error("checked while Radiance is off")
+	}
+	if n := len(eng.PluginsRuns); n != 1 {
+		t.Errorf("%d runs of rad-info, want 1", n)
+	}
+	if _, err := os.Stat(radiance.ConfigDir(s.cfg.DataDir, "main")); !os.IsNotExist(err) {
+		t.Errorf("a config folder was made (%v)", err)
 	}
 }
 

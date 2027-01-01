@@ -31,10 +31,10 @@ An instance can use one plugin set from `<models>/rad-plugins/`. The user picks 
    - `Plugins` together with `RADIANCE_HOME` in `Env`: "Choose a plugin set or set RADIANCE_HOME in the environment, not both.";
    - `Plugins` when `curatedNeeds` returns a kernel list: "<model> needs its own list of kernel libraries, which leaves out the plugin set's. Put it in another instance."
 3. **The environment.** `func (inst Instance) environment(modelsDir string) []string` returns `Env`, plus `RADIANCE_HOME=<modelsDir>/rad-plugins/<Plugins>:/opt/radiance/share/radiance` when `Plugins` is set. `/opt/radiance/share/radiance` is a constant, `stockHome`: the image compiles it in.
-   - `BuildSpec`, `Check` and `Plugins` use it in place of `inst.Env`. `LabelEnv` is the `EnvHash` of it, so an adopted container with another set does not match. Without a set the list equals `Env`, so the labels of running containers stay the same and nothing restarts after the update of toolchest.
+   - `BuildSpec`, `Check` and `pluginTable` use it in place of `inst.Env`. `LabelEnv` is the `EnvHash` of it, so an adopted container with another set does not match. Without a set the list equals `Env`, so the labels of running containers stay the same and nothing restarts after the update of toolchest.
    - The models folder is mounted already, read-only and at the same path. No mount changes.
-   - A models folder whose path has a `:` cannot be on the search path: `BuildSpec`, `Check` and `Plugins` return "The models folder's path has a colon, so Radiance cannot find plugin sets in it."
-   - The cache key of `Plugins` also gets the names, sizes and times of the set's `.so` files, so a set that was replaced under the same name is read again.
+   - A models folder whose path has a `:` cannot be on the search path: `BuildSpec`, `Check` and `pluginTable` return "The models folder's path has a colon, so Radiance cannot find plugin sets in it."
+   - The cache key of `pluginTable` also gets the names, sizes and times of the set's `.so` files, so a set that was replaced under the same name is read again.
 4. **A missing set.** `func (p Placement) CheckPluginSet(inst Instance) error` returns an error when the set's folder is not there: "The plugin set <name> is not in <models>/rad-plugins. Choose another one, or put it back." Without this, Radiance would skip the folder and fail with a message about the model.
    - `Manager.Start` and `StartAsync` call it before `begin`. Every start goes through them: the Start button, auto-start, a load on demand, the start after a rename, and the restore after a conversion.
    - `RestartAsync` and `ChangeImage` call it before they stop anything, so a running instance stays up.

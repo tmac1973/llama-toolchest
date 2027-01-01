@@ -754,7 +754,8 @@ func radianceImageWithTag(image, tag string) string {
 	return image + ":" + tag
 }
 
-// runRadianceSave pulls the image, checks the config, saves, and applies
+// runRadianceSave pulls the image, checks that its plugins can load the
+// models and that Radiance takes the config, saves, and applies
 // the change to a running instance: a new image replaces the container,
 // a change that needs a restart is asked about, anything else reloads.
 func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
@@ -781,7 +782,10 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		return
 	}
 	set(func() { job.Phase = "check" })
-	if err := s.radianceMgr.Check(ctx, inst, p); err != nil {
+	if err = s.radianceMgr.CheckPlugins(ctx, inst, p); err == nil {
+		err = s.radianceMgr.Check(ctx, inst, p)
+	}
+	if err != nil {
 		if renamed {
 			_ = os.Remove(radiance.ConfigDir(p.DataDir, inst.ID))
 		}
@@ -946,9 +950,10 @@ func (s *Server) handleRadianceSaveStatus(w http.ResponseWriter, r *http.Request
 
 // --- warnings ---
 
-// radianceWarnings are the dialog's notes, which never block a save.
-func (s *Server) radianceWarnings(inst radiance.Instance) []string {
-	var out []string
+// radianceWarnings are the dialog's notes. Showing them blocks nothing; a
+// save refuses a missing plugin itself.
+func (s *Server) radianceWarnings(ctx context.Context, inst radiance.Instance) []string {
+	out := s.radiancePluginProblems(ctx, inst)
 	if _, note := s.radianceSupported(); note != "" {
 		out = append(out, note)
 	}
@@ -965,6 +970,23 @@ func (s *Server) radianceWarnings(inst radiance.Instance) []string {
 		out = append(out, "Each model uses only one of the GPUs. Set tp to use more.")
 	}
 	return append(out, s.radianceContextWarnings(inst)...)
+}
+
+// radiancePluginProblems says which models of the dialog a save would
+// refuse because no plugin of the image loads them. It says nothing while
+// the form is not complete, or before the image is pulled.
+func (s *Server) radiancePluginProblems(ctx context.Context, inst radiance.Instance) []string {
+	if !s.radianceEnabled() || s.radianceMgr == nil || s.engine == nil || radiance.Validate(inst) != nil {
+		return nil
+	}
+	if ok, err := s.engine.ImageExists(ctx, inst.Image); err != nil || !ok {
+		return nil
+	}
+	p, err := s.radiancePlacement(ctx)
+	if err != nil {
+		return nil
+	}
+	return s.radianceMgr.PluginProblems(ctx, inst, p)
 }
 
 // radianceImageTooOld notes each model whose curated model needs a newer
@@ -1009,7 +1031,7 @@ func (s *Server) hostRAMMiB() int { return s.machine().RAMTotalMiB }
 func (s *Server) handleRadianceWarnings(w http.ResponseWriter, r *http.Request) {
 	inst, _ := radianceFromForm(r)
 	respondHTML(w)
-	s.renderPartial(w, "radiance_warnings", s.radianceWarnings(inst))
+	s.renderPartial(w, "radiance_warnings", s.radianceWarnings(r.Context(), inst))
 }
 
 // --- logs and the GPU map ---

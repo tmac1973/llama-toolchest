@@ -1,6 +1,7 @@
 package radconvert
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -268,66 +269,25 @@ func ParseProbeOutput(imageRef, digest string, lines []string) ImageInfo {
 //	75 libquant         0.2.0    quantizers    rtn gptq gptqsim cast awq autoround paroquant ggml m2xfp4 bf16x12
 func parseRadInfoPlugins(lines []string) ([]ArchPluginInfo, []string) {
 	var archs []ArchPluginInfo
-	quantSeen := map[string]bool{}
 	var quantizers []string
-	for _, raw := range lines {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "/") || strings.HasPrefix(line, "option ") || strings.HasPrefix(line, "I ") || strings.HasPrefix(line, "W ") || strings.HasPrefix(line, "E ") {
-			continue
+	add := func(list []string, s string) []string {
+		if s == "" || slices.Contains(list, s) {
+			return list
 		}
-		fields := strings.Fields(line)
-		if len(fields) < 5 {
-			continue
-		}
-		// Column 0 must be a plugin index integer.
-		isNum := true
-		for _, r := range fields[0] {
-			if r < '0' || r > '9' {
-				isNum = false
-				break
-			}
-		}
-		if !isNum {
-			continue
-		}
-		pluginName := fields[1]
-		kind := fields[3]
-		restIdx := strings.Index(line, kind)
-		if restIdx < 0 {
-			continue
-		}
-		rest := strings.TrimSpace(line[restIdx+len(kind):])
-		switch kind {
-		case "architecture":
-			ap := ArchPluginInfo{Plugin: pluginName}
-			mtSeen := map[string]bool{}
-			fmtSeen := map[string]bool{}
-			for _, item := range strings.Split(rest, ",") {
-				item = strings.TrimSpace(item)
-				if item == "" {
-					continue
-				}
-				if mt, fm, ok := strings.Cut(item, "@"); ok {
-					mt = strings.TrimSpace(mt)
-					fm = strings.TrimSpace(fm)
-					if mt != "" && !mtSeen[mt] {
-						mtSeen[mt] = true
-						ap.ModelTypes = append(ap.ModelTypes, mt)
-					}
-					if fm != "" && !fmtSeen[fm] {
-						fmtSeen[fm] = true
-						ap.InputFormats = append(ap.InputFormats, fm)
-					}
-				}
+		return append(list, s)
+	}
+	table, _ := radiance.ParsePlugins(lines)
+	for _, p := range table.Plugins {
+		if p.Kind == "architecture" {
+			ap := ArchPluginInfo{Plugin: p.Name}
+			for _, n := range p.Serves {
+				ap.ModelTypes = add(ap.ModelTypes, n.Arch)
+				ap.InputFormats = add(ap.InputFormats, cmp.Or(n.Quant, "(unquantised)"))
 			}
 			archs = append(archs, ap)
-		case "quantizers":
-			for _, q := range strings.Fields(rest) {
-				if !quantSeen[q] {
-					quantSeen[q] = true
-					quantizers = append(quantizers, q)
-				}
-			}
+		}
+		for _, q := range p.Quantizers {
+			quantizers = add(quantizers, q)
 		}
 	}
 	return archs, quantizers

@@ -1,0 +1,56 @@
+package radiancetest
+
+import (
+	"bytes"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// RadFile is the start of a .rad file with this architecture and
+// quantisation: the header, then the string blob. It has no weights.
+func RadFile(arch, quant string) []byte {
+	const header = 248
+	// The blob starts with an empty string, and the quantisation is last.
+	strs := []byte("\x00" + arch + "\x00" + quant + "\x00")
+	h := struct {
+		Magic, Version                                               uint32
+		Bytes, Arch, Name, Quant, Recipe, Created, Strings, StrBytes uint64
+	}{0x31444152, 2, uint64(header + len(strs)), 1, 0, uint64(2 + len(arch)), 0, 0, header, uint64(len(strs))}
+	var b bytes.Buffer
+	binary.Write(&b, binary.LittleEndian, h)
+	b.Write(make([]byte, header-b.Len()))
+	b.Write(strs)
+	return b.Bytes()
+}
+
+// WriteRadFile puts a RadFile at file, a path in <modelsDir>/rad/.
+func WriteRadFile(t testing.TB, modelsDir, file, arch, quant string) {
+	t.Helper()
+	p := filepath.Join(modelsDir, "rad", filepath.FromSlash(file))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, RadFile(arch, quant), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// PluginLines is the output of rad-info --plugins for an image whose
+// architecture plugins serve pairs, each "<arch> @ <quant>" or
+// "<arch> @ (unquantised)".
+func PluginLines(pairs ...string) []string {
+	return slices.Concat([]string{
+		"I device: host backend, 1 device(s) [0:host]",
+		"plugins on /opt/radiance/share/radiance",
+		"   0 glm              0.1.0    kernels          4 kernel(s),   1 schema(s), built for gfx1201,gfx12-generic",
+		"     /opt/radiance/share/radiance/kernels/glm.so",
+	}, func() (rows []string) {
+		for _, pair := range pairs {
+			rows = append(rows, "   1 plugin           0.1.0    architecture  "+pair, "     /opt/radiance/share/radiance/architectures/plugin.so")
+		}
+		return rows
+	}())
+}

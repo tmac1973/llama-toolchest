@@ -21,6 +21,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/process"
+	"github.com/tmac1973/llama-toolchest/internal/syncmap"
 )
 
 const (
@@ -92,6 +93,11 @@ type Manager struct {
 	fitHook func(inst Instance, fit Fit)
 	// fits carries the log's numbers from one run to the next.
 	fits fitMemo
+
+	// pluginTables holds what pluginTable read, and pluginTurns lets it
+	// read one at a time, both by image and environment.
+	pluginTables syncmap.Map[string, pluginRead]
+	pluginTurns  syncmap.Map[string, chan struct{}]
 }
 
 // SetFitHook sets the function that gets the KV cache fits read from
