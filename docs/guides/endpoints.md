@@ -28,7 +28,7 @@ The card then shows whether the endpoint answers, and the state of each model na
     - multipart forms such as audio transcription (`/v1/audio/transcriptions`), sent on byte for byte;
     - OpenAI-style video jobs at `/v1/videos` (see [Video jobs at /v1/videos](../api.md#upstream-videos));
     - realtime sessions at `/v1/realtime` (the WebSocket goes to the endpoint with its key).
-- Toolchest's own generation routes (`/v1/images/jobs`, `/v1/images/upscale`, `/v1/videos/jobs`, `/v1/videos/upscale/jobs`, `/v1/music/jobs`, `/v1/sound/jobs`, `/v1/3d/jobs`) stay with the generation backends.
+- Toolchest's own generation routes (`/v1/images/jobs`, `/v1/images/upscale`, `/v1/videos/jobs`, `/v1/videos/upscale/jobs`, `/v1/music/jobs`, `/v1/sound/jobs`, `/v1/3d/jobs`, `/v1/3d/rig/jobs`) stay with the generation backends.
 
 ## Model list and state { #models }
 

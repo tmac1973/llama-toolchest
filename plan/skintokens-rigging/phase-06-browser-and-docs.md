@@ -27,7 +27,7 @@ Under `/api`, without an API key, like the rest of the browser's routes. They us
 | `POST /api/gen/3d/rig/jobs` | a job; the dialog sends `model` unless *Automatic* is selected |
 | `GET`, `DELETE /api/gen/3d/rig/jobs/{id}` | read, cancel or delete |
 | `GET /api/gen/3d/rig/jobs/{id}/model` | the file, with `?bone_names=`. As for 3D models, this route sends no file name, because it would replace the one of the dialog's link |
-| `GET /api/gen/3d/rig/jobs/{id}/preview` | the file with the test motion (`glb.WithTestMotion`); only for the viewer |
+| `GET /api/gen/3d/rig/jobs/{id}/preview` | the file with the test motion (`glb.WithTestMotion`); only for the viewer. It is made with `serveRigCopy` of Phase 05, so that only one model is read at a time |
 
 ## Dialog
 

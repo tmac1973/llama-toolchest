@@ -588,9 +588,9 @@ type TimingSample struct {
 	// the prompt cache, which PromptTokens leaves out. Nil when the
 	// response did not say (an engine without it).
 	CacheTokens *int `json:"cache_n,omitempty"`
-	// A generation job (image, video, song, upscale) is a job sample:
+	// A generation job (image, video, song, upscale, rig) is a job sample:
 	// OutputUnit names what it made ("image", "video", "song",
-	// "upscale"), Outputs how many, and JobSeconds how long making them
+	// "upscale", "rig"), Outputs how many, and JobSeconds how long making them
 	// took. Its token fields stay zero.
 	JobSeconds float64 `json:"job_s,omitempty"`
 	Outputs    int     `json:"outputs,omitempty"`

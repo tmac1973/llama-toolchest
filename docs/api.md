@@ -100,9 +100,9 @@ Most decision models answer nothing else: llama-server refuses a chat request wi
 
 Some models read the whole prompt in one micro-batch: Clef-2 and the other clef models, laya, LFM2-D1 Omni, the LFM3 decision models and vllm-d3. For these, the state, the files and all the questions must fit in `--ubatch-size`. At llama.cpp's default of 512, one image is already too much, so toolchest starts these models with a micro-batch and batch of 2048 when they are added. A model added before that keeps its settings: set Micro-batch to 2048 on its Configure page. If a long request still fails, raise the micro-batch and the batch together. The [llama.cpp server documentation](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api) has the image and audio input and each model's limits.
 
-## Image, video, music, sound and 3D API { #generation-api }
+## Image, video, music, sound, 3D and rigging API { #generation-api }
 
-Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upscale`, `vupscale`, `sound` or `3d`. Use the instance or set ID as `model`. `meta.api` lists the routes of each instance, `meta.video` the limits of a video instance, and `meta.tasks` the tasks of a music instance. A music instance also says what it takes: `meta.uploads` is true when it takes an uploaded song (`audio` or `ref_audio`), `meta.score` is true when a cover takes an ABC `score`, and `meta.max_duration` is the longest song in seconds. ACE Music adds `meta.max_request_bytes`, the largest body its service reads. `meta.max_edit_images` gives the most reference images of an edit, and `meta.scale` the factor of an upscaler. `meta.measuring` is true while an instance is being measured. It refuses requests until the measurement ends. The API reference (`/docs/api`) has every field and error.
+Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upscale`, `vupscale`, `sound`, `3d` or `rig`. Use the instance or set ID as `model`. `meta.api` lists the routes of each instance, `meta.video` the limits of a video instance, and `meta.tasks` the tasks of a music instance. A music instance also says what it takes: `meta.uploads` is true when it takes an uploaded song (`audio` or `ref_audio`), `meta.score` is true when a cover takes an ABC `score`, and `meta.max_duration` is the longest song in seconds. ACE Music adds `meta.max_request_bytes`, the largest body its service reads. `meta.max_edit_images` gives the most reference images of an edit, and `meta.scale` the factor of an upscaler. A rigging instance gives the largest file and the most vertices it takes in `meta.max_file_bytes` and `meta.max_vertices`. `meta.measuring` is true while an instance is being measured. It refuses requests until the measurement ends. The API reference (`/docs/api`) has every field and error.
 
 | Kind | Wait for the result | Job (answers at once with an ID) | Download |
 | --- | --- | --- | --- |
@@ -113,9 +113,10 @@ Instances show in `/v1/models` with `meta.kind` `image`, `video`, `music`, `upsc
 | Music | – | `POST /v1/music/jobs`, or the ACE-Step routes `/release_task`, `/query_result`, `/v1/audio` | `…/jobs/{id}/audio` |
 | Sound | – | `POST /v1/sound/jobs` | `…/jobs/{id}/takes/{n}/audio` |
 | 3D model | – | `POST /v1/3d/jobs` | `…/jobs/{id}/model` |
+| Rig (a skeleton for a 3D model) | – | `POST /v1/3d/rig/jobs` | `…/jobs/{id}/model` |
 
-- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound,3d}/jobs?status=…` lists jobs, and `GET /v1/videos/upscale/jobs` the video upscales.
-- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop. A running video or video upscale can; on stable-diffusion.cpp builds before master-1132, cancelling a video upscale stops its instance. Cancelling a running 3D job restarts its instance. Results stay 24 hours, up to 200 image, music, sound or 3D jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
+- **Jobs:** `GET` a job until `status` is `succeeded`, `failed` or `cancelled`. `phase` shows progress (`starting`, `queued`, `generating` or `composing`/`synthesizing`, `saving`) and `queue_position` the jobs ahead. `GET /v1/{images,videos,music,sound,3d}/jobs?status=…` lists jobs, `GET /v1/videos/upscale/jobs` the video upscales, and `GET /v1/3d/rig/jobs` the rig jobs.
+- `DELETE` cancels an unfinished job or deletes a finished one. A running image cannot stop. A running video or video upscale can; on stable-diffusion.cpp builds before master-1132, cancelling a video upscale stops its instance. Cancelling a running 3D job restarts its instance. Cancelling a running rig job stops its engine, and the next job can start at once. Results stay 24 hours, up to 200 image, music, sound, 3D or rig jobs and 50 video or video upscale jobs. Jobs survive a restart, but unfinished ones show `failed`.
 - **Image:** a job takes the JSON of `/v1/images/generations`, or the multipart form of `/v1/images/edits` for an edit. Edits need a set with the `edit` capability.
 - **Masked edits:** add a `mask` file to an edit to change only part of the picture: white where it may change, black where it stays. sd-server's edit route gives the pictures to the model only as references, and stable-diffusion.cpp builds with DGL refuse a mask without a start picture (`mask_image requires init_image`). So toolchest sends a masked edit to sd-server's `/sdapi/v1/img2img` route instead, with the first picture as the start picture and `strength` 1.0, and gives the answer back in the usual edit shape. To use another strength, set `strength` in the prompt's `<sd_cpp_extra_args>` block. A masked edit always comes back as PNG. A photo is too long for that block, which has a [length limit](#extra-args-limit). Outside the mask, the picture can still change a little, because it goes through the model's VAE.
 - **Upscale:** JSON with `image` (base64) and, if you like, `repeats` (1–4), `tile_size` and `output_format`. It needs an upscaler set, such as Real-ESRGAN x4plus: each run makes the image 4 times wider and higher, up to 8192 pixels. stable-diffusion.cpp master-1119 removed sd-server's own upscale route, so on builds with DGL (master-1116 and newer) toolchest runs the upscale as a DGL script. The answer has the same form, but the image must be PNG, JPEG or GIF, and the result is PNG or JPEG (no WebP). The upscaler sees only the colors; when the image has transparency, a PNG result gets it back, scaled to the new size. A JPEG result, and the result on older builds, has no transparency.
@@ -183,6 +184,41 @@ jq -n --rawfile img <(base64 -w0 fox.png) '{model: "real-esrgan-x4plus", image: 
 
 curl $BASE/v1/videos/generations -F prompt="the waves start to roll" -F start_image=@photo.png
 ```
+
+### Rig jobs { #rig-jobs }
+
+A rig job gives a 3D model a skeleton and skin weights, so that it can be animated. It needs a measured [rigging instance](guides/generation.md#rigging). The result is the same model, with its materials and textures.
+
+Make a picture, turn it into a 3D model, and give that model a skeleton:
+
+```bash
+curl $BASE/v1/images/generations -H "Content-Type: application/json" \
+  -d '{"model": "ming-image", "prompt": "a stone golem, full body, arms away from the body, plain white background", "size": "1024x1024"}' |
+  jq -r '.data[0].b64_json' | base64 -d > golem.png
+curl $BASE/v1/3d/jobs -F image=@golem.png -F faces=25000
+# {"id": "3f9c0a12b4d5e6f7", "status": "running", "phase": "preparing", "queue_position": 0}
+curl $BASE/v1/3d/jobs/3f9c0a12b4d5e6f7      # until status is succeeded
+curl $BASE/v1/3d/rig/jobs -H "Content-Type: application/json" -d '{"job": "3f9c0a12b4d5e6f7"}'
+# {"id": "9a41c0de77b25f08", "status": "running", "phase": "rigging", "queue_position": 0}
+curl $BASE/v1/3d/rig/jobs/9a41c0de77b25f08  # until status is succeeded
+curl -o golem-rigged.glb $BASE/v1/3d/rig/jobs/9a41c0de77b25f08/model
+```
+
+To rig a file of your own, send it in a form: `curl $BASE/v1/3d/rig/jobs -F file=@knight.glb -F seed=42`. An ID in `job` goes into JSON or into a form. Send `file` or `job`, not both.
+
+| Field | Values | Default |
+| --- | --- | --- |
+| `model` | A rigging instance or set | The instance whose GPU has the fewest jobs. With instances of different sets, `model` is required |
+| `file` | A GLB file, up to 256 MiB | – |
+| `job` | The ID of a finished 3D job | – |
+| `seed` | 0 to 2147483647 | Random, and shown in the job |
+| `bone_names` | `mixamo`, `godot`, `none` | `mixamo` |
+
+- **The file** is checked before the job is made, and the message says what to change. It must be a GLB file with triangles, at most 4,194,304 vertices and 8,388,608 triangles. A file that already has a skeleton or an animation is refused, and so is one with Draco or meshopt compression, quantized positions or KTX2 textures.
+- **Bone names:** `skeleton` in the finished job is `humanoid` when toolchest found the body parts of a human-like figure. The bones then get the names of Mixamo or of Godot's humanoid profile, so animations made for those fit. With `other`, and with `none`, they are named `bone_0`, `bone_1` and so on. `GET …/model?bone_names=godot` gives the finished file with other names, without a new job.
+- **Seeds:** another seed gives another skeleton. When one is not good, try a few.
+- **One file at a time:** reading a large model takes much memory, so toolchest reads one at a time. A request, a download with other bone names, and a job can wait for that for a short time. A rig job gives its GPU back before it adds the skeleton (`phase` `finishing`).
+- **Time:** in our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds. A run that takes more than 10 minutes fails.
 
 ### Video jobs at /v1/videos { #upstream-videos }
 

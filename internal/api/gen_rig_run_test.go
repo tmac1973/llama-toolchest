@@ -714,16 +714,31 @@ func TestIdleRigAndLLMs(t *testing.T) {
 	}
 }
 
+// fakeBone is a joint of a made-up skeleton. Its parent comes before it; the
+// root has the parent -1.
+type fakeBone struct {
+	parent int
+	at     [3]float64
+}
+
 // rigged is the engine's answer for the file that it got: the same mesh, with
 // one joint that every vertex follows.
 func rigged(t *testing.T, in []byte) []byte {
 	t.Helper()
-	size := int(binary.LittleEndian.Uint32(in[12:]))
-	var doc map[string]any
-	if err := json.Unmarshal(in[20:20+size], &doc); err != nil {
+	out, err := riggedWith(in, []fakeBone{{parent: -1}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	bin := slices.Clone(in[28+size:])
+	return out
+}
+
+// riggedWith is rigged with a skeleton. Each vertex follows one joint, and the
+// next vertex the next joint.
+func riggedWith(in []byte, bones []fakeBone) ([]byte, error) {
+	doc, bin, err := unpackGLB(in)
+	if err != nil {
+		return nil, err
+	}
 	vertices := int(doc["accessors"].([]any)[0].(map[string]any)["count"].(float64))
 	add := func(data []byte, kind string, component, count int) int {
 		views := append(doc["bufferViews"].([]any), map[string]any{"buffer": 0, "byteOffset": len(bin), "byteLength": len(data)})
@@ -732,24 +747,53 @@ func rigged(t *testing.T, in []byte) []byte {
 		bin = append(bin, data...)
 		return len(accessors) - 1
 	}
-	one := []byte{0, 0, 0x80, 0x3f} // 1 as a 32-bit float
-	matrix := make([]byte, 64)
-	for i := range 4 {
-		copy(matrix[20*i:], one)
+	var matrices, joints, weights []byte
+	nodes := []any{map[string]any{"mesh": 0, "skin": 0}}
+	list := make([]int, len(bones))
+	for i, b := range bones {
+		offset := b.at
+		if b.parent >= 0 {
+			for k, x := range bones[b.parent].at {
+				offset[k] -= x
+			}
+			parent := nodes[b.parent+1].(map[string]any)
+			children, _ := parent["children"].([]int)
+			parent["children"] = append(children, i+1)
+		}
+		nodes = append(nodes, map[string]any{"name": fmt.Sprintf("bone_%d", i), "translation": offset})
+		list[i] = i + 1
+		matrix := [16]float32{0: 1, 5: 1, 10: 1, 12: -float32(b.at[0]), 13: -float32(b.at[1]), 14: -float32(b.at[2]), 15: 1}
+		matrices, _ = binary.Append(matrices, binary.LittleEndian, matrix)
 	}
-	inverse := add(matrix, "MAT4", 5126, 1)
-	joints := add(make([]byte, 8*vertices), "VEC4", 5123, vertices)
-	weights := add(bytes.Repeat(append(slices.Clone(one), make([]byte, 12)...), vertices), "VEC4", 5126, vertices)
+	for v := range vertices {
+		joints, _ = binary.Append(joints, binary.LittleEndian, [4]uint16{uint16(v % len(bones))})
+		weights, _ = binary.Append(weights, binary.LittleEndian, [4]float32{1})
+	}
+	inverse := add(matrices, "MAT4", 5126, len(bones))
 	attributes := doc["meshes"].([]any)[0].(map[string]any)["primitives"].([]any)[0].(map[string]any)["attributes"].(map[string]any)
-	attributes["JOINTS_0"], attributes["WEIGHTS_0"] = joints, weights
-	doc["nodes"] = []any{map[string]any{"mesh": 0, "skin": 0}, map[string]any{"name": "bone_0", "translation": []int{0, 0, 0}}}
-	doc["skins"] = []any{map[string]any{"joints": []int{1}, "inverseBindMatrices": inverse}}
+	attributes["JOINTS_0"], attributes["WEIGHTS_0"] = add(joints, "VEC4", 5123, vertices), add(weights, "VEC4", 5126, vertices)
+	doc["nodes"] = nodes
+	doc["skins"] = []any{map[string]any{"joints": list, "inverseBindMatrices": inverse}}
 	doc["scenes"] = []any{map[string]any{"nodes": []int{0, 1}}}
-	doc["buffers"] = []any{map[string]any{"byteLength": len(bin)}}
+	return packGLB(doc, bin)
+}
 
+// unpackGLB reads the two parts of a GLB file.
+func unpackGLB(b []byte) (doc map[string]any, bin []byte, err error) {
+	if len(b) < 20 || len(b) < 28+int(binary.LittleEndian.Uint32(b[12:])) {
+		return nil, nil, errors.New("not a GLB file with two parts")
+	}
+	size := int(binary.LittleEndian.Uint32(b[12:]))
+	err = json.Unmarshal(b[20:20+size], &doc)
+	return doc, slices.Clone(b[28+size:]), err
+}
+
+// packGLB writes a GLB file. The length of bin is a multiple of 4.
+func packGLB(doc map[string]any, bin []byte) ([]byte, error) {
+	doc["buffers"] = []any{map[string]any{"byteLength": len(bin)}}
 	text, err := json.Marshal(doc)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	for len(text)%4 != 0 {
 		text = append(text, ' ')
@@ -760,7 +804,7 @@ func rigged(t *testing.T, in []byte) []byte {
 	}
 	out = append(append(out, "JSON"...), text...)
 	out = binary.LittleEndian.AppendUint32(out, uint32(len(bin)))
-	return append(append(out, "BIN\x00"...), bin...)
+	return append(append(out, "BIN\x00"...), bin...), nil
 }
 
 // measureRigTest presses Measure on the instance "rig" and returns the

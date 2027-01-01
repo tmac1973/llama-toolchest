@@ -30,9 +30,10 @@ func (s *Server) pickInstance(model string, kind generation.BackendKind) (genera
 
 // usableInstances are the instances of a kind that can serve model: the
 // instance with that ID, or the instances of the model set with that ID, or
-// with model empty the only one. Only instances that are enabled, not being
-// measured and have a VRAM reservation are usable. There is at least one
-// when no error is returned.
+// with model empty the only one. For a per-job kind, an empty model stands for
+// all of them when they have the same model set. Only instances that are
+// enabled, not being measured and have a VRAM reservation are usable. There is
+// at least one when no error is returned.
 func (s *Server) usableInstances(model string, kind generation.BackendKind) ([]generation.Instance, *requestError) {
 	if s.gen == nil {
 		return nil, &requestError{http.StatusNotFound, "model_not_found", "generation backends are not available"}
@@ -78,7 +79,11 @@ func (s *Server) usableInstances(model string, kind generation.BackendKind) ([]g
 	if len(eligible) == 0 {
 		return nil, &requestError{http.StatusServiceUnavailable, "backend_unavailable", strings.Join(reasons, "; ")}
 	}
-	if model == "" && len(eligible) > 1 {
+	several := len(eligible) > 1
+	if kind.PerJob() {
+		several = slices.ContainsFunc(eligible, func(i generation.Instance) bool { return i.ModelSetID != eligible[0].ModelSetID })
+	}
+	if model == "" && several {
 		ids := make([]string, len(eligible))
 		for i, inst := range eligible {
 			ids[i] = inst.ID

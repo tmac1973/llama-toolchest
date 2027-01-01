@@ -8,13 +8,16 @@
 
 ## Files touched
 
-- `internal/api/gen_rig.go` (new) — the job, the request, the run, the routes' handlers.
-- `internal/api/server.go` — the store and the routes.
-- `internal/api/gen_jobs.go` — open, prune and close the store.
+- `internal/api/gen_rig.go` (new) — the job, the request, the run, the routes' handlers, and the rule that one model is read at a time.
+- `internal/api/gen_job_request.go` (new), `internal/api/gen_3d.go` — the readers for a form and for JSON, which 3D jobs and rig jobs now share.
+- `internal/api/server.go` — the store, its close in `Shutdown`, and the routes.
+- `internal/api/gen_jobs.go` — open and prune the store, and remove leftover files.
 - `internal/api/gen_timings.go` — the unit "rig".
-- `internal/api/v1models.go` — list the instances.
+- `internal/api/gen_images.go` — `usableInstances`: when `model` may be left out.
+- `internal/api/v1models.go`, `available_models.go`, `gen_instances.go`, `gen_rig_run.go` — list the instances, with one rule for their state.
+- `internal/glb/mesh.go`, `bones.go` — export the vertex limit and the list of naming schemes.
 - `internal/api/gen_rig_test.go` (new).
-- `web/apidocs/openapi.yaml`, `docs/api.md`.
+- `web/apidocs/openapi.yaml`, `docs/api.md`, and the notes in `docs/guides/generation.md` and `docs/guides/builds.md`.
 
 ## Request
 
@@ -34,7 +37,7 @@ curl $BASE/v1/3d/rig/jobs -H 'Content-Type: application/json' \
 | `seed` | 0–2147483647 | random, and reported in the job |
 | `bone_names` | `mixamo`, `godot`, `none` | `mixamo` |
 
-Unknown fields are refused. The engine takes seeds up to 4294967295; the limit here is the one of 3D jobs, so that clients have one rule.
+Unknown fields are refused, and so is a `file` in JSON (`bad_request`). A JSON request may be up to 64 KiB. The engine takes seeds up to 4294967295; the limit here is the one of 3D jobs, so that clients have one rule.
 
 ## Job
 
@@ -57,15 +60,23 @@ Routes: `POST` and `GET /v1/3d/rig/jobs`, `GET` and `DELETE /v1/3d/rig/jobs/{id}
 
 ## Steps
 
-1. **Read the request.** Write an uploaded file straight to `<data>/gen-output/3d-rig/<id>-input.glb`; it does not go through memory. For a `job`, copy that job's file to the same place at once, because the 3D job can be deleted or pruned while this one waits.
-2. **Check the file before the job is made.** `glb.ParseMesh` on the copy. Any refusal deletes the copy. To keep memory in bounds, one request is checked at a time; the others wait.
+1. **Read the request.** Write an uploaded file straight to `<data>/gen-output/3d-rig/<id>-input.glb`; it does not go through memory. The size limit applies while the file is read, and a request whose `Content-Length` is over the limit is refused before any of it is read. Names and IDs from the request never become part of a path: the file name of the upload is ignored, and a 3D job's ID is only looked up. For a `job`, copy that job's file to the same place at once, because the 3D job can be deleted or pruned while this one waits.
+2. **Check the file before the job is made.** `glb.ParseMesh` on the copy. Any refusal deletes the copy. The instance is chosen after the check, so that the requests that were checked before this one are already in the queues.
+
+   **One model at a time.** Reading a file with a long JSON part (up to 16 MiB) can take 0.8 GB of memory. `WithRig`, `Rename`, `WithTestMotion` and `Read` parse the JSON again. So one guard covers every place that reads a model from outside, and the others wait:
+   - the check of a request;
+   - the read at the start of a run, which the first version of this plan had left out;
+   - the phase `finishing`;
+   - a download with `?bone_names=`, and the preview of Phase 06.
+
+   A client that goes away while it waits frees its place at once, and its copy is deleted. The server sees that only after it has read the whole body, so the rest of the body after the form is read too. Nobody waits for a slow client: a renamed file goes to a temporary file first, and the guard is free again before the file is sent.
 3. **Errors.**
 
    | Case | HTTP | Code |
    |---|---|---|
    | Neither `file` nor `job` | 400 | `missing_input` |
-   | Both, or two files | 400 | `too_many_inputs` |
-   | File over 256 MiB | 413 | `too_large` |
+   | Both, two files, or two IDs | 400 | `too_many_inputs` |
+   | File over 256 MiB, or JSON over 64 KiB | 413 | `too_large` |
    | A refusal of `ParseMesh` | 400 | its code: `bad_glb`, `already_rigged`, `has_animation`, `unsupported_glb`, `no_triangles`, `too_many_vertices`, `too_many_triangles` |
    | Unknown 3D job | 404 | `job_not_found` |
    | The 3D job has not succeeded | 409 | `job_not_ready`, with its status |
@@ -86,8 +97,10 @@ Routes: `POST` and `GET /v1/3d/rig/jobs`, `GET` and `DELETE /v1/3d/rig/jobs/{id}
    - The input copy is deleted when the job ends, in every case.
    - A run has 10 minutes, counted from the start of `runRig`. The time in `prepareRig` does not count; as for 3D jobs, the wait for requests to an LLM has no limit, and the user can cancel the job. After 10 minutes the program is stopped, and the job fails: "the rig was not ready after 10 minutes".
 5. **Cancel.** `cancelJob` ends the context, and `runRig` stops the program. Nothing is started again.
-6. **Keeping.** 24 hours and 200 jobs, as for the other kinds. After a restart, finished jobs keep their files and unfinished ones are failed. Leftover input copies are removed at the start.
-7. **`/v1/models`.** `genListed` lets per-job instances through from now on, and `v1ModelKinds` gets `rig`. Instances that are enabled and have a reservation are listed with `meta.kind: "rig"`, `meta.api: ["3d.rig.jobs"]`, `meta.input_formats: ["glb"]`, `meta.bone_names: ["mixamo", "godot", "none"]`, `meta.max_file_bytes` and `meta.max_vertices`. `?kind=rig` works. `meta.state` keeps its known values: `running` during a job, else `stopped`, also after a failed run. Clients already know that `stopped` takes jobs.
+6. **Keeping.** 24 hours and 200 jobs, as for the other kinds. Leftover input copies and renamed files are removed at the start.
+
+   **Shutdown.** `Shutdown` closes the list of rig jobs next to the other lists, before it stops the instances. So a job that waits or runs when toolchest stops is not written as failed with "the instance was stopped while it worked". After the restart it is failed with the text of the other kinds, "the server restarted before the job finished". Finished jobs keep their files.
+7. **`/v1/models`.** Per-job instances are listed from now on, so `genListed` goes away, and `v1ModelKinds` gets `rig`. Instances that are enabled and have a reservation are listed with `meta.kind: "rig"`, `meta.api: ["3d.rig.jobs"]`, `meta.input_formats: ["glb"]`, `meta.bone_names: ["mixamo", "godot", "none"]`, `meta.max_file_bytes` and `meta.max_vertices`. `?kind=rig` works. `meta.state` keeps its known values: `running` during a job, else `stopped`, also after a failed run. Clients already know that `stopped` takes jobs.
 8. **Docs.** The OpenAPI file with all routes, fields and codes; `docs/api.md` gets a line in its job table and a `curl` example of both steps, picture to model to rig.
 9. **Tests** with the fake `skintokens-cli`, which writes an engine file for the mesh it gets:
    - A job from an upload and a job from a 3D job succeed. The result has the input's textures, materials and vertex count.
@@ -99,7 +112,8 @@ Routes: `POST` and `GET /v1/3d/rig/jobs`, `GET` and `DELETE /v1/3d/rig/jobs/{id}
    - Disable with one job running and one waiting: both fail, "the instance was stopped while it worked" and "the instance is disabled".
    - Cancel in the queue and during a run; the next job works.
    - The time limit; a crash; an engine that moves a vertex: "the engine changed the mesh".
-   - A restart; pruning; the API key; generation off.
+   - A shutdown with one job running and one waiting, and the start after it; pruning; the API key; generation off.
+   - One model at a time: each of the places above waits for the guard, and a job in `finishing` has given its GPU back. A client that goes away while it waits frees its place and leaves no file and no job, also when it sent its body in chunks.
    - `/v1/models` with `?kind=rig`, and its state after a failed run.
 
 ## Build gate

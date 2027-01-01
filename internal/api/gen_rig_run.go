@@ -393,6 +393,16 @@ const (
 	rigStateUnmeasured = "not measured"
 )
 
+// rigStatus is the process status of an instance of a per-job kind, as the rows
+// and /v1/models give it. When the last job failed, the instance did not: the
+// next one can work. The job and the log say what happened.
+func rigStatus(st process.Status) process.Status {
+	if st.State == process.StateFailed {
+		st.State, st.Error = process.StateStopped, ""
+	}
+	return st
+}
+
 // rigState is the state of an instance of a per-job kind. Its process state
 // would say "stopped" or "failed" between two jobs, though the next job works.
 func rigState(inst generation.Instance, st process.Status) string {

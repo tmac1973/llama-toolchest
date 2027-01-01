@@ -274,25 +274,12 @@ func TestSkinTokensStartRefused(t *testing.T) {
 	}
 }
 
-// There is no API for rigging yet, so clients do not see the instance, also
-// with a reservation. The reservation still counts as held memory.
-func TestSkinTokensNotListed(t *testing.T) {
+// The reservation of an idle instance counts as held memory.
+func TestSkinTokensHoldsMemory(t *testing.T) {
 	s := skinTokensServer(t)
 	addInstance(t, s, generation.Instance{ID: "rig", ModelSetID: "skintokens-f16", Enabled: true, ReservedMiB: 5632})
-	addInstance(t, s, generation.Instance{ID: "ming", ModelSetID: "ming-image", Port: 8081, Enabled: true, ReservedMiB: 12000})
 	if !genServed(mustInstance(t, s, "rig")) {
 		t.Error("the instance does not count as one that holds memory")
-	}
-	if got := s.genV1Models(); len(got) != 1 || got[0]["id"] != "ming" {
-		t.Errorf("/v1/models lists %+v", got)
-	}
-	if got := s.genModelGroup().Rows; len(got) != 1 || got[0].ID != "ming" {
-		t.Errorf("Available Models lists %+v", got)
-	}
-	rec := httptest.NewRecorder()
-	s.handleV1Model(rec, withChiParam(httptest.NewRequest("GET", "/v1/models/rig", nil), "model", "rig"))
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("/v1/models/rig: %d %s", rec.Code, rec.Body)
 	}
 	held := s.genReservationAllocations(0)
 	if !slices.ContainsFunc(held, func(a models.GPUAllocation) bool { return a.ModelID == genTarget("rig") }) {

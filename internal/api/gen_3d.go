@@ -7,13 +7,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"math"
 	"math/rand/v2"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,10 +30,9 @@ import (
 const (
 	// model3DBodyLimit is the largest request: a picture of
 	// picture3DMaxBytes as base64, and the other fields.
-	model3DBodyLimit  = 48 << 20
-	model3DFieldLimit = 1 << 10
-	model3DMinFaces   = 1_000
-	model3DMaxFaces   = 500_000
+	model3DBodyLimit = 48 << 20
+	model3DMinFaces  = 1_000
+	model3DMaxFaces  = 500_000
 	// model3DTimeout caps the work on one model, as Measure is capped, so
 	// a server that hangs does not hold the GPU for ever.
 	model3DTimeout = measureTrellisTimeout
@@ -229,83 +227,25 @@ func read3DRequest(w http.ResponseWriter, r *http.Request) (model3DParams, *requ
 	return p, e
 }
 
-// bodyError is the refusal for a body that cannot be read.
-func bodyError(what string, err error) *requestError {
-	if isTooLarge(err) {
-		return tooLargeError(model3DBodyLimit)
-	}
-	return badRequest("bad_request", "%s: %v", what, err)
-}
-
 func (p *model3DParams) readForm(r *http.Request) (pictures [][]byte, e *requestError) {
-	const reading = "reading the form"
-	form, err := r.MultipartReader()
-	if err != nil {
-		return nil, bodyError(reading, err)
-	}
-	for {
-		part, err := form.NextPart()
-		if errors.Is(err, io.EOF) {
-			return pictures, nil
-		}
+	e = readJobForm(r, model3DBodyLimit, "image", func(part *multipart.Part) *requestError {
+		// The body's own limit keeps this small enough for memory.
+		data, err := io.ReadAll(part)
 		if err != nil {
-			return nil, bodyError(reading, err)
+			return bodyError("reading the form", model3DBodyLimit, err)
 		}
-		if part.FormName() == "image" {
-			// The body's own limit keeps this small enough for memory.
-			data, err := io.ReadAll(part)
-			if err != nil {
-				return nil, bodyError(reading, err)
-			}
-			pictures = append(pictures, data)
-			continue
-		}
-		value, err := io.ReadAll(io.LimitReader(part, model3DFieldLimit+1))
-		if err != nil {
-			return nil, bodyError(reading, err)
-		}
-		if len(value) > model3DFieldLimit {
-			return nil, badRequest("bad_request", "field %q is too long", part.FormName())
-		}
-		if e := p.set(part.FormName(), string(value)); e != nil {
-			return nil, e
-		}
-	}
+		pictures = append(pictures, data)
+		return nil
+	}, p.set)
+	return pictures, e
 }
 
 func (p *model3DParams) readJSON(r *http.Request) (pictures [][]byte, e *requestError) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, bodyError("reading the request", err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		return nil, badRequest("bad_request", "the body is not valid JSON or a multipart form: %v", err)
-	}
-	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		raw := fields[name]
-		if string(raw) == "null" {
-			continue
-		}
-		if name == "image" {
-			if pictures, e = jsonPictures(raw); e != nil {
-				return nil, e
-			}
-			continue
-		}
-		// A string is taken without its quotes, and a number or a boolean
-		// as it is written; set refuses anything else.
-		value := string(raw)
-		if raw[0] == '"' {
-			if err := json.Unmarshal(raw, &value); err != nil {
-				return nil, badRequest("bad_request", "field %q: %v", name, err)
-			}
-		}
-		if e := p.set(name, value); e != nil {
-			return nil, e
-		}
-	}
-	return pictures, nil
+	e = readJobJSON(r, model3DBodyLimit, "image", func(raw json.RawMessage) (e *requestError) {
+		pictures, e = jsonPictures(raw)
+		return e
+	}, p.set)
+	return pictures, e
 }
 
 // jsonPictures reads the image field of a JSON request. A list is read

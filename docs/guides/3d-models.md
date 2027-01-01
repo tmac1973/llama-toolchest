@@ -109,6 +109,8 @@ curl -o goblin.glb $BASE/v1/3d/jobs/3f9c…/model
 
 The [API page](../api.md#generation-api) has every field. In `/v1/models`, each 3D instance gives its highest resolution as `meta.max_resolution`.
 
+A character can get a skeleton, so that it can be animated: send the ID of the finished job to [`/v1/3d/rig/jobs`](../api.md#rig-jobs).
+
 ## Limits { #limits }
 
 - **A job can still run out of memory.** The reservation has room for the solid objects we tried, but the memory a model takes depends on the picture, and there is no upper limit at 1024. The job then fails and says that the GPU memory ran out. Use a smaller resolution, or free memory on that GPU.

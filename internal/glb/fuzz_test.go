@@ -38,7 +38,7 @@ func rigAnything(t *testing.T, b []byte) {
 		}
 		return
 	}
-	if len(m.positions) > maxVertices || len(m.corners) > 3*maxTriangles || len(m.corners) < 3 {
+	if len(m.positions) > MaxVertices || len(m.corners) > 3*maxTriangles || len(m.corners) < 3 {
 		t.Errorf("%d vertices and %d corners", len(m.positions), len(m.corners))
 	}
 	for _, v := range m.corners {

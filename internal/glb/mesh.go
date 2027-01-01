@@ -10,7 +10,7 @@ import (
 
 // A model may have at most this much. The engine takes no more vertices.
 const (
-	maxVertices  = 4 << 20
+	MaxVertices  = 4 << 20
 	maxTriangles = 8 << 20
 	// maxParts bounds the primitives that the scene shows. Each of them gets
 	// entries of its own in the rigged file, however few triangles it has.
@@ -319,8 +319,8 @@ func (p *parser) walk() error {
 				corners.count = positions.count
 			}
 			s.parts = append(s.parts, part{q.index, p.total.vertices, positions.count})
-			if p.total.vertices += positions.count; p.total.vertices > maxVertices {
-				return refuse(tooManyVertices, "the model has more than %d vertices; reduce it first", maxVertices)
+			if p.total.vertices += positions.count; p.total.vertices > MaxVertices {
+				return refuse(tooManyVertices, "the model has more than %d vertices; reduce it first", MaxVertices)
 			}
 			if p.total.triangles += corners.count / 3; p.total.triangles > maxTriangles {
 				return refuse(tooManyTriangles, "the model has more than %d triangles; reduce it first", maxTriangles)

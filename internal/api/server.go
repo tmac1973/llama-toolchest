@@ -279,6 +279,10 @@ type Server struct {
 	genSound jobStore[soundJob]
 	// gen3D holds the 3D model jobs, kept on disk across restarts.
 	gen3D jobStore[model3DJob]
+	// genRigJobs holds the rig jobs, kept on disk across restarts.
+	genRigJobs jobStore[rigJob]
+	// glbTurn is taken by everything that reads a 3D model from outside.
+	glbTurn glbTurn
 	// gen3DWorked is, per 3D instance, the process ID of the server that
 	// last worked on a model (keeps3DMemory).
 	gen3DWorked sync.Map
@@ -338,6 +342,9 @@ type Server struct {
 	// test3DTimeout replaces model3DTimeout, for a test of a 3D job that
 	// never ends.
 	test3DTimeout time.Duration
+	// testRigTimeout replaces rigTimeout, for a test of a rig job that never
+	// ends.
+	testRigTimeout time.Duration
 
 	// memoryMode is how the running router shares GPU memory between
 	// LLMs, fixed at its start (llm_room.go). llmLoadMu keeps loads in
@@ -613,6 +620,7 @@ func (s *Server) Shutdown() {
 	s.genMusic.close()
 	s.genSound.close()
 	s.gen3D.close()
+	s.genRigJobs.close()
 	s.genImageJobs.close()
 	s.genVideoJobs.close()
 	s.genVUpscaleJobs.close()
@@ -1515,6 +1523,11 @@ func (s *Server) buildRouter() chi.Router {
 		r.Get("/3d/jobs/{id}", s.handle3DGet)
 		r.Get("/3d/jobs/{id}/model", s.handle3DModel)
 		r.Delete("/3d/jobs/{id}", s.handle3DDelete)
+		r.Post("/3d/rig/jobs", s.handleRigCreate)
+		r.Get("/3d/rig/jobs", s.handleRigList)
+		r.Get("/3d/rig/jobs/{id}", s.handleRigGet)
+		r.Get("/3d/rig/jobs/{id}/model", s.handleRigModel)
+		r.Delete("/3d/rig/jobs/{id}", s.handleRigDelete)
 		// The official ACE-Step server's audio download path.
 		r.Get("/audio", s.handleAceStepAudio)
 		// llama-server's realtime voice sessions (WebSocket).
