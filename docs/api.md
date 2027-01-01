@@ -215,8 +215,8 @@ To rig a file of your own, send it in a form: `curl $BASE/v1/3d/rig/jobs -F file
 | `bone_names` | `mixamo`, `godot`, `none` | `mixamo` |
 
 - **The file** is checked before the job is made, and the message says what to change. It must be a GLB file with triangles, at most 4,194,304 vertices and 8,388,608 triangles. A file that already has a skeleton or an animation is refused, and so is one with Draco or meshopt compression, quantized positions or KTX2 textures.
-- **Bone names:** `skeleton` in the finished job is `humanoid` when toolchest found the body parts of a human-like figure. The bones then get the names of Mixamo or of Godot's humanoid profile, so animations made for those fit. With `other`, and with `none`, they are named `bone_0`, `bone_1` and so on. `GET …/model?bone_names=godot` gives the finished file with other names, without a new job.
-- **Seeds:** another seed gives another skeleton. When one is not good, try a few.
+- **Bone names:** `skeleton` in the finished job is `humanoid` when toolchest found the body parts of a human-like figure. The bones then get the names of Mixamo or of Godot's humanoid profile, so other tools can match them to animations made for those skeletons. The names do not turn the bones: an animation still has to be fitted to the new skeleton (retargeting). With `other`, and with `none`, they are named `bone_0`, `bone_1` and so on. `GET …/model?bone_names=godot` gives the finished file with other names, without a new job.
+- **Seeds:** another seed gives another skeleton. When one is not good, try a few. Things that a character holds or wears, such as a sword or a cape, often bend with the body.
 - **One file at a time:** reading a large model takes much memory, so toolchest reads one at a time. A request, a download with other bone names, and a job can wait for that for a short time. A rig job gives its GPU back before it adds the skeleton (`phase` `finishing`).
 - **Time:** in our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds. A run that takes more than 10 minutes fails.
 

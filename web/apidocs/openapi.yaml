@@ -1897,8 +1897,10 @@ paths:
           KTX2 textures
 
         When the skeleton is human-like, its bones get the names that
-        Mixamo or Godot uses, so that animations made for those fit.
-        Otherwise they are named `bone_0`, `bone_1` and so on.
+        Mixamo or Godot uses, so that other tools can match them to
+        animations made for those skeletons. An animation still has to be
+        fitted to the new skeleton (retargeting). Otherwise the bones are
+        named `bone_0`, `bone_1` and so on.
 
         The result depends on the seed. When a skeleton is not good, try
         another seed. On a Radeon AI PRO R9700, a character takes 14 to 40
