@@ -64,7 +64,7 @@ func strataModelRig(t *testing.T) (*strataRig, *radDownloadFake) {
 	for _, c := range strata.CuratedBuilds() {
 		for _, f := range c.Files {
 			file := modelsource.RepoFile{Path: f.Path, Size: f.Size, SHA256: f.SHA256}
-			if !slices.Contains(files[f.Repo], file) {
+			if !slices.ContainsFunc(files[f.Repo], func(have modelsource.RepoFile) bool { return have.Path == file.Path }) {
 				files[f.Repo] = append(files[f.Repo], file)
 			}
 		}

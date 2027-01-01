@@ -76,11 +76,12 @@ func (f wantedFile) dest(root string) string { return huggingface.FilePath(root,
 // same one, because the downloader gets them together.
 func (f wantedFile) id() string { return huggingface.StartToID(f.Repo, f.Path) }
 
-// wantedFiles are the newest files of one repo. Only their size is checked.
+// wantedFiles are the newest files of one repo. Only their size is checked,
+// and the SHA-256 of each part of a file that the repo has in parts.
 func wantedFiles(repo string, files []modelsource.RepoFile) []wantedFile {
 	out := make([]wantedFile, len(files))
 	for i, f := range files {
-		out[i] = wantedFile{Repo: repo, RepoFile: modelsource.RepoFile{Path: f.Path, Size: f.Size}}
+		out[i] = wantedFile{Repo: repo, RepoFile: modelsource.RepoFile{Path: f.Path, Size: f.Size, Parts: f.Parts}}
 	}
 	return out
 }
@@ -139,7 +140,7 @@ func (s *Server) startRepoFiles(root string, files []wantedFile, owner downloadO
 		started[id] = true
 		// onDone keeps the file out of the LLM registry: without it the
 		// downloader would register it as a language model.
-		got, err := s.downloader.StartToAt(modelsource.SourceHuggingFace, f.Repo, f.Revision, f.Path, root, f.Size,
+		got, err := s.startRepoFile(root, f,
 			func(p string, n int64) {
 				slog.Info(engine+" model file downloaded", "path", p, "bytes", n)
 				if done != nil {
@@ -151,6 +152,15 @@ func (s *Server) startRepoFiles(root string, files []wantedFile, owner downloadO
 		}
 	}
 	return ids, nil
+}
+
+// startRepoFile starts the download of one file to its place under root. It
+// puts a file together that the repo has in parts.
+func (s *Server) startRepoFile(root string, f wantedFile, done huggingface.FileDoneFunc, owner string) (string, error) {
+	if parts := huggingface.PartsOf(f.RepoFile); len(parts) > 0 {
+		return s.downloader.StartJoined(modelsource.SourceHuggingFace, f.Repo, f.Revision, f.Path, root, parts, done, owner)
+	}
+	return s.downloader.StartToAt(modelsource.SourceHuggingFace, f.Repo, f.Revision, f.Path, root, f.Size, done, owner)
 }
 
 // repoFilesState is how far the downloads of some files are.

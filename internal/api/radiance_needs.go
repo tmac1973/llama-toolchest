@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -47,11 +48,16 @@ type radianceNeedView struct {
 	// FormatVersion is the format version of a file that Radiance 2 does not
 	// read because of it. Nothing else is known of such a file.
 	FormatVersion int `json:"format_version,omitempty"`
+	// Problem says why the parts of a file do not make a model, as in a
+	// partsError. Nothing else is known of such a file.
+	Problem string `json:"problem,omitempty"`
 }
 
 // Label is the note beside the file, "" when there is nothing to say.
 func (v radianceNeedView) Label() string {
 	switch {
+	case v.Problem != "":
+		return "the parts are not complete"
 	case v.FormatVersion != 0:
 		return fmt.Sprintf("format %d: Radiance 2 does not load it", v.FormatVersion)
 	case v.Plugins != "":
@@ -65,6 +71,8 @@ func (v radianceNeedView) Label() string {
 // Tip explains Label.
 func (v radianceNeedView) Tip() string {
 	switch {
+	case v.Problem != "":
+		return v.Problem
 	case v.FormatVersion != 0:
 		advice := "Look for a newer file of this model."
 		if v.FormatVersion > 2 {
@@ -78,17 +86,19 @@ func (v radianceNeedView) Tip() string {
 }
 
 // radianceHeader is what the header of a .rad file says: what the file
-// needs, or as err the format version that Radiance 2 does not read.
+// needs, or as err the format version that Radiance 2 does not read, or that
+// the file's parts are not complete.
 type radianceHeader struct {
 	need radiance.RadNeed
 	err  error
 }
 
 // radianceRemoteNeed reads what a file of a Hugging Face repo needs. An
-// answer is kept by the file's SHA-256, and so is a RadVersionError, since
-// the file says it. Other errors are not kept.
+// answer is kept by the file's SHA-256, and so are a RadVersionError and a
+// partsError, since the file says it. Other errors are not kept.
 func (s *Server) radianceRemoteNeed(ctx context.Context, repo string, f modelsource.RepoFile) (radiance.RadNeed, error) {
-	if h, ok := s.radianceNeeds.Get(f.SHA256); ok {
+	key := radianceContentKey(f)
+	if h, ok := s.radianceNeeds.Get(key); ok {
 		return h.need, h.err
 	}
 	select {
@@ -99,15 +109,31 @@ func (s *Server) radianceRemoteNeed(ctx context.Context, repo string, f modelsou
 	}
 	ctx, cancel := context.WithTimeout(ctx, radianceNeedWait)
 	defer cancel()
-	p := url.URL{Path: "/" + repo + "/resolve/main/" + f.Path}
-	r := modelsource.NewRemoteFile(ctx, http.DefaultClient, strings.TrimRight(s.hfSiteBase(), "/")+p.EscapedPath(),
-		s.sourceToken(modelsource.SourceHuggingFace), f.Size)
-	n, err := radiance.ReadRadNeed(r)
-	var version *radiance.RadVersionError
-	if (err == nil || errors.As(err, &version)) && f.SHA256 != "" {
-		s.radianceNeeds.Set(f.SHA256, radianceHeader{n, err})
+	r := s.radianceRemoteFile(ctx, repo, f)
+	var n radiance.RadNeed
+	err := partsComplete(r, f)
+	if err == nil {
+		n, err = radiance.ReadRadNeed(r)
+	}
+	if (err == nil || errors.As(err, new(*radiance.RadVersionError)) || errors.As(err, new(partsError))) && key != "" {
+		s.radianceNeeds.Set(key, radianceHeader{n, err})
 	}
 	return n, err
+}
+
+// radianceRemoteFile reads a file of a Hugging Face repo, over all parts of
+// one that the repo has in parts: its strings can be in the last one.
+func (s *Server) radianceRemoteFile(ctx context.Context, repo string, f modelsource.RepoFile) io.ReadSeeker {
+	if len(f.Parts) > 0 {
+		readers := make([]io.ReadSeeker, len(f.Parts))
+		for i, p := range f.Parts {
+			readers[i] = s.radianceRemoteFile(ctx, repo, p)
+		}
+		return modelsource.NewJoinedReader(readers, partSizes(f.Parts))
+	}
+	p := url.URL{Path: "/" + repo + "/resolve/main/" + f.Path}
+	return modelsource.NewRemoteFile(ctx, http.DefaultClient, strings.TrimRight(s.hfSiteBase(), "/")+p.EscapedPath(),
+		s.sourceToken(modelsource.SourceHuggingFace), f.Size)
 }
 
 // newestStockRadiance is the stock Radiance image on the disk with the
@@ -180,6 +206,7 @@ func (s *Server) handleRadianceModelNeeds(w http.ResponseWriter, r *http.Request
 		answerError(w, r, http.StatusBadGateway, err)
 		return
 	}
+	files, problems := radiance.JoinParts(files)
 	i := slices.IndexFunc(files, func(f modelsource.RepoFile) bool { return f.Path == file })
 	if i < 0 {
 		answerError(w, r, http.StatusNotFound, fmt.Errorf("%s has no file %q", repo, file))
@@ -187,7 +214,12 @@ func (s *Server) handleRadianceModelNeeds(w http.ResponseWriter, r *http.Request
 	}
 	v := radianceNeedView{Served: servedUnknown}
 	var version *radiance.RadVersionError
-	if n, err := s.radianceRemoteNeed(r.Context(), repo, files[i]); errors.As(err, &version) {
+	var parts partsError
+	if p := problems[file]; p != "" {
+		v.Problem = p
+	} else if n, err := s.radianceRemoteNeed(r.Context(), repo, files[i]); errors.As(err, &parts) {
+		v.Problem = parts.Error()
+	} else if errors.As(err, &version) {
 		v.FormatVersion = int(version.Version)
 	} else if err != nil {
 		slog.Debug("the header of a Radiance model is not read", "repo", repo, "file", file, "error", err)

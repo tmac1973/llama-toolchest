@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,27 +75,49 @@ type radHeader struct {
 	StringsOff, StringsBytes uint64
 }
 
-// ReadRadNeed reads what the .rad file r needs from its header. It reads
-// a few hundred bytes, whatever the size of the file.
-func ReadRadNeed(r io.ReadSeeker) (RadNeed, error) {
+// readRadHeader reads the header of the .rad file r.
+func readRadHeader(r io.ReadSeeker) (radHeader, error) {
 	var h radHeader
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return RadNeed{}, err
+		return radHeader{}, err
 	}
 	if err := binary.Read(r, binary.LittleEndian, &h); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = ErrRadHeader
 		}
-		return RadNeed{}, err
+		return radHeader{}, err
 	}
 	if h.Magic != radMagic {
-		return RadNeed{}, ErrRadHeader
+		return radHeader{}, ErrRadHeader
 	}
 	if h.Version != radVersion {
-		return RadNeed{}, &RadVersionError{h.Version}
+		return radHeader{}, &RadVersionError{h.Version}
+	}
+	return h, nil
+}
+
+// RadFileBytes reads the size of the whole .rad file from the header of r,
+// which can be the first part of the file only. Its errors are those of
+// ReadRadNeed.
+func RadFileBytes(r io.ReadSeeker) (int64, error) {
+	h, err := readRadHeader(r)
+	if err != nil {
+		return 0, err
+	}
+	if h.FileBytes > math.MaxInt64 {
+		return 0, ErrRadHeader
+	}
+	return int64(h.FileBytes), nil
+}
+
+// ReadRadNeed reads what the .rad file r needs from its header. It reads
+// a few hundred bytes, whatever the size of the file.
+func ReadRadNeed(r io.ReadSeeker) (RadNeed, error) {
+	h, err := readRadHeader(r)
+	if err != nil {
+		return RadNeed{}, err
 	}
 	var n RadNeed
-	var err error
 	// The quantisation first: most files have it close to the header, and
 	// the architecture megabytes further on. A remote file is then read in
 	// two parts, not three.

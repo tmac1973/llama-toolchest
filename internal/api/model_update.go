@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/modelsource"
 )
 
 // Updating a downloaded model.
@@ -43,6 +45,9 @@ type updateFile struct {
 	updateTarget
 	Size   int64  // in the repository
 	SHA256 string // in the repository; empty when the host gives none
+	// Parts are set when the repository has the file in parts. Their hashes
+	// are then compared, one after the other.
+	Parts []modelsource.RepoFile
 }
 
 // modelUpdate is the state of one model's check or update.
@@ -338,8 +343,8 @@ func (s *Server) changedByHash(ctx context.Context, u *modelUpdate, toHash []upd
 		u.mu.Lock()
 		u.hashing = f.Path
 		u.mu.Unlock()
-		_, known := s.hashes.Lookup(f.Local)
-		sha, err := s.hashes.Hash(ctx, f.Local, func(done int64) {
+		known := s.hashKnown(f)
+		same, err := s.sameAsRepo(ctx, f, func(done int64) {
 			u.mu.Lock()
 			u.done = base + done
 			u.mu.Unlock()
@@ -352,11 +357,36 @@ func (s *Server) changedByHash(ctx context.Context, u *modelUpdate, toHash []upd
 				base += info.Size()
 			}
 		}
-		if !strings.EqualFold(sha, f.SHA256) {
+		if !same {
 			changed = append(changed, f)
 		}
 	}
 	return changed, nil
+}
+
+// hashKnown reports whether sameAsRepo has the hashes of a file already, and
+// does not read it.
+func (s *Server) hashKnown(f updateFile) bool {
+	known := false
+	if len(f.Parts) > 0 {
+		_, known = s.hashes.LookupParts(f.Local, partSizes(f.Parts))
+	} else {
+		_, known = s.hashes.Lookup(f.Local)
+	}
+	return known
+}
+
+// sameAsRepo reports whether a file on disk has the hash that the repository
+// gives, or the hashes of its parts.
+func (s *Server) sameAsRepo(ctx context.Context, f updateFile, progress func(done int64)) (bool, error) {
+	if len(f.Parts) > 0 {
+		sums, err := s.hashes.HashParts(ctx, f.Local, partSizes(f.Parts), progress)
+		return err == nil && slices.EqualFunc(sums, f.Parts, func(sum string, p modelsource.RepoFile) bool {
+			return strings.EqualFold(sum, p.SHA256)
+		}), err
+	}
+	sha, err := s.hashes.Hash(ctx, f.Local, progress)
+	return err == nil && strings.EqualFold(sha, f.SHA256), err
 }
 
 // readFileError is the error for a file of an update that could not be

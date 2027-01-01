@@ -42,6 +42,9 @@ type Interrupted struct {
 	// None for a download that goes to the downloader's completion
 	// callback (Start).
 	Owners []string `json:"owners,omitempty"`
+	// Parts are the parts of a file that the repository has in parts (see
+	// StartJoined).
+	Parts []Part `json:"parts,omitempty"`
 	// Files are the sizes and SHA-256 sums the caller set with ExpectSize
 	// and ExpectSHA256 for the download's files, by final path.
 	Files []InterruptedFile `json:"files,omitempty"`
@@ -81,6 +84,7 @@ func (d *Downloader) interruptedRecord(downloadID string, req startReq, filename
 		ModelID:       req.modelID,
 		Revision:      req.revision,
 		Filename:      filename,
+		Parts:         req.parts,
 		ExpectedBytes: req.expectedBytes,
 		IDPrefix:      req.idPrefix,
 		DestRoot:      req.destRoot,
@@ -186,7 +190,8 @@ func (d *Downloader) Interrupted() []Interrupted {
 //
 // A .part beside a finished file is an update of that file. Such a .part
 // is resumed only when a SHA-256 checks the result, as Update does (see
-// startModelUpdate); without one it is started again.
+// startModelUpdate), or one checks each part of a file in parts; without
+// that it is started again.
 func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, error) {
 	if len(rec.Owners) != len(onDone) {
 		return "", fmt.Errorf("download %s has %d owners but %d callbacks", rec.ID, len(rec.Owners), len(onDone))
@@ -203,7 +208,7 @@ func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, err
 	for _, fn := range models.ExpandShards(rec.Filename) {
 		final := filepath.Join(dir, models.LocalGGUFName(fn))
 		part := final + atomicfile.PartSuffix
-		if !fsutil.IsFile(final) || !fsutil.IsFile(part) || d.expectedSHA(final) != "" {
+		if !fsutil.IsFile(final) || !fsutil.IsFile(part) || d.expectedSHA(final) != "" || PartsChecked(rec.Parts) {
 			continue
 		}
 		if err := os.Truncate(part, 0); err != nil {
@@ -211,7 +216,7 @@ func (d *Downloader) Resume(rec Interrupted, onDone []FileDoneFunc) (string, err
 		}
 	}
 	req := startReq{
-		source: rec.Source, modelID: rec.ModelID, revision: rec.Revision, filename: rec.Filename,
+		source: rec.Source, modelID: rec.ModelID, revision: rec.Revision, filename: rec.Filename, parts: rec.Parts,
 		expectedBytes: rec.ExpectedBytes, idPrefix: rec.IDPrefix, destRoot: rec.DestRoot, destDir: rec.DestDir,
 	}
 	if len(onDone) == 0 {

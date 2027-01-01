@@ -17,6 +17,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
 // Updating a downloaded Radiance model.
@@ -193,12 +194,13 @@ func (s *Server) startRadianceUpdate(t radianceTarget, changed []updateFile) err
 	root := s.radModelsDir()
 	dl := radianceDownload{Target: t, IDs: make([]string, len(changed))}
 	for _, f := range changed {
-		dl.Files = append(dl.Files, modelsource.RepoFile{Path: f.Path, Size: f.Size, SHA256: f.SHA256})
+		file := modelsource.RepoFile{Path: f.Path, Size: f.Size, SHA256: f.SHA256, Parts: f.Parts}
+		dl.Files = append(dl.Files, file)
 		part := f.Local + atomicfile.PartSuffix
 		if _, err := os.Stat(f.Local); err == nil {
 			// A .part left by an earlier update is resumed only when a
 			// SHA-256 checks the result; any other starts again.
-			if _, err := os.Stat(part); err != nil || f.SHA256 == "" {
+			if _, err := os.Stat(part); err != nil || !hashInRepo(file) {
 				if err := os.WriteFile(part, nil, 0o644); err != nil {
 					return err
 				}
@@ -212,8 +214,8 @@ func (s *Server) startRadianceUpdate(t radianceTarget, changed []updateFile) err
 	for i, f := range changed {
 		// onDone keeps the file out of the LLM registry, as in
 		// startRadianceDownload.
-		id, err := s.downloader.StartTo(modelsource.SourceHuggingFace, t.Repo, f.Path, root, f.Size,
-			radianceUpdated, encodeDownloadOwner(downloadOwner{Kind: ownerRadianceUpdate, Target: &t}))
+		id, err := s.startRepoFile(root, wantedFile{Repo: t.Repo, RepoFile: dl.Files[i]}, radianceUpdated,
+			encodeDownloadOwner(downloadOwner{Kind: ownerRadianceUpdate, Target: &t}))
 		if err != nil && id == "" {
 			return fmt.Errorf("starting %s: %w", f.Path, err)
 		}
@@ -244,6 +246,12 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 	// from the card just dropped from the cache.
 	var companions []string
 	if !t.Whole() {
+		var problems map[string]string
+		repo, problems = radiance.JoinParts(repo)
+		if p := problems[t.File]; p != "" {
+			u.fail(p + " The copy on disk stays.")
+			return
+		}
 		companions = s.radianceCompanions(ctx, t.Repo, t.File)
 	}
 
@@ -260,8 +268,14 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 		if !wanted {
 			continue
 		}
+		if err := s.radianceCheckParts(ctx, t.Repo, f); err != nil {
+			if ctx.Err() == nil {
+				u.fail(capitalize(err.Error()) + " The copy on disk stays.")
+			}
+			return
+		}
 		local := huggingface.FilePath(root, t.Repo, f.Path)
-		rf := updateFile{updateTarget: updateTarget{Path: f.Path, Local: local, Role: "changed"}, Size: f.Size, SHA256: f.SHA256}
+		rf := updateFile{updateTarget: updateTarget{Path: f.Path, Local: local, Role: "changed"}, Size: f.Size, SHA256: f.SHA256, Parts: f.Parts}
 		info, err := os.Stat(local)
 		switch {
 		case err != nil:
@@ -269,9 +283,9 @@ func (s *Server) checkRadianceUpdate(ctx context.Context, u *modelUpdate, t radi
 			changed = append(changed, rf)
 		case info.Size() != f.Size:
 			changed = append(changed, rf)
-		case f.SHA256 != "":
+		case hashInRepo(f):
 			toHash = append(toHash, rf)
-			if _, known := s.hashes.Lookup(local); !known {
+			if !s.hashKnown(rf) {
 				total += info.Size()
 			}
 		case f.GitOID != "":

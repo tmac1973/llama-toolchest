@@ -122,6 +122,12 @@ type RepoFile struct {
 	// Git LFS (HuggingFace only): small text files such as configs.
 	// GitBlobSHA1 works out the same hash of a file on disk.
 	GitOID string
+	// Parts are set on a file that the repository has only in parts, which
+	// make the file when they are put one after the other. Path is then the
+	// name of the whole file, Size the size of all parts, and SHA256 is
+	// empty. A host's listing never has such a file: radiance.JoinParts
+	// makes them.
+	Parts []RepoFile
 }
 
 // GitBlobSHA1 returns the Git blob SHA-1 of the file at path: the hash

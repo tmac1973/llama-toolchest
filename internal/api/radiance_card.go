@@ -122,6 +122,7 @@ func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c
 		return c, found, err
 	}
 	if files, err := s.repoFiles(ctx, repo, "main"); err == nil {
+		files, _ = radiance.JoinParts(files)
 		paths := make([]string, 0, len(files))
 		for _, f := range files {
 			paths = append(paths, f.Path)

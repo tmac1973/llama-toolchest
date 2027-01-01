@@ -63,3 +63,52 @@ func TestLookupIgnoresAChangedFile(t *testing.T) {
 		t.Errorf("Hash = %s, %v; want the hash of the new contents", got, err)
 	}
 }
+
+// The hashes of a file's parts are recorded beside that of the whole file,
+// and count only for parts of the same sizes and an unchanged file.
+func TestHashParts(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "m.rad")
+	os.WriteFile(file, []byte("part onepart two and"), 0o644)
+	storePath := filepath.Join(dir, "hashes.json")
+	s := Open(storePath)
+	sizes := []int64{8, 12}
+	if _, ok := s.LookupParts(file, sizes); ok {
+		t.Error("parts known before the file was read")
+	}
+	var read int64
+	sums, err := s.HashParts(context.Background(), file, sizes, func(done int64) { read = done })
+	if err != nil || len(sums) != 2 || sums[0] != sum("part one") || sums[1] != sum("part two and") {
+		t.Fatalf("HashParts = %q, %v", sums, err)
+	}
+	if read != 20 {
+		t.Errorf("progress reported %d bytes, want 20", read)
+	}
+	if sha, ok := s.Lookup(file); ok {
+		t.Errorf("the hash of the whole file is %q, and it was not read", sha)
+	}
+	if _, err := s.Hash(context.Background(), file, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	again := Open(storePath)
+	if got, ok := again.LookupParts(file, sizes); !ok || got[1] != sums[1] {
+		t.Errorf("reopened store: %q, %v", got, ok)
+	}
+	if _, ok := again.Lookup(file); !ok {
+		t.Error("reopened store: the hash of the whole file is gone")
+	}
+	for _, other := range [][]int64{{12, 8}, {20}, nil} {
+		if got, ok := again.LookupParts(file, other); ok {
+			t.Errorf("parts of %v: %q", other, got)
+		}
+	}
+	later := time.Now().Add(time.Minute)
+	os.Chtimes(file, later, later)
+	if _, ok := again.LookupParts(file, sizes); ok {
+		t.Error("the parts of a file that changed are still known")
+	}
+	if _, err := again.HashParts(context.Background(), file, []int64{8, 100}, nil); err == nil {
+		t.Error("parts longer than the file: no error")
+	}
+}
