@@ -38,6 +38,8 @@ type fakeKTQ struct {
 	mu sync.Mutex
 	// down makes every answer an error, and badSum the SHA-256 wrong.
 	down, badSum bool
+	// odd is a tag whose manifest has a layout that toolchest does not know.
+	odd string
 	// size is the archive's size in the manifest, 0 for the real one.
 	size    int64
 	archive []byte
@@ -63,7 +65,7 @@ func ktqArchiveName(tag string) string { return "radiance-" + tag + "-linux-x86_
 
 func (f *fakeKTQ) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	down, badSum, archive, hold := f.down, f.badSum, f.archive, f.hold
+	down, badSum, archive, hold, odd := f.down, f.badSum, f.archive, f.hold, f.odd
 	size := f.size
 	if size == 0 {
 		size = int64(len(archive))
@@ -88,6 +90,10 @@ func (f *fakeKTQ) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !ok || !known || (tag != ktq14 && tag != ktq18 && tag != ktq19):
 		http.NotFound(w, r)
 	case file == "plugin-manifest.json":
+		if odd == tag {
+			fmt.Fprintf(w, `{"schema_version":1,"version":%q,"radiance_version":%q,"bundles":[]}`, tag, b.RadianceVersion)
+			return
+		}
 		sum := fmt.Sprintf("%x", sha256.Sum256(archive))
 		if badSum {
 			sum = strings.Repeat("0", 64)
@@ -389,6 +395,13 @@ func TestKTQOffer(t *testing.T) {
 		}
 	}
 	const newest, older = "radiance-ktq r0.7.19 for Radiance 2.14.0", "radiance-ktq r0.7.18 for Radiance 2.14.0"
+	// A build whose manifest cannot be used does not hide the others.
+	site.set(func(f *fakeKTQ) { f.odd = ktq19 })
+	check("an unknown layout", "2.14.0", []string{newest, older, native}, []string{"could not be read"})
+	if rec := postKTQ(s, ktq19); !strings.Contains(rec.Body.String(), "the manifest of "+ktq19+" cannot be used: it has no file for linux on x86_64") {
+		t.Errorf("download of an unknown layout: %d %s", rec.Code, rec.Body)
+	}
+	site.set(func(f *fakeKTQ) { f.odd = "" })
 	check("both builds", "2.14.0", []string{newest, older, "Other builds", native, `hx-post="/api/radiance/plugins/download"`, ktq19}, []string{"r0.7.14", "<details style=\"margin:0 0 0.25rem;\" open"})
 	check("one build", "2.13.0", []string{"radiance-ktq r0.7.14 for Radiance 2.13.0", native}, []string{"Other builds", "r0.7.19"})
 	eng.Images["stilldeadcode/radiance:2.15.0"] = true

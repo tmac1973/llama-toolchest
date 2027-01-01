@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "version": "ktq-2.14.0-r0.8.0",
+  "channel": "stable",
+  "repository": "https://git.stilldeadco.de/ktquant/radiance-ktq",
+  "license": "Apache-2.0",
+  "radiance_version": "2.14.0",
+  "radiance_abi": 54,
+  "model_catalog_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/raw/branch/main/model-catalog.json",
+  "plugins": [
+    {
+      "name": "radiance-ktq",
+      "version": "ktq-2.14.0-r0.8.0",
+      "assets": [
+        {
+          "filename": "radiance-ktq-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz",
+          "os": "linux",
+          "arch": "x86_64",
+          "gpu_targets": [
+            "gfx1201",
+            "gfx1200",
+            "gfx12-generic"
+          ],
+          "size_bytes": 166921797,
+          "sha256": "f5798ce361fe294ede08ad111c93a524f296953358b9ef8b18475ab01000eb23",
+          "requires_core": "stock",
+          "provides": {
+            "kernels": [
+              "ktqi",
+              "ktqi_heph",
+              "libr4d_bailing",
+              "libr4d_deepseek41",
+              "libr4d_gemma4",
+              "libr4d_hy4flash",
+              "libr4d_museglimmer",
+              "libr4d_nemochonk",
+              "libr4d_pp",
+              "libr4d_qwen4_prefill",
+              "libr4d_qwen4moe",
+              "libr4d_ricursive"
+            ],
+            "architectures": [
+              "bailing_ktq",
+              "deepseek41_ktq",
+              "gemma4_ktq",
+              "hyv4flash_ktq",
+              "museglimmer_ktq",
+              "nemochonk_ktq",
+              "nemotron35_decision_ktq",
+              "nemotron35_embed_ktq",
+              "nemotronh_ktq",
+              "qwen35_ktq",
+              "qwen4_ktq",
+              "ricursive_ktq"
+            ],
+            "quantizers": [
+              "ktqquant"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "radiance-ktq-core",
+      "version": "ktq-2.14.0-r0.8.0",
+      "assets": [
+        {
+          "filename": "radiance-ktq-core-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz",
+          "os": "linux",
+          "arch": "x86_64",
+          "gpu_targets": [
+            "gfx1201",
+            "gfx1200",
+            "gfx12-generic"
+          ],
+          "size_bytes": 147885393,
+          "sha256": "a2d7303f3d70ac8664d36bdb590e166e90add84b2c93ee0eb5f179b08f1ff796",
+          "requires_core": "stock",
+          "provides": {
+            "kernels": [
+              "ktqi",
+              "ktqi_heph",
+              "libr4d_gemma4",
+              "libr4d_museglimmer",
+              "libr4d_nemochonk",
+              "libr4d_pp",
+              "libr4d_qwen4_prefill",
+              "libr4d_qwen4moe"
+            ],
+            "architectures": [
+              "gemma4_ktq",
+              "museglimmer_ktq",
+              "nemochonk_ktq",
+              "qwen4_ktq"
+            ],
+            "quantizers": [
+              "ktqquant"
+            ]
+          }
+        }
+      ],
+      "tier": "core"
+    },
+    {
+      "name": "radiance-ktq-community",
+      "version": "ktq-2.14.0-r0.8.0",
+      "assets": [
+        {
+          "filename": "radiance-ktq-community-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz",
+          "os": "linux",
+          "arch": "x86_64",
+          "gpu_targets": [
+            "gfx1201",
+            "gfx1200",
+            "gfx12-generic"
+          ],
+          "size_bytes": 19199644,
+          "sha256": "0ac48b0101d137160ac4f234a24227a20442b24ffca0fa7bdae1c86594538827",
+          "requires_core": "stock",
+          "provides": {
+            "kernels": [
+              "libr4d_bailing",
+              "libr4d_deepseek41",
+              "libr4d_hy4flash",
+              "libr4d_ricursive"
+            ],
+            "architectures": [
+              "bailing_ktq",
+              "deepseek41_ktq",
+              "hyv4flash_ktq",
+              "nemotron35_decision_ktq",
+              "nemotron35_embed_ktq",
+              "nemotronh_ktq",
+              "qwen35_ktq",
+              "ricursive_ktq"
+            ],
+            "quantizers": []
+          }
+        }
+      ],
+      "tier": "community",
+      "requires_plugins": [
+        "libr4d_community",
+        "libgeneric_community"
+      ]
+    }
+  ]
+}

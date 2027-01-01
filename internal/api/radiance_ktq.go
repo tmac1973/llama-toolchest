@@ -303,8 +303,14 @@ func (s *Server) ktqOfferFor(ctx context.Context, image string) (ktqOffer, error
 	}
 	var m radiance.KTQManifest
 	if err == nil {
-		// The GPUs are those of the newest build that could be used.
-		if m, err = s.ktqManifest(ctx, append(slices.Clone(fits), builds...)[0].Tag, false); err != nil {
+		// The GPUs are those of the newest build that could be used. A build
+		// whose manifest has a layout of its own does not hide the others.
+		for _, b := range append(slices.Clone(fits), builds...) {
+			if m, err = s.ktqManifest(ctx, b.Tag, false); !errors.Is(err, radiance.ErrKTQManifest) {
+				break
+			}
+		}
+		if err != nil {
 			err = ktqUnread(err)
 		}
 	}
