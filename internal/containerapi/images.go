@@ -84,7 +84,7 @@ func imagesOf(all []taggedImage, repo string) []LocalImage {
 	for _, raw := range all {
 		img := LocalImage{ID: raw.ID, Size: raw.Size}
 		for _, ref := range raw.RepoTags {
-			if name, tag := splitRef(ref); QualifyRef(name) == QualifyRef(repo) {
+			if name, tag := SplitRef(ref); QualifyRef(name) == QualifyRef(repo) {
 				img.Tags = append(img.Tags, tag)
 			}
 		}
@@ -119,7 +119,7 @@ type PullProgress struct {
 // engine sends. A ref without a registry gets docker.io, since Podman
 // refuses short names it cannot resolve without asking.
 func (c *Client) PullImage(ctx context.Context, ref string, progress func(PullProgress)) error {
-	name, tag := splitRef(QualifyRef(ref))
+	name, tag := SplitRef(QualifyRef(ref))
 	q := url.Values{"fromImage": {name}}
 	if tag != "" {
 		q.Set("tag", tag)
@@ -181,13 +181,19 @@ func QualifyRef(ref string) string {
 	return "docker.io/" + ref
 }
 
-// splitRef splits "name:tag" at the tag's colon, which comes after the
-// last slash (a registry port's colon does not).
-func splitRef(ref string) (name, tag string) {
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		return ref[:i], ref[i+1:]
+// SplitRef splits an image's name from its tag or digest: "name:tag" at the
+// tag's colon, which comes after the last slash (a registry port's colon does
+// not), and "name@sha256:..." at the @. With both, the digest wins: it says
+// exactly which image, and Podman takes only one of them.
+func SplitRef(ref string) (name, tag string) {
+	name, digest, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name, tag = name[:i], name[i+1:]
 	}
-	return ref, ""
+	if digest != "" {
+		tag = digest
+	}
+	return name, tag
 }
 
 // ImagePuller is the part of the engine API EnsureImage uses.

@@ -487,6 +487,7 @@ func TestRadianceImageWithTag(t *testing.T) {
 		"stilldeadcode/radiance:2.4.1":           "stilldeadcode/radiance:2.5.0",
 		"docker.io/stilldeadcode/radiance:2.4.1": "docker.io/stilldeadcode/radiance:2.5.0",
 		"stilldeadcode/radiance":                 "stilldeadcode/radiance:2.5.0",
+		"docker.io/stilldeadcode/radiance@sha256:d6271c8935f69d95fac8a3d15a3087d7880fc9c75740492ee23438087c17be4e": "docker.io/stilldeadcode/radiance:2.5.0",
 	} {
 		if got := radianceImageWithTag(in, "2.5.0"); got != want {
 			t.Errorf("%s: %s", in, got)

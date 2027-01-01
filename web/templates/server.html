@@ -704,11 +704,18 @@ function radianceReadCard(el) {
 // radianceUseCard puts a model card's serve settings in its row: the name
 // only when the row has none, the TP (at most the GPUs there are), the
 // context and the Extra YAML. Its settings for the whole instance go into
-// the Instance YAML.
+// the Instance YAML. When the dialog has the image that the card names, the
+// settings that only this image knows are among them.
 function radianceUseCard(btn) {
     if (btn.disabled) return;
     var row = btn.closest('.radiance-entry');
     var d = btn.dataset;
+    var own = radianceSameImage(d.image, radianceDialogImage());
+    var modelYAML = own ? d.forkYaml : d.yaml;
+    var instanceYAML = own ? d.forkInstanceYaml : d.instanceYaml;
+    d.used = own ? 'own' : 'stock';
+    var out = btn.closest('.radiance-card').querySelector('.radiance-card-result');
+    if (out) out.textContent = '';
     var name = row.querySelector('input[name="model_name"]');
     if (name && !name.value.trim() && d.name) name.value = d.name;
     var tp = row.querySelector('select[name="model_tp"]');
@@ -722,18 +729,50 @@ function radianceUseCard(btn) {
     var ctx = row.querySelector('input[name="model_context_k"]');
     if (ctx && d.context) ctx.value = d.context;
     var yaml = row.querySelector('textarea[name="model_yaml"]');
-    if (yaml && d.yaml) {
-        yaml.value = d.yaml;
+    if (yaml && modelYAML) {
+        yaml.value = modelYAML;
         yaml.closest('details').open = true;
     }
     [name, tp, ctx, yaml].forEach(function(el) {
         if (el) el.dispatchEvent(new Event('change', {bubbles: true}));
     });
-    if (d.instanceYaml) return radianceMergeSettings(btn);
+    if (instanceYAML) return radianceMergeSettings(btn, instanceYAML);
+}
+// radianceSameImage reports whether two names are of the same image, maybe
+// with another tag or digest. Docker and Podman put docker.io/ or localhost/
+// in front of a short name.
+function radianceSameImage(a, b) {
+    function repo(name) {
+        return (name || '').trim().replace(/@.*$/, '').replace(/:[^:\/]*$/, '').replace(/^((index\.)?docker\.io|localhost)\//, '');
+    }
+    return repo(a) !== '' && repo(a) === repo(b);
+}
+// radianceDialogImage is the image that the dialog has now.
+function radianceDialogImage() {
+    var sel = document.getElementById('radiance-image-tag');
+    if (!sel) return '';
+    return sel.value === 'other' ? document.getElementById('radiance-image-other').value : 'stilldeadcode/radiance:' + sel.value;
+}
+// radianceUseImage puts the image that a model card names in the dialog.
+// Nothing is pulled or saved before the user saves.
+function radianceUseImage(btn) {
+    var sel = document.getElementById('radiance-image-tag');
+    var other = document.getElementById('radiance-image-other');
+    sel.value = 'other';
+    other.value = btn.dataset.image;
+    radianceImageChanged();
+    [sel, other].forEach(function(el) { el.dispatchEvent(new Event('change', {bubbles: true})); });
+    var card = btn.closest('.radiance-card');
+    var use = card.querySelector('button.radiance-use-card');
+    var text = 'The image is in the Image field. Save the instance to use it.';
+    if (use && use.dataset.forkKeys && use.dataset.used === 'stock') {
+        text += ' Press Use these again to take the settings that only this image knows: ' + use.dataset.forkKeys + '.';
+    }
+    card.querySelector('.radiance-card-result').textContent = text;
 }
 // radianceMergeSettings lets the server add a card's instance settings to
 // the Instance YAML, and says under the button what it did.
-function radianceMergeSettings(btn) {
+function radianceMergeSettings(btn, cardYAML) {
     var out = btn.closest('.radiance-card').querySelector('.radiance-card-result');
     var form = btn.closest('form');
     var yaml = form.querySelector('textarea[name="extra_yaml"]');
@@ -742,7 +781,7 @@ function radianceMergeSettings(btn) {
     return fetch('/api/radiance/instances/merge-settings', {method: 'POST', body: new URLSearchParams({
         extra_yaml: sent,
         env: form.querySelector('textarea[name="env"]').value,
-        card_yaml: btn.dataset.instanceYaml,
+        card_yaml: cardYAML,
     })}).then(function(r) {
         return r.text().then(function(text) {
             if (!r.ok) throw new Error(errorMessageFrom(r.status, text, r.headers.get('Content-Type')));
@@ -750,7 +789,7 @@ function radianceMergeSettings(btn) {
         });
     }).then(function(got) {
         // The text changed while the request ran: by hand, or by another row.
-        if (yaml.value !== sent) return radianceMergeSettings(btn);
+        if (yaml.value !== sent) return radianceMergeSettings(btn, cardYAML);
         out.textContent = radianceMergeText(got);
         if (!got.added.length) return;
         yaml.value = got.yaml;

@@ -1,6 +1,7 @@
 // The Radiance dialog's tp choices: never more than the chosen GPUs, and
 // never less than 1; and Use these, which puts a card's settings in its row
-// and asks the server to add those of the instance to the Instance YAML
+// and asks the server to add those of the instance to the Instance YAML; and
+// Use this image, which puts the image of a card in the dialog
 // (server.html).
 const assert = require('assert');
 const fs = require('fs');
@@ -20,6 +21,21 @@ assert.strictEqual(radianceYAMLWithSeqs('', '32'), 'max-num-seqs: 32', 'no YAML 
 assert.strictEqual(radianceYAMLWithSeqs('kv-cache-dtype: i8\n', '32'), 'kv-cache-dtype: i8\nmax-num-seqs: 32', 'a new last line');
 assert.strictEqual(radianceYAMLWithSeqs('max-num-seqs: 256\nkv-cache-dtype: i8', '32'), 'max-num-seqs: 32\nkv-cache-dtype: i8', 'the line that sets it is replaced');
 assert.strictEqual(radianceYAMLWithSeqs('# max-num-seqs: 8\nmap:\n    max: 1', '16'), '# max-num-seqs: 8\nmap:\n    max: 1\nmax-num-seqs: 16', 'a comment is not a setting');
+
+// Two names of one image: the tag, the digest and the registry that the
+// container engine adds do not count.
+for (const [a, b, want] of [
+    ['x/radiance:1', 'x/radiance:2', true],
+    ['x/radiance:1', 'docker.io/x/radiance', true],
+    ['index.docker.io/x/radiance:1', ' x/radiance@sha256:ab ', true],
+    ['radiance:dev', 'localhost/radiance:dev', true],
+    ['registry.lan:5000/radiance', 'registry.lan:5000/radiance:2', true],
+    ['registry.lan:5000/radiance', 'registry.lan:5001/radiance', false],
+    ['x/radiance:1', 'x/radiance-lab:1', false],
+    ['x/radiance:1', 'ghcr.io/x/radiance:1', false],
+    ['x/radiance:1', 'stilldeadcode/radiance:1', false],
+    [undefined, '', false],
+]) assert.strictEqual(radianceSameImage(a, b), want, a + ' and ' + b);
 
 // A plugin set that was downloaded is added to the Plugins select once, and
 // picked, and the form hears of the change.
@@ -69,10 +85,11 @@ function addRow(data) {
     tp.options = [{value: '1'}, {value: '2'}];
     const yaml = text('model_yaml', 'old: 1', row);
     const card = new El('div'); card.className = 'radiance-card';
-    const btn = new El('button'); btn.disabled = false; btn.dataset = data;
+    const btn = new El('button'); btn.className = 'radiance-use-card'; btn.disabled = false; btn.dataset = data;
     const out = new El('p'); out.className = 'radiance-card-result';
-    card.append(btn, out); row.appendChild(card); form.appendChild(row);
-    return {name, tp, ctx, yaml, btn, out};
+    const image = new El('button'); image.dataset = {image: data.image};
+    card.append(btn, image, out); row.appendChild(card); form.appendChild(row);
+    return {name, tp, ctx, yaml, btn, image, out};
 }
 // Each request waits in calls until the test answers it.
 let calls = [];
@@ -147,6 +164,76 @@ const sent = c => [c.body.get('extra_yaml'), c.body.get('env'), c.body.get('card
     calls = [];
     radianceUseCard(addRow({tp: '1', instanceYaml: ''}).btn);
     assert.strictEqual(calls.length, 0);
+
+    // The card of a fork. With a stock image Use these takes what stock
+    // Radiance knows, with the card's image also what only the fork knows.
+    const tag = new El('select'), image = new El('input');
+    tag.id = 'radiance-image-tag'; image.id = 'radiance-image-other';
+    tag.setAttribute('name', 'image_tag'); image.setAttribute('name', 'image_other');
+    form.append(tag, image);
+    document.body.appendChild(form);
+    const pick = (t, other) => { tag.value = t; image.value = other; image.hidden = t !== 'other'; };
+    const fork = {tp: '1', yaml: 'stock', instanceYaml: 'I-STOCK', image: 'ghcr.io/x/radiance-lab:1',
+        forkYaml: 'stock+fork', forkInstanceYaml: 'I-FORK', forkKeys: 'a, scheduler.b'};
+    for (const [t, other, yaml, inst] of [
+        ['2.14.0', '', 'stock', 'I-STOCK'],
+        ['2.14.0', 'ghcr.io/x/radiance-lab:1', 'stock', 'I-STOCK'], // the hidden field does not count
+        ['other', 'ghcr.io/y/radiance:1', 'stock', 'I-STOCK'],
+        ['other', 'ghcr.io/x/radiance-lab:1', 'stock+fork', 'I-FORK'],
+        ['other', 'ghcr.io/x/radiance-lab:2', 'stock+fork', 'I-FORK'],
+    ]) {
+        pick(t, other);
+        calls = [];
+        const f = addRow(Object.assign({}, fork));
+        radianceUseCard(f.btn);
+        assert.strictEqual(f.yaml.value, yaml, t + ' ' + other);
+        assert.deepStrictEqual(calls.map(c => c.body.get('card_yaml')), [inst], t + ' ' + other);
+        // The image changes while the request runs, and so does the text:
+        // the second request asks for the same settings.
+        pick('2.14.0', '');
+        instance.value += ' # more';
+        calls[0].answer(200, {yaml: 'NEW', added: ['c'], kept: []});
+        await settle();
+        assert.strictEqual(calls[1].body.get('card_yaml'), inst);
+        calls[1].answer(200, {yaml: 'NEW', added: [], kept: []});
+        await settle();
+    }
+
+    // Use this image, from a stock image and from another one.
+    const chosen = 'The image is in the Image field. Save the instance to use it.';
+    for (const [t, other] of [['2.14.0', ''], ['other', 'ghcr.io/y/radiance:1']]) {
+        pick(t, other);
+        const f = addRow(Object.assign({}, fork));
+        changes = [];
+        radianceUseImage(f.image);
+        assert.deepStrictEqual([tag.value, image.value, image.hidden], ['other', 'ghcr.io/x/radiance-lab:1', false]);
+        assert.deepStrictEqual(changes, ['image_tag', 'image_other'], 'the plugin builds follow');
+        assert.strictEqual(f.out.textContent, chosen, 'Use these was not pressed yet');
+    }
+
+    // After Use these with another image: the fork's settings are missing.
+    const again = ' Press Use these again to take the settings that only this image knows: a, scheduler.b.';
+    pick('2.14.0', '');
+    const late = addRow(Object.assign({}, fork, {instanceYaml: '', forkInstanceYaml: ''}));
+    radianceUseCard(late.btn);
+    radianceUseImage(late.image);
+    assert.strictEqual(late.out.textContent, chosen + again);
+    radianceUseCard(late.btn);
+    assert.strictEqual(late.yaml.value, 'stock+fork');
+    assert.strictEqual(late.out.textContent, '', 'the note is done');
+    radianceUseImage(late.image);
+    assert.strictEqual(late.out.textContent, chosen, 'the row has them already');
+
+    // A card without settings of its own, and one with an image alone.
+    pick('2.14.0', '');
+    const plain = addRow(Object.assign({}, fork, {instanceYaml: '', forkInstanceYaml: '', forkKeys: ''}));
+    radianceUseCard(plain.btn);
+    radianceUseImage(plain.image);
+    assert.strictEqual(plain.out.textContent, chosen);
+    const alone = addRow(Object.assign({}, fork));
+    alone.btn.remove();
+    radianceUseImage(alone.image);
+    assert.strictEqual(alone.out.textContent, chosen);
 
     console.log('ALL PASS');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -257,15 +257,30 @@
     {{- if .Found}}Settings from {{.Source}}:{{else}}The model card has no serve settings.{{end}}
     TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}{{with .InstanceKeys}}, instance settings ({{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}){{end}}.
     {{- if .Usable}}
-    <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
+    <button type="button" class="radiance-use-card outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
             data-name="{{.Name}}" data-tp="{{.TP}}" data-context="{{.ContextK}}" data-yaml="{{.ExtraYAML}}" data-instance-yaml="{{.InstanceYAML}}"
+            {{- if .Image}}
+            data-image="{{.Image}}" data-fork-yaml="{{.ForkYAML}}" data-fork-instance-yaml="{{.ForkInstanceYAML}}" data-fork-keys="{{range $i, $k := .ForkKeys}}{{if $i}}, {{end}}{{$k}}{{end}}"
+            {{- end}}
             title="Put these settings in this row, and the instance settings in the Instance YAML. The name is set only when the row has none. Extra YAML is replaced. Instance settings that you have stay."
             onclick="radianceUseCard(this)">Use these</button>
     {{- end}}
 </small></p>
-{{- if .InstanceYAML}}
-<small class="radiance-card-result" role="status" style="display:block;margin:0 0 0.5rem;overflow-wrap:anywhere;"></small>
 {{- end}}
+{{- if .ImageLocal}}
+<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">{{template "radiance_local_image" .}}</small></p>
+{{- else if .Image}}
+<p style="margin:0 0 0.5rem;"><small>The card runs the model with the image <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, not with the stock one. The model or its settings may need it.
+    <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
+            data-image="{{.Image}}" title="Put this image in the Image field. Nothing downloads until you save the instance."
+            onclick="radianceUseImage(this)">Use this image</button>
+    <br><span style="color:var(--pico-muted-color);">The image is code from a third party. It can use the GPUs, this instance's API key and your models (read-only). It runs all models of this instance.</span></small></p>
+{{- end}}
+{{- with .ForkKeys}}
+<p style="margin:0 0 0.5rem;overflow-wrap:anywhere;"><small title="Settings that stock Radiance does not know. Use these takes them when the instance uses the image from the card.">This image's own settings: {{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}.</small></p>
+{{- end}}
+{{- if or .InstanceYAML .Image}}
+<small class="radiance-card-result" role="status" style="display:block;margin:0 0 0.5rem;overflow-wrap:anywhere;"></small>
 {{- end}}
 {{- with .PluginNote}}
 <p style="margin:0 0 0.5rem;"><small>The model card mentions the {{.}} plugin set. If the model does not start, choose that set under <em>Plugins</em>.</small></p>
@@ -283,9 +298,6 @@
     {{- if eq .SizeTP 0}} The model may not fit on fewer GPUs.
     {{- else if le .SizeTP .MaxTP}} By its file size the model fits on {{.SizeTP}}. You may have to lower the context.
     {{- else}} By its file size the model needs about {{.SizeTP}}.{{end}}{{end}}</small></p>
-{{- end}}
-{{- if .Image}}
-<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">The card serves the model with the image {{.Image}}, not the stock Radiance image. The model or its settings may need that image.</small></p>
 {{- end}}
 {{- if or .Quote .SkippedLines}}
 <details style="margin:0 0 0.5rem;">

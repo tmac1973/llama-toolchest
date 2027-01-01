@@ -2,6 +2,7 @@ package radiance
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -46,19 +47,30 @@ type CardSettings struct {
 	// Skipped are the keys that are not applied, with why. Keys
 	// llama-toolchest sets itself (model, host, port...) are not listed.
 	Skipped []SkippedKey
-	// Image is a container image the source serves the model with that
-	// is not the stock Radiance image (a fork or a plugin build); "" when
-	// none is named.
-	Image string
-	// Plugins is the plugin set that the model card mentions (CardPlugins),
-	// wherever the settings come from.
-	Plugins string
+	// Image is the container image that the model card runs the model with
+	// when that is not the stock Radiance image (a fork or a plugin build),
+	// and ImageLocal says that only the card's author has it (CardImage).
+	// Plugins is the plugin set that the card mentions (CardPlugins). All
+	// three come from ReadCard, wherever the settings come from.
+	Image      string
+	ImageLocal bool
+	Plugins    string
 	// Files are the repo files the settings name, by their path in the
 	// repo: a chat template, an expert profile. UseRepoFiles finds them.
 	Files []string
 	// keys are the model's keys as the source has them, for UseRepoFiles:
 	// Skipped has their values only as text.
 	keys map[string]any
+	// fork are the values of the keys in Skipped that this Radiance does not
+	// know and that the card's image may take, by their names there.
+	fork map[string]any
+}
+
+// ReadCard sets what comes from the text of the model card in every case,
+// also when the settings are from a config file or there are none.
+func (c *CardSettings) ReadCard(card string) {
+	c.Plugins = CardPlugins(card)
+	c.Image, c.ImageLocal = CardImage(card)
 }
 
 // SkippedKey is a key of the source that is not applied.
@@ -68,7 +80,86 @@ type SkippedKey struct {
 
 // Empty reports whether the settings set nothing.
 func (c CardSettings) Empty() bool {
-	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == "" && c.InstanceYAML == ""
+	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == "" && c.InstanceYAML == "" && len(c.ForkKeys()) == 0
+}
+
+// ForkKeys names the settings that only the card's image can know: keys that
+// are not in this Radiance. There are none when the card names no image, and
+// a path on the author's machine is not among them.
+func (c CardSettings) ForkKeys() []string {
+	if c.Image == "" {
+		return nil
+	}
+	return sortedKeys(c.fork)
+}
+
+// ForkYAML is ExtraYAML with the ForkKeys of the model added, for an
+// instance that runs the card's image.
+func (c CardSettings) ForkYAML() string {
+	return c.withForkKeys(c.ExtraYAML, "")
+}
+
+// ForkInstanceYAML is InstanceYAML with the other ForkKeys added.
+func (c CardSettings) ForkInstanceYAML() string {
+	text := c.InstanceYAML
+	for _, level := range forkLevels {
+		text = c.withForkKeys(text, level)
+	}
+	return text
+}
+
+// forkLevels are the blocks of a config whose unknown keys are in ForkKeys.
+var forkLevels = []string{levelMemory, levelScheduler}
+
+// withForkKeys adds the ForkKeys of a block to text, those of the model for
+// the level "". Without any, text stays as it is.
+func (c CardSettings) withForkKeys(text, level string) string {
+	add := map[string]any{}
+	for _, name := range c.ForkKeys() {
+		block, key, ok := strings.Cut(name, ".")
+		if !ok {
+			block, key = "", name
+		}
+		if block == level {
+			add[key] = c.fork[name]
+		}
+	}
+	top, err := parseYAMLMap(text)
+	if len(add) == 0 || err != nil {
+		return text
+	}
+	into := top
+	if level != "" {
+		block, ok := top[level].(map[string]any)
+		if !ok {
+			block = map[string]any{}
+			top[level] = block
+		}
+		into = block
+	}
+	maps.Copy(into, add)
+	out, err := encodeYAML(top)
+	if err != nil {
+		return text
+	}
+	return out
+}
+
+// NotUsed are the Skipped keys, as the user reads them: for a card that
+// names an image, a key that this Radiance does not know is one of the
+// ForkKeys or a path.
+func (c CardSettings) NotUsed() []SkippedKey {
+	out := slices.Clone(c.Skipped)
+	for i, k := range out {
+		if k.Why != whyUnknown || c.Image == "" {
+			continue
+		}
+		out[i].Why = whyPath
+		if _, ok := c.fork[k.Key]; ok {
+			out[i].Why = whyForkKey
+		}
+	}
+	return out
 }
 
 // InstanceKeys names the settings of InstanceYAML: "server.kernels".
@@ -84,17 +175,11 @@ func (c CardSettings) InstanceKeys() []string {
 }
 
 var (
-	codeFence = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
-	// imageRef finds a container image whose name has "radiance" in it,
-	// with a tag: stilldeadcode/radiance:2.4.1, ghcr.io/x/radiance-exl3:1.
-	imageRef   = regexp.MustCompile(`(?:^|[\s"'=])((?:[a-z0-9.-]+(?::[0-9]+)?/)?[a-z0-9._-]+/[a-z0-9._-]*radiance[a-z0-9._-]*):[A-Za-z0-9._-]+`)
+	codeFence  = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
 	lineJoin   = regexp.MustCompile(`\\\r?\n`)
 	modelFlag  = regexp.MustCompile(`(^|\s)--model[\s=]`)
 	serveFlags = regexp.MustCompile(`(^|\s)--(tp|max-model-len)[\s=]`)
 )
-
-// stockImage is the Radiance image llama-toolchest runs.
-const stockImage = "stilldeadcode/radiance"
 
 // CardPlugins names the plugin set that a model card mentions, "" for none.
 // A card can mention one without a need for it.
@@ -114,7 +199,6 @@ func FromCard(card, file string) (CardSettings, bool) {
 	for _, b := range blocks {
 		if c, ok := fromConfigYAML(b[1], file); ok {
 			c.Source = SourceCardYAML
-			c.Image = otherImage(card)
 			return c, true
 		}
 	}
@@ -124,7 +208,6 @@ func FromCard(card, file string) (CardSettings, bool) {
 	}
 	if c, ok := fromCommands(cmds, file); ok {
 		c.Source = SourceCardCommand
-		c.Image = otherImage(card)
 		return c, true
 	}
 	return CardSettings{}, false
@@ -255,9 +338,11 @@ func (l flagList) get(name string) string {
 }
 
 // commandFlags reads the --flags of a command line, in order: --k v,
-// --k=v, or --k alone (true). A trailing comment ends the line.
+// --k=v, or --k alone (true). A trailing comment ends the line. Of a line
+// that runs a container, the flags in front of the image's name are the
+// engine's own and not listed.
 func commandFlags(line string) flagList {
-	toks := shellFields(line)
+	toks := afterImage(shellFields(line))
 	for i, t := range toks {
 		if strings.HasPrefix(t, "#") {
 			toks = toks[:i]
@@ -284,6 +369,57 @@ func commandFlags(line string) flagList {
 	return out
 }
 
+// engineSwitches are the flags of docker run and podman run that take no
+// value, and engineShortSwitches their one-letter forms.
+var engineSwitches = map[string]bool{
+	"detach": true, "disable-content-trust": true, "env-host": true, "init": true, "interactive": true,
+	"no-healthcheck": true, "no-hostname": true, "no-hosts": true, "oom-kill-disable": true, "passwd": true,
+	"privileged": true, "publish-all": true, "quiet": true, "read-only": true, "read-only-tmpfs": true,
+	"replace": true, "rm": true, "rmi": true, "rootfs": true, "sig-proxy": true, "tls-verify": true,
+	"tty": true, "unsetenv-all": true, "use-api-socket": true,
+}
+
+const engineShortSwitches = "diPqt"
+
+// afterImage is the part of a command line after the image's name, when the
+// line runs a container, and all of it when it does not. The image is the
+// first word that is neither a flag nor a flag's value.
+func afterImage(toks []string) []string {
+	run := -1
+	for i, t := range toks {
+		if (t == "run" || t == "create") && i > 0 {
+			if name := path.Base(toks[i-1]); name == "docker" || name == "podman" || name == "container" {
+				run = i
+				break
+			}
+		}
+	}
+	if run < 0 {
+		return toks
+	}
+	for i := run + 1; i < len(toks); i++ {
+		t := toks[i]
+		name, long := strings.CutPrefix(t, "--")
+		switch {
+		case long && name == "": // what follows is the image
+		case long:
+			if !strings.Contains(name, "=") && !engineSwitches[name] {
+				i++
+			}
+		case len(t) > 1 && t[0] == '-':
+			// -it is two switches, -p 80:80 has a value, -p80:80 too.
+			if len(t) == 2 && !strings.Contains(engineShortSwitches, t[1:]) {
+				i++
+			} else if last := t[len(t)-1:]; len(t) > 2 && strings.Trim(t[1:len(t)-1], engineShortSwitches) == "" && !strings.Contains(engineShortSwitches, last) {
+				i++ // -itv /a:/b
+			}
+		default:
+			return toks[i+1:]
+		}
+	}
+	return toks
+}
+
 // commandEnv is the value a command line gives an environment variable: in
 // front of the command (NAME=value radiance ...), or for a container (-e
 // NAME=value, --env=NAME=value). "" when it gives none.
@@ -297,14 +433,24 @@ func commandEnv(line, name string) string {
 }
 
 // shellFields splits a command line as a shell would for plain words and
-// single or double quotes; nothing is expanded.
+// single or double quotes; nothing is expanded, and $(id -u) is one word.
 func shellFields(line string) []string {
 	var out []string
 	var cur strings.Builder
 	in := false
-	var quote rune
+	var quote, last rune
+	inner := 0 // the open brackets of $(...)
 	for _, r := range line {
+		before := last
+		last = r
 		switch {
+		case inner > 0 || quote == 0 && r == '(' && before == '$':
+			if r == '(' {
+				inner++
+			} else if r == ')' {
+				inner--
+			}
+			cur.WriteRune(r)
 		case quote != 0:
 			if r == quote {
 				quote = 0
@@ -364,7 +510,7 @@ func settingsFrom(name string, keys, doc map[string]any) CardSettings {
 		if why == whyToolchest {
 			continue
 		} else if why != "" {
-			c.Skipped = append(c.Skipped, SkippedKey{Key: k, Value: scalarText(v), Why: why})
+			c.skip(k, v, why)
 			continue
 		} else if level := instanceLevel(k); level != "" {
 			setInstance(instance, v, level, k)
@@ -395,7 +541,7 @@ func settingsFrom(name string, keys, doc map[string]any) CardSettings {
 			setInstance(instance, v, path...)
 		case whyToolchest:
 		default:
-			c.Skipped = append(c.Skipped, SkippedKey{Key: strings.Join(path, "."), Value: scalarText(v), Why: why})
+			c.skip(strings.Join(path, "."), v, why)
 		}
 	}
 	for _, level := range instanceLevels {
@@ -419,6 +565,22 @@ func settingsFrom(name string, keys, doc map[string]any) CardSettings {
 	return c
 }
 
+// skip lists a key that is not applied. The value of one that is not known
+// is kept for the card's image, but for a path: see UseRepoFiles.
+func (c *CardSettings) skip(name string, v any, why string) {
+	c.Skipped = append(c.Skipped, SkippedKey{Key: name, Value: scalarText(v), Why: why})
+	if why == whyUnknown && !hasPath(v) {
+		c.keepForFork(name, v)
+	}
+}
+
+func (c *CardSettings) keepForFork(name string, v any) {
+	if c.fork == nil {
+		c.fork = map[string]any{}
+	}
+	c.fork[name] = v
+}
+
 // setInstance puts a card's setting into the instance's YAML at path. A
 // kernel list becomes text with commas; one without names is dropped.
 func setInstance(instance map[string]any, v any, path ...string) {
@@ -439,17 +601,6 @@ func setInstance(instance map[string]any, v any, path ...string) {
 		m = next
 	}
 	m[path[len(path)-1]] = v
-}
-
-// otherImage finds a Radiance image named in text that is not the
-// stock one.
-func otherImage(text string) string {
-	for _, m := range imageRef.FindAllStringSubmatch(text, -1) {
-		if img := strings.TrimPrefix(m[1], "docker.io/"); img != stockImage {
-			return img
-		}
-	}
-	return ""
 }
 
 // sameFile reports whether a source's model path names file: the same
@@ -506,7 +657,7 @@ func scalarText(v any) string {
 // has keys of its own, such as draft-confidence. Its file is listed in
 // Files, so that it is downloaded, but the key stays skipped, since the
 // stock image refuses a key it does not have. Its Value becomes the copy's
-// path, ready for the Extra YAML of an instance on that fork's image.
+// path, which the ForkYAML has too.
 //
 // The paths of lora are inside its value, NAME=PATH: see adaptersOf. With
 // lora applied, the loraSizeKeys are applied too, and edit-lora when it
@@ -568,6 +719,7 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 		}
 		if k.Why == whyUnknown {
 			k.Value = copyOf(f)
+			c.keepForFork(k.Key, k.Value)
 			kept = append(kept, k)
 			continue
 		}

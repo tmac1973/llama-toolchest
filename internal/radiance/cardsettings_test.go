@@ -135,6 +135,105 @@ func TestFromCardForkKeys(t *testing.T) {
 	}
 }
 
+// The settings that only the card's image knows, and the reasons the user
+// reads for the keys that are not used.
+func TestForkSettings(t *testing.T) {
+	const (
+		own  = "see `ghcr.io/x/radiance-lab:1`\n"
+		yaml = "```yaml\nmemory:\n  gpu-headroom-mib: 512\n  new-size: 1\n  new-dir: /tier\nscheduler:\n  mixed-step: 4\n" +
+			"models:\n  m:\n    model: /models/m.rad\n    tp: 1\n    kv-cache-dtype: i8\n" +
+			"    place-shadow-slots: 4\n    new-list: [a, b]\n    draft-confidence: /models/conf.bin\n    gone: /models/gone.bin\n    kld-ref: x\n```\n"
+	)
+	for name, tc := range map[string]struct {
+		card               string
+		keys               []string
+		yaml, instanceYAML string
+		why                map[string]string
+	}{
+		"blocks": {
+			card: own + yaml,
+			keys: []string{"draft-confidence", "memory.new-size", "new-list", "place-shadow-slots", "scheduler.mixed-step"},
+			yaml: "draft-confidence: /rad/o--r/conf.bin\nkv-cache-dtype: i8\nnew-list:\n  - a\n  - b\nplace-shadow-slots: 4\n",
+
+			instanceYAML: "memory:\n  gpu-headroom-mib: 512\n  new-size: 1\nscheduler:\n  mixed-step: 4\n",
+			why: map[string]string{"draft-confidence": whyForkKey, "memory.new-size": whyForkKey, "new-list": whyForkKey, "place-shadow-slots": whyForkKey,
+				"scheduler.mixed-step": whyForkKey, "memory.new-dir": whyPath, "gone": whyPath, "kld-ref": whyTest},
+		},
+		"no image": {
+			card: yaml, yaml: "kv-cache-dtype: i8\n", instanceYAML: "memory:\n  gpu-headroom-mib: 512\n",
+			why: map[string]string{"draft-confidence": whyUnknown, "memory.new-size": whyUnknown, "new-list": whyUnknown, "place-shadow-slots": whyUnknown,
+				"scheduler.mixed-step": whyUnknown, "memory.new-dir": whyUnknown, "gone": whyUnknown, "kld-ref": whyTest},
+		},
+		"a command": {
+			card: "```sh\ndocker run --rm --pull always -it --cpuset-cpus=0-7 --userns $(id -u) --new-engine-flag 1 x/radiance-lab:1 \\\n" +
+				"  --model /models/m.rad --tp 1 --place-shadow-slots 4 --gpu-headroom-mib 96\n```\n",
+			keys: []string{"place-shadow-slots"}, yaml: "place-shadow-slots: 4\n", instanceYAML: "memory:\n  gpu-headroom-mib: 96\n",
+			why: map[string]string{"place-shadow-slots": whyForkKey},
+		},
+		"a command with a local image": {
+			card: "```sh\npodman run radiance:dev --model /models/m.rad --tp 1 --place-shadow-slots 4\n```\n",
+			keys: []string{"place-shadow-slots"}, yaml: "place-shadow-slots: 4\n", why: map[string]string{"place-shadow-slots": whyForkKey},
+		},
+		"nothing of its own": {
+			card: own + "```yaml\nscheduler: {load-timeout: 900s}\nmodels:\n  m: {model: m.rad, tp: 1, kv-cache-dtype: i8}\n```\n",
+			yaml: "kv-cache-dtype: i8\n", instanceYAML: "scheduler:\n  load-timeout: 900s\n", why: map[string]string{},
+		},
+	} {
+		c, ok := FromCard(tc.card, "o--r/m.rad")
+		if !ok {
+			t.Errorf("%s: no settings read", name)
+			continue
+		}
+		c.ReadCard(tc.card)
+		c.UseRepoFiles("o--r/m.rad", []string{"m.rad", "conf.bin"}, "/rad/o--r")
+		if !slices.Equal(c.ForkKeys(), tc.keys) || c.ForkYAML() != tc.yaml || c.ForkInstanceYAML() != tc.instanceYAML {
+			t.Errorf("%s: keys %q\n%s\nand\n%s\nwant %q\n%s\nand\n%s", name, c.ForkKeys(), c.ForkYAML(), c.ForkInstanceYAML(), tc.keys, tc.yaml, tc.instanceYAML)
+		}
+		for _, k := range tc.keys {
+			if strings.Contains(c.ExtraYAML+c.InstanceYAML, k+":") {
+				t.Errorf("%s: %s is in the settings for the stock image", name, k)
+			}
+		}
+		why := map[string]string{}
+		for _, k := range c.NotUsed() {
+			why[k.Key] = k.Why
+		}
+		if !maps.Equal(why, tc.why) {
+			t.Errorf("%s: not used %v, want %v", name, why, tc.why)
+		}
+	}
+
+	// A card that has only such keys is usable, but not without its image.
+	c, _ := FromCard("```yaml\nmodels:\n  m: {model: m.rad, place-shadow-slots: 4}\n```\n", "o--r/m.rad")
+	if !c.Empty() {
+		t.Error("a card without an image: its unknown keys count as settings")
+	}
+	if c.ReadCard(own); c.Empty() {
+		t.Error("the settings of the card's image count as nothing")
+	}
+}
+
+// The flags in front of a container's image are docker's or podman's.
+func TestAfterImage(t *testing.T) {
+	for line, want := range map[string]string{
+		"radiance --model a --tp 2":                                       "radiance --model a --tp 2",
+		"docker run x/r:1 --tp 2":                                         "--tp 2",
+		"sudo podman run --rm --device /dev/kfd -it x/r:1 --tp 2":         "--tp 2",
+		"docker run -d -p 80:80 -p81:81 --name=a x/r:1 --tp 2":            "--tp 2",
+		"docker run -itv /a:/b x/r:1 --tp 2":                              "--tp 2",
+		"A=1 docker container run --privileged $IMAGE --tp 2":             "--tp 2",
+		`docker run --user "$(id -u):$(id -g)" "$image" --tp 2`:           "--tp 2",
+		"docker run --group-add $(getent group a | cut -d: -f3) i --tp 2": "--tp 2",
+		"docker pull x/r:1 && /usr/bin/docker run --pull always x/r:1 a":  "a",
+		"docker run --rm -- x/r:1 --tp 2":                                 "--tp 2",
+		"docker run --rm":                                                 "docker run --rm",
+	} {
+		if got := strings.Join(afterImage(shellFields(line)), " "); got != want {
+			t.Errorf("%s: %q, want %q", line, got, want)
+		}
+	}
+}
+
 // A key that needs another part of the publisher's setup is not applied,
 // so nothing downloads for it, although the repo has a file with the name
 // it holds: that can be a second model.
@@ -199,9 +298,6 @@ func TestFromCardYAMLBlock(t *testing.T) {
 	if c.ExtraYAML != "kv-cache-dtype: i8\nmax-num-seqs: 4\n" {
 		t.Errorf("ExtraYAML %q", c.ExtraYAML)
 	}
-	if c.Image != "" {
-		t.Errorf("stock image reported as other: %q", c.Image)
-	}
 	if c.InstanceYAML != "memory:\n  gpu-headroom-mib: 512\n" {
 		t.Errorf("InstanceYAML %q", c.InstanceYAML)
 	}
@@ -255,9 +351,6 @@ func TestFromCardCommandLine(t *testing.T) {
 	}
 	if c.ExtraYAML != "kv-cache-dtype: fp8\nno-prefix-cache: true\n" {
 		t.Errorf("ExtraYAML %q", c.ExtraYAML)
-	}
-	if c.Image != "ghcr.io/someone/radiance-plugin" {
-		t.Errorf("Image %q", c.Image)
 	}
 	if c.InstanceYAML != "memory:\n  gpu-headroom-mib: 96\n" || len(c.Skipped) != 0 {
 		t.Errorf("InstanceYAML %q, Skipped %+v", c.InstanceYAML, c.Skipped)
