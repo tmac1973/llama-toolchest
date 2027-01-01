@@ -14,153 +14,13 @@ type DiscoverModel struct {
 	Name            string `json:"name"`
 	Summary         string `json:"summary"`
 	ArchFamily      string `json:"arch_family"`
-	ParamsLabel     string `json:"params_label,omitempty"`
-	MinTP           int    `json:"min_tp,omitempty"`
 	NeedsCalib      bool   `json:"needs_calib"`
 	SuggestedRecipe string `json:"suggested_recipe,omitempty"`
 	Supported       bool   `json:"supported"`
-	Source          string `json:"source"` // curated | image_recipe | huggingface
+	Source          string `json:"source"` // image_recipe | huggingface
 	Downloads       int    `json:"downloads,omitempty"`
 	Likes           int    `json:"likes,omitempty"`
 	Gated           bool   `json:"gated,omitempty"`
-}
-
-// curatedRecipe returns the recipe that toolchest names for a repository, ""
-// for one it does not know.
-func curatedRecipe(repo string) string {
-	for _, s := range curatedSeeds {
-		if strings.EqualFold(s.Repo, repoKey(repo)) {
-			return s.RecipeHint
-		}
-	}
-	return ""
-}
-
-type curatedSeed struct {
-	Repo        string
-	Name        string
-	Summary     string
-	ArchTokens  []string
-	ArchFamily  string
-	ParamsLabel string
-	MinTP       int
-	NeedsCalib  bool
-	// RecipeHint is a recipe that rad-convert accepts for the published
-	// checkpoint: check it with rad-convert --plan-only.
-	RecipeHint string
-}
-
-var curatedSeeds = []curatedSeed{
-	{
-		Repo:        "LiquidAI/LFM3-1.7B",
-		Name:        "LFM3 1.7B",
-		Summary:     "Fast 1.7B dense model (256K ctx). Great quick RTN test — zero GPU swaps.",
-		ArchTokens:  []string{"lfm3"},
-		ArchFamily:  "lfm3",
-		ParamsLabel: "1.7B Dense",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "lfm3-1.7b-iq8r.recipe",
-	},
-	{
-		Repo:        "google/gemma-4-E2B-it",
-		Name:        "Gemma 4 E2B Instruct",
-		Summary:     "Compact 2.4B multimodal (text + vision + audio, 128K ctx). Fast RTN.",
-		ArchTokens:  []string{"gemma4"},
-		ArchFamily:  "gemma4",
-		ParamsLabel: "2.4B Dense",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "gemma4-e4b-bf16-w4a8.recipe",
-	},
-	{
-		Repo:        "google/gemma-4-E4B-it",
-		Name:        "Gemma 4 E4B Instruct",
-		Summary:     "5.3B multimodal (text + vision + audio, 128K ctx). Fits easily on 1 GPU.",
-		ArchTokens:  []string{"gemma4"},
-		ArchFamily:  "gemma4",
-		ParamsLabel: "5.3B Dense",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "gemma4-e4b-bf16-w4a8.recipe",
-	},
-	{
-		Repo:        "inclusionAI/Ling-3.0-tiny",
-		Name:        "Ling 3.0 Tiny",
-		Summary:     "7.7B MoE (128 experts, 128K ctx). Fast RTN or optional KLD verification.",
-		ArchTokens:  []string{"bailing"},
-		ArchFamily:  "bailing_hybrid",
-		ParamsLabel: "7.7B MoE",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "ling-3.0-tiny-iq8r.recipe",
-	},
-	{
-		Repo:        "Qwen/Qwen3.5-9B",
-		Name:        "Qwen 3.5 9B",
-		Summary:     "8.9B dense model (256K ctx). Fits comfortably on 1 GPU.",
-		ArchTokens:  []string{"qwen35"},
-		ArchFamily:  "qwen35",
-		ParamsLabel: "8.9B Dense",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "matilda-quokka-1-40b-iq8r.recipe",
-	},
-	{
-		Repo:        "google/gemma-4-26B-A4B-it",
-		Name:        "Gemma 4 26B-A4B",
-		Summary:     "25.4B MoE (4B active, 256K ctx). Int8 experts, for 2 GPUs of 32 GB.",
-		ArchTokens:  []string{"gemma4"},
-		ArchFamily:  "gemma4",
-		ParamsLabel: "25.4B MoE",
-		MinTP:       2,
-		NeedsCalib:  false,
-		RecipeHint:  "gemma4-26b-a4b-df-i8.recipe",
-	},
-	{
-		Repo:        "google/gemma-4-31B-it",
-		Name:        "Gemma 4 31B Dense",
-		Summary:     "31B dense flagship (256K ctx). Great 1–2 GPU W4A8/GPTQ candidate.",
-		ArchTokens:  []string{"gemma4"},
-		ArchFamily:  "gemma4",
-		ParamsLabel: "31B Dense",
-		MinTP:       1,
-		NeedsCalib:  false,
-		RecipeHint:  "gemma4-31b-dense-bf16-w4a8.recipe",
-	},
-	{
-		Repo:        "Qwen/Qwen4-35B-A3B",
-		Name:        "Qwen 4 35B-A3B",
-		Summary:     "34.5B MoE (256 experts, 3.3B active, 1M ctx). GPTQ calibrated IQR-V4 for tp=2 or offload.",
-		ArchTokens:  []string{"qwen4"},
-		ArchFamily:  "qwen4",
-		ParamsLabel: "34.5B MoE",
-		MinTP:       2,
-		NeedsCalib:  true,
-		RecipeHint:  "qwen4-35b-a3b-iqr-v4.recipe",
-	},
-	{
-		Repo:        "ukisai/Swift-Qwen4-35B-A3B",
-		Name:        "Swift Qwen 4 35B-A3B",
-		Summary:     "Reasoning-efficient Qwen4-35B-A3B fine-tune with dedicated Radiance IQR-V4 recipe.",
-		ArchTokens:  []string{"qwen4"},
-		ArchFamily:  "qwen4",
-		ParamsLabel: "34.5B MoE",
-		MinTP:       2,
-		NeedsCalib:  true,
-		RecipeHint:  "qwen4-35b-a3b-swift-iqr-v4.recipe",
-	},
-	{
-		Repo:        "zai-org/GLM-5.3-Flash",
-		Name:        "GLM 5.3 Flash",
-		Summary:     "Large MoE flagship for 4× 32 GB GPUs (tp=4) with host expert pool.",
-		ArchTokens:  []string{"glm5"},
-		ArchFamily:  "glm5",
-		ParamsLabel: "Large MoE",
-		MinTP:       4,
-		NeedsCalib:  false,
-		RecipeHint:  "glm53-iqr-v4.recipe",
-	},
 }
 
 // SupportedLLMArchFamilies returns sorted human-readable LLM architecture plugin
@@ -209,79 +69,51 @@ func imageHasArchToken(img ImageInfo, tokens []string) bool {
 	return false
 }
 
-// CuratedCompatibleModels returns known convertible Hugging Face repositories
-// filtered against the selected Radiance image's plugins, enriched with any
-// additional repos referenced in the image's own stock recipe headers.
-func CuratedCompatibleModels(img ImageInfo, query string) []DiscoverModel {
+// RecipeModels returns the repositories that the LLM recipes of an image
+// name, each with the recipe for it: the tested one when the image has it,
+// else the one that names the repository. query narrows the list.
+func RecipeModels(img ImageInfo, query string) []DiscoverModel {
 	q := strings.ToLower(strings.TrimSpace(query))
-	recipeByName := map[string]StockRecipe{}
+	// The others are for images, video and so on, or read a checkpoint that
+	// nobody publishes.
+	var recipes []StockRecipe
 	for _, r := range img.Recipes {
-		recipeByName[strings.ToLower(r.Name)] = r
+		if !isNonLLMRecipe(r.Name) && r.PrepTool == "" {
+			recipes = append(recipes, r)
+		}
 	}
 
 	seen := map[string]bool{}
 	var out []DiscoverModel
-	for _, s := range curatedSeeds {
-		if !imageHasArchToken(img, s.ArchTokens) {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(s.Repo+" "+s.Name+" "+s.Summary+" "+s.ArchFamily), q) {
-			continue
-		}
-		suggested := ""
-		needsCalib := s.NeedsCalib
-		if r, ok := recipeByName[strings.ToLower(s.RecipeHint)]; ok {
-			suggested = r.Name
-			needsCalib = r.NeedsCalib
-		}
-		seen[strings.ToLower(s.Repo)] = true
-		out = append(out, DiscoverModel{
-			Repo:            s.Repo,
-			Name:            s.Name,
-			Summary:         s.Summary,
-			ArchFamily:      s.ArchFamily,
-			ParamsLabel:     s.ParamsLabel,
-			MinTP:           s.MinTP,
-			NeedsCalib:      needsCalib,
-			SuggestedRecipe: suggested,
-			Supported:       true,
-			Source:          "curated",
-		})
-	}
-
-	// Also surface any extra Hugging Face repos named directly in the image's
-	// stock LLM recipes (automatically picking up new models in newer images).
-	for _, r := range img.Recipes {
-		if isNonLLMRecipe(r.Name) || r.PrepTool != "" {
-			continue
-		}
-		for _, repo := range r.MentionedRepos {
-			key := strings.ToLower(repo)
-			if seen[key] {
-				continue
-			}
-			if q != "" && !strings.Contains(strings.ToLower(repo+" "+r.Name+" "+r.Description), q) {
+	for _, naming := range recipes {
+		for _, repo := range naming.MentionedRepos {
+			key := repoKey(repo)
+			if seen[key] || !strings.Contains(strings.ToLower(repo+" "+naming.Name+" "+naming.Description), q) {
 				continue
 			}
 			seen[key] = true
-			archFam := ""
-			if len(r.ArchHints) > 0 {
-				archFam = r.ArchHints[0]
+			recipe := naming
+			if tested := testedRecipe(repo); tested != "" {
+				if i := slices.IndexFunc(recipes, func(r StockRecipe) bool { return strings.EqualFold(r.Name, tested) }); i >= 0 {
+					recipe = recipes[i]
+				}
 			}
-			desc := r.Description
-			if len(desc) > 130 {
-				desc = desc[:127] + "..."
-			}
-			out = append(out, DiscoverModel{
+			m := DiscoverModel{
 				Repo:            repo,
 				Name:            repo,
-				Summary:         desc,
-				ArchFamily:      archFam,
-				NeedsCalib:      r.NeedsCalib,
-				SuggestedRecipe: r.Name,
+				Summary:         recipe.Description,
+				NeedsCalib:      recipe.NeedsCalib,
+				SuggestedRecipe: recipe.Name,
 				Supported:       true,
 				Source:          "image_recipe",
-			})
+			}
+			if len(recipe.ArchHints) > 0 {
+				m.ArchFamily = recipe.ArchHints[0]
+			}
+			if text := []rune(m.Summary); len(text) > 130 {
+				m.Summary = string(text[:127]) + "..."
+			}
+			out = append(out, m)
 		}
 	}
 	return out

@@ -145,7 +145,7 @@ func TestPlanWarnsAboutACheckpointThatNeedsPreparation(t *testing.T) {
 	if plan = Plan(spec, img, target, nil); !strings.Contains(plan.RecipeWarning, "stored as mxfp4") {
 		t.Errorf("warning = %q", plan.RecipeWarning)
 	}
-	for _, m := range CuratedCompatibleModels(img, "") {
+	for _, m := range RecipeModels(img, "") {
 		if strings.Contains(m.Repo, "gpt-oss") {
 			t.Errorf("the list of models has %s", m.Repo)
 		}
@@ -197,6 +197,7 @@ func TestMentionedReposAreRepositories(t *testing.T) {
 # /path/to/clef-2 and /srv/models/x-1, https://huggingface.co/StillDeadcode/x-1/blob/main
 #   rad-convert <Qwen/Qwen4-35B-A3B> and baidu/ERNIE-5.5-Flash-Preview.
 # https://huggingface.co/openbmb/MiniCPM5-2B
+#   rad-convert x --draft-model openbmb/MiniCPM5-2B-DSpark --draft-model <openbmb/MiniCPM5-2B-Small> \
 blk.*.x rtn codes=i8
 `)
 	if want := []string{"Qwen/Qwen4-35B-A3B", "baidu/ERNIE-5.5-Flash-Preview", "openbmb/MiniCPM5-2B"}; !slices.Equal(got, want) {

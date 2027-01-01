@@ -232,7 +232,7 @@ func Plan(spec ModelSpec, img ImageInfo, target TargetSpec, customRecipes []Stoc
 		customNames[cr.Name] = true
 	}
 	hasStockMatch := false
-	known := curatedRecipe(spec.SourceRepo)
+	known := testedRecipe(spec.SourceRepo)
 	for _, r := range allRecipes {
 		if !recipeInputFormatCompatible(r, spec) {
 			continue

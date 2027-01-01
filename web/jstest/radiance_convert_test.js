@@ -38,7 +38,7 @@ add(main, 'convert-log-output', 'pre');
 const wizard = addDialog('convert-wizard-dialog', ['cw-step-label:span', 'cw-error', 'cw-image-select:select', 'cw-image-warning:small',
     'cw-local-checkpoint:select', 'cw-draft-local:select', 'cw-reuse-rad:select', 'cw-reuse-rad-adv:select',
     'cw-saved-calib:select', 'cw-corpus-select:select', 'cw-kld-corpus-select:select', 'cw-corpus-hint:small', 'cw-assistant-model:select', 'cw-inspect-btn:button',
-    'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-archs:small', 'cw-discover-list',
+    'cw-inspect-status:span', 'cw-model-summary', 'cw-feasibility-banner', 'cw-discover-panel', 'cw-discover-q:input', 'cw-discover-archs:small', 'cw-discover-list',
     'cw-recipe-cards', 'cw-advanced-toggle:input', 'cw-run-calib:input', 'cw-use-gpu-convert:input', 'cw-hf-repo:input',
     'cw-assistant-output', 'cw-recipe-text:textarea', 'cw-run-kld:input', 'cw-output-slug:input', 'cw-output-filename:input', 'cw-disk-summary',
     'cw-review-summary', 'cw-strip-calib:input',
@@ -346,6 +346,7 @@ assert.equal(cpuOK.ok, true, 'CPU-only job does not need GPUs even if Radiance i
     assert.match(pubMid.detail, /48\.2 MB\/s/);
 
     await testWizard();
+    await testDiscover();
     await testRecipeChoice();
     await testStartJob();
     await testWatchLogs();
@@ -473,9 +474,10 @@ async function testWizard() {
     assert.equal($('cw-start-btn').disabled, true);
 
     // The model browser shows the probe warning too.
-    routes['GET ' + api + 'discover'] = reply(200, { curated: [], hf_results: null, probe_warning: 'pull failed' });
+    routes['GET ' + api + 'discover'] = reply(200, { recipe_models: null, hf_results: null, probe_warning: 'pull failed' });
     await rc.searchDiscover();
     assert.match($('cw-discover-archs').textContent, /unknown: pull failed/);
+    assert.match($('cw-discover-list').innerHTML, /The recipes of this image are unknown\. Search Hugging Face above\./);
     routes['GET ' + api + 'discover'] = reply(500, { error: 'down' });
     await rc.searchDiscover();
     assert.equal(noticeText(), 'Could not load the compatible models: down');
@@ -490,6 +492,72 @@ async function testWizard() {
 
 // The recipe that the user picks or writes stays in use until the job
 // starts, with the other choices of step 3. Each step checks the model again.
+// The browser lists the models that the image's recipes name, then the
+// results of a search.
+async function testDiscover() {
+    reset();
+    const api = '/api/radiance/convert/';
+    const list = $('cw-discover-list');
+    const rows = () => list.children.map(row => row.innerHTML);
+    const names = () => rows().map(html => html.match(/>([^<>]*) ↗</)[1]);
+    const qwen = { repo: 'Qwen/Qwen4-35B-A3B', needs_calib: true, suggested_recipe: 'qwen4-35b-a3b-iqr-v4.recipe', supported: true, source: 'image_recipe', summary: '<b>calibrated</b>' };
+    const lfm = { repo: 'LiquidAI/LFM3-1.7B', needs_calib: false, suggested_recipe: 'lfm3-1.7b-iq8r.recipe', supported: true, source: 'image_recipe' };
+    const answer = (recipe_models, hf_results, more) => {
+        routes['GET ' + api + 'discover'] = reply(200, Object.assign({ supported_archs: ['lfm3', 'qwen4'], recipe_models, hf_results }, more));
+    };
+
+    answer([qwen, lfm], null);
+    $('cw-discover-panel').hidden = true;
+    await rc.toggleDiscover();
+    assert.equal($('cw-discover-panel').hidden, false);
+    assert.deepEqual(names(), [qwen.repo, lfm.repo]);
+    assert.match(rows()[0], />GPTQ calib · qwen4-35b-a3b-iqr-v4\.recipe</);
+    assert.match(rows()[0], /&lt;b&gt;calibrated/);
+    assert.match(rows()[1], />Fast RTN · lfm3-1\.7b-iq8r\.recipe</);
+    assert.doesNotMatch(rows().join(), /undefined|tp≥/);
+
+    // A search adds results, without the models that are there already.
+    answer([qwen], [
+        { repo: 'qwen/qwen4-35b-a3b', supported: true, source: 'huggingface', downloads: 9 },
+        { repo: 'someone/qwen4-tune', supported: true, source: 'huggingface', downloads: 1200, gated: true },
+        { repo: 'someone/phi', supported: false, source: 'huggingface' },
+    ]);
+    $('cw-discover-q').value = ' qwen4 ';
+    rc.filterDiscover('rtn');
+    await rc.searchDiscover();
+    assert.deepEqual(names(), [qwen.repo, 'someone/qwen4-tune', 'someone/phi'], 'a search keeps the filter of before');
+    assert.match(rows()[1], /1,200 dl · gated/);
+    assert.match(rows()[2], /unverified arch/);
+    rc.filterDiscover('calib');
+    assert.deepEqual(names(), [qwen.repo]);
+    rc.filterDiscover('rtn');
+    assert.match(list.innerHTML, /No matching models found/);
+    rc.filterDiscover('all');
+    assert.equal(names().length, 3);
+
+    // Nothing to show: only without a search is it about the recipes.
+    answer(null, null);
+    await rc.searchDiscover();
+    assert.match(list.innerHTML, /No matching models found/);
+    $('cw-discover-q').value = '';
+    await rc.searchDiscover();
+    assert.match(list.innerHTML, /The recipes of this image name no models\. Search Hugging Face above\./);
+    answer([lfm], null);
+    await rc.searchDiscover();
+    rc.filterDiscover('calib');
+    assert.match(list.innerHTML, /No matching models found/);
+    rc.filterDiscover('all');
+
+    // Use fills in the repository and checks it.
+    routes['POST ' + api + 'inspect'] = reply(500, { error: 'not in this test' });
+    list.children[0].querySelector('button').onclick();
+    await settle();
+    assert.equal($('cw-hf-repo').value, lfm.repo);
+    assert.equal($('cw-discover-panel').hidden, true);
+    assert.equal(sent('POST ' + api + 'inspect').length, 1);
+    $('cw-hf-repo').value = '';
+}
+
 async function testRecipeChoice() {
     reset();
     const api = '/api/radiance/convert/';

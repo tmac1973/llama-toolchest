@@ -1,49 +1,69 @@
 package radconvert
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 )
 
-func TestCuratedCompatibleModelsAndRecipeExtraction(t *testing.T) {
+func TestSupportedLLMArchFamilies(t *testing.T) {
+	got := SupportedLLMArchFamilies(ImageInfo{Architectures: []string{"qwen4exp_fp8", "lfm3_bf16", "flux2", "gemma4"}})
+	if want := []string{"gemma4", "lfm3_bf16", "qwen4exp_fp8"}; !slices.Equal(got, want) {
+		t.Errorf("families = %q, want %q", got, want)
+	}
+}
+
+// The list has the repositories that the recipes of the image name, and no
+// other model.
+func TestRecipeModels(t *testing.T) {
+	const rtn, gptq = "blk.*.attn_q.weight rtn codes=i8\n", "blk.*.attn_q.weight gptq codes=u4 calib=$CALIB\n"
+	long := strings.Repeat("é", 140)
 	img := ImageInfo{
 		Architectures: []string{"lfm3_bf16", "gemma4", "qwen4exp_fp8", "flux2"},
 		Recipes: []StockRecipe{
-			ParseStockRecipe("lfm3-1.7b-iq8r.recipe", "", "# LiquidAI/LFM3-1.7B\nblk.*.attn_q.weight rtn codes=i8\n"),
-			ParseStockRecipe("nanbeige4.3-3b-iq8r.recipe", "", "# rad-convert Nanbeige/Nanbeige4.3-3B --recipe data/recipes/nanbeige4.3-3b-iq8r.recipe\nblk.*.attn_q.weight rtn codes=i8\n"),
+			ParseStockRecipe("nanbeige4.3-3b-iq8r.recipe", "", "# "+long+"\n# rad-convert Nanbeige/Nanbeige4.3-3B\n"+rtn),
+			ParseStockRecipe("nanbeige4.3-3b-iq4r.recipe", "", "# four bits\n# rad-convert nanbeige/Nanbeige4.3-3B\n"+gptq),
+			// The tested recipe of this model is the next one.
+			ParseStockRecipe("qwen4-35b-a3b-iq8r.recipe", "", "# rad-convert Qwen/Qwen4-35B-A3B\n"+rtn),
+			ParseStockRecipe("qwen4-35b-a3b-iqr-v4.recipe", "", "# calibrated\n"+gptq),
+			// The image does not have the tested recipe of this one.
+			ParseStockRecipe("lfm3-1.7b-iq4r.recipe", "", "# rad-convert LiquidAI/LFM3-1.7B\n"+rtn),
+			ParseStockRecipe("flux-2-iq8r.recipe", "", "# rad-convert black-forest-labs/FLUX.2-dev\n"+rtn),
+			ParseStockRecipe("gpt-oss-20b-iq4r-v4.recipe", "", "#   python3 tools/gptoss_prep.py <openai/gpt-oss-20b> <x> --pad 3072\n"+rtn),
 		},
 	}
-
-	archs := SupportedLLMArchFamilies(img)
-	for _, a := range archs {
-		if a == "flux2" {
-			t.Errorf("non-LLM arch flux2 should be excluded from SupportedLLMArchFamilies")
-		}
-	}
-
-	list := CuratedCompatibleModels(img, "")
-	hasLFM3, hasQwen4, hasNanbeige, hasGLM5 := false, false, false, false
-	for _, m := range list {
-		switch m.Repo {
-		case "LiquidAI/LFM3-1.7B":
-			hasLFM3 = true
-			if m.SuggestedRecipe != "lfm3-1.7b-iq8r.recipe" {
-				t.Errorf("LFM3 suggested recipe = %q", m.SuggestedRecipe)
+	show := func(query string) (out []string) {
+		for _, m := range RecipeModels(img, query) {
+			if !m.Supported || m.Source != "image_recipe" {
+				t.Errorf("%+v", m)
 			}
-		case "Qwen/Qwen4-35B-A3B":
-			hasQwen4 = true
-		case "Nanbeige/Nanbeige4.3-3B":
-			hasNanbeige = true
-		case "zai-org/GLM-5.3-Flash":
-			hasGLM5 = true
+			out = append(out, fmt.Sprintf("%s %s %v", m.Repo, m.SuggestedRecipe, m.NeedsCalib))
+		}
+		return out
+	}
+	nanbeige := "Nanbeige/Nanbeige4.3-3B nanbeige4.3-3b-iq8r.recipe false"
+	qwen := "Qwen/Qwen4-35B-A3B qwen4-35b-a3b-iqr-v4.recipe true"
+	for query, want := range map[string][]string{
+		"":             {nanbeige, qwen, "LiquidAI/LFM3-1.7B lfm3-1.7b-iq4r.recipe false"},
+		" QWEN4 ":      {qwen},
+		"four bits":    {"nanbeige/Nanbeige4.3-3B nanbeige4.3-3b-iq4r.recipe true"},
+		"gemma":        nil,
+		"flux":         nil,
+		"gpt-oss":      nil,
+		"nanbeige4.3-": {nanbeige},
+	} {
+		if got := show(query); !slices.Equal(got, want) {
+			t.Errorf("search %q:\n got %q\nwant %q", query, got, want)
 		}
 	}
-	if !hasLFM3 || !hasQwen4 || !hasNanbeige {
-		t.Fatalf("expected LFM3=%v Qwen4=%v Nanbeige=%v", hasLFM3, hasQwen4, hasNanbeige)
+	if got := RecipeModels(img, "")[0].Summary; got != long[:127*len("é")]+"..." {
+		t.Errorf("summary = %q", got)
 	}
-	if hasGLM5 {
-		t.Errorf("GLM-5.3-Flash should be filtered out when glm5 plugin is absent")
+	if got := RecipeModels(ImageInfo{}, ""); len(got) != 0 {
+		t.Errorf("models of an unknown image = %+v", got)
 	}
 }
 

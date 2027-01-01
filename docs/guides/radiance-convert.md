@@ -14,10 +14,12 @@ When toolchest itself starts, it first takes back the Radiance instances that ar
 
 Press **New conversion** on the Convert page to open the 4-step wizard:
 
-1. **Source & Image** — Pick the Radiance container image (`rad-convert` capabilities and stock recipes are probed automatically from the image) and choose either a Hugging Face repo ID (or click **Browse compatible models** to pick from curated models supported by the chosen image or search Hugging Face safetensors repos filtered by Radiance architecture support) or a local checkpoint folder already downloaded under `<models>/rad/`. You can optionally point to an existing `.rad` file to reuse unchanged tensors (`--reuse`).
+1. **Source & Image** — Pick the Radiance container image (`rad-convert` capabilities and stock recipes are probed automatically from the image) and choose either a Hugging Face repo ID (or click **Browse compatible models**) or a local checkpoint folder already downloaded under `<models>/rad/`. You can optionally point to an existing `.rad` file to reuse unchanged tensors (`--reuse`).
 2. **Target Hardware & Feasibility** — Enter your target `tp`, VRAM per GPU, host RAM budget, context length, KV cache dtype (`i8` or `bf16`), whether MoE expert offloading (`host-pool-mib`) is allowed, and your priority (**Balanced**, **Max quality** or **Fastest (RTN)**). Toolchest pre-fills your detected AMD GPUs and host RAM, fetches only `config.json` and `README.md` (not the weights), and ranks every recipe by fit.
 3. **Recipe, Draft Model, Calibration & Verification** — Pick a recommended recipe (or toggle **Advanced** to edit raw `.recipe` lines directly; your text is used only while **Advanced** is on), optionally pair a DFlash / DFlash2 speculative draft model (`--draft-model`, auto-filled when a `-df` / `-df2` recipe names one for this model, and downloaded automatically from Hugging Face or selected from `<models>/rad/`; without one, the recipe still works and the `.rad` file has no drafter), choose whether to run Hessian calibration or reuse a saved calibration, toggle GPU-accelerated quantization (`rad-convert --gpus`), optionally enable KLD quality verification, and confirm which AMD GPUs GPU stages may use (all detected local AMD GPUs are checked by default; the passes that load the original model use only as many of them as it needs).
 4. **Review & Start** — Confirm the planned stages, disk-space pre-check, output folder (`<models>/rad/local--<slug>/<name>.rad`), and (only when GPU stages conflict with a running unlocked Radiance server) the single-swap pause/restore confirmation. If something else uses the selected GPUs, such as an image model, the step lists it. The folder and file name are suggested from the model and the recipe, and they follow both until you type your own. A finished conversion replaces a file that already has the same name.
+
+**Browse compatible models** lists the models that the conversion recipes of the chosen image name, each with the recipe for it. A newer image can name more models. Recipes for images and video, and recipes for a [prepared checkpoint](#recipe-choice), are left out. **Fast (RTN)** and **Calibrated (GPTQ)** narrow the list. To find any other model, search Hugging Face in the same place: the results are safetensors repos, and the ones that the image has an architecture plugin for come first.
 
 The wizard checks the model again when you change the target or move between steps. Your recipe and the options on step 3 stay as you set them. If the chosen recipe is no longer available, for example after a change of image, the wizard selects the best match and tells you so. Picking another model starts again with the best match for that model.
 
@@ -37,7 +39,7 @@ The size of the `.rad` file is worked out from the rules of the recipe: weights 
 
 ### How the recipe is chosen { #recipe-choice }
 
-Recipes that target a different architecture plugin than the source model are filtered out automatically. The version counts too, so a Qwen3.5 model is not offered a Qwen4 recipe, and a dense model is not offered one for mixture-of-experts models. Of the rest, recipes written for exactly this model come first, then those for its close relatives.
+Recipes that target a different architecture plugin than the source model are filtered out automatically. The version counts too, so a Qwen3.5 model is not offered a Qwen4 recipe, and a dense model is not offered one for mixture-of-experts models. Of the rest, recipes written for exactly this model come first, then those for its close relatives. For a few models, such as Qwen3.5 9B, toolchest knows a recipe that was checked with the published checkpoint, and puts that one first.
 
 Some recipes stay in the list, but toolchest puts them behind the others:
 
@@ -158,7 +160,7 @@ The server makes the job ID. An `id` in the request is ignored.
 |---|---|
 | `GET /api/radiance/convert/images` | Lists the Radiance image tags on Docker Hub. |
 | `GET /api/radiance/convert/sources` | Lists local checkpoints and existing `.rad` files under `<models>/rad/`. |
-| `GET /api/radiance/convert/discover` | Lists curated & image-supported convertible models (and optional `?q=` Hugging Face safetensors search annotated with Radiance plugin support). |
+| `GET /api/radiance/convert/discover` | Lists the models that the recipes of an image name (`recipe_models`). With `?q=` it narrows them and adds the results of a Hugging Face search for safetensors repos (`hf_results`), each marked with whether the image has an architecture plugin for it. |
 | `POST /api/radiance/convert/probe` | Probes `rad-convert --help`, `rad-info --plugins`, stock recipes, and architecture plugins in an image (cached by image digest). |
 | `POST /api/radiance/convert/inspect` | Reads `config.json` (and `README.md`), runs the deterministic TP/VRAM planner, checks disk headroom, and reports GPU conflicts. |
 | `GET /api/radiance/convert/jobs` | Lists conversion jobs (returns HTML partial for HTMX or JSON with `Accept: application/json`). |

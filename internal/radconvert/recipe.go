@@ -530,6 +530,10 @@ func extractMentionedRepos(content string) []string {
 			if !ok || !looksLikeModelName(name) {
 				continue
 			}
+			// A drafter is no model to convert.
+			if strings.HasSuffix(strings.TrimRight(line[:at[0]], " =<"), "--draft-model") {
+				continue
+			}
 			// Part of a longer path is no repository.
 			if at[0] > 0 && line[at[0]-1] == '/' || at[1] < len(line) && line[at[1]] == '/' {
 				continue
