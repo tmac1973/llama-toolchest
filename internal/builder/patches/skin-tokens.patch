@@ -1,0 +1,74 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eefccc9..95eca19 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -97,7 +97,15 @@ set_target_properties(ggml PROPERTIES
+   PUBLIC_HEADER "${SKINTOKENS_GGML_PUBLIC_HEADERS_ABSOLUTE}")
+ 
+ find_package(Threads REQUIRED)
+-find_package(nlohmann_json 3.11 REQUIRED)
++find_package(nlohmann_json 3.11 QUIET)
++if(NOT nlohmann_json_FOUND)
++  include(FetchContent)
++  FetchContent_Declare(nlohmann_json
++    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
++    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
++    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
++  FetchContent_MakeAvailable(nlohmann_json)
++endif()
+ 
+ add_library(skintokens SHARED
+   src/backend.cpp
+diff --git a/src/backend.cpp b/src/backend.cpp
+index 2bcac3a..1c9adfb 100644
+--- a/src/backend.cpp
++++ b/src/backend.cpp
+@@ -1,6 +1,7 @@
+ #include "internal.hpp"
+ 
+ #include <algorithm>
++#include <iostream>
+ #include <mutex>
+ #include <set>
+ #include <thread>
+@@ -65,6 +66,10 @@ result<std::unique_ptr<backend_handle>> make_backend(const runtime_options & opt
+     }
+     const char * description = ggml_backend_dev_description(selected);
+     output->name = description == nullptr ? ggml_backend_dev_name(selected) : description;
++    // llama-toolchest stops a run that is not on the GPU.
++    std::cerr << "backend: "
++              << (ggml_backend_dev_type(selected) == GGML_BACKEND_DEVICE_TYPE_CPU ? "cpu " : "gpu ")
++              << output->name << '\n';
+     if (ggml_backend_dev_type(selected) == GGML_BACKEND_DEVICE_TYPE_CPU) {
+         const std::uint32_t requested = options.threads == 0
+             ? std::max(1U, std::thread::hardware_concurrency()) : options.threads;
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 795c859..ea4c290 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -13,7 +13,7 @@ void usage() {
+               << "  skintokens-cli inspect MODEL_DIR [--device auto|cpu|vulkan]\n"
+               << "  skintokens-cli rig MODEL_DIR MESH.{glb,t2mesh} OUTPUT.glb"
+                  " [--device auto|cpu|vulkan] [--postprocess]"
+-                 " [--beams N] [--temperature F] [--max-tokens N]\n"
++                 " [--beams N] [--temperature F] [--max-tokens N] [--seed N]\n"
+               << "  skintokens-cli skin MODEL_DIR MESH.{glb,t2mesh} SKELETON.glb OUTPUT.glb"
+                  " [--device auto|cpu|vulkan] [--fit none|global|articulated]"
+                  " [--retarget-soma-to-mixamo52]"
+@@ -29,7 +29,7 @@ void usage() {
+                  " [--fit none|global|articulated]"
+                  " [--target-rig soma30|mixamo52]"
+                  " [--postprocess]"
+-                 " [--beams N] [--temperature F] [--max-tokens N]\n";
++                 " [--beams N] [--temperature F] [--max-tokens N] [--seed N]\n";
+ }
+ 
+ skintokens::device_kind parse_device(std::string_view value) {
+@@ -215,6 +215,7 @@ int main(int argc, char ** argv) {
+         else if (std::string_view{argv[i]} == "--beams") generation.beams = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+         else if (std::string_view{argv[i]} == "--temperature") generation.temperature = std::stof(argv[++i]);
+         else if (std::string_view{argv[i]} == "--max-tokens") generation.max_tokens = std::stoul(argv[++i]);
++        else if (std::string_view{argv[i]} == "--seed") generation.seed = std::stoull(argv[++i]);
+     }
+     if (argc > 3 && std::string_view{argv[argc - 1]} == "--geometric") generation.geometric_only = true;
+     if (argc > 3 && std::string_view{argv[argc - 1]} == "--no-fit") fit = skintokens::skeleton_fit::none;

@@ -1,6 +1,6 @@
 # Builds
 
-The Builds page compiles the engines that toolchest builds from source. llama.cpp is always there. Its [forks](forks.md) and the generation projects (stable-diffusion.cpp, acestep.cpp, audio.cpp and trellis.cpp) show while they are turned on in Settings (`/settings#engines`).
+The Builds page compiles the engines that toolchest builds from source. llama.cpp is always there. Its [forks](forks.md) and the generation projects (stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp and skin-tokens.cpp) show while they are turned on in Settings (`/settings#engines`).
 
 Each build is one version of one project, for one backend, and you can keep several. Choose the llama.cpp build on the Server tab. A generation instance has its own build setting.
 
@@ -14,13 +14,13 @@ Only backends found on this system show. **CUDA**: NVIDIA; needs the CUDA toolki
 
 For llama.cpp, a release tag (`v*` or `b*`) or `latest`, which is the newest `b*` tag. rocWMMA FlashAttention was removed at `b10332`, but it is still the fastest prompt reading on RDNA4. To use it, pin an older ref.
 
-The forks have their own refs: Avalon builds only its newest commit, and llamAmpere offers its `vX.Y.Z` releases. So do the generation projects. stable-diffusion.cpp offers its `master-N` tags. acestep.cpp builds its default branch. audio.cpp offers its `vX.Y.Z` release tags, and `latest` is the newest of them. Its side-build tags, such as `v0.9.8-mr3-acemusic`, are not offered. trellis.cpp needs v0.9.1 or newer, because older versions ignore the limit on the number of faces. Upstream has not tagged v0.9.1 yet, so for now `latest` builds the `main` branch and the list has no tags. As soon as a new enough version is tagged, `latest` builds that instead.
+The forks have their own refs: Avalon builds only its newest commit, and llamAmpere offers its `vX.Y.Z` releases. So do the generation projects. stable-diffusion.cpp offers its `master-N` tags. acestep.cpp builds its default branch. audio.cpp offers its `vX.Y.Z` release tags, and `latest` is the newest of them. Its side-build tags, such as `v0.9.8-mr3-acemusic`, are not offered. trellis.cpp needs v0.9.1 or newer, because older versions ignore the limit on the number of faces. Upstream has not tagged v0.9.1 yet, so for now `latest` builds the `main` branch and the list has no tags. As soon as a new enough version is tagged, `latest` builds that instead. skin-tokens.cpp is built at [one commit](#skintokens) only.
 
 ## Options and Extra CMake Flags { #options-and-extra-cmake-flags }
 
 Each toggle says when to use it. Extra CMake Flags takes anything else that CMake accepts; the preview shows the final flags. Vulkan tuning is in the runtime environment in Settings.
 
-ROCm builds of stable-diffusion.cpp have no *Link-Time Optimization* toggle. Newer stable-diffusion.cpp versions link with ROCm's own compiler, which cannot read the LTO files that GCC makes for ggml, so the build failed with "undefined symbol" errors. ROCm builds of trellis.cpp link the same way, so they have no toggle either.
+ROCm builds of stable-diffusion.cpp have no *Link-Time Optimization* toggle. Newer stable-diffusion.cpp versions link with ROCm's own compiler, which cannot read the LTO files that GCC makes for ggml, so the build failed with "undefined symbol" errors. ROCm builds of trellis.cpp link the same way, so they have no toggle either, and neither do those of skin-tokens.cpp, where nobody has tried LTO. skin-tokens.cpp shows *Native CPU Optimizations* only for CUDA, where it picks the GPU architectures: the engine always builds its CPU code without it.
 
 ## Vulkan and several GPUs { #vulkan-gpus }
 
@@ -42,6 +42,27 @@ trellis.cpp also has Vulkan steps of its own that ignore `GGML_VK_VISIBLE_DEVICE
 The project shows on Builds while generation backends are on. A build makes `trellis-server` and `trellis-cli`, and takes about 3 minutes on a 16-core CPU. While it configures, it downloads the source of libwebp from GitHub, so the machine needs internet access. On a ROCm host install it also needs the hipCUB headers; see [Manual install](../manual-install.md#image-and-music-generation-backends).
 
 We have run it on a Radeon AI PRO R9700 with ROCm. CUDA builds are not tested yet, and Metal builds are offered but nobody has tried one with toolchest.
+
+## skin-tokens.cpp { #skintokens }
+
+[skin-tokens.cpp](https://github.com/localai-org/skin-tokens.cpp) rigs a 3D model: it gives a character a skeleton, and skin weights that say how much each point of the surface follows each bone. An animation tool or a game engine needs both to move the character. The engine is a port of [SkinTokens](https://github.com/VAST-AI-Research/SkinTokens) that needs neither Python nor Blender.
+
+!!! note
+    For now toolchest only builds the engine. Model downloads, instances and an API for rigging come in later versions.
+
+The project shows on Builds while generation backends are on. A build makes one program, `skintokens-cli`, which rigs one model and then ends. There is no server. The build takes about 1.5 minutes on a 16-core CPU with ROCm.
+
+**One commit.** Upstream has no releases, so toolchest always builds commit `43aac7b`, the one we tested, and refuses any other ref. It also applies a small patch of its own, which
+
+- adds a `--seed` option, so that you can ask for another skeleton for the same model;
+- prints whether the engine runs on the GPU or on the CPU, because it changes to the CPU without a word when it finds no GPU;
+- downloads the source of [nlohmann/json](https://github.com/nlohmann/json) from GitHub during the build when the machine does not have version 3.11 or newer. Such a machine needs internet access.
+
+All builds of the project use the same source folder, and the patch is in it. So only one can run at a time. A second one is refused until the first has ended.
+
+**What it needs.** The container images have the tools. A host install needs CMake 3.25 and GCC 13, or newer versions of them. On AMD, Intel and NVIDIA the engine takes dedicated cards only: it does not use the graphics part of a processor.
+
+We have run it on a Radeon AI PRO R9700 with ROCm. CUDA builds are not tested yet. Vulkan and Metal builds are offered, but not tested with toolchest.
 
 ## Saved flag sets { #saved-flag-sets }
 

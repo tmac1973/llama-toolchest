@@ -127,6 +127,9 @@ type Builder struct {
 	builds []BuildResult
 	logChs map[string]chan string
 	runs   map[string]*buildRun // build ID → the build while it runs
+	// patched holds the IDs of the projects with a patch of their own
+	// while one of their builds prepares or runs (claimCheckout).
+	patched map[string]bool
 
 	// Log history and broadcasting per build
 	logMu       sync.Mutex
@@ -158,6 +161,7 @@ func NewBuilder(dataDir string) *Builder {
 		dataDir:   dataDir,
 		logChs:    make(map[string]chan string),
 		runs:      make(map[string]*buildRun),
+		patched:   make(map[string]bool),
 		logBcasts: make(map[string]*broadcast.Broadcaster[string]),
 	}
 	b.loadBuilds()
@@ -402,6 +406,11 @@ func (b *Builder) buildProject(ctx context.Context, project, profile string, git
 	if err := proj.checkRef(gitRef); err != nil {
 		return nil, err
 	}
+	// Every form checkRef lets through means the one commit. In full it
+	// gives one build ID; "43aac7b0" would give a second one.
+	if proj.pinnedRef != "" {
+		gitRef = proj.pinnedRef
+	}
 	var set patchsets.PatchSet
 	if patch != nil {
 		var err error
@@ -475,6 +484,19 @@ func (b *Builder) buildProject(ctx context.Context, project, profile string, git
 		BuiltAgainst: stamp,
 	}
 
+	release, err := b.claimCheckout(proj)
+	if err != nil {
+		return nil, err
+	}
+	// The running build takes the claim over; every return before that
+	// gives it back.
+	running := false
+	defer func() {
+		if !running {
+			release()
+		}
+	}()
+
 	logCh := make(chan string, 256)
 
 	// The fetch and checkout run before the build has an ID. Their lines
@@ -538,6 +560,14 @@ func (b *Builder) buildProject(ctx context.Context, project, profile string, git
 		endPrep("==> The build did not start: " + err.Error())
 		close(logCh)
 		return nil, err
+	}
+
+	if proj.patch != "" {
+		if err := b.applyProjectPatch(ctx, proj, srcDir, prepCh); err != nil {
+			endPrep("==> The build did not start: " + err.Error())
+			close(logCh)
+			return nil, err
+		}
 	}
 
 	// commitCount stays the base's: the patched build is upstream at its
@@ -630,7 +660,9 @@ func (b *Builder) buildProject(ctx context.Context, project, profile string, git
 	b.mu.Lock()
 	b.runs[result.ID] = run
 	b.mu.Unlock()
+	running = true
 	go func() {
+		defer release()
 		defer b.endRun(result.ID, run)
 		b.runBuild(ctx, proj, prof, srcDir, result, logCh, pin)
 	}()
@@ -910,11 +942,15 @@ func (b *Builder) runBuild(ctx context.Context, proj Project, prof BuildProfile,
 	}
 
 	// Copy shared libraries the binary depends on: from lib/, from the
-	// binary's own directory (some versions put them there) and, for
-	// projects that build into the top level, from the build dir itself.
+	// binary's own directory (some versions put them there), for projects
+	// that build into the top level from the build dir itself, and from
+	// the folders the project names.
 	libDirs := []string{filepath.Join(buildDir, "lib"), filepath.Dir(srcBin)}
 	if filepath.Dir(srcBin) != buildDir {
 		libDirs = append(libDirs, buildDir)
+	}
+	for _, dir := range proj.libDirs {
+		libDirs = append(libDirs, filepath.Join(buildDir, dir))
 	}
 	for _, dir := range libDirs {
 		entries, err := os.ReadDir(dir)
