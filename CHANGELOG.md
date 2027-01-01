@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.82.0](https://github.com/tmac1973/llama-toolchest/compare/v2.81.0...v2.82.0) (2027-01-01)
+
+
+### Features
+
+* **api:** make 3D models from a picture with /v1/3d/jobs ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1086](https://github.com/tmac1973/llama-toolchest/issues/1086)) ([72883a4](https://github.com/tmac1973/llama-toolchest/commit/72883a4570073741a56fe8362cd676324023089b))
+* **builder:** build trellis.cpp for image to 3D ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1079](https://github.com/tmac1973/llama-toolchest/issues/1079)) ([5e60d0f](https://github.com/tmac1973/llama-toolchest/commit/5e60d0fd5f0b736497709e84b96d8921082a5d97))
+* **generation:** add TRELLIS.2 image to 3D sets to the catalog ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1081](https://github.com/tmac1973/llama-toolchest/issues/1081)) ([6870345](https://github.com/tmac1973/llama-toolchest/commit/6870345b140c6b00981b210f42afa96b014a5c99))
+* **generation:** run trellis-server and measure it at a chosen resolution ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1082](https://github.com/tmac1973/llama-toolchest/issues/1082)) ([d9cc5a1](https://github.com/tmac1973/llama-toolchest/commit/d9cc5a113ded59f2fb75d2878d7d24938b142432))
+* **radiance:** download the radiance-ktq plugin set ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1096](https://github.com/tmac1973/llama-toolchest/issues/1096)) ([490c514](https://github.com/tmac1973/llama-toolchest/commit/490c51460af3ab3bad52cd377562a2ce45e6a0da))
+* **radiance:** refuse a model that no plugin can load ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1094](https://github.com/tmac1973/llama-toolchest/issues/1094)) ([c9808b5](https://github.com/tmac1973/llama-toolchest/commit/c9808b570deb4b6da8d776ceb82d8dfd0227f555))
+* **radiance:** say which models need plugins before the download ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1099](https://github.com/tmac1973/llama-toolchest/issues/1099)) ([979f2f7](https://github.com/tmac1973/llama-toolchest/commit/979f2f7b78d99bf389e15725768f27af826bec9a))
+* **radiance:** update the image and its plugin set together ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1097](https://github.com/tmac1973/llama-toolchest/issues/1097)) ([b502f1a](https://github.com/tmac1973/llama-toolchest/commit/b502f1a6958aa4919d265ae221e08062e2650b30))
+* **radiance:** use a plugin set per instance ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1095](https://github.com/tmac1973/llama-toolchest/issues/1095)) ([a5a5fff](https://github.com/tmac1973/llama-toolchest/commit/a5a5fff91c9ccd9bf8653d3e7cf973323b8b49f8))
+* **web:** try image to 3D on the Server page, with docs ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1088](https://github.com/tmac1973/llama-toolchest/issues/1088)) ([eba4836](https://github.com/tmac1973/llama-toolchest/commit/eba4836a464637d1132e8c95723539fc22bbd118))
+
+
+### Bug Fixes
+
+* **3d:** field test on ROCm, Vulkan and CUDA, with fixes ([#1077](https://github.com/tmac1973/llama-toolchest/issues/1077)) ([#1090](https://github.com/tmac1973/llama-toolchest/issues/1090)) ([f7b9500](https://github.com/tmac1973/llama-toolchest/commit/f7b9500431053c9a2a43a05b5b4dc54e58d72b44))
+* **generation:** show a set as downloading until it is saved ([#1087](https://github.com/tmac1973/llama-toolchest/issues/1087)) ([ded6933](https://github.com/tmac1973/llama-toolchest/commit/ded6933efe4f2c2e6534973e82f822c18cb1095c))
+* **gpu:** start Vulkan builds on the chosen GPU ([#1091](https://github.com/tmac1973/llama-toolchest/issues/1091)) ([e2423d5](https://github.com/tmac1973/llama-toolchest/commit/e2423d572f934bcfd3a9c1990991a26c19d696ee))
+* **radiance:** list embedding and reranking models as what they are ([#1101](https://github.com/tmac1973/llama-toolchest/issues/1101)) ([b98d1c2](https://github.com/tmac1973/llama-toolchest/commit/b98d1c2ef744fc534b9e4bc3365eac52e29f8e31))
+* **radiance:** say what did not fit, and record the plugin field test ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1100](https://github.com/tmac1973/llama-toolchest/issues/1100)) ([e01de26](https://github.com/tmac1973/llama-toolchest/commit/e01de265a061e0a9ec5754f6ed5de07277a7642a))
+* **radiance:** show why a start failed, and remove a failed instance's container ([#1076](https://github.com/tmac1973/llama-toolchest/issues/1076)) ([#1093](https://github.com/tmac1973/llama-toolchest/issues/1093)) ([af1444b](https://github.com/tmac1973/llama-toolchest/commit/af1444b6a258d6b9188ca1aef586afc55b18e196))
+* **setup:** let /rerank through in a secure install and correct the ROCm 10 host message ([#1085](https://github.com/tmac1973/llama-toolchest/issues/1085)) ([b1affe4](https://github.com/tmac1973/llama-toolchest/commit/b1affe4ea6832123fcba98a569164598cdd1618a))
+* **strata:** read download states before the disk ([#1083](https://github.com/tmac1973/llama-toolchest/issues/1083)) ([34aeb1a](https://github.com/tmac1973/llama-toolchest/commit/34aeb1a3da16a064f9ca2a868db0c824a17451d2))
+* **web:** fit the Radiance and fork tables on a phone ([#1089](https://github.com/tmac1973/llama-toolchest/issues/1089)) ([c7f6b82](https://github.com/tmac1973/llama-toolchest/commit/c7f6b825114f75fd2f7f77f39bd3556afa09e11e))
+
 ## [2.81.0](https://github.com/tmac1973/llama-toolchest/compare/v2.80.0...v2.81.0) (2026-12-31)
 
 
