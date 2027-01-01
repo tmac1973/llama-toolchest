@@ -7,6 +7,9 @@ Type=simple
 ExecStart=/usr/bin/llama-toolchest
 Restart=on-failure
 RestartSec=5
+# Engines that are slow to end get this long after a stop, before they are
+# killed. The default is 10 seconds on some systems.
+TimeoutStopSec=90
 
 # Drop-in overrides go in ~/.config/systemd/user/llama-toolchest.service.d/.
 # Put per-deployment env vars like HSA_OVERRIDE_GFX_VERSION there.

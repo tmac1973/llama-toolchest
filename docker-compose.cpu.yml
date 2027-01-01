@@ -38,6 +38,9 @@ services:
       # mistakes it for an in-container directory (which used to send
       # downloads into the container's writable layer — lost on rebuild).
       LLAMA_TOOLCHEST_MODELS_DIR: ""
+    # Engines that are slow to end get this long after a stop, before the
+    # container is killed. The default is 10 seconds.
+    stop_grace_period: 60s
     restart: unless-stopped
 
 volumes:
