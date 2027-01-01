@@ -286,7 +286,7 @@ The **Models** page lists the sets under the Radiance models, with their size an
 
 Under **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. While an instance uses radiance-ktq, the Server page reads it too, about every ten minutes, to show [new builds](#updates). When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
 
-- **Size.** A build is about 156 MB to download and 460 MB on the disk. The download needs four times its size in free space, for the archive and the unpacked files.
+- **Size.** A build is about 160 MB to download and 480 MB on the disk. The download needs four times its size in free space, for the archive and the unpacked files.
 - **Interruptions.** It uses the same downloader as the models: you can pause it on the Models page, and after a restart of toolchest it goes on from where it was.
 - **The checksum.** Toolchest compares the file with the SHA-256 that the publisher gives for it. That checksum comes from the same site as the file. It finds a damaged download, not a dishonest publisher.
 - **The Radiance release of an image.** Toolchest reads it from the image's label, or from the tag of an image that is not pulled yet. For an image with neither, such as `latest` before the pull, the dialog asks you to pull it first.
@@ -326,6 +326,8 @@ A download that fails or that you stop ends the update, and the instance stays a
 For a plugin set of your own, toolchest doesn't know which releases it fits. Update then moves the image alone, and the check refuses an image that the set doesn't fit.
 
 In every case the image is pulled before the running container is touched, so a failed pull changes nothing. After a change of the image or the [plugin set](#plugins), **Roll back** restores both as they were before it, since a set fits only one Radiance release. Roll back is refused when that set is no longer on the disk, or when Radiance does not accept it.
+
+The check before an update reads the config and the plugins, but it doesn't load a model. A new image or plugin build can reserve more VRAM than the old one, and then a model that used to fit no longer does, and the instance shows `failed` after the update. Hover over the state to see what was too large. You can make room in the model's settings, for example with a smaller `max-num-batched-tokens` in its Extra YAML. Or press **Roll back** and then **Start**: an instance that isn't running stays stopped after a roll back.
 
 ### The JSON API { #api }
 
@@ -434,7 +436,7 @@ An integrated GPU next to a discrete one is not counted: on a desktop with an RD
 - **"No plugin of … can load …".** The image has no plugin for the model's architecture and quantisation, so Radiance would refuse the model at the start. Choose a newer image or another file of the model. Files in the KTQ and EXL3 formats need the [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) plugins. On an RDNA4 card you can [download them](#radiance-ktq) in the instance's dialog, under **Plugins**.
 - **"Radiance refused the plugins".** A plugin of the instance's [set](#plugins), or of its `RADIANCE_HOME`, does not fit the image. Radiance then loads none of its plugins, so no model works. A plugin fits only the Radiance release it was built for: use the build for the image's release.
 - **"The plugin set … is not in …".** The folder of the instance's [plugin set](#plugins) was deleted, moved or renamed, or has no plugins in it. Put it back under the same name, or choose another set in the instance's dialog.
-- **An instance shows `failed`.** Hover over the state to read why. When Radiance stopped during its start, the errors it logged come first, then the last lines of its log. The whole log is under **⋯** → Logs.
+- **An instance shows `failed`.** Hover over the state to read why. When Radiance stopped during its start, the errors it logged come first, with what did not fit on the GPUs when that is the reason, then the last lines of its log. The whole log is under **⋯** → Logs.
 - **An instance stays in `starting`.** Open its log (**⋯** → Logs). Loading the first model can take minutes. Toolchest asks Radiance's `/v1/models` to learn that it is up. It does not use `/health`, which answers `503` while a model it must load is not loaded, or `/ping`, which a server with several models refuses unless the request names one. After 15 minutes without an answer, toolchest stops the container and the instance shows `failed`.
 - **The wrong GPU, or "GPU 1 not found".** Toolchest gives Radiance each GPU's unique ID (`ROCR_VISIBLE_DEVICES=GPU-<id>`), not its index, so an instance keeps its card when the device order changes. If a card is replaced or removed, edit the instance and pick its GPUs again.
 - **"Port 8082 is already used".** On a host install each instance has a port of the generation range. Pick a free one in the dialog's **Port** field, or widen the range in Settings.
