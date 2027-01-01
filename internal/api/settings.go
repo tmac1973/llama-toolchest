@@ -461,7 +461,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			s.genSwitchMu.Lock()
 			defer s.genSwitchMu.Unlock()
-			s.genMgr.StopAll()
+			s.stopAllGen()
 		}()
 	case !wasGenerationEnabled && s.cfg.GenerationEnabled:
 		go func() {

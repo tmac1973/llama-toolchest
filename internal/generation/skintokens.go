@@ -1,6 +1,10 @@
 package generation
 
-import "errors"
+import (
+	_ "embed"
+	"errors"
+	"time"
+)
 
 // skin-tokens.cpp (github.com/localai-org/skin-tokens.cpp) gives a 3D model
 // a skeleton and skin weights with the SkinTokens model. It has no server:
@@ -28,9 +32,46 @@ func (k BackendKind) PerJob() bool {
 	return k == KindSkinTokens
 }
 
-// ErrRigCannotRun is why a rigging instance does not start or measure.
-// Callers ask for it before they stop anything to make room.
-var ErrRigCannotRun = errors.New("rigging instances cannot run yet in this version")
+// ErrRigNoStart is why an instance of a per-job kind cannot be started,
+// stopped or restarted by itself.
+var ErrRigNoStart = errors.New("a rigging instance runs only while it rigs a model; there is nothing to start or stop")
+
+// SkinTokensBeams is how many skeletons the engine compares for each model.
+// The engine's default of 10 needs twice the time and memory, and was not
+// better in the hand test (R9700, 2027-01-01), so users cannot change it.
+const SkinTokensBeams = 4
+
+// skinTokensStopTimeout is how long a stopped program gets before it is
+// killed.
+const skinTokensStopTimeout = 3 * time.Second
+
+// SkinTokensNeedMiB is the free GPU memory that Measure asks for before it
+// rigs its test model. The models of the hand test peaked at 3.9 to 4.3 GiB
+// on an R9700.
+const SkinTokensNeedMiB = 4608
+
+// SuggestSkinTokensReservation is the reservation that the peak of
+// Measure's test model suggests: 1 GiB more, rounded up to the next
+// 512 MiB. The usual 10% is too little, because the peaks of the hand test's
+// models differed by 0.4 GiB.
+func SuggestSkinTokensReservation(peakMiB int) int {
+	return (peakMiB + 1024 + 511) / 512 * 512
+}
+
+// SkinTokensMeasureMesh is the 3D model that Measure rigs: a golem with
+// 25,000 triangles, which had the highest peak of the hand test's models.
+// See skintokens/SOURCE.
+//
+//go:embed skintokens/figure.glb
+var SkinTokensMeasureMesh []byte
+
+// skinTokensFlagReasons say why skintokens-cli gets each flag toolchest
+// adds.
+var skinTokensFlagReasons = map[string]string{
+	"--device": "The program sees only the instance's GPU, so auto takes that one.",
+	"--beams":  "How many skeletons the engine compares. More need more memory and time, and were not better in our tests.",
+	"--seed":   "Another seed gives another skeleton. The same seed on the same GPU gives the same one.",
+}
 
 // skinTokensEntries is the skintokens catalog set. The repo calls F16 its
 // normal distribution; its F32 files are for number checks.

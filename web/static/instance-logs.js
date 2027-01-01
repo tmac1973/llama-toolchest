@@ -95,7 +95,7 @@
         s.onerror = function () {
             if (s.readyState !== LiveStream.CLOSED) return;
             if (panel._stream === s) panel._notRun = true;
-            if (!pre.textContent) pre.textContent = 'This instance has not run yet. Start it to see its log.';
+            if (!pre.textContent) pre.textContent = 'This instance has not run yet. Its log shows here when it runs.';
         };
         panel._stream = s;
     }

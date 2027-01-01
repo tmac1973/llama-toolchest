@@ -89,13 +89,15 @@ func (s *Server) usableInstances(model string, kind generation.BackendKind) ([]g
 	return eligible, nil
 }
 
-// readiestInstance is the instance of insts, at least one, that a job
-// starts on soonest: a running one before a stopped one, which genReady
-// starts on request, then the one whose GPU has the fewest jobs, then the
-// lowest ID.
+// readiestInstance is the instance of insts, at least one and all of one
+// kind, that a job starts on soonest: a running one before a stopped one,
+// which genReady starts on request, then the one whose GPU has the fewest
+// jobs, then the lowest ID. A running instance of a per-job kind is a busy
+// one, so for those only the GPUs count.
 func (s *Server) readiestInstance(insts []generation.Instance) generation.Instance {
+	perJob := s.genPerJob(insts[0])
 	return slices.MinFunc(insts, func(a, b generation.Instance) int {
-		if ra, rb := s.genMgr.IsActive(a.ID), s.genMgr.IsActive(b.ID); ra != rb {
+		if ra, rb := s.genMgr.IsActive(a.ID), s.genMgr.IsActive(b.ID); ra != rb && !perJob {
 			if ra {
 				return -1
 			}

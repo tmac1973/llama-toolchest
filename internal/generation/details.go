@@ -69,9 +69,12 @@ const (
 	markerPort      = "<port>"
 	markerVRAM      = "<vram limit>"
 	markerInstance  = "<instance folder>"
+	markerInput     = "<input>"
+	markerOutput    = "<output>"
+	markerSeed      = "<seed>"
 	upscalersFolder = markerInstance + "/upscalers"
-	// modelsFolder is the folder of links that an ace or trellis instance
-	// gives its server.
+	// modelsFolder is the folder of links that an ace, trellis or
+	// skintokens instance gives its program.
 	modelsFolder = markerInstance + "/models"
 	// audioCppConfigFile is the audiocpp_server config toolchest writes
 	// for each instance (AudioCppConfigName).
@@ -166,13 +169,8 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 		d.Flags = append(d.Flags, FlagDetail{Flag: f[0], Value: f[1], Reason: FlagReason(f[0], f[1], entry)})
 	}
 
-	if set.Kind.PerJob() {
-		// No command to show: an instance cannot run yet (ErrRigCannotRun).
-		return nil
-	}
-
 	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, ModelsDir: modelsFolder,
-		AudioCppConfig: audioCppConfigFile}
+		AudioCppConfig: audioCppConfigFile, RigInput: markerInput, RigOutput: markerOutput, RigSeed: markerSeed}
 	switch set.Kind {
 	case KindVUpscale:
 		p.ModelDirs = vupscaleModelDirs(set)

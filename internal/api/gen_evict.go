@@ -468,7 +468,7 @@ func (s *Server) genReady(ctx context.Context, inst generation.Instance) error {
 // first.
 func (s *Server) startGenFromUI(ctx context.Context, inst generation.Instance) error {
 	if s.genPerJob(inst) {
-		return generation.ErrRigCannotRun // before anything is stopped for it
+		return generation.ErrRigNoStart // before anything is stopped for it
 	}
 	if !s.genEvictOn() || s.genQueue == nil || s.genFitCheck(inst, inst.ReservedMiB) == nil {
 		return s.startGenInstance(inst.ID)

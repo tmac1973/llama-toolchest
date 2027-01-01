@@ -13,11 +13,12 @@ Toolchest can run `skintokens-cli` once on an instance's GPU, follow it in the i
 - `internal/generation/skintokens.go` — the fixed settings, `SuggestSkinTokensReservation`, the embedded test mesh.
 - `internal/generation/skintokens/figure.glb` and `internal/generation/skintokens/SOURCE` (new) — the test mesh.
 - `internal/generation/details.go`, `flag_reasons.go` — the command preview and a reason for each flag.
-- `internal/api/gen_rig_run.go` (new) — `runRig`.
-- `internal/api/gen_vram.go` — Measure for a per-job kind.
-- `internal/api/gen_instances.go`, `instances_common.go`, `gen_engine_notes.go`, `gen_images.go`, `engine_tabs.go` — refused actions, the state, the notes, the choice of an instance, the tab's count.
-- `web/templates/partials/gen_instances.html`, `web/templates/server.html` — the state, the buttons, the Measure text.
-- `docs/gpu/reservations.md`, `docs/reference/measured-reservations.md`, `docs/guides/server.md`.
+- `internal/api/gen_rig_run.go` (new) — `prepareRig`, `runRig`, the lock for a start, the states.
+- `internal/api/gen_rig_measure.go` (new), `gen_vram.go` — Measure for a per-job kind.
+- `internal/api/gen_instances.go`, `gen_evict.go`, `gen_engine_notes.go`, `gen_images.go`, `engine_tabs.go` — refused actions, the state, the notes, the choice of an instance, the tab's count.
+- `internal/api/server.go`, `settings.go`, `gen_jobs.go` — the stop at shutdown and at the switch, and the emptied folders at start.
+- `web/templates/partials/gen_instances.html`, `gen_set_details.html`, `web/templates/server.html`, `web/static/instance-logs.js` — the state, the buttons, the Measure text, and texts that told the user to start the instance.
+- `docs/gpu/reservations.md`, `docs/reference/measured-reservations.md`, `docs/guides/server.md`, `docs/guides/generation.md`, `docs/guides/builds.md`.
 - Tests next to each file.
 
 ## Steps
@@ -26,7 +27,7 @@ Toolchest can run `skintokens-cli` once on an instance's GPU, follow it in the i
    - `Start` sets the state to running at once and does not poll an address. `OnReady` is not called.
    - The rest stays: the log, `Stop`, `OnExit`, and the PID that the memory reading uses.
    - `Stop` waits for the program to end and then clears the supervisor's state. With one-shot programs, another one can start in between. So it clears the state only while `s.cmd` is still the program it stopped. That covers a program that ends by itself just before `Stop` takes the lock.
-   - After a requested stop, the state stays "running" until `Stop` clears it, which is after `OnExit`. A start in between is refused. `runRig` therefore returns only after `genMgr.Stop` has returned, when it stopped the program itself, and otherwise after the state is no longer "running".
+   - After a requested stop, the state stays "running" until `Stop` clears it, and for a one-shot program that is after `OnExit`. The supervisor did not do this before: it told `Stop` that the program had ended, and called `OnExit` after that. For a one-shot program it now calls `OnExit` first, so an `OnExit` of such a program must not call `Stop`. A start in between is refused. `runRig` always calls `genMgr.Stop` before it returns, also when somebody else stops the program, so the state is no longer "running" then.
 2. **The command.** `LaunchOptions.Rig` is `{Input, Output string; Seed int}`. `LaunchSpec` refuses the kind without it, and does not ask for a port.
 
    ```
@@ -45,14 +46,16 @@ Toolchest can run `skintokens-cli` once on an instance's GPU, follow it in the i
      4. The reservation must fit (`genFitCheck`).
      5. Return the instance as it was read in step 3. The caller gives it to `runRig`, never the copy from when the job was sent.
 
+     Between the last check and the start of the program, a user can still change the instance. A lock on the server (`genRigMu`) closes that gap. `runRig` holds it while it reads the instance from the store once more, compares it with the one it got, and starts the program. Disable, Edit and Delete hold it while they check and save. Switching generation off and `Shutdown` wait for it before they stop the instances. So a change comes either before the last look, and the run is refused, or after the start, and the handler sees a program that works.
+
      `startGenInstance` reads the instance itself and has most of these checks. Move them to a function that both use. The messages: "the instance is disabled", "the instance was deleted", "the instance moved to another GPU; send the job again", "the instance now uses another model set; send the job again", "generation is switched off".
    - `runRig(ctx, inst, set, mesh []byte, seed int) (out []byte, err error)`:
      1. Make a new folder `<instance dir>/rig/<random name>` and write the mesh to `in.glb`. The folder is removed when `runRig` returns. So no run can touch the files of another one, and the caller holds the result in memory when the GPU's turn goes back. Toolchest empties `<instance dir>/rig` when it starts, next to `clearVUpscaleWork`.
-     2. Read the card's used memory, for step 5.
-     3. Start the program through `launchGenInstance`. `LaunchOptions.OnExit` is a new hook that is called after the one for the engine notes. Its channel has room for one value and is made before the start, so an early end is not missed.
+     2. Read the card's used memory, for step 6.
+     3. Under the lock, look at the instance once more and start the program through `launchGenInstance`. An instance that was disabled before (Measure allows that) may run; one that was disabled since may not. `LaunchOptions.OnExit` is a new hook that is called after the one for the engine notes. Its channel has room for one value and is made before the start, so an early end is not missed.
      4. Wait for the end. When `ctx` ends first, call `genMgr.Stop` and wait.
-     5. Wait until the card shows the memory free (`waitGPUFreed`), with the reading of step 2 as the target. Otherwise the next job's fit check counts the memory of the ended program as another program's.
-     6. Read `out.glb`.
+     5. Read `out.glb`. This comes before the next step, because the instance can be deleted once the program has ended, and its folder with it. A run that ends with 0 and leaves no file fails: "the engine reported success but wrote no file".
+     6. Wait until the card shows the memory free (`waitGPUFreed`), with the reading of step 2 as the target. Otherwise the next job's fit check counts the memory of the ended program as another program's.
    - **No silent CPU.** Follow the log for the patch's line `backend: gpu …` or `backend: cpu …`. On `cpu`, stop the program and fail: "the engine found no GPU that it can use; the log on the Server page shows what it found". A run on the CPU would take many minutes. A run that ends with 0 and never printed the line fails too: "this skin-tokens.cpp build does not have toolchest's patch; build it again". The engine ignores flags that it does not know, so such a build would also ignore `--seed`.
 4. **Errors.** The message of a failed run is the first of these that fits:
 
@@ -65,6 +68,7 @@ Toolchest can run `skintokens-cli` once on an instance's GPU, follow it in the i
    | A signal ended it | "the engine crashed (<signal>); Engine notes on the Server page have its log" |
    | It ended with 1 | the last line of its own output |
    | It ended with another status | "the engine ended with status <n>: " and the last line |
+   | It ended with an error and wrote nothing | "the engine ended with status <n> and did not say why" |
 
    Lines that start with `==> ` are toolchest's own and are not the engine's output. Each start empties the instance's log, so the log of a failed run can be gone when the user looks. Toolchest's own log therefore gets the last 20 lines of every failed run.
 5. **Engine notes.** For a per-job kind, `genNotesHooks` gives no `OnReady`, and its `OnExit` records only a crash: a run that a signal ended, or that ran out of GPU memory, and that nobody stopped. It sets `readyAt` to the start of the program; without it, `recordGenExit` would call every crash a failed start. A load and an unload for every job would fill the notes, and a model that the engine refuses is not a fault of the engine.
@@ -88,8 +92,8 @@ Toolchest can run `skintokens-cli` once on an instance's GPU, follow it in the i
    - The order, for a per-job kind: `makeRoomForMeasure` as today; the wait for a steady reading of the card (`waitGPUSettled`), which Measure also has today: another backend may have stopped just before, and its memory would lower the peak; the fit check, with 4608 MiB in place of 1 GiB ("rigging needs about 4.5 GiB"); the baseline reading; the sampler; then `runRig`. So neither the baseline nor a sample sees an unloaded model. There is no wait for a running server, no Stop at the end, and no start afterwards: `start=1` is ignored.
    - The sampler starts before the instance has a log, and it does not need one for this kind.
    - The run succeeds when `runRig` returns a file that `glb.ReadRig` accepts. Whether a user stopped it comes from `errRigStopped`, not from the state, because the state is *stopped* after a good run too.
-   - In a container on NVIDIA, the memory of a single process cannot be read, and the reading of the whole card comes every 3 seconds. A run takes longer than that, and the engine holds its largest buffer for most of it. When no reading fell into the run, run it a second time. When that gives nothing either, fail: "could not read the GPU memory during the test; set a reservation of 5.5 GiB by hand".
-   - `SuggestSkinTokensReservation(peak)` is the peak plus 1 GiB, rounded up to 512 MiB. With the hand test's peaks this gives 5 to 5.5 GiB. The margin is larger than the usual 10% because the models differed by 0.4 GiB. `suggestedReservation` and `measureNote` get a case for it, and the tooltip of *Use suggested* says "plus 1 GiB for rigging".
+   - In a container on NVIDIA, the memory of a single process cannot be read, and the reading of the whole card comes every 3 seconds. A run takes longer than that, and the engine holds its largest buffer for most of it. When no reading fell into the run, run it a second time. A peak below 1 GiB counts as no reading, because the weights alone are 1.2 GiB and another program can change the card's use a little. When that gives nothing either, fail: "could not read the GPU memory during the test; set a reservation of 5.5 GiB by hand".
+   - `SuggestSkinTokensReservation(peak)` is the peak plus 1 GiB, rounded up to 512 MiB. With the hand test's peaks this gives 5 to 5.5 GiB. The margin is larger than the usual 10% because the models differed by 0.4 GiB. `suggestedReservation` gets a case for it. `measureNote` does not know the kind, so the note of this one has its own function, `rigMeasureNote`. The tooltip of *Use suggested* says "plus 1 GiB for rigging".
    - Every Measure sets the reservation to its suggestion, as for the kinds in the `apply` list: there is nothing to choose between, and the kind has no limit that depends on it.
    - The engine has no memory limit, so the kind is not in `heldToRoom`. The tooltip says: "skintokens-cli has no limit. This is the measured peak plus a margin."
    - The time limit is the default 10 minutes.

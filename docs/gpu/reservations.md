@@ -14,7 +14,7 @@ With no generation backends, there are no generation reservations. Radiance, Bas
 flowchart LR
     A["Measure"] --> B["One test generation<br/>on the instance's GPU"]
     B --> C["Peak VRAM<br/>during the job"]
-    C --> D["Peak + 10%, or more for 3D,<br/>rounded up to 512 MiB"]
+    C --> D["Peak + 10%, or more for 3D<br/>and rigging, rounded up to 512 MiB"]
     D --> E["Reservation<br/>saved on the instance"]
 ```
 
@@ -27,6 +27,7 @@ flowchart LR
 - **Measure inside a budget:** *Measure inside* sets a budget smaller than the whole room, to leave space for other models. sd.cpp then keeps weights in system RAM and decodes in parts, so videos are slower. The instance keeps that budget after.
 - **Space for scratch memory:** a video instance runs sd-server with a `--max-vram` 2 GiB below its room, budget or reservation (at most half of it). ggml takes the scratch memory of single steps from outside `--max-vram`, and when that runs out, sd-server stops at once instead of decoding in parts. The reservation still counts the whole peak.
 - **3D models:** choose a resolution: 512, 1024 or 1536. The instance then takes jobs up to that resolution. The reservation is twice the peak, or 1.4 times the peak at 1536, because a solid object needs far more memory than the test character. `trellis-server` has no memory limit, so toolchest watches the test and stops it when it needs more than the card can give. See [3D models](../guides/3d-models.md#measure).
+- **Rigging:** Measure rigs a test character that comes with toolchest, and there is nothing to choose. The reservation is the peak plus 1 GiB, because the characters we tried differed by 0.4 GiB. The program runs once for each model and has no memory limit. Measure needs about 4.5 GiB of free room to begin. In a container on an NVIDIA card, toolchest sees the memory of the whole GPU only every 3 seconds. When no reading falls into the test, it runs the test a second time.
 - **When Measure stops:** when the size needs more than the card has, or when the test stops making progress: the GPU idle and the backend silent for 5 minutes, as a stuck tiled decode on a Radeon card does. It says how far it got.
 
 ## Planned, not held { #planned }
@@ -43,6 +44,7 @@ The room for LLMs is the card's memory, less what the desktop and other programs
 
 - An LLM load that would crowd out a reservation is refused. The API answers HTTP 507, and *Load* shows an error. Benchmarks and Autotune are refused too.
 - An enabled instance keeps its reservation while it is stopped. With [take turns](taking-turns.md#take-turns) on, this is different: then only running and locked instances count.
+- A [rigging](../guides/generation.md#rigging) instance runs only while it rigs a model, so it is idle most of the time. With take turns off, its reservation counts all the same. With take turns on, it counts only during a job, and an LLM can use the memory in between; the next job then unloads that LLM first. Lock the instance to keep the room free.
 - The reservations of all instances on one GPU add up. With take turns on, that sum can be many times the card: fourteen instances on one 32 GB R9700 reserved 306 GiB in all. Toolchest never counts more than the card has beside the desktop and other programs, so Autoconfigure and the fit labels on Download Models show at most that. Locked instances count first, because a load never stops them.
 - Autoconfigure plans an LLM beside the reservations. With take turns on, *Use the whole GPUs, split evenly* plans it on the whole cards instead. Loading it then stops the backends in its way.
 

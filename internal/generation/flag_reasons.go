@@ -72,6 +72,9 @@ func fixedFlagReason(kind BackendKind, flag string) string {
 	if kind == KindTrellis && trellisFlagReasons[flag] != "" {
 		return trellisFlagReasons[flag]
 	}
+	if kind == KindSkinTokens {
+		return skinTokensFlagReasons[flag]
+	}
 	return FlagReasons[flag]
 }
 

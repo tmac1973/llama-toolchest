@@ -107,6 +107,9 @@ type Server struct {
 	// start after it is switched on one at a time, so switching it off
 	// and on again quickly cannot stop an instance the second one started.
 	genSwitchMu sync.Mutex
+	// genRigMu is held while the program of a rigging run starts, and while
+	// a handler disables, edits or deletes an instance (gen_rig_run.go).
+	genRigMu sync.Mutex
 	// llmUse counts each LLM's requests in progress, so an unload for a
 	// generation backend waits for them (see gen_evict.go).
 	llmUse llmUse
@@ -613,7 +616,7 @@ func (s *Server) Shutdown() {
 	s.genImageJobs.close()
 	s.genVideoJobs.close()
 	s.genVUpscaleJobs.close()
-	s.genMgr.StopAll()
+	s.stopAllGen()
 	s.forkMgr.StopAll()
 	for _, e := range s.managedEngines() {
 		e.stopAll()
