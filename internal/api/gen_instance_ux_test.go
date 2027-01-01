@@ -39,6 +39,17 @@ func TestMeasureNote(t *testing.T) {
 			t.Errorf("%s:\n got  %q\n want %q", c.name, got, c.want)
 		}
 	}
+	// ACE Music starts with an estimate, which a measurement always replaces
+	// (applyMeasurement).
+	ace := generation.Instance{MeasuredPeakMiB: 10044, ReservedMiB: 11264}
+	for before, want := range map[int]string{
+		15360: "Peak 9.8 GiB. Reservation set to 11.0 GiB.",
+		11264: "Peak 9.8 GiB. Reservation stays at 11.0 GiB, as suggested.",
+	} {
+		if got := measureNote(before, ace, false, false); got != want {
+			t.Errorf("ACE Music, %d MiB before:\n got  %q\n want %q", before, got, want)
+		}
+	}
 	// LTX-2.3 on an RTX A4000: the room was below the peak, so the
 	// reservation is the room and leaves no slack.
 	a4000 := generation.Instance{MeasuredPeakMiB: 15320, ReservedMiB: 14676, MeasuredSuggestedMiB: 14676, MeasuredFrames: 33}

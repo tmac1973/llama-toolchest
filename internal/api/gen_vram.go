@@ -492,7 +492,8 @@ func measureNote(before int, inst generation.Instance, restarted, started bool) 
 	case capped && inst.ReservedMiB == suggest:
 		note += "Reservation capped at " + mibText(suggest) + " to fit this card, leaving up to " + mibText(reserveSlackMiB) +
 			" free for other programs' memory to change."
-	case before == 0 || ((inst.MeasuredFrames > 0 || trellis) && inst.ReservedMiB == suggest):
+	// Changed, or chosen with the size of a video or a 3D model.
+	case before != inst.ReservedMiB || ((inst.MeasuredFrames > 0 || trellis) && inst.ReservedMiB == suggest):
 		note += "Reservation set to " + mibText(inst.ReservedMiB) + "."
 	case before == suggest:
 		note += "Reservation stays at " + mibText(before) + ", as suggested."
