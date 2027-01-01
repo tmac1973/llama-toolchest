@@ -1,11 +1,12 @@
-// Package glb reads the header of a GLB file, the binary form of glTF 2.0,
-// and counts what is in it. It does not read the geometry or the textures.
+// Package glb works with GLB files, the binary form of glTF 2.0. Read counts
+// what is in a file. The rest of the package gives a model a skeleton: it reads
+// the mesh (ParseMesh), writes the file for the rigging engine (EngineFile),
+// takes the skeleton and the skin weights from its answer (ReadRig) and adds
+// them to the file (WithRig).
 package glb
 
 import (
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 )
 
@@ -45,26 +46,12 @@ type document struct {
 // vertices of its meshes. A mesh counts once, however many nodes show it.
 func Read(b []byte) (Info, error) {
 	var info Info
-	if len(b) < headerSize || string(b[:4]) != "glTF" {
-		return info, errors.New("not a GLB file")
-	}
-	if v := binary.LittleEndian.Uint32(b[4:]); v != 2 {
-		return info, fmt.Errorf("GLB version %d; only 2 is known", v)
-	}
-	if n := binary.LittleEndian.Uint32(b[8:]); uint64(n) != uint64(len(b)) {
-		return info, fmt.Errorf("the GLB file is %d bytes, but its header says %d", len(b), n)
-	}
-	rest := b[headerSize:]
-	if len(rest) < chunkHeaderSize || binary.LittleEndian.Uint32(rest[4:]) != jsonChunk {
-		return info, errors.New("the GLB file does not start with a JSON chunk")
-	}
-	size := binary.LittleEndian.Uint32(rest)
-	rest = rest[chunkHeaderSize:]
-	if uint64(size) > uint64(len(rest)) {
-		return info, errors.New("the GLB file's JSON chunk is cut off")
+	text, _, err := jsonPart(b)
+	if err != nil {
+		return info, err
 	}
 	var doc document
-	if err := json.Unmarshal(rest[:size], &doc); err != nil {
+	if err := json.Unmarshal(text, &doc); err != nil {
 		return info, fmt.Errorf("the GLB file's JSON chunk: %w", err)
 	}
 	count := func(accessor int) (int, error) {
