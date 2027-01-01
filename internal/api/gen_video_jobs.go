@@ -697,7 +697,7 @@ func (s *Server) createVideoJob(w http.ResponseWriter, r *http.Request) (*videoJ
 		writeOpenAIError(w, http.StatusInternalServerError, "model_set_missing", err.Error())
 		return nil, false
 	}
-	req, vid, verr := buildVideoRequest(in, inst, set)
+	req, vid, verr := buildVideoRequest(in, inst, s.setOnBuild(inst, set))
 	if verr != nil {
 		writeRequestError(w, verr)
 		return nil, false

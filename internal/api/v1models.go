@@ -139,6 +139,7 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 	if err != nil {
 		return nil
 	}
+	set = s.setOnBuild(inst, set)
 	caps := slices.Clone(set.CurrentCapabilities())
 	if caps == nil {
 		caps = []string{}

@@ -316,6 +316,7 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			}
 		}
 		if set := sets[inst.ModelSetID]; set.Kind == generation.KindVideo {
+			set = s.setOnBuild(inst, set)
 			row.Limit, row.LimitMeasured = generation.VideoLimit(inst, set)
 			room, haveRoom := s.genRoomMiB(inst)
 			row.VideoJSON = videoMeasureJSON(set, inst, room, haveRoom)
@@ -353,6 +354,9 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			}
 			if p := generation.MingBuildProblem(sets[inst.ModelSetID].Recipe, *b); p != "" {
 				row.BuildNote = p + "."
+			}
+			if n := generation.BuildFramesNote(sets[inst.ModelSetID], *b); n != "" {
+				row.BuildNote = n
 			}
 		}
 		snap := s.genQueue.Snapshot(inst.GPU)
