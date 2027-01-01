@@ -156,5 +156,7 @@ open for a real Mixamo clip**, as agreed with the user.
 ## Upstream
 
 The text and the patch for the `--seed` option are in
-[upstream-seed.md](upstream-seed.md). The pull request is not open: it waits
-for the user's approval of the text.
+[upstream-seed.md](upstream-seed.md). The user approved the text, and the pull
+request is [localai-org/skin-tokens.cpp#7](https://github.com/localai-org/skin-tokens.cpp/pull/7),
+open since 2027-01-01. When it is merged, a newer pin can drop that part of
+toolchest's patch.

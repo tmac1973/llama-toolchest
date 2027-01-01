@@ -2,8 +2,8 @@
 
 The text and the patch for a pull request to
 [localai-org/skin-tokens.cpp](https://github.com/localai-org/skin-tokens.cpp).
-**Nothing is sent yet.** The fork, the push and the pull request wait for the
-user's approval of this text.
+The user approved it on 2027-01-01, and it is open as
+[localai-org/skin-tokens.cpp#7](https://github.com/localai-org/skin-tokens.cpp/pull/7).
 
 The patch is for `main` at `43aac7b` (checked on 2027-01-01: still the newest
 commit, and no open pull request or issue is about a seed). It has only the
@@ -22,8 +22,8 @@ the same team, has them in
 - The person who sends the change has read and understood every line, and takes
   the responsibility for it.
 
-The rule is not written down in skin-tokens.cpp itself. Whether the commit gets
-the line is the user's decision, together with the approval of the text.
+The rule is not written down in skin-tokens.cpp itself. The user decided to
+follow it, so the commit has the line.
 
 ## Title
 
