@@ -699,6 +699,10 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	for _, reason := range s.storeNotices(true) {
 		slog.Warn("settings store is read-only", "reason", reason)
 	}
+	// Before the watchers below start: they ask whether a job holds the
+	// router.
+	s.env = newJobEnv(s)
+	s.jobs = benchmark.NewJobQueue(s.bench, s.env)
 	s.startGenMove()
 	// Subscribes to the router log for the life of the process. Started
 	// before anything can launch the router, so no load goes unwatched.
@@ -713,8 +717,6 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 	s.openGenJobs()
 	go s.watchGenJobs()
 	go s.watchIdleStop()
-	s.env = newJobEnv(s)
-	s.jobs = benchmark.NewJobQueue(s.bench, s.env)
 	s.downloader.SetOnComplete(s.onDownloadComplete)
 	// The downloader is source-agnostic apart from URL construction and
 	// auth; teach it where ModelScope files live so a download started
