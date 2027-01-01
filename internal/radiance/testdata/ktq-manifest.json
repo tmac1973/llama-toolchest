@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "name": "radiance-ktq",
+  "version": "ktq-2.14.0-r0.7.19",
+  "channel": "stable",
+  "repository": "https://git.stilldeadco.de/ktquant/radiance-ktq",
+  "license": "Apache-2.0",
+  "radiance_version": "2.14.0",
+  "radiance_abi": 54,
+  "assets": [
+    {
+      "filename": "radiance-ktq-2.14.0-r0.7.19-linux-x86_64-gfx1201.tar.gz",
+      "os": "linux",
+      "arch": "x86_64",
+      "gpu_targets": [
+        "gfx1201",
+        "gfx1200",
+        "gfx12-generic"
+      ],
+      "size_bytes": 155542070,
+      "sha256": "92f376792698c28c38f6e6e3047293f6bd6bd005ea7543a9ae413a6fcbe70fb6",
+      "requires_core": "stock",
+      "provides": {
+        "kernels": [
+          "ktqi",
+          "ktqi_heph",
+          "libr4d_bailing",
+          "libr4d_deepseek41",
+          "libr4d_gemma4",
+          "libr4d_hy4flash",
+          "libr4d_museglimmer",
+          "libr4d_nemochonk",
+          "libr4d_qwen4_prefill",
+          "libr4d_qwen4moe",
+          "libr4d_ricursive"
+        ],
+        "architectures": [
+          "bailing_ktq",
+          "deepseek41_ktq",
+          "gemma4_ktq",
+          "hyv4flash",
+          "museglimmer_ktq",
+          "nemochonk_ktq",
+          "nemotron35_decision_ktq",
+          "nemotron35_embed_ktq",
+          "nemotronh_ktq",
+          "qwen35_ktq",
+          "qwen4_ktq",
+          "ricursive_ktq"
+        ],
+        "quantizers": [
+          "ktqquant"
+        ]
+      }
+    }
+  ]
+}

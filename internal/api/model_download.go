@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/evaluate"
@@ -13,6 +14,9 @@ import (
 const (
 	downloadMissing = "missing"
 	downloadRunning = "downloading"
+	// downloadUnpacking: the file is there, and toolchest unpacks it. Only
+	// Radiance's plugin sets have this state.
+	downloadUnpacking = "unpacking"
 	// downloadUnfinished: a part of it is on disk, and nothing downloads
 	// the rest: paused, or stopped by a restart.
 	downloadUnfinished = "unfinished"
@@ -38,8 +42,9 @@ type modelDownload struct {
 	// SizeBytes is the size of the download, 0 when not known, and OnDisk
 	// what is there of an unfinished one.
 	SizeBytes, OnDisk int64
-	// StatusURL is where the partial polls its state.
-	StatusURL string
+	// StatusURL is where the partial polls its state, and PostURL where the
+	// button posts, "" for the engine's model download.
+	StatusURL, PostURL string
 	// Vals is what the button posts, Tip its tooltip, and ShowSize adds the
 	// size to its text.
 	Vals, Tip string
@@ -60,6 +65,16 @@ func (d modelDownload) Label() string {
 		return "Download (" + evaluate.FormatBytes(d.SizeBytes) + ")"
 	}
 	return "Download"
+}
+
+// StartURL is where the button posts.
+func (d modelDownload) StartURL() string {
+	return cmp.Or(d.PostURL, "/api/"+d.Engine+"/models/download")
+}
+
+// Polls reports whether the state changes by itself.
+func (d modelDownload) Polls() bool {
+	return d.State == downloadRunning || d.State == downloadUnpacking
 }
 
 // hubDay is the day a repo last changed, for a search result.

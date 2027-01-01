@@ -6,9 +6,12 @@
      one with Resume, or Downloaded. Data: modelDownload. */}}
 {{define "model_download"}}
 <span class="{{.Engine}}-dl" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"
-      {{- if eq .State "downloading"}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
+      {{- if .Polls}} hx-get="{{.StatusURL}}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{{end}}>
     {{- if eq .State "done"}}
     {{if .DoneURL}}<a href="{{.DoneURL}}" title="{{.DoneTip}}">Downloaded</a>{{else}}<ins title="{{.DoneTip}}">Downloaded</ins>{{end}}
+    {{- else if eq .State "unpacking"}}
+    <progress style="margin:0;width:6rem;"></progress>
+    <small>Unpacking…</small>
     {{- else if eq .State "downloading"}}
     <progress value="{{.Percent}}" max="100" style="margin:0;width:6rem;"{{if .SizeBytes}} title="{{.Percent}}% of {{fmtBytes .SizeBytes}}"{{end}}></progress>
     <small>{{.Percent}}%</small>
@@ -17,7 +20,7 @@
     {{- else if eq .State "unfinished"}}<small title="The download was stopped. Resume continues it from here.">{{if .Percent}}{{.Percent}}%{{else}}{{fmtBytes .OnDisk}}{{end}} downloaded</small>{{end}}
     <button type="button" class="outline" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;width:auto;white-space:nowrap;"
             title="{{.Tip}}"
-            hx-post="/api/{{.Engine}}/models/download" hx-vals='{{.Vals}}'
+            hx-post="{{.StartURL}}" hx-vals='{{.Vals}}'
             hx-target="closest .{{.Engine}}-dl" hx-swap="outerHTML"
             data-error-label="Download not started">{{.Label}}</button>
     {{- end}}

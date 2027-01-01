@@ -129,8 +129,9 @@
             {{- range .PluginSets}}<option value="{{.Name}}"{{if eq .Name $.Inst.Plugins}} selected{{end}}>{{.Label}}</option>{{end}}
             {{- with .PluginsMissing}}<option value="{{$.Inst.Plugins}}" selected>{{.}} (missing)</option>{{end}}
         </select>
-        {{- if not .PluginSets}}<small>No plugin sets on the disk. <a href="{{docsURL "guides/radiance#plugins"}}" target="_blank" rel="noopener">How to add one</a></small>{{end}}
+        {{- if not .PluginSets}}<small id="radiance-no-plugins">No plugin sets on the disk. <a href="{{docsURL "guides/radiance#plugins"}}" target="_blank" rel="noopener">How to add one</a></small>{{end}}
     </label>
+    <div hx-get="/api/radiance/plugins/builds" hx-trigger="load, change from:#radiance-image-tag, change from:#radiance-image-other" hx-include="#radiance-image-tag, #radiance-image-other" hx-disinherit="hx-include" hx-target="this" hx-swap="innerHTML"></div>
     <fieldset>
         <legend title="Radiance uses each chosen GPU whole. A GPU in use by something else cannot be chosen.">GPUs</legend>
         {{- range .GPUs}}
@@ -184,6 +185,30 @@
     <div hx-post="/api/radiance/instances/warnings" hx-trigger="load, change from:#radiance-edit-form" hx-include="#radiance-edit-form" hx-target="this" hx-swap="innerHTML" id="radiance-warnings"></div>
     <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
 </form>
+{{end}}
+
+{{/* The builds of the radiance-ktq plugin set for the dialog's image, each
+     with its download. Data: ktqOffer. */}}
+{{define "radiance_ktq_offer"}}
+{{- if not .Hidden}}
+{{- with .Newest}}
+<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small>{{.Label}}</small>{{template "model_download" .Download}}</div>
+{{- end}}
+{{- with .Others}}
+<details style="margin:0 0 0.25rem;"{{if $.OthersOpen}} open{{end}}>
+    <summary title="Older builds of radiance-ktq for the same Radiance version."><small>Other builds</small></summary>
+    {{- range .}}
+    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small>{{.Label}}</small>{{template "model_download" .Download}}</div>
+    {{- end}}
+</details>
+{{- end}}
+{{- if or .Newest .Others}}
+<small style="display:block;margin-bottom:1rem;color:var(--pico-muted-color);">Plugins are native code from a third party. They can use your GPUs, this instance's API key and your models (read-only). The checksum finds a damaged download, not a dishonest publisher.</small>
+{{- end}}
+{{- with .Note}}
+<small style="display:block;margin-bottom:1rem;color:var(--pico-muted-color);overflow-wrap:anywhere;">{{.}}</small>
+{{- end}}
+{{- end}}
 {{end}}
 
 {{define "radiance_entry_row"}}

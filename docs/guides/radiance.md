@@ -252,18 +252,9 @@ The JSON API for models:
 
 ### Plugin sets { #plugins }
 
-Radiance loads model architectures, GPU kernels and quantisation formats from plugins, which are `.so` files. The image brings its own. A plugin set is a folder with more of them, for models the image cannot load. The best known one is [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq), for files in the KTQ (also called HEPH) and EXL3 formats on RDNA4 cards.
+Radiance loads model architectures, GPU kernels and quantisation formats from plugins, which are `.so` files. The image brings its own. A plugin set is a folder with more of them, for models the image cannot load. The best known one is radiance-ktq, which toolchest can [download](#radiance-ktq). Any other set works when you [unpack it yourself](#plugins-by-hand).
 
-A set is one folder in `<models>/rad-plugins/`, with `architectures`, `kernels` or `quantizers` inside. To add one, unpack it there. Name a radiance-ktq build `radiance-ktq-<Radiance version>-<build>`, and toolchest shows its version and build:
-
-```bash
-mkdir -p <models>/rad-plugins/radiance-ktq-2.14.0-r0.7.19
-tar -xzf <downloaded file>.tar.gz --strip-components=1 -C <models>/rad-plugins/radiance-ktq-2.14.0-r0.7.19
-```
-
-Radiance runs as its own user in the container, so everyone must be able to read the files (`chmod -R a+rX <folder>` if in doubt).
-
-Then pick the set under **Plugins** in the [instance dialog](#dialog). An instance uses one set at most. If you need plugins from two sources, put them in one folder. When a set and the image both have a plugin for the same thing, the set's comes first, so a set changes only the instances that use it. Choosing another set restarts a running instance.
+Pick the set under **Plugins** in the [instance dialog](#dialog). An instance uses one set at most. If you need plugins from two sources, put them in one folder. When a set and the image both have a plugin for the same thing, the set's comes first, so a set changes only the instances that use it. Choosing another set restarts a running instance.
 
 - **A set fits one Radiance release.** Radiance refuses plugins built for another one, and then loads none at all. Toolchest checks this when you save, when you update the image and when you roll back, and a refused change leaves the instance as it is. So after Radiance updates, you need the build for the new release before you can move the instance to it.
 - **A missing set stops the start.** If you delete or rename the folder, the instance doesn't start until you put it back or choose another set. An instance that is running keeps running.
@@ -273,6 +264,29 @@ The **Models** page lists the sets under the Radiance models, with their size an
 
 !!! warning "Plugins are native code"
     A plugin runs inside the Radiance container, with access to the instance's GPUs, its API key and the models folder (read-only). Use only sets from a source you trust.
+
+#### Download radiance-ktq { #radiance-ktq }
+
+[radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) is a third-party set, published under the Apache-2.0 licence, for files in the KTQ (also called HEPH) and EXL3 formats. Its builds are for RDNA4 cards (`gfx1200` and `gfx1201`), so on a machine without one the dialog offers nothing.
+
+Under **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
+
+- **Size.** A build is about 156 MB to download and 460 MB on the disk. The download needs four times its size in free space, for the archive and the unpacked files.
+- **Interruptions.** It uses the same downloader as the models: you can pause it on the Models page, and after a restart of toolchest it goes on from where it was.
+- **The checksum.** Toolchest compares the file with the SHA-256 that the publisher gives for it. That checksum comes from the same site as the file. It finds a damaged download, not a dishonest publisher.
+- **The Radiance release of an image.** Toolchest reads it from the image's label, or from the tag of an image that is not pulled yet. For an image with neither, such as `latest` before the pull, the dialog asks you to pull it first.
+- **Without the site.** When the site does not answer, the dialog says so in place of the builds. Everything else works, and sets that are on the disk are not affected.
+
+#### Unpack a set yourself { #plugins-by-hand }
+
+A set is one folder in `<models>/rad-plugins/`, with `architectures`, `kernels` or `quantizers` inside. To add one, unpack it there. Name a radiance-ktq build `radiance-ktq-<Radiance version>-<build>`, and toolchest shows its version and build:
+
+```bash
+mkdir -p <models>/rad-plugins/radiance-ktq-2.14.0-r0.7.19
+tar -xzf <downloaded file>.tar.gz --strip-components=1 -C <models>/rad-plugins/radiance-ktq-2.14.0-r0.7.19
+```
+
+Radiance runs as its own user in the container, so everyone must be able to read the files (`chmod -R a+rX <folder>` if in doubt).
 
 You can also point Radiance at a folder yourself, without the **Plugins** field. Add `RADIANCE_HOME` to the instance's **Environment**, with your folder first and the image's own plugins after it. The container sees only the models folder, so the path has to be in it, written as toolchest sees it (`/data/models` on a container install):
 
@@ -303,6 +317,9 @@ Scripts can manage instances through a small JSON API:
 | `POST /api/radiance/instances/<id>/rollback` | Goes back to the image and the plugin set before the last change. Answers `409` when that set is gone or Radiance refuses it. |
 | `GET /api/radiance/plugins` | Lists the [plugin sets](#plugins) on the disk: `name`, `size_bytes`, `used_by` and `rollback_of` (instance names), and `radiance_version` and `build` for a radiance-ktq build. |
 | `DELETE /api/radiance/plugins?name=<name>` | Deletes a plugin set. Answers `409` while an instance uses it or needs it for a roll back. |
+| `GET /api/radiance/plugins/builds?image=<image>` | Lists the [radiance-ktq](#radiance-ktq) builds for the Radiance release of an image, newest first: `radiance_version`, and `builds` with `tag`, `set` (the name it gets on the disk), `radiance_version`, `build`, `size_bytes`, `published`, `state`, `percent` and `error`. `note` says why the list is empty. Answers `502` when the site cannot be read. |
+| `POST /api/radiance/plugins/download` | Downloads and unpacks a build: `{"tag": "ktq-2.14.0-r0.7.19"}`. Answers `202` while it runs and `200` when the set is there already, `404` for an unknown build, `409` when it has no plugins for this machine's GPUs, `502` when the site cannot be read, and `507` when the disk has too little space. |
+| `GET /api/radiance/plugins/status?tag=<tag>` | The state of a build: `missing`, `downloading`, `unpacking`, `unfinished`, `failed` (with `error`) or `done`. |
 
 Each request answers `409` with the reason when Radiance is switched off, when no container engine socket answers (see [above](#engine-access)), when a GPU is in use, or when another instance has the name. An instance that does not exist answers `404`, and an update answers `502` when Docker Hub cannot be read. A toolchest container on the host network is refused with a message. On a host install, a body may name a `port`; without one the instance gets the lowest free port of the generation range.
 
@@ -364,7 +381,7 @@ A benchmark job can measure Radiance chat models next to llama.cpp models, with 
 
 - **The socket.** The biggest choice is the one setup.sh asks about: a rootful engine's socket is root access to the machine (see [above](#engine-access)). Rootless Podman keeps it to your own user.
 - **Each container** gets only what Radiance reads, read-only: the models folder and its own config folder, never the rest of toolchest's data. On a container install it joins the `llama-toolchest-radiance` network and publishes no port; on a host install it listens on `127.0.0.1` only.
-- **Plugin sets** are native code that you add, and run with everything the container can reach: the GPUs, the instance's API key and the models folder, read-only. See [Plugin sets](#plugins).
+- **Plugin sets** are native code from third parties, which you add or download, and run with everything the container can reach: the GPUs, the instance's API key and the models folder, read-only. See [Plugin sets](#plugins).
 - **API key.** Each instance has a random API key that only toolchest knows. Clients use toolchest's key, and toolchest swaps it for the instance's.
 - **Seccomp.** The containers run with Docker's default seccomp profile plus the few calls Radiance needs: io_uring, for reading the n-gram table from the model file, and the NUMA calls the ROCm runtime makes. Docker gets the profile's text with each container. Podman reads the profile from a file, so toolchest writes it to `<data>/radiance/seccomp-radiance.json`.
 - **SELinux.** On a container install the Radiance containers keep their labels. **Allow io_uring** turns them off for one instance, since SELinux blocks io_uring in containers. On a host install where SELinux enforces, labels are off for every Radiance container, because the folders they read are not labelled for containers.
@@ -386,7 +403,7 @@ An integrated GPU next to a discrete one is not counted: on a desktop with an RD
 - **"Radiance instances need access to the container engine, and none answered."** Toolchest has no socket, or nothing listens on it. Check that the engine answers: `curl --unix-socket "$XDG_RUNTIME_DIR/podman/podman.sock" http://localhost/_ping` should print `OK`. Stopping `podman.socket` leaves the socket file behind with nothing behind it; start it again with `systemctl --user enable --now podman.socket`. On a container install, run setup.sh again with `--radiance-socket`.
 - **"Containers that llama-toolchest starts need Docker 26 or newer, or Podman."** On a container install with Docker, the models and config are mounted from toolchest's volume with a subpath, which older Docker cannot do. Update Docker to version 26 or newer, or use Podman. Podman ignores a volume subpath, so on Podman toolchest bind-mounts those folders from the volume's folder on the host.
 - **"Radiance refused the config".** The dialog shows Radiance's own message with the line of the config file it means, for example `models.inkling-2-mini.bogus-key is not a key`. Fix that key in the model's or the instance's YAML. A key that is spelled correctly can still be missing from the instance's image, because releases add and remove keys and forks have their own. That happens with settings from a [model card](#card-settings), and after an update to a new image. Remove the key, or choose an image that has it. Radiance does not check that model files exist, so a wrong path shows only when the model loads; the instance's log (**⋯** → Logs) then says which file.
-- **"No plugin of … can load …".** The image has no plugin for the model's architecture and quantisation, so Radiance would refuse the model at the start. Choose a newer image or another file of the model. Files in the KTQ and EXL3 formats need the [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) plugins. See [Plugin sets](#plugins) for how to add them and choose them in the instance.
+- **"No plugin of … can load …".** The image has no plugin for the model's architecture and quantisation, so Radiance would refuse the model at the start. Choose a newer image or another file of the model. Files in the KTQ and EXL3 formats need the [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) plugins. On an RDNA4 card you can [download them](#radiance-ktq) in the instance's dialog, under **Plugins**.
 - **"Radiance refused the plugins".** A plugin of the instance's [set](#plugins), or of its `RADIANCE_HOME`, does not fit the image. Radiance then loads none of its plugins, so no model works. A plugin fits only the Radiance release it was built for: use the build for the image's release.
 - **"The plugin set … is not in …".** The folder of the instance's [plugin set](#plugins) was deleted, moved or renamed, or has no plugins in it. Put it back under the same name, or choose another set in the instance's dialog.
 - **An instance shows `failed`.** Hover over the state to read why. When Radiance stopped during its start, the errors it logged come first, then the last lines of its log. The whole log is under **⋯** → Logs.

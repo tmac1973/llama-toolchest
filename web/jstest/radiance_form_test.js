@@ -25,4 +25,23 @@ assert.strictEqual(radianceYAMLWithSeqs('kv-cache-dtype: i8\n', '32'), 'kv-cache
 assert.strictEqual(radianceYAMLWithSeqs('max-num-seqs: 256\nkv-cache-dtype: i8', '32'), 'max-num-seqs: 32\nkv-cache-dtype: i8', 'the line that sets it is replaced');
 assert.strictEqual(radianceYAMLWithSeqs('# max-num-seqs: 8\nmap:\n    max: 1', '16'), '# max-num-seqs: 8\nmap:\n    max: 1\nmax-num-seqs: 16', 'a comment is not a setting');
 
+// A plugin set that was downloaded is added to the Plugins select once, and
+// picked, and the form hears of the change.
+global.document = {createElement: function() { return {}; }};
+global.Event = function(type, init) { this.type = type; this.bubbles = init.bubbles; };
+const sel = {
+    options: [{value: ''}, {value: 'mine', textContent: 'mine (missing)'}], value: '', events: [],
+    appendChild: function(o) { this.options.push(o); },
+    dispatchEvent: function(e) { this.events.push(e.type + (e.bubbles ? ' bubbles' : '')); },
+};
+radianceChoosePlugins(sel, 'radiance-ktq-2.14.0-r0.7.19', 'radiance-ktq r0.7.19');
+radianceChoosePlugins(sel, 'radiance-ktq-2.14.0-r0.7.19', 'radiance-ktq r0.7.19');
+assert.deepStrictEqual(sel.options.map(function(o) { return o.value; }), ['', 'mine', 'radiance-ktq-2.14.0-r0.7.19'], 'a new set is added once');
+assert.strictEqual(sel.options[2].textContent, 'radiance-ktq r0.7.19', 'with its label');
+assert.strictEqual(sel.value, 'radiance-ktq-2.14.0-r0.7.19', 'and picked');
+assert.deepStrictEqual(sel.events, ['change bubbles', 'change bubbles'], 'the form hears of it');
+radianceChoosePlugins(sel, 'mine', 'mine');
+assert.strictEqual(sel.options.length, 3, 'a set that was missing is not added again');
+assert.strictEqual(sel.options[1].textContent, 'mine', 'and is not missing any more');
+
 console.log('ALL PASS');

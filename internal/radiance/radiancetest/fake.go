@@ -55,6 +55,8 @@ type FakeEngine struct {
 	CheckEnv []string
 	// ImageIDs maps image refs to inspect IDs; default is "sha256:" + ref.
 	ImageIDs map[string]string
+	// ImageLabels are the labels of each image, by ref.
+	ImageLabels map[string]map[string]string
 	// ImageSize is the size that ListImages gives each image.
 	ImageSize int64
 	// OnStart, when set, runs inside Start for custom throwaway containers
@@ -198,7 +200,9 @@ func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.I
 		return containerapi.ImageInspect{}, &containerapi.APIError{Status: http.StatusNotFound, Message: "no such image"}
 	}
 	id := f.imageID(ref)
-	return containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}, nil
+	out := containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}
+	out.Config.Labels = f.ImageLabels[ref]
+	return out, nil
 }
 
 func (f *FakeEngine) PullImage(ctx context.Context, ref string, progress func(containerapi.PullProgress)) error {
