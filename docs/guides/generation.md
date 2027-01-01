@@ -139,12 +139,16 @@ A measured instance has a *Try it* button on the Server page for making a model,
 
 A character that should move needs a *rig*: a skeleton, and skin weights that say how much each point of the surface follows each bone. [skin-tokens.cpp](builds.md#skintokens) makes both for a 3D model, with the SkinTokens model.
 
-The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 15 to 33 seconds, with a peak of 3.9 to 4.3 GiB of VRAM. Skeletons with many joints take longer.
+The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds and needed 3.9 to 4.3 GiB of VRAM, after a very short peak of 5.3 GiB at the start. Skeletons with many joints take longer.
 
 !!! note
-    This feature is being added in parts. You can download the set and add an instance, but the instance cannot rig a model yet: *Measure* answers "rigging instances cannot run yet in this version", and `/v1/models` does not list it.
+    This feature is being added in parts. You can download the set, add an instance and press *Measure*, which rigs a test character. Jobs for your own models come in a later version, and until then `/v1/models` does not list the instance.
 
 The engine is not a server. It runs once for each job and then ends, so a rigging instance has no port, no launch arguments and no auto-start. The form hides those fields, and the Server page shows "–" for the port.
+
+There is also nothing to start or stop. Press *Measure* once to give the instance its [VRAM reservation](../gpu/reservations.md#measure). After that its state is *ready*, and it changes to *rigging* while the engine works. *Disable* ends a run in progress and keeps new ones from starting. The instance cannot be edited or deleted during a run.
+
+The engine needs a GPU. If it finds none, toolchest stops it with an error, because the same work on the CPU would take many minutes.
 
 ## Video upscaling { #video-upscaling }
 

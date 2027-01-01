@@ -485,6 +485,7 @@ func (s *Server) openGenJobs() {
 		}
 	}
 	s.clearVUpscaleWork()
+	s.clearRigRuns()
 }
 
 // clearVUpscaleWork empties the video upscale folders that only hold

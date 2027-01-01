@@ -25,6 +25,14 @@ const skinTokensBuildID = "skintokens-43aac7b-vulkan"
 func skinTokensServer(t *testing.T) *Server {
 	t.Helper()
 	s := vramServer(t)
+	addSkinTokens(t, s)
+	useSkinTokensBuild(t, s, "/nonexistent/skintokens-cli")
+	return s
+}
+
+// addSkinTokens adds the complete SkinTokens set.
+func addSkinTokens(t *testing.T, s *Server) {
+	t.Helper()
 	e, _ := generation.LookupCatalog("skintokens-f16")
 	set := generation.ModelSet{ID: e.ID, Name: e.Name, Kind: e.Kind, CatalogID: e.ID, Complete: true}
 	for _, c := range e.Components {
@@ -34,14 +42,22 @@ func skinTokensServer(t *testing.T) *Server {
 	if err := s.gen.AddModelSet(set); err != nil {
 		t.Fatal(err)
 	}
-	dir := s.cfg.DataDir
-	records := `[{"id":"sd-master-1-abc-vulkan","project":"stable-diffusion.cpp","profile":"vulkan","git_ref":"master-1-abc","git_sha":"0123456789abcdef0123456789abcdef01234567","status":"success","binary_path":"/nonexistent/sd-server","commit_count":1},` +
-		`{"id":"` + skinTokensBuildID + `","project":"skin-tokens.cpp","profile":"vulkan","git_ref":"43aac7b0fe45f5cd802365e6964c13bfc5e5fb52","git_sha":"43aac7b0fe45f5cd802365e6964c13bfc5e5fb52","status":"success","binary_path":"/nonexistent/skintokens-cli","commit_count":1}]`
-	if err := os.WriteFile(filepath.Join(dir, "config", "builds.json"), []byte(records), 0o644); err != nil {
+}
+
+// useSkinTokensBuild gives s a stable-diffusion.cpp build, and a
+// skin-tokens.cpp one with the program bin.
+func useSkinTokensBuild(t *testing.T, s *Server, bin string) {
+	t.Helper()
+	dir := filepath.Join(s.cfg.DataDir, "config")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s.builder = builder.NewBuilder(dir)
-	return s
+	records := `[{"id":"sd-master-1-abc-vulkan","project":"stable-diffusion.cpp","profile":"vulkan","git_ref":"master-1-abc","git_sha":"0123456789abcdef0123456789abcdef01234567","status":"success","binary_path":"/nonexistent/sd-server","commit_count":1},` +
+		`{"id":"` + skinTokensBuildID + `","project":"skin-tokens.cpp","profile":"vulkan","git_ref":"43aac7b0fe45f5cd802365e6964c13bfc5e5fb52","git_sha":"43aac7b0fe45f5cd802365e6964c13bfc5e5fb52","status":"success","binary_path":"` + bin + `","commit_count":1}]`
+	if err := os.WriteFile(filepath.Join(dir, "builds.json"), []byte(records), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.builder = builder.NewBuilder(s.cfg.DataDir)
 }
 
 // saveInstance sends the instance form: a new instance, or a change of id.
@@ -224,48 +240,37 @@ func TestSkinTokensInstanceForm(t *testing.T) {
 	}
 }
 
-// Measure and Start are refused before anything is stopped or unloaded for
-// them, also for an instance whose reservation a user set by hand.
-func TestSkinTokensCannotRunYet(t *testing.T) {
+// Start and Restart are refused before anything is stopped or unloaded for
+// them.
+func TestSkinTokensStartRefused(t *testing.T) {
 	s := skinTokensServer(t)
 	s.cfg.GenEvict, s.cfg.Eviction = true, config.EvictionToolchest
 	runFakeInstance(t, s, "other", "ming-image", 0, newFakeBackend(t, 0))
-	other := mustInstance(t, s, "other")
-	other.ReservedMiB = 24000
-	if err := s.gen.UpdateInstance(other); err != nil {
+	if err := s.gen.EditInstance("other", func(i *generation.Instance) { i.ReservedMiB = 24000 }); err != nil {
 		t.Fatal(err)
 	}
 	addInstance(t, s, generation.Instance{ID: "rig", ModelSetID: "skintokens-f16", Enabled: true, ReservedMiB: 12000})
 	if s.genFitCheck(mustInstance(t, s, "rig"), 12000) == nil {
 		t.Fatal("the test needs an instance that does not fit beside the other one")
 	}
-
-	rec := httptest.NewRecorder()
-	s.handleGenMeasure(rec, instanceReq("POST", "/", "rig", "", nil))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "rigging instances cannot run yet in this version") {
-		t.Errorf("measure: %d %s", rec.Code, rec.Body)
-	}
-	if s.genMgr.IsMeasuring("rig") {
-		t.Error("the instance counts as being measured")
-	}
 	for _, action := range []string{"start", "restart"} {
 		rec := httptest.NewRecorder()
 		s.handleGenInstanceAction(rec, instanceReq("POST", "/", "rig", action, nil))
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cannot run yet in this version") {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), generation.ErrRigNoStart.Error()) {
 			t.Errorf("%s: %d %s", action, rec.Code, rec.Body)
 		}
 	}
-	if err := s.startGenInstance("rig"); err == nil {
-		t.Error("startGenInstance started it")
+	if err := s.startGenFromUI(context.Background(), mustInstance(t, s, "rig")); err != generation.ErrRigNoStart {
+		t.Errorf("startGenFromUI = %v", err)
+	}
+	if err := s.startGenInstance("rig"); err != generation.ErrRigNoStart {
+		t.Errorf("startGenInstance = %v", err)
 	}
 	if !s.genMgr.IsActive("other") {
 		t.Error("the other instance was stopped")
 	}
 	if snap := s.genQueue.Snapshot(0); snap.Running != nil || len(snap.Waiting) != 0 {
 		t.Errorf("the GPU's queue = %+v", snap)
-	}
-	if err := s.runMeasureGeneration(context.Background(), mustInstance(t, s, "rig"), mustSet(t, s, "skintokens-f16"), generation.VideoSize{}, 0); err != generation.ErrRigCannotRun {
-		t.Errorf("the measurement's run = %v", err)
 	}
 }
 
@@ -308,8 +313,8 @@ func TestSkinTokensCustomSetRefused(t *testing.T) {
 	}
 }
 
-// The Details dialog of the catalog set shows its files and no command, and
-// does not offer a copy.
+// The Details dialog of the catalog set shows its files and the command of a
+// run, and does not offer a copy.
 func TestSkinTokensDetailsDialog(t *testing.T) {
 	s := skinTokensServer(t)
 	rec := httptest.NewRecorder()
@@ -318,12 +323,13 @@ func TestSkinTokensDetailsDialog(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("details: %d %s", rec.Code, body)
 	}
-	for _, want := range []string{"skintokens-cli", "F16/mesh-encoder.gguf", "F16/skin-vae.gguf", "F16/tokenrig.gguf", "comes only from the catalog", "15 to 33 seconds"} {
+	for _, want := range []string{"skintokens-cli", "F16/mesh-encoder.gguf", "F16/skin-vae.gguf", "F16/tokenrig.gguf", "comes only from the catalog", "14 to 40 seconds",
+		"Copy command", "&lt;input&gt; &lt;output&gt; --device auto --beams 4 --seed &lt;seed&gt;", "were not better in our tests", "set for each model"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the dialog lacks %q", want)
 		}
 	}
-	for _, no := range []string{"Copy command", "extra arguments", "Copy as custom set"} {
+	for _, no := range []string{"extra arguments", "Copy as custom set", "when the instance starts"} {
 		if strings.Contains(body, no) {
 			t.Errorf("the dialog has %q", no)
 		}

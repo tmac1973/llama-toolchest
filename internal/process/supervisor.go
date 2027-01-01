@@ -45,12 +45,17 @@ type SupervisorConfig struct {
 	HealthInterval time.Duration
 	HealthTimeout  time.Duration
 	StopTimeout    time.Duration
+	// OneShot says that the program does one piece of work and ends; it
+	// has no health check, and counts as running from its start. The
+	// Health fields and OnReady are not used.
+	OneShot bool
 
 	// OnReady and OnExit, when set, are called once for this start:
 	// OnReady when the health check first passes, OnExit once the
 	// program has ended and its last lines are in the log. They run on
 	// the supervisor's own goroutines and must not call back into it
-	// while holding it up for long.
+	// while holding it up for long. Stop waits for the OnExit of a
+	// OneShot program, so that one must not call Stop.
 	OnReady func()
 	OnExit  func(ExitInfo)
 }
@@ -170,15 +175,20 @@ func (s *Supervisor) Start(cfg SupervisorConfig) error {
 		StartedAt: time.Now(),
 	}
 
-	go s.monitorProcess(cmd, out, done, cfg.OnExit)
-	go s.pollHealth(cmd, cfg)
+	go s.monitorProcess(cmd, out, done, cfg)
+	if cfg.OneShot {
+		s.status.State = StateRunning
+	} else {
+		go s.pollHealth(cmd, cfg)
+	}
 
 	slog.Info("process started", "name", cfg.Name, "pid", cmd.Process.Pid)
 	return nil
 }
 
 // Stop asks the program to exit (SIGTERM), waits up to StopTimeout, then
-// kills it.
+// kills it. When the program had already ended by itself and another one
+// has started since, that one is left alone.
 func (s *Supervisor) Stop() error {
 	s.mu.Lock()
 	if s.cmd == nil || s.cmd.Process == nil {
@@ -192,7 +202,7 @@ func (s *Supervisor) Stop() error {
 	s.stopping = cmd
 	s.mu.Unlock()
 
-	if err := terminate(cmd.Process); err != nil {
+	if err := terminate(cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		slog.Warn("failed to send SIGTERM", "name", s.label, "error", err)
 	}
 
@@ -206,13 +216,15 @@ func (s *Supervisor) Stop() error {
 	cancel()
 
 	s.mu.Lock()
-	s.status = Status{State: StateStopped}
-	s.cmd = nil
-	s.cancel = nil
-	s.config = nil
+	if s.cmd == cmd {
+		s.status = Status{State: StateStopped}
+		s.cmd = nil
+		s.cancel = nil
+		s.config = nil
+		s.broadcast("==> " + s.label + " stopped")
+	}
 	s.mu.Unlock()
 
-	s.broadcast("==> " + s.label + " stopped")
 	slog.Info("process stopped", "name", cfg.Name)
 	return nil
 }
@@ -351,14 +363,21 @@ func (s *Supervisor) broadcast(line string) {
 	s.logs.Broadcast(line)
 }
 
-func (s *Supervisor) monitorProcess(cmd *exec.Cmd, out *lineWriter, done chan struct{}, onExit func(ExitInfo)) {
+func (s *Supervisor) monitorProcess(cmd *exec.Cmd, out *lineWriter, done chan struct{}, cfg SupervisorConfig) {
 	err := cmd.Wait()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// The program exited cleanly; only a child kept its output open.
 		err = nil
 	}
 	out.flush() // a last line without a newline
-	close(done)
+	if cfg.OneShot {
+		// Stop waits for OnExit too. So after a Stop the caller that
+		// waits for the program's end has its answer, and until then the
+		// state is "running" and no other program can start.
+		defer close(done)
+	} else {
+		close(done)
+	}
 
 	s.mu.Lock()
 	stopped := s.stopping == cmd
@@ -378,8 +397,8 @@ func (s *Supervisor) monitorProcess(cmd *exec.Cmd, out *lineWriter, done chan st
 	}
 	s.mu.Unlock()
 
-	if onExit != nil {
-		onExit(ExitInfo{Err: err, Status: exitStatus(cmd), Stopped: stopped, Lines: s.logs.History()})
+	if cfg.OnExit != nil {
+		cfg.OnExit(ExitInfo{Err: err, Status: exitStatus(cmd), Stopped: stopped, Lines: s.logs.History()})
 	}
 }
 

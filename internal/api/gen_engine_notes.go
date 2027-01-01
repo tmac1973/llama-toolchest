@@ -62,6 +62,10 @@ func genNotesSource(kind generation.BackendKind) string {
 // check, and an unload, a crash or a failed load when it ends. A Measure
 // run that holds the instance at the start is its job, as a benchmark
 // is for the router.
+//
+// The program of a per-job kind runs once for each job. A load and an unload
+// for every job would fill the notes, so only a crash is recorded
+// (rigCrashed), and there is no onReady.
 func (s *Server) genNotesHooks(inst generation.Instance, kind generation.BackendKind, build string) (onReady func(), onExit func(process.ExitInfo)) {
 	if s.notes == nil {
 		return nil, nil
@@ -80,6 +84,14 @@ func (s *Server) genNotesHooks(inst generation.Instance, kind generation.Backend
 		base.JobID, base.JobName = "measure:"+inst.ID, "Measure"
 	}
 	started := time.Now()
+	if kind.PerJob() {
+		return nil, func(info process.ExitInfo) {
+			if rigCrashed(info) {
+				// It worked from its start, so this is not a failed load.
+				s.recordGenExit(base, info, started, time.Now())
+			}
+		}
+	}
 	// The hooks run on different goroutines, and a health check can pass
 	// just as the program exits: once it has ended, a late ready counts
 	// for nothing.

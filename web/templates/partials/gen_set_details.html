@@ -42,7 +42,7 @@
 
 {{- if .FixedFlags}}
 <h6 style="margin-bottom:0.25rem;">Added by toolchest</h6>
-<p><small>Toolchest adds these flags for each instance. Values in &lt;angle brackets&gt; are set when the instance starts.</small></p>
+<p><small>Toolchest adds these flags for each instance. Values in &lt;angle brackets&gt; are set {{if .Kind.PerJob}}for each model{{else}}when the instance starts{{end}}.</small></p>
 <ul class="gen-details-list">
 {{- range .FixedFlags}}
     <li><code>{{.Flag}} {{.Value}}</code><br>

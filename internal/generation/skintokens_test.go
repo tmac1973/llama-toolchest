@@ -2,12 +2,17 @@ package generation
 
 import (
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/glb"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 )
 
 // The set is the three files skintokens-cli looks for, by their fixed
@@ -31,7 +36,7 @@ func TestSkinTokensCatalog(t *testing.T) {
 	if !slices.Equal(slots, []string{"mesh-encoder", "skin-vae", "tokenrig"}) || !slices.Equal(slots, SkinTokensSlots) {
 		t.Errorf("slots = %v", slots)
 	}
-	for _, text := range []string{"15 to 33 seconds", "3.9 to 4.3 GiB", "Needs a skin-tokens.cpp build"} {
+	for _, text := range []string{"14 to 40 seconds", "needs 5.5 GiB of VRAM", "Needs a skin-tokens.cpp build"} {
 		if !strings.Contains(e.Notes, text) {
 			t.Errorf("notes lack %q: %s", text, e.Notes)
 		}
@@ -75,14 +80,15 @@ func TestSkinTokensKindSwitches(t *testing.T) {
 	}
 }
 
-// The Details dialog shows the three files. It has no command yet.
+// The Details dialog shows the three files and the command of a run, and
+// says why it has each flag.
 func TestSkinTokensDetails(t *testing.T) {
 	e, _ := LookupCatalog("skintokens-f16")
 	d, err := DetailsForCatalog(e, "/models")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Program != "skintokens-cli" || len(d.Slots) != 3 || len(d.Flags) != 0 || len(d.FixedFlags) != 0 || d.Command != "" {
+	if d.Program != "skintokens-cli" || len(d.Slots) != 3 || len(d.Flags) != 0 {
 		t.Errorf("details = %+v", d)
 	}
 	for _, s := range d.Slots {
@@ -90,15 +96,120 @@ func TestSkinTokensDetails(t *testing.T) {
 			t.Errorf("slot = %+v", s)
 		}
 	}
+	if want := "skintokens-cli rig <instance folder>/models <input> <output> --device auto --beams 4 --seed <seed>"; d.Command != want {
+		t.Errorf("command = %q, want %q", d.Command, want)
+	}
+	var flags []string
+	for _, f := range d.FixedFlags {
+		flags = append(flags, f.Flag+" "+f.Value)
+		if f.Reason == "" {
+			t.Errorf("%s has no reason", f.Flag)
+		}
+	}
+	if !slices.Equal(flags, []string{"--device auto", "--beams 4", "--seed <seed>"}) {
+		t.Errorf("flags = %q", flags)
+	}
 }
 
-// A rigging instance cannot run yet. The error says so, and not that the
-// instance has no port.
-func TestSkinTokensCannotRun(t *testing.T) {
-	set := ModelSet{ID: "skintokens-f16", Kind: KindSkinTokens, Complete: true}
-	build := builder.BuildResult{ID: "skintokens-43aac7b-rocm", Profile: "rocm", BinaryPath: "/b/skintokens-cli"}
-	_, err := LaunchSpec(Instance{ID: "rig"}, set, build, "127.0.0.1", t.TempDir(), LaunchOptions{})
-	if !errors.Is(err, ErrRigCannotRun) {
+// skinTokensLaunch returns a complete set whose files are on disk, and a
+// build of a profile.
+func skinTokensLaunch(t *testing.T, profile string) (ModelSet, builder.BuildResult) {
+	t.Helper()
+	dir := t.TempDir()
+	set := ModelSet{ID: "skintokens-f16", Kind: KindSkinTokens, CatalogID: "skintokens-f16", Complete: true}
+	for _, slot := range SkinTokensSlots {
+		file := filepath.Join(dir, slot+".gguf")
+		if err := os.WriteFile(file, []byte(slot), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		set.Components = append(set.Components, Component{Slot: slot, Path: file})
+	}
+	return set, builder.BuildResult{ID: "skintokens-43aac7b-" + profile, Profile: profile, BinaryPath: "/b/skintokens-cli"}
+}
+
+// A run gets the links to the three files, the input, the output and the
+// seed, and sees only its own GPU. It has no port and no health check.
+func TestSkinTokensLaunchSpec(t *testing.T) {
+	gpus := []monitor.GPUInfo{{Index: 0, PCIAddress: "0000:03:00.0"}, {Index: 1, PCIAddress: "0000:07:00.0"}}
+	opts := LaunchOptions{
+		GPUs: gpus,
+		VulkanDevices: func([]string) ([]monitor.VulkanDevice, error) {
+			return []monitor.VulkanDevice{{Index: 0, PCIAddress: "0000:07:00.0"}, {Index: 1, PCIAddress: "0000:03:00.0"}}, nil
+		},
+		Rig: &RigRun{Input: "/run/in.glb", Output: "/run/out.glb", Seed: 7},
+	}
+	for profile, device := range map[string]string{
+		"rocm": "HIP_VISIBLE_DEVICES=1", "cuda": "CUDA_VISIBLE_DEVICES=1", "vulkan": monitor.VulkanDevicesEnv + "=0",
+	} {
+		t.Run(profile, func(t *testing.T) {
+			t.Setenv("HIP_VISIBLE_DEVICES", "5")
+			t.Setenv("CUDA_VISIBLE_DEVICES", "5")
+			set, build := skinTokensLaunch(t, profile)
+			data := t.TempDir()
+			cfg, err := LaunchSpec(Instance{ID: "rig", GPU: 1}, set, build, "", data, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			models := filepath.Join(data, "gen-instances", "rig", "models")
+			want := []string{"rig", models, "/run/in.glb", "/run/out.glb", "--device", "auto", "--beams", "4", "--seed", "7"}
+			if cfg.BinaryPath != build.BinaryPath || !slices.Equal(cfg.Args, want) {
+				t.Errorf("command = %s %q, want %q", cfg.BinaryPath, cfg.Args, want)
+			}
+			if !slices.Contains(cfg.Env, device) {
+				t.Errorf("environment lacks %s", device)
+			}
+			if !cfg.OneShot || cfg.HealthURL != "" || cfg.StopTimeout != 3*time.Second || cfg.Name != "skintokens-cli:rig" {
+				t.Errorf("config = %+v", cfg)
+			}
+			for _, c := range set.Components {
+				if got, err := os.Readlink(filepath.Join(models, c.Slot+".gguf")); err != nil || got != c.Path {
+					t.Errorf("%s: link to %q, %v", c.Slot, got, err)
+				}
+			}
+			if left, _ := os.ReadDir(models); len(left) != 3 {
+				t.Errorf("%d files in the models folder", len(left))
+			}
+		})
+	}
+}
+
+// Without a model to rig there is nothing to start, and the error does not
+// say that the instance has no port.
+func TestSkinTokensNeedsARun(t *testing.T) {
+	set, build := skinTokensLaunch(t, "rocm")
+	if _, err := LaunchSpec(Instance{ID: "rig"}, set, build, "", t.TempDir(), LaunchOptions{}); !errors.Is(err, ErrRigNoStart) {
 		t.Errorf("launch = %v", err)
+	}
+}
+
+func TestSuggestSkinTokensReservation(t *testing.T) {
+	// The peaks that Measure and the hand test saw, 3.7 to 4.3 GiB, are all
+	// below what the engine needs for a moment at its start.
+	for peak, want := range map[int]int{3765: 5632, 4403: 5632, 4608: 5632, 4609: 6144} {
+		if got := SuggestSkinTokensReservation(peak); got != want {
+			t.Errorf("peak %d: %d MiB, want %d", peak, got, want)
+		}
+	}
+}
+
+// Measure's model is the reduced golem: positions and triangles only, and a
+// file that the jobs' own checks accept.
+func TestSkinTokensMeasureMesh(t *testing.T) {
+	mesh, err := glb.ParseMesh(SkinTokensMeasureMesh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(SkinTokensMeasureMesh); n > 600_000 {
+		t.Errorf("%d bytes", n)
+	}
+	info, err := glb.Read(SkinTokensMeasureMesh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Triangles != 25_000 || info.Vertices != 32_928 {
+		t.Errorf("the mesh has %+v", info)
+	}
+	if len(mesh.EngineFile()) == 0 {
+		t.Error("no file for the engine")
 	}
 }

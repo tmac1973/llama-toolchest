@@ -390,7 +390,7 @@
         {{- else if eq .Kind "generation"}}
         <div role="tabpanel" id="panel-generation" aria-labelledby="generation" class="engine-panel" hidden>
             <div class="engine-panel-head">
-                <small>Image, video, music, sound-effect and 3D servers (stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp) next to llama-server. Each instance runs one model set on one GPU and one port.</small>
+                <small>Image, video, music, sound-effect and 3D backends (stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp, skin-tokens.cpp) next to llama-server. Each instance runs one model set on one GPU. It is a server with its own port. Only skin-tokens.cpp, for rigging, has no server: it runs during a job.</small>
                 <a href="/models#generation" role="button" class="outline" title="Opens the Generation tab on the Models page. Press New instance next to a model set there.">Add instance</a>
             </div>
             <div id="engine-notes-generation" class="engine-notes-strip" hx-get="/api/service/notes/strip?engine=generation"

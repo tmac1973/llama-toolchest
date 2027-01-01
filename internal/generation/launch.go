@@ -28,6 +28,20 @@ type LaunchOptions struct {
 	// VulkanDevices lists the devices that a Vulkan program started with
 	// env sees; nil means monitor.VulkanDevices. Tests set it.
 	VulkanDevices func(env []string) ([]monitor.VulkanDevice, error)
+	// Rig is the run of a per-job kind (PerJob), which cannot start
+	// without one. The other kinds do not use it.
+	Rig *RigRun
+	// OnExit, when set, is called once when the program has ended, after
+	// the engine notes have it. A program that does not start does not
+	// call it.
+	OnExit func(process.ExitInfo)
+}
+
+// RigRun is one run of skintokens-cli: the GLB file it reads, the one it
+// writes, and the seed.
+type RigRun struct {
+	Input, Output string
+	Seed          int
 }
 
 // sdMaxVRAM is sd-server's --max-vram for an instance: the test run's room,
@@ -125,22 +139,23 @@ func InstanceDir(dataDir, id string) string {
 
 // LaunchSpec returns how to run an instance: its program, arguments,
 // environment and health URL. host is the address it listens on (the same
-// one the router uses). For an ace or a trellis instance it also
-// (re)creates the directory of links to the set's files that the server
-// reads, and for a trellis one it empties the server's temporary folder, so
-// it must not be called for an instance that runs.
+// one the router uses); a per-job kind has none, and no health URL. For an
+// ace, a trellis or a skintokens instance it also (re)creates the directory
+// of links to the set's files that the program reads, and for a trellis one
+// it empties the server's temporary folder, so it must not be called for an
+// instance that runs.
 func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, dataDir string, opts LaunchOptions) (process.SupervisorConfig, error) {
 	var cfg process.SupervisorConfig
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
-	if set.Kind.PerJob() {
-		return cfg, ErrRigCannotRun
+	if set.Kind.PerJob() && opts.Rig == nil {
+		return cfg, ErrRigNoStart
 	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)
 	}
-	if inst.Port == 0 {
+	if inst.Port == 0 && !set.Kind.PerJob() {
 		return cfg, fmt.Errorf("instance %s has no port", inst.ID)
 	}
 	backend, err := BuildBackend(build)
@@ -205,6 +220,14 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 			return cfg, err
 		}
 		cfg.Name, cfg.HealthURL = "trellis-server:"+inst.ID, base+"/health"
+	case KindSkinTokens:
+		p.ModelsDir = filepath.Join(InstanceDir(dataDir, inst.ID), "models")
+		if err := linkModelFiles(p.ModelsDir, set); err != nil {
+			return cfg, err
+		}
+		p.RigInput, p.RigOutput, p.RigSeed = opts.Rig.Input, opts.Rig.Output, strconv.Itoa(opts.Rig.Seed)
+		// The program has nothing to save when it has to stop.
+		cfg.Name, cfg.OneShot, cfg.StopTimeout = "skintokens-cli:"+inst.ID, true, skinTokensStopTimeout
 	case KindAudioCpp:
 		ac, err := AudioCppConfig(set, backend, host, inst.Port)
 		if err != nil {
@@ -308,9 +331,11 @@ type argPaths struct {
 	// LoraDir is the folder of the set's LoRA files; empty for none.
 	LoraDir string
 	// UpscalerDir and ModelsDir are the instance's folders of links to its
-	// set's files: UpscalerDir for an upscaler set, ModelsDir for an ace or
-	// a trellis set.
+	// set's files: UpscalerDir for an upscaler set, ModelsDir for an ace,
+	// a trellis or a skintokens set.
 	UpscalerDir, ModelsDir string
+	// RigInput, RigOutput and RigSeed are the run of a skintokens set.
+	RigInput, RigOutput, RigSeed string
 	// AudioCppConfig is the audiocpp_server config file of an audiocpp
 	// instance, which names its model, host and port.
 	AudioCppConfig string
@@ -416,6 +441,13 @@ func buildArgs(set ModelSet, setArgs, extra []string, p argPaths) (args []string
 		fixed = append(fixed, [2]string{"--require-gpu", ""})
 		args = append(args, "--require-gpu")
 		args = append(args, extra...)
+	case KindSkinTokens:
+		args = append(args, "rig", p.ModelsDir, p.RigInput, p.RigOutput)
+		// The device variable leaves the program one GPU, and auto takes
+		// the first GPU it sees.
+		add("--device", "auto")
+		add("--beams", strconv.Itoa(SkinTokensBeams))
+		add("--seed", p.RigSeed)
 	case KindAce:
 		// No --keep-loaded: loading one part at a time peaked at about
 		// 7.2 GB of VRAM and idled at 0.3 GB on the R9700, against about

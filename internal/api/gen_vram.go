@@ -615,6 +615,9 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		note := measureNote(before, after, wasRunning, startAfter && !wasRunning)
+		if set.Kind.PerJob() {
+			note = rigMeasureNote(after)
+		}
 		if set.Kind == generation.KindVideo {
 			label := generation.PresetLabel(generation.VideoPresets(set), size)
 			note = fmt.Sprintf("Measured for %d frames at %dx%d (%s): ", size.Frames, size.Width, size.Height, label) + note
@@ -633,9 +636,6 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 // canMeasure refuses a measured test run while anything else uses the
 // instance's GPU: the peak must be this instance's alone.
 func (s *Server) canMeasure(inst generation.Instance) error {
-	if s.genPerJob(inst) {
-		return generation.ErrRigCannotRun
-	}
 	if s.genMgr.IsMeasuring(inst.ID) {
 		return errors.New("this instance is already being measured")
 	}
@@ -670,7 +670,8 @@ func (s *Server) canMeasure(inst generation.Instance) error {
 // startAfter it is started afterwards either way. A video instance with a
 // budget (MiB, 0 for the whole room) is measured inside it, and runs
 // inside it afterwards. With eviction on, room is made on the GPU first
-// (makeRoomForMeasure).
+// (makeRoomForMeasure). An instance of a per-job kind has no server, so its
+// test is another one (measureRig), and startAfter means nothing for it.
 func (s *Server) measureInstance(id string, startAfter bool, size generation.VideoSize, budget, editImages int) error {
 	inst, err := s.gen.Instance(id)
 	if err != nil {
@@ -688,6 +689,9 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 		return fmt.Errorf("making room on GPU %d: %w", inst.GPU, err)
 	}
 	defer release()
+	if set.Kind.PerJob() {
+		return s.measureRig(inst, set)
+	}
 	wasRunning := s.genMgr.IsActive(id)
 	// The card's reading from before the stop, for the wait to see the
 	// backend's memory fall from. A backend that held almost nothing
@@ -936,10 +940,7 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	}
 	slog.Info("generation instance measured", "instance", id, "peak_mib", peak, "estimated", !perProcess, "reserved_mib", inst.ReservedMiB)
 	if fitErr != nil {
-		if inst.Enabled {
-			return fmt.Errorf("measured %s at peak, but the suggested reservation does not fit, so the reservation stays at %s: %w", mibText(peak), mibText(inst.ReservedMiB), fitErr)
-		}
-		return fmt.Errorf("measured %s at peak, but the suggested reservation does not fit, so the instance was disabled: %w", mibText(peak), fitErr)
+		return measuredNoFit(inst, fitErr)
 	}
 	if wasRunning || startAfter {
 		// startGenInstance refuses an instance that is being measured,
@@ -955,10 +956,20 @@ func (s *Server) measureInstance(id string, startAfter bool, size generation.Vid
 	return nil
 }
 
+// measuredNoFit is the error of a measurement whose reservation does not fit:
+// inst is the instance as applyMeasurement left it, and fitErr says why.
+func measuredNoFit(inst generation.Instance, fitErr error) error {
+	if inst.Enabled {
+		return fmt.Errorf("measured %s at peak, but the suggested reservation does not fit, so the reservation stays at %s: %w", mibText(inst.MeasuredPeakMiB), mibText(inst.ReservedMiB), fitErr)
+	}
+	return fmt.Errorf("measured %s at peak, but the suggested reservation does not fit, so the instance was disabled: %w", mibText(inst.MeasuredPeakMiB), fitErr)
+}
+
 // heldToRoom says a kind's measurement keeps to the room the card can give
 // the instance, and its reservation is capped at it. sd-server gets the
 // room as its memory limit. trellis-server has no limit, so Measure stops
-// it when it goes past the room.
+// it when it goes past the room. skintokens-cli has no limit either, and its
+// need is small and always about the same, so it is measured as it is.
 func heldToRoom(kind generation.BackendKind) bool {
 	switch kind {
 	case generation.KindSD, generation.KindVideo, generation.KindVUpscale, generation.KindTrellis:
@@ -970,8 +981,11 @@ func heldToRoom(kind generation.BackendKind) bool {
 // suggestedReservation is the reservation that inst's measured peak
 // suggests, before it is held to the room of the card.
 func suggestedReservation(inst generation.Instance, kind generation.BackendKind) int {
-	if kind == generation.KindTrellis {
+	switch kind {
+	case generation.KindTrellis:
 		return generation.SuggestTrellisReservation(inst.MeasuredPeakMiB, inst.MeasuredResolution)
+	case generation.KindSkinTokens:
+		return generation.SuggestSkinTokensReservation(inst.MeasuredPeakMiB)
 	}
 	return generation.SuggestReservation(inst.MeasuredPeakMiB)
 }
@@ -981,11 +995,11 @@ func suggestedReservation(inst generation.Instance, kind generation.BackendKind)
 // the suggestion is capped at room (the memory the card could give the
 // instance, when haveRoom) and kept in MeasuredSuggestedMiB. A video or a
 // 3D measurement always applies, with the size it was made at, since the
-// user chose that size, and so does an ACE Music measurement; any other
-// applies only to an instance without a reservation. A suggestion that
-// does not fit is not applied (such an instance keeps the size it was last
-// measured for), and an instance left with no reservation is disabled; the
-// error says why.
+// user chose that size, and so does an ACE Music or a rigging measurement,
+// which has nothing to choose; any other applies only to an instance
+// without a reservation. A suggestion that does not fit is not applied
+// (such an instance keeps the size it was last measured for), and an
+// instance left with no reservation is disabled; the error says why.
 func (s *Server) applyMeasurement(inst generation.Instance, set generation.ModelSet, size generation.VideoSize, budget, room int, haveRoom bool) (generation.Instance, error) {
 	// sd-server can go past --max-vram decoding a video (tiled decoding
 	// crashes for the Wan2.2 VAE, so the decode cannot shrink): a video
@@ -1021,7 +1035,7 @@ func (s *Server) applyMeasurement(inst generation.Instance, set generation.Model
 	// memory is set by its launch flags, not by the request, so a
 	// measurement always replaces the reservation.
 	apply := inst.ReservedMiB == 0 || set.Kind == generation.KindVideo || set.Kind == generation.KindVUpscale ||
-		set.Kind == generation.KindAceMusic || set.Kind == generation.KindTrellis
+		set.Kind == generation.KindAceMusic || set.Kind == generation.KindTrellis || set.Kind == generation.KindSkinTokens
 	if apply {
 		if err := s.genFitCheck(inst, suggest); err != nil {
 			// A video instance keeps the size it was last measured for:
@@ -1407,9 +1421,6 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		}
 		_, err := runAudioCppTake(ctx, base, set.ID, m, measureAudioCppTake(m))
 		return err
-	}
-	if set.Kind.PerJob() {
-		return generation.ErrRigCannotRun
 	}
 	if set.Kind == generation.KindTrellis {
 		_, err := runTrellis(ctx, base, measureTrellisRequest(size.Resolution))

@@ -43,6 +43,9 @@ type genInstanceRow struct {
 	BuildLabel string         `json:"build"`
 	GPUName    string         `json:"gpu_name"`
 	Status     process.Status `json:"status"`
+	// RigState is "rigging", "ready" or "not measured" for an instance of
+	// a per-job kind (rigState); empty for the others.
+	RigState string `json:"rig_state,omitempty"`
 	// Measuring is true during a measured test run. MeasureNote is what
 	// the last one found, MeasureError how it failed, and MeasureAt when it
 	// ended; all empty before the first one since llama-toolchest started.
@@ -323,6 +326,14 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		if set := sets[inst.ModelSetID]; set.Kind == generation.KindVUpscale {
 			row.VUpscaleJSON = vupscaleMeasureJSON(set, inst)
 		}
+		if row.Kind.PerJob() {
+			row.RigState = rigState(inst, row.Status)
+			if row.Status.State == process.StateFailed {
+				// The last job failed, not the instance: the next one can
+				// work. The job and the log say what happened.
+				row.Status.State, row.Status.Error = process.StateStopped, ""
+			}
+		}
 		if row.Kind == generation.KindTrellis {
 			row.Resolution, row.ResolutionMeasured = generation.TrellisLimit(inst)
 			row.MeasureResolution = trellisMeasureResolution(inst)
@@ -494,8 +505,8 @@ func (s *Server) handleGenInstanceEditForm(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if s.genMgr.IsActive(inst.ID) || s.genMgr.IsMeasuring(inst.ID) {
-		http.Error(w, "stop the instance before editing it", http.StatusConflict)
+	if err := s.genCannotEdit(inst); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	data := s.genFormChoices(store)
@@ -801,12 +812,18 @@ func (s *Server) handleGenEditInstance(w http.ResponseWriter, r *http.Request) {
 	if store == nil {
 		return
 	}
+	if !parseForm(w, r) { // not under the lock: the client can be slow
+		return
+	}
+	// No rigging run may start between the check and the save.
+	unlock := s.lockRigStarts()
+	defer unlock()
 	inst, ok := s.genInstance(w, r, store)
 	if !ok {
 		return
 	}
-	if s.genMgr.IsActive(inst.ID) || s.genMgr.IsMeasuring(inst.ID) {
-		http.Error(w, "stop the instance before editing it", http.StatusConflict)
+	if err := s.genCannotEdit(inst); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	if err := s.genInstanceFromForm(r, store, &inst); err != nil {
@@ -821,7 +838,19 @@ func (s *Server) handleGenEditInstance(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	unlock()
 	s.genInstancesChanged(w, r)
+}
+
+// genCannotEdit says why an instance cannot be changed now, or nil.
+func (s *Server) genCannotEdit(inst generation.Instance) error {
+	if err := s.rigBusy(inst); err != nil {
+		return err
+	}
+	if s.genMgr.IsActive(inst.ID) || s.genMgr.IsMeasuring(inst.ID) {
+		return errors.New("stop the instance before editing it")
+	}
+	return nil
 }
 
 // genInstance reads the {id} instance, writing a 404 when it is unknown.
@@ -846,14 +875,11 @@ func (s *Server) startGenInstance(id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.genMove.busy(); err != nil {
+	if set.Kind.PerJob() {
+		return generation.ErrRigNoStart
+	}
+	if err := s.genCannotStart(inst); err != nil {
 		return err
-	}
-	if s.genMgr.IsMeasuring(id) {
-		return fmt.Errorf("instance %s is being measured", inst.Name)
-	}
-	if inst.ReservedMiB == 0 {
-		return fmt.Errorf("instance %s has no VRAM reservation yet; press Measure to work one out", inst.Name)
 	}
 	if err := s.genFitCheck(inst, inst.ReservedMiB); err != nil {
 		return err
@@ -887,6 +913,15 @@ func (s *Server) launchGenInstance(inst generation.Instance, set generation.Mode
 		return err
 	}
 	cfg.OnReady, cfg.OnExit = s.genNotesHooks(inst, set.Kind, build.ID)
+	if opts.OnExit != nil {
+		notes := cfg.OnExit
+		cfg.OnExit = func(info process.ExitInfo) {
+			if notes != nil {
+				notes(info)
+			}
+			opts.OnExit(info)
+		}
+	}
 	return s.genMgr.Start(inst.ID, set.Kind, cfg)
 }
 
@@ -900,7 +935,13 @@ func (s *Server) handleGenInstanceAction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var err error
-	switch chi.URLParam(r, "action") {
+	action := chi.URLParam(r, "action")
+	perJob := s.genPerJob(inst)
+	if perJob && (action == "start" || action == "stop" || action == "restart") {
+		http.Error(w, generation.ErrRigNoStart.Error(), http.StatusBadRequest)
+		return
+	}
+	switch action {
 	case "start":
 		err = s.startGenFromUI(r.Context(), inst)
 	case "stop":
@@ -921,7 +962,9 @@ func (s *Server) handleGenInstanceAction(w http.ResponseWriter, r *http.Request)
 			err = store.UpdateInstance(inst)
 		}
 	case "disable":
-		if err = s.genMgr.Stop(inst.ID); err == nil {
+		if perJob {
+			err = s.disableRig(inst.ID)
+		} else if err = s.genMgr.Stop(inst.ID); err == nil {
 			inst.Enabled = false
 			err = store.UpdateInstance(inst)
 		}
@@ -954,8 +997,15 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 	if store == nil {
 		return
 	}
+	// No rigging run may start between the check and the deletion.
+	unlock := s.lockRigStarts()
+	defer unlock()
 	inst, ok := s.genInstance(w, r, store)
 	if !ok {
+		return
+	}
+	if err := s.rigBusy(inst); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	// Read first: the set can be deleted as soon as no instance uses it.
@@ -977,6 +1027,7 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 			// it (os.Remove refuses a folder that is not empty).
 			os.Remove(generation.InstanceDir(s.cfgCopy().DataDir, inst.ID))
 		}
+		unlock()
 		s.genInstancesChanged(w, r)
 	}
 }

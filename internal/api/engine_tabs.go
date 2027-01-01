@@ -244,7 +244,9 @@ func (s *Server) generationTab() (engineTab, bool) {
 			continue
 		}
 		enabled++
-		if s.genMgr.IsRunning(inst.ID) {
+		// An instance of a per-job kind runs only during a job. It counts as
+		// running while it is ready for one.
+		if s.genMgr.IsRunning(inst.ID) || inst.ReservedMiB > 0 && s.genPerJob(inst) {
 			running++
 		}
 		if inst.ReservedMiB > 0 {
