@@ -155,8 +155,11 @@ func Validate(inst Instance) error {
 		if err := validFile(m.File); err != nil {
 			return fmt.Errorf("model %s: %w", m.Name, err)
 		}
-		if m.TP < 1 || m.TP > len(inst.GPUs) {
-			return fmt.Errorf("model %s: tp must be from 1 to %d, the number of GPUs", m.Name, len(inst.GPUs))
+		if m.TP < 1 {
+			return fmt.Errorf("model %s: TP must be at least 1", m.Name)
+		}
+		if n := len(inst.GPUs); m.TP > n {
+			return fmt.Errorf("model %s: TP %d needs %d GPUs, but the instance has %d. Choose more GPUs or a smaller TP", m.Name, m.TP, m.TP, n)
 		}
 		if m.MaxModelLen < 0 {
 			return fmt.Errorf("model %s: max model length may not be negative", m.Name)
