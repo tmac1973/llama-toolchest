@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.83.0](https://github.com/tmac1973/llama-toolchest/compare/v2.82.0...v2.83.0) (2027-01-01)
+
+
+### Features
+
+* **api:** rig 3D models with /v1/3d/rig/jobs ([#1113](https://github.com/tmac1973/llama-toolchest/issues/1113)) ([0a2f989](https://github.com/tmac1973/llama-toolchest/commit/0a2f9896fb77b48a30244493ab4709bc561399c7))
+* **builder:** build skin-tokens.cpp for rigging 3D models ([#1103](https://github.com/tmac1973/llama-toolchest/issues/1103)) ([d92a461](https://github.com/tmac1973/llama-toolchest/commit/d92a461d562885c2c92522d06c6ba41408aa0ad5))
+* **generation:** add SkinTokens rigging to the catalog ([#1106](https://github.com/tmac1973/llama-toolchest/issues/1106)) ([ebc9d5b](https://github.com/tmac1973/llama-toolchest/commit/ebc9d5b46b90ece212dc61f4192036527ab0cf0f))
+* **generation:** allow 121-frame 720p HunyuanVideo on sd.cpp builds with the CONCAT fix ([#1114](https://github.com/tmac1973/llama-toolchest/issues/1114)) ([50e082d](https://github.com/tmac1973/llama-toolchest/commit/50e082dc22ac8b6883445a43c19cad89ea2aaf2c))
+* **generation:** run skin-tokens.cpp once per job, with Measure ([#1108](https://github.com/tmac1973/llama-toolchest/issues/1108)) ([03d0793](https://github.com/tmac1973/llama-toolchest/commit/03d0793d69c0b4fc6c4307fec059a22a9f3e6249))
+* **glb:** add a skeleton and skin weights to a GLB file ([#1107](https://github.com/tmac1973/llama-toolchest/issues/1107)) ([39e9f53](https://github.com/tmac1973/llama-toolchest/commit/39e9f53fc189ebd0e1e1254f2bd11be306fdc446))
+* **radiance:** download models that a repo has in parts ([#1126](https://github.com/tmac1973/llama-toolchest/issues/1126)) ([#1127](https://github.com/tmac1973/llama-toolchest/issues/1127)) ([4a0cc23](https://github.com/tmac1973/llama-toolchest/commit/4a0cc230363c306197405924a367d8cbe0495239))
+* **radiance:** filter the model search by publisher ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1112](https://github.com/tmac1973/llama-toolchest/issues/1112)) ([85bcac6](https://github.com/tmac1973/llama-toolchest/commit/85bcac602cd679b52f3ff66c1dd19500c5ddd5cf))
+* **radiance:** offer new builds of images other than the stock one ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1125](https://github.com/tmac1973/llama-toolchest/issues/1125)) ([1876e7e](https://github.com/tmac1973/llama-toolchest/commit/1876e7e5f1ad7d2f56b693c826546d4a2300d8f4))
+* **radiance:** offer the image that a model card names ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1122](https://github.com/tmac1973/llama-toolchest/issues/1122)) ([5b53f63](https://github.com/tmac1973/llama-toolchest/commit/5b53f63a34b8bc893a4282b580339682021345aa))
+* **radiance:** remove the curated model list ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1117](https://github.com/tmac1973/llama-toolchest/issues/1117)) ([9085ca7](https://github.com/tmac1973/llama-toolchest/commit/9085ca714ade2919add1db31fc7f1b0354fbec01))
+* **radiance:** take the instance settings of a model card ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1115](https://github.com/tmac1973/llama-toolchest/issues/1115)) ([dcec39e](https://github.com/tmac1973/llama-toolchest/commit/dcec39eeaaf65563268d546fcf5ff6543945c861))
+* **web:** rig 3D models on the Server page, with docs ([#1118](https://github.com/tmac1973/llama-toolchest/issues/1118)) ([ac1d3e9](https://github.com/tmac1973/llama-toolchest/commit/ac1d3e9e426bb8c8aa669a7946516cf60cd97048))
+
+
+### Bug Fixes
+
+* **generation:** say that Measure changed an ACE Music reservation ([#1109](https://github.com/tmac1973/llama-toolchest/issues/1109)) ([6c40e7d](https://github.com/tmac1973/llama-toolchest/commit/6c40e7d140c3a391900fc9efd463facd1ab0b0bd))
+* **radiance:** fix what the community models field test found ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1128](https://github.com/tmac1973/llama-toolchest/issues/1128)) ([43ca75d](https://github.com/tmac1973/llama-toolchest/commit/43ca75d51463edd84b7e66a009903c6aa8d84e38))
+* **server:** set up the job queue before the watchers start ([#1123](https://github.com/tmac1973/llama-toolchest/issues/1123)) ([727067b](https://github.com/tmac1973/llama-toolchest/commit/727067b786c9e25de6fee52fba100f8e29982442))
+* **server:** stop at once when a browser page is open ([#1120](https://github.com/tmac1973/llama-toolchest/issues/1120)) ([0343927](https://github.com/tmac1973/llama-toolchest/commit/0343927b23e25ce48e9e19e80489b13fad40b703))
+* **setup:** give engines more time to end at a stop ([#1121](https://github.com/tmac1973/llama-toolchest/issues/1121)) ([66e853c](https://github.com/tmac1973/llama-toolchest/commit/66e853c4de49dbccfaf531497538fcc3259f201f))
+
+
+### Refactors
+
+* **convert:** remove the hand-kept list of source models ([#1110](https://github.com/tmac1973/llama-toolchest/issues/1110)) ([#1119](https://github.com/tmac1973/llama-toolchest/issues/1119)) ([ad2cb7c](https://github.com/tmac1973/llama-toolchest/commit/ad2cb7ce8752530342869e39a9104ccca0fceb1a))
+
 ## [2.82.0](https://github.com/tmac1973/llama-toolchest/compare/v2.81.0...v2.82.0) (2027-01-01)
 
 
