@@ -38,7 +38,7 @@
             <td data-label="GPUs">{{range $i, $g := .GPUList}}{{if $i}}<br>{{end}}{{$g.Index}}{{with $g.Name}} <small>{{.}}</small>{{end}}{{end}}</td>
             <td>{{range $i, $m := .Models}}{{if $i}}<br>{{end}}{{template "copy_button" $m.CopyButton}}<code>{{$m.Name}}</code> <small title="The context set for the model.">{{if $m.Context}}{{$m.ContextShort}}{{else}}default context{{end}}</small>
                 {{- with $m.Fit}}{{if .Short}} <small style="color:var({{if .Bad}}--pico-del-color{{else}}--pico-muted-color{{end}});" title="{{.Tip}}">{{.Short}}</small>{{end}}{{end}}{{end}}</td>
-            <td data-label="Image"><kbd>{{.ImageLabel}}</kbd>{{with .PluginsLabel}} <small style="display:block;color:var(--pico-muted-color);" title="The instance's plugin set: the folder rad-plugins/{{$plugins}} of the models folder.">{{.}}</small>{{end}}
+            <td data-label="Image"><kbd{{with .BuildLabel}} title="The instance stays on this build of the image: {{.}}." style="cursor:help;"{{end}}>{{.ImageLabel}}</kbd>{{with .PluginsLabel}} <small style="display:block;color:var(--pico-muted-color);" title="The instance's plugin set: the folder rad-plugins/{{$plugins}} of the models folder.">{{.}}</small>{{end}}
                 {{- range .UpdateButtons}} <small style="display:block;color:var(--pico-ins-color);" title="{{.TextTip}}">{{.Text}}
                 <button type="button" class="outline" style="margin:0 0 0 0.25rem;padding:0 0.45rem;font-size:0.75rem;width:auto;display:inline;"
                         hx-post="{{.URL}}" hx-target="#radiance-form" hx-swap="innerHTML"
@@ -274,6 +274,8 @@
     <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
             data-image="{{.Image}}" title="Put this image in the Image field. Nothing downloads until you save the instance."
             onclick="radianceUseImage(this)">Use this image</button>
+    {{- with .ImageProblem}}
+    <br><span style="color:var(--pico-del-color);">{{.}}</span>{{end}}
     <br><span style="color:var(--pico-muted-color);">The image is code from a third party. It can use the GPUs, this instance's API key and your models (read-only). It runs all models of this instance.</span></small></p>
 {{- end}}
 {{- with .ForkKeys}}

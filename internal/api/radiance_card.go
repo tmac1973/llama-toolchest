@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/monitor"
@@ -58,6 +60,8 @@ type radianceCardView struct {
 	// PluginNote is the plugin set that the card mentions, when the file on
 	// the disk does not say itself that it needs one.
 	PluginNote string
+	// ImageProblem says why a pull of Image will probably fail.
+	ImageProblem string
 }
 
 // ContextK is the context for the row's field, in K tokens.
@@ -252,6 +256,38 @@ type radianceImageView struct {
 	Repo  string `json:"-"`
 	Image string `json:"image"`
 	Local bool   `json:"local"`
+	// ImageProblem says why a pull of Image will probably fail, "" when
+	// nothing is known against it.
+	ImageProblem string `json:"problem,omitempty"`
+}
+
+// cardImageWait is how long the page waits for the registry of an image
+// that a model card names. An answer that comes later shows the next time.
+const cardImageWait = 2 * time.Second
+
+// cardImageProblem says why a pull of an image that a model card names will
+// probably fail, "" when its registry gives it, when it is on the disk, or
+// when that is not known.
+func (s *Server) cardImageProblem(ctx context.Context, image string, local bool) string {
+	if image == "" || local {
+		return ""
+	}
+	if s.engine != nil {
+		if ok, err := s.engine.ImageExists(ctx, image); err == nil && ok {
+			return ""
+		}
+	}
+	_, err := s.cardDigests.get(ctx, image, cardImageWait)
+	var refused *containerapi.RegistryError
+	switch {
+	case !errors.As(err, &refused):
+		return ""
+	case refused.NoAccess():
+		return "Its registry does not give it without a login: the image is private, or it does not exist any more. A download will probably fail."
+	case refused.Status == http.StatusNotFound:
+		return "Its registry does not have it any more, so a download will fail."
+	}
+	return ""
 }
 
 // handleRadianceModelImage says which image the model card of a Hugging Face
@@ -270,6 +306,7 @@ func (s *Server) handleRadianceModelImage(w http.ResponseWriter, r *http.Request
 		slog.Debug("the model card of a Radiance model is not read", "repo", v.Repo, "error", err)
 	} else {
 		v.Image, v.Local = radiance.CardImage(string(card))
+		v.ImageProblem = s.cardImageProblem(r.Context(), v.Image, v.Local)
 	}
 	if !isHTMX(r) {
 		respondJSON(w, v)
@@ -314,6 +351,7 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	v.ImageProblem = s.cardImageProblem(r.Context(), v.Image, v.ImageLocal)
 	v.SizeTP = s.radianceSizeTP(file, gpus)
 	if v.TP == 0 && v.SizeTP > 0 {
 		v.TP, v.TPEstimated = v.SizeTP, true

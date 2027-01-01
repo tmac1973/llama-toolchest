@@ -55,6 +55,10 @@ type FakeEngine struct {
 	CheckEnv []string
 	// ImageIDs maps image refs to inspect IDs; default is "sha256:" + ref.
 	ImageIDs map[string]string
+	// RepoDigests are the digests of an image, by its ref in Images. Without
+	// an entry an image has one of its own; with an empty one it is a local
+	// build. An image is also there by the names in it.
+	RepoDigests map[string][]string
 	// ImageLabels are the labels of each image, by ref.
 	ImageLabels map[string]map[string]string
 	// ImageSize is the size that ListImages gives each image.
@@ -153,7 +157,20 @@ func (f *FakeEngine) Self(context.Context) (containerapi.SelfInfo, bool, error) 
 func (f *FakeEngine) ImageExists(_ context.Context, ref string) (bool, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
-	return f.Images[ref], nil
+	return f.stored(ref) != "", nil
+}
+
+// stored is the name in Images of the image that ref names, "" for none.
+func (f *FakeEngine) stored(ref string) string {
+	if f.Images[ref] {
+		return ref
+	}
+	for name, digests := range f.RepoDigests {
+		if f.Images[name] && slices.Contains(digests, ref) {
+			return name
+		}
+	}
+	return ""
 }
 
 // ListImages gives an image for each of Images in the repository.
@@ -196,11 +213,14 @@ func (f *FakeEngine) RemoveImage(ctx context.Context, ref string) error {
 func (f *FakeEngine) InspectImage(_ context.Context, ref string) (containerapi.ImageInspect, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
-	if !f.Images[ref] {
+	if ref = f.stored(ref); ref == "" {
 		return containerapi.ImageInspect{}, &containerapi.APIError{Status: http.StatusNotFound, Message: "no such image"}
 	}
 	id := f.imageID(ref)
 	out := containerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}
+	if digests, ok := f.RepoDigests[ref]; ok {
+		out.RepoDigests = digests
+	}
 	out.Config.Labels = f.ImageLabels[ref]
 	return out, nil
 }

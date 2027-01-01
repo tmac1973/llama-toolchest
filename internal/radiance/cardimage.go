@@ -80,12 +80,12 @@ func CardImage(card string) (ref string, local bool) {
 	}
 	all = append(all, tools...)
 	for _, want := range []func(string) bool{
-		func(n string) bool { return !isLocalImage(n) && ofRadiance(n) },
-		func(n string) bool { return !isLocalImage(n) },
-		isLocalImage,
+		func(n string) bool { return !containerapi.IsLocalRef(n) && ofRadiance(n) },
+		func(n string) bool { return !containerapi.IsLocalRef(n) },
+		containerapi.IsLocalRef,
 	} {
 		if i := slices.IndexFunc(all, want); i >= 0 {
-			return all[i], isLocalImage(all[i])
+			return all[i], containerapi.IsLocalRef(all[i])
 		}
 	}
 	return "", false
@@ -139,11 +139,4 @@ func ofRadiance(ref string) bool {
 func hasRegistry(ref string) bool {
 	first, _, ok := strings.Cut(ref, "/")
 	return ok && (strings.ContainsAny(first, ".:") || first == "localhost")
-}
-
-// isLocalImage reports whether an image is only on the machine of who named
-// it: localhost is what Podman calls an image that was built there.
-func isLocalImage(ref string) bool {
-	first, _, ok := strings.Cut(ref, "/")
-	return !ok || first == "localhost" || strings.HasPrefix(first, "localhost:")
 }

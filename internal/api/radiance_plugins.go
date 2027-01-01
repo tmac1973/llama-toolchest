@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -130,6 +131,22 @@ func (s *Server) checkRadiancePluginSet(inst radiance.Instance) error {
 	cfg := s.cfgCopy()
 	if err := radiance.CheckPluginSet(cfg.ModelsPath(), inst); err != nil {
 		return conflictf("%s", err)
+	}
+	return nil
+}
+
+// checkRadianceBuild refuses a roll back to a build of an image that is not
+// on the disk and that the registry does not have any more: the instance
+// would stop, and not start again.
+func (s *Server) checkRadianceBuild(ctx context.Context, inst radiance.Instance) error {
+	if inst.ImageDigest == "" || s.engine == nil {
+		return nil
+	}
+	if ok, err := s.engine.ImageExists(ctx, inst.ImageRef()); err != nil || ok {
+		return err
+	}
+	if _, err := s.radianceDigests.get(ctx, inst.ImageRef(), radianceDigestWait); err != nil {
+		return fmt.Errorf("the build %s of %s is not on the disk, and the registry does not give it: %w", shortDigest(inst.ImageDigest), inst.Image, err)
 	}
 	return nil
 }

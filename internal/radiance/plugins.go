@@ -148,7 +148,7 @@ var errNoPluginTable = errors.New("the image does not list its plugins")
 // change without a sign. With errNoPluginTable, Errors of the table
 // returned can say why.
 func (m *Manager) PluginTable(ctx context.Context, inst Instance, p Placement) (PluginTable, error) {
-	img, err := m.eng.InspectImage(ctx, inst.Image)
+	img, err := m.eng.InspectImage(ctx, inst.ImageRef())
 	if err != nil {
 		return PluginTable{}, err
 	}
@@ -204,7 +204,7 @@ func (m *Manager) runRadInfo(ctx context.Context, inst Instance, p Placement, ke
 	defer cancel()
 	code, lines, err := containerrun.RunToEnd(ctx, m.eng, containerapi.CreateSpec{
 		Name:        "llama-toolchest-plugins-radiance-" + key[:12],
-		Image:       inst.Image,
+		Image:       inst.ImageRef(),
 		Entrypoint:  []string{"rad-info"},
 		Cmd:         []string{"--plugins"},
 		Env:         slices.Clone(inst.environment(p.ModelsDir)),

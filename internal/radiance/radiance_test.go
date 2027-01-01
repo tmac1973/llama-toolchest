@@ -437,3 +437,30 @@ func TestStoreRename(t *testing.T) {
 		t.Errorf("order after rename: %+v", list)
 	}
 }
+
+func TestImageRef(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("0a", 32)
+	for _, tc := range []struct{ image, digest, want string }{
+		{"radiance:2.4.1", "", "radiance:2.4.1"},
+		{"ghcr.io/x/radiance-lab", "", "ghcr.io/x/radiance-lab"},
+		{"ghcr.io/x/radiance-lab", digest, "ghcr.io/x/radiance-lab@" + digest},
+		{"ghcr.io/x/radiance-lab:latest", digest, "ghcr.io/x/radiance-lab@" + digest},
+		{"x/radiance-lab:1", digest, "docker.io/x/radiance-lab@" + digest},
+		{"registry.lan:5000/radiance:1", digest, "registry.lan:5000/radiance@" + digest},
+	} {
+		if got := (Instance{Image: tc.image, ImageDigest: tc.digest}).ImageRef(); got != tc.want {
+			t.Errorf("%s %s: %s, want %s", tc.image, tc.digest, got, tc.want)
+		}
+	}
+	inst := testInstance(0)
+	if inst.ImageDigest, inst.PrevImageDigest = digest, digest; Validate(inst) != nil {
+		t.Errorf("digests refused: %v", Validate(inst))
+	}
+	for _, change := range []func(*Instance){func(i *Instance) { i.ImageDigest = "latest" }, func(i *Instance) { i.PrevImageDigest = digest + "0" }} {
+		bad := inst
+		change(&bad)
+		if err := Validate(bad); err == nil || !strings.Contains(err.Error(), "image digest") {
+			t.Errorf("%s %s: %v", bad.ImageDigest, bad.PrevImageDigest, err)
+		}
+	}
+}

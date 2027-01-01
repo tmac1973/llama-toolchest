@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/instancestore"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -117,6 +118,11 @@ func Validate(inst Instance) error {
 	}
 	if err := instancestore.ValidateSettings(inst.Port, inst.IdleStopMin, inst.Image); err != nil {
 		return err
+	}
+	for _, digest := range []string{inst.ImageDigest, inst.PrevImageDigest} {
+		if digest != "" && !containerapi.IsDigest(digest) {
+			return fmt.Errorf("image digest %q is not sha256 and 64 digits", digest)
+		}
 	}
 	top, err := parseYAMLMap(inst.ExtraYAML)
 	if err != nil {
