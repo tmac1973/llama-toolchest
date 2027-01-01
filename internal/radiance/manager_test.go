@@ -629,6 +629,32 @@ func TestFailedStartShowsTheErrors(t *testing.T) {
 		t.Errorf("a late error:\n%s", got)
 	}
 
+	// What did not fit in the GPUs is not an error line, and the error that
+	// ends the start does not say it.
+	const short = "all_vram needs 21.78 GiB of weights against a weights pool of 19.23 GiB: 2.55 GiB short"
+	got = fail(t, slices.Concat([]string{
+		"  encoder tower            -      3.11 GiB   (--vision-tower-placement ram)",
+		"",
+		"  DID NOT FIT",
+		"    " + short,
+		"I STARTUP REPORT -- radiance 2.14.0 -- STARTUP STOPPED; this is what it had resolved when it did",
+		"    not in the list",
+		"E startup stopped: out of memory (the reason is said above the startup report)",
+	}, report)...)
+	want = "Radiance exited with code 1:\n" + short +
+		"\nstartup stopped: out of memory (the reason is said above the startup report)\n  report line 20\n"
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("a model that does not fit: got\n%s\nwant the start\n%s", got, want)
+	}
+
+	// What comes after the list is not in it.
+	for _, end := range []string{"  next part", "", "      "} {
+		got = fail(t, slices.Concat([]string{"  DID NOT FIT", "    a", "    b", end, "    c"}, report)...)
+		if want = "Radiance exited with code 1:\na\nb\n  report line 20\n"; !strings.HasPrefix(got, want) {
+			t.Errorf("a list that ends with %q: got\n%s\nwant the start\n%s", end, got, want)
+		}
+	}
+
 	var many []string
 	for i := range 30 {
 		many = append(many, fmt.Sprintf("E error %d", i))

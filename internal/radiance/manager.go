@@ -133,13 +133,16 @@ type run struct {
 	cancel      context.CancelFunc
 	// stopping is set when the stop was asked for.
 	stopping bool
-	// tail is the last lines of the log. errs is the first error lines of
-	// the start, and moreErrs how many came after them: Radiance can log
-	// more than tailLines lines after the error that ends it. Both are
-	// empty once it runs. Guarded by the instance's mu.
+	// tail is the last lines of the log. errs is the first lines of the
+	// start that say what is wrong, and moreErrs how many came after them:
+	// Radiance can log more than tailLines lines after the error that ends
+	// it. Both are empty once it runs. Guarded by the instance's mu.
 	tail     []string
 	errs     []string
 	moreErrs int
+	// unfit reads the list of what did not fit in the GPUs. Only
+	// followLogs uses it.
+	unfit unfitList
 }
 
 // NewManager returns a manager with nothing running.
@@ -432,6 +435,35 @@ func errorLine(line string) (text string, ok bool) {
 	return text, true
 }
 
+// didNotFit heads the list of what was too large for the GPUs, in the
+// placement plan of a model that Radiance cannot load:
+//
+//	DID NOT FIT
+//	  all_vram needs 21.78 GiB of weights against a weights pool of 19.23 GiB: 2.55 GiB short
+//
+// The error that ends the start says only "out of memory", and that the
+// reason is further up.
+const didNotFit = "DID NOT FIT"
+
+// unfitList finds the lines of that list: those below the heading that are
+// indented more than it is.
+type unfitList struct {
+	in     bool
+	indent int // the heading's
+}
+
+// line reports whether the log's next line is one of the list.
+func (u *unfitList) line(l string) bool {
+	text := strings.TrimLeft(l, " \t")
+	indent := len(l) - len(text)
+	if strings.TrimSpace(text) == didNotFit {
+		u.in, u.indent = true, indent
+		return false
+	}
+	u.in = u.in && text != "" && indent > u.indent
+	return u.in
+}
+
 // exitMessage says how the run ended: the exit code, or err when it is
 // not known, then the errors of the start and the last lines of the log.
 // The caller holds the instance's mu.
@@ -442,7 +474,10 @@ func (r *run) exitMessage(code int, err error) string {
 	}
 	var lines []string
 	for _, l := range r.errs {
-		text, _ := errorLine(l)
+		text, ok := errorLine(l)
+		if !ok { // from the list of what did not fit
+			text = strings.TrimSpace(l)
+		}
 		lines = append(lines, text)
 	}
 	if r.moreErrs > 0 {
@@ -466,6 +501,7 @@ func (r *run) exitMessage(code int, err error) string {
 func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 	fits := newFitScanner(r.inst, &m.fits)
 	for line := range ch {
+		unfit := r.unfit.line(line)
 		in.mu.Lock()
 		config := r.config
 		in.mu.Unlock()
@@ -479,7 +515,7 @@ func (m *Manager) followLogs(in *instance, r *run, ch <-chan string) {
 			r.tail = r.tail[len(r.tail)-tailLines:]
 		}
 		if in.run == r {
-			if _, ok := errorLine(line); ok && in.status.State == process.StateStarting {
+			if _, ok := errorLine(line); (ok || unfit) && in.status.State == process.StateStarting {
 				if len(r.errs) < errLines {
 					r.errs = append(r.errs, line)
 				} else {
