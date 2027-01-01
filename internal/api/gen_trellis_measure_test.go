@@ -212,12 +212,7 @@ func newTrellisRun(t *testing.T, mode string, peak int) trellisRun {
 	s.builder = builder.NewBuilder(s.cfg.DataDir)
 
 	inst, _ := trellisInstance(t, s, 0)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	inst.Port = l.Addr().(*net.TCPAddr).Port
-	l.Close()
+	inst.Port = freePorts(t, 1)
 	if err := s.gen.UpdateInstance(inst); err != nil {
 		t.Fatal(err)
 	}

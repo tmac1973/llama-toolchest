@@ -59,7 +59,7 @@ The 8 curated Radiance models go, with their settings, from the code, the models
 
 ## Commit
 
-`feat(radiance)!: remove the curated model list (#1110)`, with the body line `BREAKING CHANGE: POST /api/radiance/models/download no longer takes curated or starter. Use repo and file.`
+`feat(radiance): remove the curated model list (#1110)`. The body says that `POST /api/radiance/models/download` no longer takes `curated` or `starter`. It is not marked as a breaking change, because that would make the next release 3.0.0.
 
 ## Rollback
 

@@ -37,28 +37,25 @@ var radianceSearchList = []huggingface.TaggedModel{
 		Tags: []string{"radiance", "TP4", "mtp"}, Files: []string{"conf/serve-tp2.yaml", "model-mtp.rad", "x-tp1-mtp.recipe"}},
 }
 
-// A repo states its tp in a tag or a file name; a curated model adds its own.
-// "mtp" is not a tp.
+// A repo states its tp in a tag or a file name. "mtp" is not a tp.
 func TestRadianceRepoTPs(t *testing.T) {
 	cases := []struct {
-		m          huggingface.TaggedModel
-		curatedTPs []int
-		want       []int
+		m    huggingface.TaggedModel
+		want []int
 	}{
-		{huggingface.TaggedModel{Tags: []string{"mtp", "radiance"}, Files: []string{"a-mtp.rad", "stock-mtp-A.jsonl"}}, nil, nil},
-		{huggingface.TaggedModel{Tags: []string{"tp4"}}, nil, []int{4}},
-		{huggingface.TaggedModel{Files: []string{"q-iq8r-tp2.radiance.yaml", "q-iq4r-tp1.radiance.yaml", "tp2.radiance-flashnext.yaml"}}, nil, []int{1, 2}},
-		{huggingface.TaggedModel{Files: []string{"stp3.yaml", "tp0.yaml"}}, []int{2}, []int{2}},
+		{huggingface.TaggedModel{Tags: []string{"mtp", "radiance"}, Files: []string{"a-mtp.rad", "stock-mtp-A.jsonl"}}, nil},
+		{huggingface.TaggedModel{Tags: []string{"tp4"}}, []int{4}},
+		{huggingface.TaggedModel{Files: []string{"q-iq8r-tp2.radiance.yaml", "q-iq4r-tp1.radiance.yaml", "tp2.radiance-flashnext.yaml"}}, []int{1, 2}},
+		{huggingface.TaggedModel{Files: []string{"stp3.yaml", "tp0.yaml"}}, nil},
 	}
 	for i, c := range cases {
-		if got := radianceRepoTPs(c.m, c.curatedTPs); !slices.Equal(got, c.want) {
+		if got := radianceRepoTPs(c.m); !slices.Equal(got, c.want) {
 			t.Errorf("case %d: %v, want %v", i, got, c.want)
 		}
 	}
 }
 
-// tp= keeps only the repos that state that tp; a curated model repo states
-// its curated model's tp.
+// tp= keeps only the repos that state that tp.
 func TestRadianceModelSearchTP(t *testing.T) {
 	s, _ := radianceSearchServer(t, radianceSearchList, nil)
 	get := func(tp string) []radianceSearchRow {
@@ -66,7 +63,7 @@ func TestRadianceModelSearchTP(t *testing.T) {
 		json.Unmarshal(radianceAPI(s, "GET", "/api/radiance/models/search?tp="+tp, "").Body.Bytes(), &rows)
 		return rows
 	}
-	if rows := get("2"); len(rows) != 2 || rows[0].Curated == "" || !slices.Equal(rows[0].TP, []int{2}) || !slices.Equal(rows[1].TP, []int{1, 2, 4}) {
+	if rows := get("2"); len(rows) != 1 || !slices.Equal(rows[0].TP, []int{1, 2, 4}) {
 		t.Errorf("tp 2: %+v", rows)
 	}
 	if rows := get("1"); len(rows) != 1 || rows[0].Repo != "someone/pictures" {
@@ -90,8 +87,7 @@ func TestRadianceModelSearchTP(t *testing.T) {
 	}
 }
 
-// Results mark curated model repos, narrow to a kind, and come from the cache
-// on a second ask. The age of a repo says nothing about its format.
+// Results narrow to a kind, and come from the cache on a second ask. The age of a repo says nothing about its format.
 func TestRadianceModelSearch(t *testing.T) {
 	s, asked := radianceSearchServer(t, radianceSearchList, nil)
 	rec := radianceAPI(s, "GET", "/api/radiance/models/search?q=x&sort=downloads", "")
@@ -102,13 +98,13 @@ func TestRadianceModelSearch(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 3 || rows[0].Curated != "qwen4-35b-a3b" || rows[0].Kind != "Chat, vision" {
+	if len(rows) != 3 || rows[0].Kind != "Chat, vision" {
 		t.Errorf("first row: %+v", rows)
 	}
-	if rows[1].Curated != "" || !rows[2].Gated {
+	if rows[1].Gated || !rows[2].Gated {
 		t.Errorf("rows: %+v", rows)
 	}
-	if strings.Contains(rec.Body.String(), "old_format") {
+	if strings.Contains(rec.Body.String(), "old_format") || strings.Contains(rec.Body.String(), "curated") {
 		t.Errorf("JSON: %s", rec.Body)
 	}
 
@@ -123,8 +119,8 @@ func TestRadianceModelSearch(t *testing.T) {
 	}
 
 	body := radianceHTMX(s, "GET", "/api/radiance/models/search?q=x&sort=downloads", nil).Body.String()
-	wantTexts(t, body, []string{"/old-model</a>", "Gated", "· curated model", "/api/radiance/models/repo?repo=someone/pictures"},
-		[]string{"Radiance 2.0", "may not load", "more matches"})
+	wantTexts(t, body, []string{"/old-model</a>", "Gated", "/api/radiance/models/repo?repo=someone/pictures"},
+		[]string{"Radiance 2.0", "may not load", "more matches", "curated"})
 }
 
 // author= asks the Hub for one publisher's repos. Without it, or with the

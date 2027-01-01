@@ -1,0 +1,119 @@
+{
+  "instances": [
+    {
+      "id": "from-list",
+      "gpus": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "image": "stilldeadcode/radiance:2.7.0",
+      "api_key": "k1",
+      "models": [
+        {
+          "name": "glm-5.3-flash",
+          "file": "animusnull--glm-5.3-flash-iqr-v4/glm53-flash-iqr-v4.rad",
+          "tp": 4,
+          "max_model_len": 262144,
+          "extra_yaml": "placement: expert_tiered\nhost-pool-mib: 65536\nmax-num-seqs: 4\nmax-num-batched-tokens: 2048\nkv-cache-dtype: i8\nnum-speculative-tokens: 0\nprefill-interleave: 4\nprefix-cache-mib: 32768\ncheckpoint-slots: 400\n",
+          "starter": "glm-5.3-flash"
+        }
+      ]
+    },
+    {
+      "id": "by-hand",
+      "gpus": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "image": "stilldeadcode/radiance:2.7.0",
+      "api_key": "k2",
+      "models": [
+        {
+          "name": "my-glm",
+          "file": "animusnull--glm-5.3-flash-iqr-v4/glm53-flash-iqr-v4.rad",
+          "tp": 4,
+          "max_model_len": 262144,
+          "extra_yaml": "placement: expert_tiered\nhost-pool-mib: 65536\nmax-num-seqs: 4\nmax-num-batched-tokens: 2048\nkv-cache-dtype: i8\nnum-speculative-tokens: 0\nprefill-interleave: 4\nprefix-cache-mib: 32768\ncheckpoint-slots: 400\n"
+        }
+      ]
+    },
+    {
+      "id": "own-timeout",
+      "gpus": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "image": "stilldeadcode/radiance:2.7.0",
+      "api_key": "k3",
+      "extra_yaml": "# the disk is slow\nscheduler:\n  load-timeout: 3600s # an hour\nmemory: {host-mib: 90000}",
+      "models": [
+        {
+          "name": "slow-glm",
+          "file": "animusnull--glm-5.3-flash-iqr-v4/glm53-flash-iqr-v4.rad",
+          "tp": 4,
+          "max_model_len": 262144,
+          "extra_yaml": "placement: expert_tiered\nhost-pool-mib: 65536\nmax-num-seqs: 4\nmax-num-batched-tokens: 2048\nkv-cache-dtype: i8\nnum-speculative-tokens: 0\nprefill-interleave: 4\nprefix-cache-mib: 32768\ncheckpoint-slots: 400\n",
+          "starter": "glm-5.3-flash"
+        }
+      ]
+    },
+    {
+      "id": "kernels-env",
+      "gpus": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "image": "stilldeadcode/radiance:2.7.0",
+      "api_key": "k4",
+      "env": [
+        "RADIANCE_KERNELS=libr4d"
+      ],
+      "models": [
+        {
+          "name": "small",
+          "file": "StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad",
+          "tp": 1,
+          "max_model_len": 131072,
+          "extra_yaml": "kv-cache-dtype: i8\nmax-num-batched-tokens: 512\nmax-num-seqs: 16\n",
+          "starter": "minicpm5-2b"
+        },
+        {
+          "name": "env-glm",
+          "file": "animusnull--glm-5.3-flash-iqr-v4/glm53-flash-iqr-v4.rad",
+          "tp": 4,
+          "max_model_len": 262144,
+          "extra_yaml": "placement: expert_tiered\nhost-pool-mib: 65536\nmax-num-seqs: 4\nmax-num-batched-tokens: 2048\nkv-cache-dtype: i8\nnum-speculative-tokens: 0\nprefill-interleave: 4\nprefix-cache-mib: 32768\ncheckpoint-slots: 400\n",
+          "starter": "glm-5.3-flash"
+        }
+      ]
+    },
+    {
+      "id": "no-glm",
+      "gpus": [
+        0
+      ],
+      "image": "stilldeadcode/radiance:2.7.0",
+      "api_key": "k5",
+      "extra_yaml": "memory:\n  gpu-headroom-mib: 300",
+      "models": [
+        {
+          "name": "minicpm5-2b",
+          "file": "StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad",
+          "tp": 1,
+          "max_model_len": 131072,
+          "extra_yaml": "kv-cache-dtype: i8\nmax-num-batched-tokens: 512\nmax-num-seqs: 16\n",
+          "starter": "minicpm5-2b"
+        }
+      ]
+    }
+  ],
+  "schema_version": 1
+}

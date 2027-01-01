@@ -278,7 +278,7 @@ func (m *Manager) KernelNotes(ctx context.Context, inst Instance, p Placement) [
 		return nil
 	}
 	names := yamlKernels(top)
-	if names == nil && inst.ConfigKernels() == "" {
+	if names == nil {
 		names = kernelNames(envValue(inst.Env, kernelsEnv))
 	}
 	if names == nil {

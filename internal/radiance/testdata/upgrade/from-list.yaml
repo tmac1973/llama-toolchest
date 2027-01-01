@@ -1,0 +1,30 @@
+# Written by llama-toolchest for Radiance instance from-list. Changes here are
+# overwritten: edit the instance on the Server page instead.
+cards:
+  - 0
+  - 1
+  - 2
+  - 3
+memory:
+  gpu-headroom-mib: 160
+models:
+  glm-5.3-flash:
+    checkpoint-slots: 400
+    host-pool-mib: 65536
+    kv-cache-dtype: i8
+    max-model-len: 262144
+    max-num-batched-tokens: 2048
+    max-num-seqs: 4
+    model: /data/models/rad/animusnull--glm-5.3-flash-iqr-v4/glm53-flash-iqr-v4.rad
+    num-speculative-tokens: 0
+    placement: expert_tiered
+    prefill-interleave: 4
+    prefix-cache-mib: 32768
+    tp: 4
+scheduler:
+  load-timeout: 1800s
+server:
+  api-key-env: RADIANCE_API_KEY
+  host: 0.0.0.0
+  kernels: glm,libr4d,libavx,libref
+  port: 8000

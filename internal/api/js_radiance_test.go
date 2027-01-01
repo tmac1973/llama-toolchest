@@ -10,7 +10,7 @@ import (
 //
 // Skipped when node isn't installed. `make js-test` runs it.
 func TestRadianceFormJS(t *testing.T) {
-	extracted, missing := extractFunctions(templateScripts(t, "server.html"), []string{"radianceTPMax", "radianceTPValue", "radianceOptionAt", "radianceYAMLWithSeqs", "radianceChoosePlugins",
+	extracted, missing := extractFunctions(templateScripts(t, "server.html"), []string{"radianceTPMax", "radianceTPValue", "radianceYAMLWithSeqs", "radianceChoosePlugins",
 		"radianceUseCard", "radianceMergeSettings", "radianceMergeText"})
 	if len(missing) > 0 {
 		t.Fatalf("functions not found in server.html (renamed or removed?): %v", missing)

@@ -55,7 +55,6 @@ func TestListPluginSets(t *testing.T) {
 }
 
 func TestValidatePluginSets(t *testing.T) {
-	glm := slices.IndexFunc(curatedModels, func(c Curated) bool { return c.Kernels != "" })
 	for name, tc := range map[string]struct {
 		change func(*Instance)
 		want   string // "" is accepted
@@ -67,9 +66,7 @@ func TestValidatePluginSets(t *testing.T) {
 		"two search paths": {func(i *Instance) { i.Plugins, i.Env = "mine", []string{"RADIANCE_HOME=/x"} }, "choose a plugin set or set RADIANCE_HOME"},
 		"own search path":  {func(i *Instance) { i.Env = []string{"RADIANCE_HOME=/x"} }, ""},
 		"other variables":  {func(i *Instance) { i.Plugins, i.Env = "mine", []string{"RADIANCE_HOMES=/x"} }, ""},
-		"a kernel list":    {func(i *Instance) { i.Plugins, i.Models[0].Curated = "mine", curatedModels[glm].ID }, "m needs its own list of kernel libraries"},
-		"a list, and none": {func(i *Instance) { i.Models[0].Curated = curatedModels[glm].ID }, ""},
-		"an earlier set":   {func(i *Instance) { i.PrevPlugins, i.Models[0].Curated = "mine", curatedModels[glm].ID }, ""},
+		"a kernel order":   {func(i *Instance) { i.Plugins, i.ExtraYAML = "mine", "server: {kernels: libr4d}" }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inst := testInstance(0)

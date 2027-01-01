@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,10 +38,8 @@ func (s *Server) radModelsDir() string {
 type radianceTarget struct {
 	Repo string
 	File string
-	// Curated is the curated model it was asked for by, if any.
-	Curated string
-	// Size is the download size when known before the repo is listed: a
-	// curated model's, or the one the file list showed.
+	// Size is the download size when known before the repo is listed: the
+	// one the file list showed.
 	Size int64
 }
 
@@ -57,16 +54,6 @@ func (t radianceTarget) Key() string {
 		return dir
 	}
 	return dir + "/" + t.File
-}
-
-// curatedTarget is what a curated model downloads. A curated model of one file has
-// it as its Files[0].
-func curatedTarget(st radiance.Curated) radianceTarget {
-	t := radianceTarget{Repo: st.Repo, Curated: st.ID, Size: int64(st.SizeGiB * (1 << 30))}
-	if !st.WholeRepo && len(st.Files) > 0 {
-		t.File = st.Files[0]
-	}
-	return t
 }
 
 // radianceDownload is one target's downloads: Files are what it needs,
@@ -194,9 +181,6 @@ func (v radianceDLView) StatusURL() string {
 	if v.Target.File != "" {
 		q = append(q, "file="+url.QueryEscape(v.Target.File))
 	}
-	if v.Target.Curated != "" {
-		q = append(q, "curated="+url.QueryEscape(v.Target.Curated))
-	}
 	if v.SizeBytes > 0 {
 		q = append(q, "size="+strconv.FormatInt(v.SizeBytes, 10))
 	}
@@ -208,9 +192,6 @@ func (v radianceDLView) Download() modelDownload {
 	what, pairs := v.Target.File, []any{"repo", v.Target.Repo, "file", v.Target.File, "size", v.SizeBytes}
 	if v.Target.Whole() {
 		what, pairs = "every model file of "+v.Target.Repo, []any{"repo", v.Target.Repo, "whole", "1", "size", v.SizeBytes}
-	}
-	if v.Target.Curated != "" {
-		pairs = []any{"curated", v.Target.Curated}
 	}
 	vals, _ := hxVals(pairs...) // fails only for a key without a value
 	tip := "Download " + what + " into the rad folder of the models folder."
@@ -262,14 +243,14 @@ func radianceTargetOnDisk(p string, whole bool) bool {
 	return radiance.CheckpointComplete(p)
 }
 
-// radianceTargetFromRequest reads a target: a curated model's ID, or repo with
-// file (empty for a whole repo). A POST from htmx sends a form and any
-// other POST a JSON body, as the instance routes do; a GET has them in
-// the query.
+// radianceTargetFromRequest reads a target: repo with file (empty for a
+// whole repo). A POST from htmx sends a form and any other POST a JSON body,
+// as the instance routes do; a GET has them in the query.
 func radianceTargetFromRequest(w http.ResponseWriter, r *http.Request) (radianceTarget, bool) {
 	var req struct {
+		// Curated and Starter named a model of toolchest's own list, which
+		// is gone. They are read only to say so.
 		Curated string `json:"curated"`
-		// Starter is the old name of curated, still taken.
 		Starter string `json:"starter"`
 		Repo    string `json:"repo"`
 		File    string `json:"file"`
@@ -291,16 +272,9 @@ func radianceTargetFromRequest(w http.ResponseWriter, r *http.Request) (radiance
 		req.Whole = r.FormValue("whole") == "1" || r.FormValue("whole") == "true"
 		req.Size, _ = strconv.ParseInt(r.FormValue("size"), 10, 64)
 	}
-	if req.Curated == "" {
-		req.Curated = req.Starter
-	}
-	if req.Curated != "" {
-		st, ok := radiance.FindCurated(req.Curated)
-		if !ok {
-			http.Error(w, fmt.Sprintf("unknown curated model %q", req.Curated), http.StatusNotFound)
-			return radianceTarget{}, false
-		}
-		return curatedTarget(st), true
+	if req.Curated != "" || req.Starter != "" {
+		http.Error(w, "The list of curated models is gone. Ask with repo and file.", http.StatusNotFound)
+		return radianceTarget{}, false
 	}
 	// A state query names no file for a whole repo (StatusURL); a
 	// download must ask for the whole repo in words.
@@ -327,8 +301,8 @@ func (s *Server) radianceModelsReady(w http.ResponseWriter) bool {
 	return true
 }
 
-// handleRadianceModelDownload starts a download: a curated model's file, a
-// file of a repo, or a whole repo. Files already in place are kept.
+// handleRadianceModelDownload starts a download: a file of a repo, or a
+// whole repo. Files already in place are kept.
 func (s *Server) handleRadianceModelDownload(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceModelsReady(w) {
 		return
@@ -383,14 +357,6 @@ func (s *Server) writeRadianceDownloadView(w http.ResponseWriter, r *http.Reques
 	if !isHTMX(r) {
 		respondJSON(w, v.JSON())
 		return
-	}
-	if v.State == downloadDone {
-		// The instance dialog's curated model row picks the file it was
-		// waiting for (server.html).
-		ev, _ := json.Marshal(map[string]any{"radianceFileReady": map[string]string{
-			"file": v.Target.Key(), "label": fmt.Sprintf("%s (%s)", v.Target.Key(), evaluate.FormatBytes(v.SizeBytes)),
-		}})
-		w.Header().Set("HX-Trigger", string(ev))
 	}
 	respondHTML(w)
 	s.renderPartial(w, "model_download", v.Download())
@@ -463,25 +429,13 @@ func (s *Server) handleRadianceRepoFiles(w http.ResponseWriter, r *http.Request)
 }
 
 // handleRadianceModelCatalog is the Download Models page's Radiance card:
-// the curated models and a box for any repo.
+// a search of Hugging Face and a box for any repo.
 func (s *Server) handleRadianceModelCatalog(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceModelsReady(w) {
 		return
 	}
-	type curatedRow struct {
-		radiance.Curated
-		Download radianceDLView
-	}
-	var rows []curatedRow
-	for _, st := range radiance.CuratedModels() {
-		rows = append(rows, curatedRow{Curated: st, Download: s.radianceDownloadView(curatedTarget(st))})
-	}
 	respondHTML(w)
-	s.renderPartial(w, "radiance_catalog", struct {
-		Curated []curatedRow
-		// Author is the publisher that the search opens with.
-		Author string
-	}{rows, radianceAuthor})
+	s.renderPartial(w, "radiance_catalog", radianceAuthor)
 }
 
 // radianceModelRow is one model in the Models page's Radiance section.

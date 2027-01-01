@@ -160,20 +160,13 @@
     <div id="radiance-entries">
         {{- range .Entries}}{{template "radiance_entry_row" ($.Row .)}}{{end}}
     </div>
-    <label for="radiance-curated" style="margin:0 0 0.25rem;font-size:0.8rem;" title="Known-good models with the settings upstream uses.">Curated model</label>
-    <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.5rem;">
-        <select id="radiance-curated" style="margin:0;flex:1;min-width:0;font-size:0.8rem;padding:0.15rem 2rem 0.15rem 0.5rem;height:auto;" title="Known-good models with the settings upstream uses.">
-            {{- range .Curated}}<option value="{{.ID}}">{{.Title}}{{if not .Downloaded}} (not downloaded){{end}}</option>{{end}}
-        </select>
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds the curated model chosen at the left, with its settings." onclick="radianceAddEntry('radiance-curated-' + document.getElementById('radiance-curated').value)">Add</button>
-    </div>
+    {{- if not .Files}}
+    <p style="margin:0 0 0.5rem;"><small>No Radiance models on the disk. <a href="/models/browse#radiance" target="_blank" rel="noopener">Get Radiance models</a>.</small></p>
+    {{- end}}
     <div style="margin-bottom:0.75rem;">
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds an empty row. Pick any .rad file or checkpoint folder you downloaded, and set its name, TP and context." onclick="radianceAddEntry('radiance-entry-new')">Add other model</button>
+        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds a row. Pick a .rad file or a checkpoint folder that you downloaded. The settings of its model card show below it." onclick="radianceAddEntry()">Add model</button>
     </div>
     <template id="radiance-entry-new">{{template "radiance_entry_row" .BlankRow}}</template>
-    {{- range .Curated}}
-    <template id="radiance-curated-{{.ID}}">{{template "radiance_entry_row" ($.CuratedRow .)}}</template>
-    {{- end}}
 
     <details>
         <summary title="YAML merged into Radiance's config file: memory, scheduler, plugin-options, defaults, and server with only kernels in it. llama-toolchest sets the rest of server, and cards.">Instance YAML</summary>
@@ -216,7 +209,6 @@
 {{define "radiance_entry_row"}}
 {{- $v := .View}}{{$e := .Entry}}
 <article class="radiance-entry" style="padding:0.5rem 0.75rem;margin:0 0 0.5rem;">
-    <input type="hidden" name="model_curated" value="{{$e.Curated}}">
     <div class="grid">
         <label title="The model name clients send. It must not be used by any other model, instance or endpoint.">Name
             <input type="text" name="model_name" value="{{$e.Name}}" placeholder="e.g. inkling-2-mini">
@@ -227,14 +219,9 @@
                 <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
             </select>
             <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad" onchange="radianceReadCard(this)"{{if $e.FileKnown}} hidden{{end}}>
-            {{- if and $e.Curated (not $e.FileKnown)}}
-            <span class="radiance-dl" hx-get="/api/radiance/models/status?curated={{$e.Curated}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"><small style="color:var(--pico-del-color);">not downloaded</small></span>
-            {{- end}}
         </label>
     </div>
-    {{- if not $e.Curated}}
     <div class="radiance-card" hx-get="/api/radiance/models/card" hx-trigger="load, radianceFile" hx-include="closest .radiance-entry" hx-target="this" hx-swap="innerHTML"></div>
-    {{- end}}
     <div class="grid">
         <label title="How many of the instance's GPUs the model is split over (tensor parallel).">TP
             <select name="model_tp" class="radiance-tp">

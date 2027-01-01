@@ -1,0 +1,20 @@
+# Written by llama-toolchest for Radiance instance no-glm. Changes here are
+# overwritten: edit the instance on the Server page instead.
+cards:
+  - 0
+memory:
+  gpu-headroom-mib: 300
+models:
+  minicpm5-2b:
+    kv-cache-dtype: i8
+    max-model-len: 131072
+    max-num-batched-tokens: 512
+    max-num-seqs: 16
+    model: /data/models/rad/StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad
+    tp: 1
+scheduler:
+  load-timeout: 600s
+server:
+  api-key-env: RADIANCE_API_KEY
+  host: 0.0.0.0
+  port: 8000

@@ -1,4 +1,4 @@
-# Written by llama-toolchest for Radiance instance glm. Changes here are
+# Written by llama-toolchest for Radiance instance kernels-env. Changes here are
 # overwritten: edit the instance on the Server page instead.
 cards:
   - 0
@@ -8,7 +8,7 @@ cards:
 memory:
   gpu-headroom-mib: 160
 models:
-  glm-5.3-flash:
+  env-glm:
     checkpoint-slots: 400
     host-pool-mib: 65536
     kv-cache-dtype: i8
@@ -21,6 +21,13 @@ models:
     prefill-interleave: 4
     prefix-cache-mib: 32768
     tp: 4
+  small:
+    kv-cache-dtype: i8
+    max-model-len: 131072
+    max-num-batched-tokens: 512
+    max-num-seqs: 16
+    model: /data/models/rad/StillDeadcode--minicpm5-2b-iq8r/minicpm5-2b-iq8r.rad
+    tp: 1
 scheduler:
   load-timeout: 1800s
 server:

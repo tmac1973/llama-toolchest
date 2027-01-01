@@ -22,7 +22,7 @@ func TestDownloadOwnerRoundTrip(t *testing.T) {
 		{Kind: ownerGenSet, Set: "s1"},
 		{Kind: ownerForkSet, Fork: "avalon", Set: "q4"},
 		{Kind: ownerProjector, Model: "org--m--m"},
-		{Kind: ownerRadiance, Target: &radianceTarget{Repo: "a/b", File: "m.gguf", Curated: "c", Size: 7}},
+		{Kind: ownerRadiance, Target: &radianceTarget{Repo: "a/b", File: "m.gguf", Size: 7}},
 		{Kind: ownerRadiancePlugins, Tag: "ktq-2.14.0-r0.7.19"},
 		{Kind: ownerBasalt, Basalt: &basaltTarget{Repo: "a/b", File: "x/m-01.basalt"}},
 	} {
@@ -32,6 +32,11 @@ func TestDownloadOwnerRoundTrip(t *testing.T) {
 			(o.Basalt != nil && (got.Basalt == nil || *got.Basalt != *o.Basalt)) {
 			t.Errorf("round trip of %+v = %+v, %v", o, got, err)
 		}
+	}
+	// A note of a version that still had a list of curated Radiance models.
+	old := strings.Replace(encodeDownloadOwner(downloadOwner{Kind: ownerRadiance, Target: &radianceTarget{Repo: "a/b", File: "m.rad"}}), `"File"`, `"Curated":"glm-5.3-flash","File"`, 1)
+	if got, err := decodeDownloadOwner(old); err != nil || !strings.Contains(old, "Curated") || *got.Target != (radianceTarget{Repo: "a/b", File: "m.rad"}) {
+		t.Errorf("old note %s = %+v, %v", old, got, err)
 	}
 	for _, bad := range []string{"", "x", `{"set":"s1"}`} {
 		if _, err := decodeDownloadOwner(bad); err == nil {
