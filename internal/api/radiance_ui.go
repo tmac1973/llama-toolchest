@@ -522,6 +522,14 @@ func (s *Server) handleRadianceForm(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "radiance_form", s.radianceFormData(r.Context(), inst, editing))
 }
 
+// radianceFormImage is the image that the dialog's fields name.
+func radianceFormImage(r *http.Request) string {
+	if tag := r.FormValue("image_tag"); tag != "" && tag != "other" {
+		return radianceRepo + ":" + tag
+	}
+	return strings.TrimSpace(r.FormValue("image_other"))
+}
+
 // radianceFromForm reads an instance from the dialog. Rows are read in
 // order: every row sends each field once.
 func radianceFromForm(r *http.Request) (radiance.Instance, error) {
@@ -548,11 +556,7 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 		}
 		inst.GPUs = append(inst.GPUs, n)
 	}
-	if tag := r.FormValue("image_tag"); tag != "" && tag != "other" {
-		inst.Image = radianceRepo + ":" + tag
-	} else {
-		inst.Image = strings.TrimSpace(r.FormValue("image_other"))
-	}
+	inst.Image = radianceFormImage(r)
 	names := r.Form["model_name"]
 	field := func(name string, i int) string {
 		if vals := r.Form[name]; i < len(vals) {

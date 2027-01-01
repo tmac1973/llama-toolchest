@@ -102,7 +102,7 @@ func TestPluginProblems(t *testing.T) {
 		t.Errorf("models that load, or whose need is not known: %q", got)
 	}
 	want := []string{
-		"No plugin of radiance:1 can load ktq: it needs one for mistrallarge5 at ktq. There are plugins for mistrallarge5 (unquantised), mistrallarge5 at w8a8_fwht128. The radiance-ktq plugin set has plugins for this format.",
+		"No plugin of radiance:1 can load ktq: it needs one for mistrallarge5 at ktq. There are plugins for mistrallarge5 (unquantised), mistrallarge5 at w8a8_fwht128. The radiance-ktq plugin set has plugins for this format. Choose or download it under Plugins.",
 		"No plugin of radiance:1 can load other: it needs one for quokka at w8a8_fwht128.",
 	}
 	if got := problems(instance("o--r/ktq.rad", "o--r/stock.rad", "o--r/other.rad")); !slices.Equal(got, want) {

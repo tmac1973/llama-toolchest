@@ -30,6 +30,8 @@ const (
 	// ownerRadianceUpdate: a changed file of a Radiance model update
 	// (Target).
 	ownerRadianceUpdate = "radiance-update"
+	// ownerRadiancePlugins: a build of radiance-ktq (Tag).
+	ownerRadiancePlugins = "radiance-plugins"
 	// ownerBasalt: a file of a Basalt model download (Basalt).
 	ownerBasalt = "basalt"
 	// ownerStrata: a file of a download for Strata (Strata).
@@ -43,6 +45,7 @@ type downloadOwner struct {
 	Fork   string          `json:"fork,omitempty"`
 	Model  string          `json:"model,omitempty"`
 	Target *radianceTarget `json:"target,omitempty"`
+	Tag    string          `json:"tag,omitempty"`
 	Basalt *basaltTarget   `json:"basalt,omitempty"`
 	Strata *strataTarget   `json:"strata,omitempty"`
 }
@@ -82,11 +85,11 @@ var resumeDelay = 5 * time.Second
 // resumeInterruptedDownloads starts again the downloads that were running
 // when toolchest stopped.
 //
-// A set's download (generation, fork, Radiance, Basalt, Strata) starts again
-// through the set's own start, once per set: it checks what is already in
-// place, and the set's progress is tracked as for any start. A model download,
-// a projector and a Radiance update file start again from what the
-// downloader kept, with its size and SHA-256 checks.
+// A set's download (generation, fork, Radiance and its plugins, Basalt,
+// Strata) starts again through the set's own start, once per set: it checks
+// what is already in place, and the set's progress is tracked as for any
+// start. A model download, a projector and a Radiance update file start
+// again from what the downloader kept, with its size and SHA-256 checks.
 //
 // A download whose owner is gone, or whose feature is now off, is left:
 // its .part files show under Incomplete downloads, as before #987. One
@@ -101,6 +104,7 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 	type forkKey struct{ fork, set string }
 	var forkSets []forkKey
 	var radTargets []radianceTarget
+	var ktqTags []string
 	var basaltTargets []basaltTarget
 	var strataTargets []strataTarget
 	radUpdates := map[string]*radianceDownload{}
@@ -128,6 +132,10 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 			case ownerRadiance:
 				if o.Target != nil && !containsTarget(radTargets, *o.Target) {
 					radTargets = append(radTargets, *o.Target)
+				}
+			case ownerRadiancePlugins:
+				if !slices.Contains(ktqTags, o.Tag) {
+					ktqTags = append(ktqTags, o.Tag)
 				}
 			case ownerBasalt:
 				if o.Basalt != nil && !slices.Contains(basaltTargets, *o.Basalt) {
@@ -196,6 +204,14 @@ func (s *Server) resumeInterruptedDownloads(recs []huggingface.Interrupted) {
 		}
 		if err := s.startRadianceDownload(context.Background(), t); err != nil {
 			slog.Warn("radiance model download could not start again", "repo", t.Repo, "file", t.File, "error", err)
+		}
+	}
+	for _, tag := range ktqTags {
+		if !s.radianceOn() {
+			break
+		}
+		if err := s.startKTQDownload(context.Background(), tag); err != nil {
+			slog.Warn("radiance-ktq download could not start again", "build", tag, "error", err)
 		}
 	}
 	for _, t := range basaltTargets {

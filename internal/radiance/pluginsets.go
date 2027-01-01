@@ -65,7 +65,7 @@ func ListPluginSets(modelsDir string) []PluginSet {
 	var out []PluginSet
 	for _, e := range entries {
 		dir := PluginSetDir(modelsDir, e.Name())
-		if !e.IsDir() || !ValidPluginSetName(e.Name()) || len(pluginFiles(dir)) == 0 {
+		if !e.IsDir() || !HasPluginSet(modelsDir, e.Name()) {
 			continue
 		}
 		s := PluginSet{Name: e.Name(), SizeBytes: dirSize(dir)}
@@ -75,6 +75,11 @@ func ListPluginSets(modelsDir string) []PluginSet {
 		out = append(out, s)
 	}
 	return out
+}
+
+// HasPluginSet reports whether a set is on the disk, with a plugin in it.
+func HasPluginSet(modelsDir, name string) bool {
+	return ValidPluginSetName(name) && len(pluginFiles(PluginSetDir(modelsDir, name))) > 0
 }
 
 // pluginFiles lists the plugins of the set in dir.
@@ -115,7 +120,7 @@ func CheckPluginSet(modelsDir string, inst Instance) error {
 		return nil
 	case strings.Contains(modelsDir, ":"):
 		return errors.New("The models folder's path has a colon, so Radiance cannot find plugin sets in it.")
-	case !ValidPluginSetName(inst.Plugins) || len(pluginFiles(PluginSetDir(modelsDir, inst.Plugins))) == 0:
+	case !HasPluginSet(modelsDir, inst.Plugins):
 		return fmt.Errorf("The plugin set %s is not in %s. Choose another one, or put it back.",
 			inst.Plugins, filepath.Join(modelsDir, models.RadPluginsDirName))
 	}

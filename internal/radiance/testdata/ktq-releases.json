@@ -1,0 +1,527 @@
+[
+ {
+  "id": 400,
+  "tag_name": "ktq-2.14.0-r0.7.19",
+  "name": "ktq-2.14.0-r0.7.19",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-31T10:43:03Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.19/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.19-linux-x86_64-gfx1201.tar.gz",
+    "size": 155542070,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.19/radiance-ktq-2.14.0-r0.7.19-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.19-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.19/radiance-ktq-2.14.0-r0.7.19-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 399,
+  "tag_name": "ktq-2.14.0-r0.7.18",
+  "name": "ktq-2.14.0-r0.7.18",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-30T13:28:20Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.18/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.18-linux-x86_64-gfx1201.tar.gz",
+    "size": 150979921,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.18/radiance-ktq-2.14.0-r0.7.18-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.18-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.18/radiance-ktq-2.14.0-r0.7.18-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 393,
+  "tag_name": "ktq-2.14.0-r0.7.17",
+  "name": "ktq-2.14.0-r0.7.17",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-29T15:22:20Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.17/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.17-linux-x86_64-gfx1201.tar.gz",
+    "size": 150834700,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.17/radiance-ktq-2.14.0-r0.7.17-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.14.0-r0.7.17-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.14.0-r0.7.17/radiance-ktq-2.14.0-r0.7.17-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 262,
+  "tag_name": "ktq-2.13.0-r0.7.14",
+  "name": "ktq-2.13.0-r0.7.14",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-28T20:28:06Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.14/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.14-linux-x86_64-gfx1201.tar.gz",
+    "size": 151417697,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.14/radiance-ktq-2.13.0-r0.7.14-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.14-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.14/radiance-ktq-2.13.0-r0.7.14-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 261,
+  "tag_name": "ktq-2.13.0-r0.7.13",
+  "name": "ktq-2.13.0-r0.7.13",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-28T16:44:51Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.13/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.13-linux-x86_64-gfx1201.tar.gz",
+    "size": 152139961,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.13/radiance-ktq-2.13.0-r0.7.13-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.13-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.13/radiance-ktq-2.13.0-r0.7.13-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 259,
+  "tag_name": "ktq-2.13.0-r0.7.12",
+  "name": "ktq-2.13.0-r0.7.12",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-28T03:35:36Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1442,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.12/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.12-linux-x86_64-gfx1201.tar.gz",
+    "size": 140641162,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.12/radiance-ktq-2.13.0-r0.7.12-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-2.13.0-r0.7.12-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 122,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.7.12/radiance-ktq-2.13.0-r0.7.12-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 149,
+  "tag_name": "ktq-2.13.0-r0.0.1-next",
+  "name": "KTQ-V1-Next plugins ktq-2.13.0-r0.0.1-next (Radiance 2.13.0, experimental)",
+  "draft": false,
+  "prerelease": true,
+  "published_at": "2026-12-25T03:46:14Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1524,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.0.1-next/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.13.0-r0.0.1-next-linux-x86_64-gfx1201.tar.gz",
+    "size": 165326209,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.0.1-next/radiance-ktq-ktq-2.13.0-r0.0.1-next-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.13.0-r0.0.1-next-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 130,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.13.0-r0.0.1-next/radiance-ktq-ktq-2.13.0-r0.0.1-next-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 112,
+  "tag_name": "ktq-2.12.1-r0.7.6",
+  "name": "radiance-ktq ktq-2.12.1-r0.7.6",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-22T20:24:51Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1414,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.1-r0.7.6/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.1-r0.7.6-linux-x86_64-gfx1201.tar.gz",
+    "size": 73826140,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.1-r0.7.6/radiance-ktq-ktq-2.12.1-r0.7.6-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.1-r0.7.6-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.1-r0.7.6/radiance-ktq-ktq-2.12.1-r0.7.6-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 113,
+  "tag_name": "ktq-2.12.0-r0.7.5",
+  "name": "ktq-2.12.0-r0.7.5",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-22T09:59:17Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1414,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.5/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.5-linux-x86_64-gfx1201.tar.gz",
+    "size": 70592163,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.5/radiance-ktq-ktq-2.12.0-r0.7.5-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.5-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.5/radiance-ktq-ktq-2.12.0-r0.7.5-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 114,
+  "tag_name": "ktq-2.12.0-r0.7.4",
+  "name": "ktq-2.12.0-r0.7.4",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-21T23:19:51Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1387,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.4/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.4-linux-x86_64-gfx1201.tar.gz",
+    "size": 66502422,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.4/radiance-ktq-ktq-2.12.0-r0.7.4-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.4-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.4/radiance-ktq-ktq-2.12.0-r0.7.4-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 115,
+  "tag_name": "ktq-2.12.0-r0.7.3",
+  "name": "ktq-2.12.0-r0.7.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-21T22:14:24Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1387,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.3/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.3-linux-x86_64-gfx1201.tar.gz",
+    "size": 66513440,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.3/radiance-ktq-ktq-2.12.0-r0.7.3-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.12.0-r0.7.3-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.12.0-r0.7.3/radiance-ktq-ktq-2.12.0-r0.7.3-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 116,
+  "tag_name": "ktq-2.11.0-r0.7.2",
+  "name": "radiance-ktq ktq-2.11.0-r0.7.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-20T13:02:16Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1356,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.2/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.2-linux-x86_64-gfx1201.tar.gz",
+    "size": 56828138,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.2/radiance-ktq-ktq-2.11.0-r0.7.2-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.2-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.2/radiance-ktq-ktq-2.11.0-r0.7.2-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 117,
+  "tag_name": "ktq-2.11.0-r0.7.1",
+  "name": "radiance-ktq ktq-2.11.0-r0.7.1 (Radiance v2.11.0 / ABI 52)",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-20T07:20:10Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1356,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.1/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.1-linux-x86_64-gfx1201.tar.gz",
+    "size": 51120882,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.1/radiance-ktq-ktq-2.11.0-r0.7.1-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.1-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.1/radiance-ktq-ktq-2.11.0-r0.7.1-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 118,
+  "tag_name": "ktq-2.11.0-r0.7.0",
+  "name": "ktq-2.11.0-r0.7.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-19T19:51:14Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1356,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.0/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.0-linux-x86_64-gfx1201.tar.gz",
+    "size": 49186529,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.0/radiance-ktq-ktq-2.11.0-r0.7.0-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.11.0-r0.7.0-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.11.0-r0.7.0/radiance-ktq-ktq-2.11.0-r0.7.0-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 119,
+  "tag_name": "ktq-2.10.1-r0.6.16",
+  "name": "ktq-2.10.1-r0.6.16 (Radiance v2.10.1, Plugin ABI 51)",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-19T09:57:21Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1301,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.16/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.16-linux-x86_64-gfx1201.tar.gz",
+    "size": 25928732,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.16/radiance-ktq-ktq-2.10.1-r0.6.16-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.16-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 126,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.16/radiance-ktq-ktq-2.10.1-r0.6.16-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 121,
+  "tag_name": "ktq-2.10.1-r0.6.15",
+  "name": "ktq-2.10.1-r0.6.15",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-18T19:55:02Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1240,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.15/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.15-linux-x86_64-gfx1201.tar.gz",
+    "size": 47058727,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.15/radiance-ktq-ktq-2.10.1-r0.6.15-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.15-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 126,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.15/radiance-ktq-ktq-2.10.1-r0.6.15-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 123,
+  "tag_name": "ktq-2.10.1-r0.6.14",
+  "name": "ktq-2.10.1-r0.6.14 (Radiance v2.10.1, ABI 51)",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-16T23:12:57Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1203,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.14/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.14-linux-x86_64-gfx1201.tar.gz",
+    "size": 23325474,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.14/radiance-ktq-ktq-2.10.1-r0.6.14-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.1-r0.6.14-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 126,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.1-r0.6.14/radiance-ktq-ktq-2.10.1-r0.6.14-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 124,
+  "tag_name": "ktq-2.10.0-r0.6.13",
+  "name": "ktq-2.10.0-r0.6.13",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-16T13:48:55Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1203,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.0-r0.6.13/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.0-r0.6.13-linux-x86_64-gfx1201.tar.gz",
+    "size": 41928624,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.0-r0.6.13/radiance-ktq-ktq-2.10.0-r0.6.13-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.10.0-r0.6.13-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 126,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.10.0-r0.6.13/radiance-ktq-ktq-2.10.0-r0.6.13-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 125,
+  "tag_name": "ktq-2.9.0-r0.6.12",
+  "name": "ktq-2.9.0-r0.6.12",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-16T07:56:25Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1200,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.12/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.12-linux-x86_64-gfx1201.tar.gz",
+    "size": 41848319,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.12/radiance-ktq-ktq-2.9.0-r0.6.12-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.12-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.12/radiance-ktq-ktq-2.9.0-r0.6.12-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 126,
+  "tag_name": "ktq-2.9.0-r0.6.11",
+  "name": "ktq-2.9.0-r0.6.11",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-15T18:15:52Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1200,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.11/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.11-linux-x86_64-gfx1201.tar.gz",
+    "size": 41758519,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.11/radiance-ktq-ktq-2.9.0-r0.6.11-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.11-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.11/radiance-ktq-ktq-2.9.0-r0.6.11-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ },
+ {
+  "id": 127,
+  "tag_name": "ktq-2.9.0-r0.6.10",
+  "name": "ktq-2.9.0-r0.6.10",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-12T23:10:01Z",
+  "assets": [
+   {
+    "name": "plugin-manifest.json",
+    "size": 1200,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.10/plugin-manifest.json"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.10-linux-x86_64-gfx1201.tar.gz",
+    "size": 41043938,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.10/radiance-ktq-ktq-2.9.0-r0.6.10-linux-x86_64-gfx1201.tar.gz"
+   },
+   {
+    "name": "radiance-ktq-ktq-2.9.0-r0.6.10-linux-x86_64-gfx1201.tar.gz.sha256",
+    "size": 125,
+    "browser_download_url": "https://git.stilldeadco.de/ktquant/radiance-ktq/releases/download/ktq-2.9.0-r0.6.10/radiance-ktq-ktq-2.9.0-r0.6.10-linux-x86_64-gfx1201.tar.gz.sha256"
+   }
+  ]
+ }
+]

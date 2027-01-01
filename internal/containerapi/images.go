@@ -16,6 +16,9 @@ import (
 type ImageInspect struct {
 	ID          string   `json:"Id"`
 	RepoDigests []string `json:"RepoDigests"`
+	Config      struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
 }
 
 // InspectImage returns metadata for a locally present image ref.

@@ -196,6 +196,18 @@ type Server struct {
 	radianceTagState radianceTagCache
 	// radianceSaves are the Radiance dialog's saves in progress.
 	radianceSaves saveJobs[*radianceSaveJob]
+	// ktq reads the releases of the radiance-ktq plugin set. ktqBuilds
+	// keeps its list of builds. By tag, ktqManifests is what each release
+	// says of its archive, and ktqErrs why one could not be unpacked, which
+	// the downloader does not know: for it, the download is complete.
+	// ktqStartMu starts one download at a time. ktqUnpackFn replaces the
+	// unpacking in tests.
+	ktq          radiance.KTQClient
+	ktqBuilds    imageTags[radiance.KTQBuild]
+	ktqManifests syncmap.Map[string, radiance.KTQManifest]
+	ktqErrs      syncmap.Map[string, string]
+	ktqStartMu   sync.Mutex
+	ktqUnpackFn  func(archive, destRoot, name string) error
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
 	// radianceFits are the KV cache sizes seen in running instances.
@@ -643,6 +655,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 		hashes:         filehash.Open(filepath.Join(cfg.DataDir, "cache", "file-hashes.json")),
 		updates:        make(map[string]*modelUpdate),
 		defaultState:   loadDefaultModelState(filepath.Join(cfg.DataDir, "default-model.json")),
+		ktq:            radiance.KTQClient{Site: radiance.KTQSite},
 	}
 	s.downloader.SetHashStore(s.hashes)
 	// The downloads a restart stopped, read before anything starts a
@@ -692,6 +705,7 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 		URL:   s.msClient.DownloadURL,
 		Token: cfg.MSToken,
 	})
+	s.registerKTQSource()
 	s.registry.BackfillGGUFMeta()
 	if n := s.registry.BackfillSpecAssist(); n > 0 {
 		slog.Info("migrated draftless speculative configs", "configs", n)
@@ -1332,6 +1346,9 @@ func (s *Server) buildRouter() chi.Router {
 		})
 		r.Get("/radiance/plugins", s.handleRadiancePlugins)
 		r.Delete("/radiance/plugins", s.handleRadiancePluginDelete)
+		r.Get("/radiance/plugins/builds", s.handleKTQBuilds)
+		r.Post("/radiance/plugins/download", s.handleKTQDownload)
+		r.Get("/radiance/plugins/status", s.handleKTQStatus)
 		r.Route("/radiance/convert", func(r chi.Router) {
 			r.Get("/images", s.handleConvertImages)
 			r.Get("/sources", s.handleConvertSources)

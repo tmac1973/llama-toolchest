@@ -757,6 +757,27 @@ document.body.addEventListener('radianceFileReady', function(e) {
         radianceFileChanged(sel);
     }
 });
+// radianceChoosePlugins picks a plugin set in the Plugins select, and adds
+// it there first when it is new.
+function radianceChoosePlugins(sel, name, label) {
+    var opt = Array.prototype.find.call(sel.options, function(o) { return o.value === name; });
+    if (!opt) {
+        opt = document.createElement('option');
+        opt.value = name;
+        sel.appendChild(opt);
+    }
+    opt.textContent = label;
+    sel.value = name;
+    sel.dispatchEvent(new Event('change', {bubbles: true}));
+}
+// The download of a plugin set is done: the dialog picks it.
+document.body.addEventListener('radiancePluginsReady', function(e) {
+    var sel = document.querySelector('#radiance-edit-form select[name="plugins"]');
+    if (!sel) return;
+    radianceChoosePlugins(sel, e.detail.name, e.detail.label);
+    var none = document.getElementById('radiance-no-plugins');
+    if (none) none.remove();
+});
 function radianceImageChanged() {
     var sel = document.getElementById('radiance-image-tag');
     document.getElementById('radiance-image-other').hidden = sel.value !== 'other';
