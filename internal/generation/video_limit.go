@@ -1,5 +1,7 @@
 package generation
 
+import "slices"
+
 // SuggestReservation is the reservation a measured peak suggests: 10%
 // more, rounded up to the next 512 MiB.
 func SuggestReservation(peakMiB int) int {
@@ -17,8 +19,25 @@ func PixelFrames(frames, width, height int) int64 {
 // VideoPresets are the sizes Measure offers a video set, smallest first:
 // the current catalog entry's, when the set's entry is still in the
 // catalog (so sets downloaded before presets existed get them too); else
-// the set's own copy; else one "Short" preset at the set's test size.
+// the set's own copy; else one "Short" preset at the set's test size. A
+// preset longer than the set's max frames (SetForBuild can lower it) is cut
+// to them, and left out when that makes it the same as another.
 func VideoPresets(set ModelSet) []VideoSize {
+	all := allVideoPresets(set)
+	if set.MaxFrames == 0 || !slices.ContainsFunc(all, func(p VideoSize) bool { return p.Frames > set.MaxFrames }) {
+		return all
+	}
+	var out []VideoSize
+	for _, p := range all {
+		p.Frames = min(p.Frames, set.MaxFrames)
+		if PresetLabel(out, p) == customSize {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func allVideoPresets(set ModelSet) []VideoSize {
 	if set.CatalogID != "" {
 		if e, ok := LookupCatalog(set.CatalogID); ok && len(e.VideoSizes) > 0 {
 			return e.VideoSizes
@@ -35,7 +54,8 @@ func VideoPresets(set ModelSet) []VideoSize {
 // what that measurement suggested; otherwise the set's test size, with
 // measured false (never measured at a larger size, or the reservation set
 // by hand below what the measurement needs). Label names the matching
-// preset, or "custom size".
+// preset, or "custom size". It is never longer than the set's max frames:
+// an instance measured on a newer build may run on an older one now.
 func VideoLimit(inst Instance, set ModelSet) (size VideoSize, measured bool) {
 	presets := VideoPresets(set)
 	if inst.MeasuredFrames > 0 && inst.MeasuredWidth > 0 && inst.MeasuredHeight > 0 &&
@@ -45,9 +65,15 @@ func VideoLimit(inst Instance, set ModelSet) (size VideoSize, measured bool) {
 	} else {
 		size = VideoSize{Frames: set.DefaultFrames, Width: set.DefaultWidth, Height: set.DefaultHeight}
 	}
+	if set.MaxFrames > 0 {
+		size.Frames = min(size.Frames, set.MaxFrames)
+	}
 	size.Label = PresetLabel(presets, size)
 	return size, measured
 }
+
+// customSize is the label of a size no preset has.
+const customSize = "custom size"
 
 // PresetLabel is the label of the preset with exactly this size, or
 // "custom size".
@@ -57,7 +83,7 @@ func PresetLabel(presets []VideoSize, size VideoSize) string {
 			return p.Label
 		}
 	}
-	return "custom size"
+	return customSize
 }
 
 // CoveringPreset is the smallest preset with at least this much video, or

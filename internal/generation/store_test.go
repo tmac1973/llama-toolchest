@@ -181,21 +181,25 @@ func TestStoreHandsOutCopies(t *testing.T) {
 	}
 }
 
-// A catalog set saved with a larger max frames than its entry has now is
-// lowered on load; custom sets and smaller values stay.
-func TestLoadCapsMaxFrames(t *testing.T) {
+// On load a catalog set's max frames go down to its entry's, and the 720p
+// HunyuanVideo sets stored with their old limit of 69 go up to 121; custom
+// sets and other values stay.
+func TestLoadFixesMaxFrames(t *testing.T) {
 	dir := t.TempDir()
 	s := Load(dir)
-	old := ModelSet{ID: "hy720", Name: "hy720", Kind: KindVideo, CatalogID: "hunyuan15-i2v-720p", MaxFrames: 121}
-	short := ModelSet{ID: "hy720-short", Name: "short", Kind: KindVideo, CatalogID: "hunyuan15-i2v-720p", MaxFrames: 33}
-	custom := ModelSet{ID: "mine", Name: "mine", Kind: KindVideo, MaxFrames: 121}
-	for _, m := range []ModelSet{old, short, custom} {
+	video := func(id, catalogID string, frames int) ModelSet {
+		return ModelSet{ID: id, Name: id, Kind: KindVideo, CatalogID: catalogID, MaxFrames: frames}
+	}
+	for _, m := range []ModelSet{
+		video("hy720", "hunyuan15-i2v-720p", 69), video("hy720-short", "hunyuan15-i2v-720p", 33),
+		video("hy480", "hunyuan15-i2v-480p", 69), video("wan", "wan22-i2v-a14b", 121), video("mine", "", 69),
+	} {
 		if err := s.AddModelSet(m); err != nil {
 			t.Fatal(err)
 		}
 	}
 	again := Load(dir)
-	for id, want := range map[string]int{"hy720": hunyuan720MaxFrames, "hy720-short": 33, "mine": 121} {
+	for id, want := range map[string]int{"hy720": 121, "hy720-short": 33, "hy480": 69, "wan": 81, "mine": 69} {
 		got, err := again.ModelSet(id)
 		if err != nil {
 			t.Fatal(err)

@@ -151,16 +151,6 @@ var qwen21TurboArgs = []string{"--sigmas", "qwen-image-2.1-turbo", "--cfg-scale"
 // named Comfy-Org/HunyuanVideo_1.5_repackaged, which now redirects here).
 const hunyuanRepo = "Comfy-Org/Hunyuan-Video-1.5"
 
-// hunyuan720MaxFrames is the longest 720p HunyuanVideo 1.5 video
-// stable-diffusion.cpp can make. 1280×720 is 80×45 latent pixels and every
-// 4 frames are one latent frame, so 69 frames are 18 × 3,600 = 64,800
-// video tokens. At 73 frames (68,400 tokens) ggml's CONCAT kernel asks for
-// more than 65,535 GPU thread blocks in one direction and the backend
-// crashes ("CONCAT failed", "invalid configuration argument"); seen on
-// sd.cpp master-1006 and master-1116 on an R9700, 2026-11-24. The 480p
-// versions stay far below the limit at 121 frames (49,290 tokens).
-const hunyuan720MaxFrames = 69
-
 // hunyuanLicense is the HunyuanVideo 1.5 sets' licence.
 const hunyuanLicense = "Tencent Hunyuan Community License (does not apply in the EU, the UK or South Korea)"
 
@@ -168,14 +158,14 @@ const hunyuanLicense = "Tencent Hunyuan Community License (does not apply in the
 // its own video model with the shared text models and VAE. hd says the
 // model is a 720p one (1280×720); otherwise 480p (848×480). steps, cfg and
 // shift are Tencent's settings for that version (the model card's table).
-// The 480p versions make up to 121 frames, 5 s at 24 fps; the 720p ones up
-// to hunyuan720MaxFrames. Frames go in steps of 4 plus 1 (the recipe's
-// video_constraints). measureTime is the Measure dialog's sentence on how
+// All make up to 121 frames, 5 s at 24 fps; the 720p ones fewer on older
+// stable-diffusion.cpp builds (SetForBuild). Frames go in steps of 4 plus 1
+// (the recipe's video_constraints). measureTime is the Measure dialog's sentence on how
 // long measuring Full takes.
 func hunyuanEntry(id, name, recipe string, model Component, hd bool, steps, cfg, shift, notes, measureTime string) CatalogEntry {
-	w, h, maxFrames := 848, 480, 121
+	w, h := 848, 480
 	if hd {
-		w, h, maxFrames = 1280, 720, hunyuan720MaxFrames
+		w, h = 1280, 720
 	}
 	caps := []string{CapText}
 	if recipe == "hunyuan-video-15-i2v" {
@@ -201,13 +191,13 @@ func hunyuanEntry(id, name, recipe string, model Component, hd bool, steps, cfg,
 		DefaultHeight: h,
 		DefaultFrames: 33,
 		DefaultFPS:    24,
-		MaxFrames:     maxFrames,
+		MaxFrames:     121,
 		MaxWidth:      w,
 		MaxHeight:     h,
 		VideoSizes: []VideoSize{
 			{Label: "Short", Frames: 33, Width: w, Height: h},
 			{Label: "Medium", Frames: 65, Width: w, Height: h},
-			{Label: "Full", Frames: maxFrames, Width: w, Height: h},
+			{Label: "Full", Frames: 121, Width: w, Height: h},
 		},
 		FullMeasureTime: measureTime,
 		// The HunyuanVideo 1.5 VAE scales by 16 (the recipe's size_multiple).

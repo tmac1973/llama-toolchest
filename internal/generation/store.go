@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/config"
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
@@ -47,7 +48,7 @@ func Load(dataDir string) *Store {
 	f := jsonstore.Open(StorePath(dataDir), "generation settings", SchemaVersion, storeFile{SchemaVersion: SchemaVersion})
 	f.Fix(func(d *storeFile) {
 		for i := range d.ModelSets {
-			capMaxFrames(&d.ModelSets[i])
+			fixMaxFrames(&d.ModelSets[i])
 		}
 	})
 	return &Store{f: f}
@@ -57,17 +58,23 @@ func Load(dataDir string) *Store {
 // read or parsed, or a newer version wrote it. "" when it saves.
 func (s *Store) ReadOnlyReason() string { return s.f.ReadOnlyReason() }
 
-// capMaxFrames lowers a catalog set's stored max frames to its catalog
+// fixMaxFrames lowers a catalog set's stored max frames to its catalog
 // entry's when the entry's is lower now. A set keeps the copy it got at
 // download, so without this a set downloaded before a limit was lowered
-// (720p HunyuanVideo 1.5: 121, now 69) would still accept requests that
-// crash its backend. It only lowers, never raises. Custom sets have no
-// catalog entry and keep their own value.
-func capMaxFrames(m *ModelSet) {
+// would still accept requests that crash its backend. It raises only the
+// 720p HunyuanVideo 1.5 sets stored with 69, their catalog limit from
+// 2026-11-24 until it came to depend on the build (SetForBuild). Custom
+// sets have no catalog entry and keep their own value.
+func fixMaxFrames(m *ModelSet) {
 	if m.CatalogID == "" || m.MaxFrames == 0 {
 		return
 	}
-	if e, ok := LookupCatalog(m.CatalogID); ok && e.MaxFrames > 0 && e.MaxFrames < m.MaxFrames {
+	e, ok := LookupCatalog(m.CatalogID)
+	if !ok || e.MaxFrames == 0 {
+		return
+	}
+	was69 := m.MaxFrames == 69 && strings.HasPrefix(e.Recipe, "hunyuan-video-15-") && e.MaxHeight == 720
+	if e.MaxFrames < m.MaxFrames || was69 {
 		m.MaxFrames = e.MaxFrames
 	}
 }

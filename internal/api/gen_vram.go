@@ -559,6 +559,7 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	set = s.setOnBuild(inst, set)
 	if err := s.canMeasure(inst); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

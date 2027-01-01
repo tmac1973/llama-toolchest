@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/builder"
 	"github.com/tmac1973/llama-toolchest/internal/forks"
+	"github.com/tmac1973/llama-toolchest/internal/generation"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 	"github.com/tmac1973/llama-toolchest/internal/patchsets"
 )
@@ -882,6 +883,16 @@ func (s *Server) resolveBackendBuild(kind, id string) *builder.BuildResult {
 		return &ranked[0]
 	}
 	return nil
+}
+
+// setOnBuild returns set with the limits it has on the build inst runs
+// (generation.SetForBuild).
+func (s *Server) setOnBuild(inst generation.Instance, set generation.ModelSet) generation.ModelSet {
+	var b *builder.BuildResult
+	if s.builder != nil && set.Kind == generation.KindVideo {
+		b = s.resolveBackendBuild(string(set.Kind), inst.BuildID)
+	}
+	return generation.SetForBuild(set, b)
 }
 
 // resolveForkBuild returns the build a fork instance runs: the named
