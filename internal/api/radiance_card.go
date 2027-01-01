@@ -51,6 +51,9 @@ type radianceCardView struct {
 	// downloaded before toolchest fetched them, or a file the publisher
 	// added since.
 	FilesMissing []string
+	// PluginNote is the plugin set that the card mentions, when the file on
+	// the disk does not say itself that it needs one.
+	PluginNote string
 }
 
 // ContextK is the context for the row's field, in K tokens.
@@ -116,10 +119,12 @@ func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c
 }
 
 // radianceCardSource reads the serve settings for file as the publisher
-// wrote them, from the model card or a config file of the repo.
+// wrote them, from the model card or a config file of the repo. Plugins
+// comes from the card in every case, also without settings.
 func (s *Server) radianceCardSource(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
 	base := strings.TrimRight(s.hfSiteBase(), "/") + "/" + repo + "/raw/main/"
 	card, cardErr := s.radianceCardGet(ctx, base+"README.md")
+	defer func() { c.Plugins = radiance.CardPlugins(string(card)) }()
 	if cardErr == nil {
 		if c, ok := radiance.FromCard(string(card), file); ok {
 			return c, true, nil
@@ -255,6 +260,7 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 			v.Err = err.Error()
 		}
 		v.CardSettings, v.Found = c, found
+		v.PluginNote = s.radiancePluginNote(c.Plugins, file)
 		for _, f := range c.Files {
 			if _, err := os.Stat(huggingface.FilePath(s.radModelsDir(), repo, f)); err != nil {
 				v.FilesMissing = append(v.FilesMissing, f)
@@ -277,13 +283,31 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 			v.TPEstimated = true
 		}
 	}
-	if !v.Found && v.TP == 0 && v.Err == "" {
+	if !v.Found && v.TP == 0 && v.Err == "" && v.PluginNote == "" {
 		return
 	}
 	if v.Name == "" {
 		v.Name = radianceNameFromFile(file)
 	}
 	s.renderPartial(w, "radiance_card_settings", v)
+}
+
+// radiancePluginNote is the plugin set that a model's card mentions when the
+// user should read that: the model is on the disk, and its header does not
+// name a format of the set. When it does, the check of the plugins says so
+// when the instance is saved.
+func (s *Server) radiancePluginNote(mentioned, file string) string {
+	if mentioned == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(s.radModelsDir(), filepath.FromSlash(file))); err != nil {
+		return ""
+	}
+	cfg := s.cfgCopy()
+	if n, ok := radiance.ModelNeed(cfg.ModelsPath(), file); ok && n.PluginSet() == mentioned {
+		return ""
+	}
+	return mentioned
 }
 
 // radianceNameFromFile is a model name from a file's name: lowercase,

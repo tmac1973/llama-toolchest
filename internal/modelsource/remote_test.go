@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,6 +138,23 @@ func TestRangeReaderStopsAtBudget(t *testing.T) {
 	}
 	if b := h.bytes.Load(); b > budget+maxProbeChunk {
 		t.Errorf("fetched %d bytes against a %d budget", b, budget)
+	}
+}
+
+// A host that always sends the whole file serves a read of the start, and
+// not one further on: the bytes would be from the wrong place.
+func TestNewRemoteFileWithoutRanges(t *testing.T) {
+	body := []byte(strings.Repeat("abcdefgh", 1<<14))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(body) }))
+	defer srv.Close()
+	r := NewRemoteFile(context.Background(), srv.Client(), srv.URL, "", int64(len(body)))
+	buf := make([]byte, 8)
+	if n, err := r.Read(buf); err != nil || string(buf[:n]) != "abcdefgh" {
+		t.Errorf("the start: %q, %v", buf[:n], err)
+	}
+	r.Seek(1<<16, io.SeekStart)
+	if n, err := r.Read(buf); err == nil {
+		t.Errorf("further on: %q, want an error", buf[:n])
 	}
 }
 

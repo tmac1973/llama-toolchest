@@ -46,6 +46,9 @@ type CardSettings struct {
 	// is not the stock Radiance image (a fork or a plugin build); "" when
 	// none is named.
 	Image string
+	// Plugins is the plugin set that the model card mentions (CardPlugins),
+	// wherever the settings come from.
+	Plugins string
 	// Files are the repo files the settings name, by their path in the
 	// repo: a chat template, an expert profile. UseRepoFiles finds them.
 	Files []string
@@ -76,6 +79,15 @@ var (
 
 // stockImage is the Radiance image llama-toolchest runs.
 const stockImage = "stilldeadcode/radiance"
+
+// CardPlugins names the plugin set that a model card mentions, "" for none.
+// A card can mention one without a need for it.
+func CardPlugins(card string) string {
+	if strings.Contains(strings.ToLower(card), KTQName) {
+		return KTQName
+	}
+	return ""
+}
 
 // FromCard reads the serve settings for file (a model entry's File, or
 // any path ending in the model's file name) from a model card: its first

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
+	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
 // radianceCardServer is radianceServer with fake model cards and repo
@@ -123,6 +125,62 @@ func TestRadianceModelCardEstimateTooBig(t *testing.T) {
 	page := getRadianceCard(t, s, "o--r/huge.rad")
 	if !strings.Contains(page, "By its file size the model needs about 4 GPUs, but this machine has 2.") {
 		t.Errorf("no warning:\n%s", page)
+	}
+}
+
+// A card that mentions radiance-ktq gives a note, with settings or without,
+// for a file on the disk whose header does not name a format of the set.
+func TestRadianceModelCardPluginNote(t *testing.T) {
+	const (
+		note    = "The model card mentions the radiance-ktq plugin set. If the model does not start, choose that set under <em>Plugins</em>."
+		mention = "# M\n\nNeeds the official [Radiance-KTQ](https://example.com) plugins.\n"
+		block   = "```yaml\nmodels:\n  m:\n    model: /models/m.rad\n    tp: 1\n```\n"
+		config  = "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n"
+	)
+	files := map[string][]modelsource.RepoFile{"o/r": {{Path: "m.radiance.yaml"}}}
+	for name, tc := range map[string]struct {
+		card, config string
+		arch, quant  string // of the file, no file without an arch
+		want         bool
+		settings     string // in the page
+	}{
+		"settings in the card":  {mention + block, "", "qwen4", "iq8r", true, "Settings from the model card"},
+		"settings in a config":  {mention, config, "qwen4", "iq8r", true, "Settings from the repo file m.radiance.yaml"},
+		"no settings":           {mention, "", "qwen4", "iq8r", true, "The model card has no serve settings."},
+		"a file in the format":  {mention + block, "", "qwen4", "ktq", false, "Settings from the model card"},
+		"not on the disk":       {mention + block, "", "", "", false, "Settings from the model card"},
+		"no mention":            {"# M\n" + block, "", "qwen4", "iq8r", false, "Settings from the model card"},
+		"no mention, no answer": {"# M\n", "", "", "", false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pages := map[string]string{"o/r/README.md": tc.card}
+			if tc.config != "" {
+				pages["o/r/m.radiance.yaml"] = tc.config
+			}
+			s := radianceCardServer(t, pages, files)
+			if tc.arch != "" {
+				radiancetest.WriteRadFile(t, s.cfg.ModelsPath(), "o--r/m.rad", tc.arch, tc.quant)
+			}
+			page := getRadianceCard(t, s, "o--r/m.rad")
+			if got := strings.Contains(page, note); got != tc.want {
+				t.Errorf("the note shows: %v, want %v:\n%s", got, tc.want, page)
+			}
+			if !strings.Contains(page, tc.settings) || (tc.settings == "" && strings.TrimSpace(page) != "") {
+				t.Errorf("lacks %q:\n%s", tc.settings, page)
+			}
+		})
+	}
+}
+
+// Without settings and a tp, the note stands alone: here the GPUs are not
+// known, so there is no estimate.
+func TestRadianceModelCardPluginNoteAlone(t *testing.T) {
+	s := radianceCardServer(t, map[string]string{"o/r/README.md": "Made for radiance-ktq."}, nil)
+	s.testGPUReadings = func() []monitor.GPUInfo { return nil }
+	radiancetest.WriteRadFile(t, s.cfg.ModelsPath(), "o--r/m.rad", "qwen4", "iq8r")
+	page := getRadianceCard(t, s, "o--r/m.rad")
+	if !strings.Contains(page, "mentions the radiance-ktq plugin set") || strings.Contains(page, "TP 0") || strings.Contains(page, "no serve settings") {
+		t.Errorf("page:\n%s", page)
 	}
 }
 

@@ -104,6 +104,20 @@ func radianceRepoTPs(m huggingface.TaggedModel, curatedTPs []int) []int {
 	return tps
 }
 
+// radianceKTQName finds a format of the radiance-ktq plugin set in a repo's
+// name, as in "nemochonk-nano-95B-ktq" or "qwen4-exl3-4.0bpw".
+var radianceKTQName = regexp.MustCompile(`(?i)(?:^|[-_.])(?:ktq|exl3)(?:[-_.]|$)`)
+
+// radianceRepoPlugins names the plugin set that a repo's models need, going
+// by its name without the owner; "" when that says nothing. The header of a
+// file has the sure answer (handleRadianceModelNeeds).
+func radianceRepoPlugins(repo string) string {
+	if radianceKTQName.MatchString(path.Base(repo)) {
+		return radiance.KTQName
+	}
+	return ""
+}
+
 // radianceSearchRow is one search result.
 type radianceSearchRow struct {
 	Repo         string    `json:"repo"`
@@ -119,6 +133,8 @@ type radianceSearchRow struct {
 	// TP are the tensor-parallel sizes the repo states (tags, file names,
 	// curated models); empty when it states none.
 	TP []int `json:"tp"`
+	// Plugins is the plugin set that the repo's name points to.
+	Plugins string `json:"plugins,omitempty"`
 }
 
 // TPLabel shows the stated tensor-parallel sizes, for the card.
@@ -173,6 +189,7 @@ func radianceSearchRows(list []huggingface.TaggedModel, kind string, tp int) []r
 			OldFormat: !m.LastModified.IsZero() && m.LastModified.Before(radiance2Released),
 			Curated:   curatedIDs[m.ID],
 			TP:        tps,
+			Plugins:   radianceRepoPlugins(m.ID),
 		})
 	}
 	return rows

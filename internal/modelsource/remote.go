@@ -50,6 +50,22 @@ func newRangeReader(ctx context.Context, client *http.Client, url, token string,
 	}
 }
 
+const (
+	shortHeaderChunk  = 16 * 1024
+	shortHeaderBudget = 256 * 1024
+)
+
+// NewRemoteFile reads a file on a model host of which only a little is
+// needed, such as a short header. size is the file's length from the host's
+// listing. Each request is for 16 KiB: the reads are short and can be far
+// apart. Reads that would take more than 256 KiB in all fail with
+// ErrProbeBudget.
+func NewRemoteFile(ctx context.Context, client *http.Client, url, token string, size int64) io.ReadSeeker {
+	r := newRangeReader(ctx, client, url, token, size, shortHeaderChunk, shortHeaderBudget)
+	r.maxChunk = shortHeaderChunk
+	return r
+}
+
 func (r *rangeReader) Read(p []byte) (int, error) {
 	if r.pos >= r.size {
 		return 0, io.EOF
@@ -115,9 +131,13 @@ func (r *rangeReader) fetchAt(off int64) error {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("range request returned %d", resp.StatusCode)
 	}
-	// A host that ignores Range answers 200 with the whole file. Reading
-	// it would blow the budget on a file measured in gigabytes, so cap
-	// the read and let the parser work with what arrives.
+	// A host that ignores Range answers 200 with the whole file. Its start
+	// is of use only to a read from the start.
+	if resp.StatusCode == http.StatusOK && off > 0 {
+		return errors.New("the host does not send parts of a file")
+	}
+	// Reading all of it would blow the budget on a file measured in
+	// gigabytes, so cap the read and let the parser work with what arrives.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, want))
 	if err != nil {
 		return err

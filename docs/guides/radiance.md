@@ -125,6 +125,8 @@ This is plain parsing. Nothing is guessed, and no language model reads the card.
 
 **Use these** puts the settings in the row: `tp`, the context, and the other model keys as the row's Extra YAML, which it replaces. It fills in the name only when the row has none. Nothing changes until you press it, and saving still runs `radiance --check`.
 
+When the card mentions the [radiance-ktq](#radiance-ktq) plugin set and the file does not say itself that it needs it, a note under the file tells you. It is only a hint: cards also name the set for other files of the repo. Try it when the model does not start.
+
 Some keys are left out, and **What the publisher wrote** lists them with the reason:
 
 - keys toolchest sets itself, such as `model`, `host` and `port` (these are not listed);
@@ -222,6 +224,18 @@ On the **Download Models** page, the **Models** tab (Radiance badge) opens a car
 - **Community models**: a search of the Hugging Face repos tagged `radiance`, newest first when the card opens. Type part of a name, pick a kind (chat, image, video, audio or embedding), a tp or another order, and press **Search**. Each result shows its kind, the tp it states, downloads, likes and when it last changed. The Hub has no field for tp, so toolchest reads it from tags such as `tp2` and from file names such as `model-tp2.radiance.yaml`; a curated model's repo states the curated model's tp. Most repos state no tp, and the tp filter hides them, so choose **Any tp** to see every repo. **Files** lists its `.rad` files with **Download**, as the box below does. A curated model's repo is marked **curated model**. A repo last changed before Radiance 2.0 (2026-11-14) gets a note: Radiance 2.x refuses some files made for 1.x, and Hugging Face does not say which format a repo holds. Search results come with files only, not settings. When you pick a downloaded file in the instance dialog, toolchest reads its settings from the model card instead: see [Settings from the model card](#card-settings). Results are kept for five minutes;
 - a box for any Hugging Face repo. **List files** shows its `.rad` files, each with **Download**. A checkpoint repo also gets **The whole repo**, which downloads every file except the README, license, `.gitattributes`, recipes and the `recipes`, `tools` and `data` folders.
 
+Some models need [plugins](#plugins) that the Radiance image does not have. The card says so before you download them:
+
+- **needs radiance-ktq** in a search result is a guess from the repo's name: it has `ktq` or `exl3` in it. A repo can have files in several formats, so look at its files before you decide.
+- **needs radiance-ktq** beside a file is certain. Toolchest reads the file's header on Hugging Face, about 32 KB, which names the model's architecture and quantisation. Files in the KTQ and EXL3 formats need the [radiance-ktq](#radiance-ktq) set.
+- **needs a plugin for … at …** beside a file means that the newest Radiance image on this machine has no plugin for that architecture and quantisation, and that toolchest knows no set for it. A newer Radiance may have one, or the model card may say where to get one.
+
+A file without a label either needs nothing more, or toolchest could not find out:
+
+- There is no Radiance image with a version on this machine yet, or Hugging Face does not let you read the file, such as in a gated repo without a token. The check at the [save](#dialog) covers both later, when the model and the image are there.
+- The file is in the `fp8_e4m3` format. Radiance can also load those in a way that its list of plugins does not show.
+- The file does not name its format. A few KTQ and EXL3 files say that they are not quantised, so neither the label nor the check at the save finds them. The repo's name and the [model card](#card-settings) are the only hints then.
+
 Downloads use the same downloader as GGUF files: they resume after an interruption and show in the downloads list. When part of a model is on the disk and nothing downloads the rest, the page shows how much is there, and **Resume** goes on from it. A gated repo needs a Hugging Face token in Settings, as for other models.
 
 The **Models** page has a **Radiance models** section. It lists each `.rad` file and checkpoint folder with its size and the instances that use it. A downloaded model also has a link to its model card on Hugging Face. A model you [converted yourself](radiance-convert.md) has no such link, and no **Update** button, because it is not in a repo. **Delete** removes the file or folder, and the repo folder once it is empty. It is refused while an instance that uses the model is running or starting.
@@ -242,7 +256,8 @@ The JSON API for models:
 |---|---|
 | `GET /api/radiance/models` | Lists the models on disk and the downloads in progress, with the instances that use each. |
 | `POST /api/radiance/models/download` | Starts a download from a JSON body: `{"curated": "<id>"}` (the older `{"starter": "<id>"}` still works), `{"repo": "<Owner/name>", "file": "<file>"}` or `{"repo": "<Owner/name>", "whole": true}`. Files already in place are kept. |
-| `GET /api/radiance/models/search?q=<name>&kind=<kind>&tp=<n>&sort=<order>` | Searches Hugging Face for repos tagged `radiance`. All parameters are optional. `kind` is `chat`, `image`, `video`, `audio` or `embedding`; `tp` keeps only repos that state that tp; `sort` is `downloads` (the default), `likes` or `lastModified`. Answers a list of `repo`, `kind`, `downloads`, `likes`, `gated`, `last_modified`, `old_format` (last changed before Radiance 2.0), `tp` (the tp values the repo states; empty when none) and `curated` (the ID of the curated model that uses the repo, if any). |
+| `GET /api/radiance/models/search?q=<name>&kind=<kind>&tp=<n>&sort=<order>` | Searches Hugging Face for repos tagged `radiance`. All parameters are optional. `kind` is `chat`, `image`, `video`, `audio` or `embedding`; `tp` keeps only repos that state that tp; `sort` is `downloads` (the default), `likes` or `lastModified`. Answers a list of `repo`, `kind`, `downloads`, `likes`, `gated`, `last_modified`, `old_format` (last changed before Radiance 2.0), `tp` (the tp values the repo states; empty when none), `curated` (the ID of the curated model that uses the repo, if any) and `plugins` (`radiance-ktq` when the repo's name points to that [plugin set](#plugins)). |
+| `GET /api/radiance/models/needs?repo=<Owner/name>&file=<file>` | What a `.rad` file on Hugging Face needs, read from its header: `arch` and `quant`; `served`, whether the newest stock Radiance image on this machine loads it (`yes`, `no` or `unknown`); and `plugins`, `radiance-ktq` or empty. When the header cannot be read, `arch` and `quant` are empty and `served` is `unknown`. |
 | `GET /api/radiance/models/status?repo=<Owner/name>&file=<file>` | A download's state: `missing`, `downloading` (with `percent`), `unfinished` (part of it is on the disk; with `percent` when the size is known), `failed` (with `error`) or `done`. Leave `file` out for a whole repo, or ask with `curated=<id>`. |
 | `DELETE /api/radiance/models?path=<path>` | Deletes a model, with the path relative to `<models>/rad/`. |
 | `POST /api/radiance/models/update/check?path=<path>` | Starts comparing a model's files with its repo; `path` is relative to `<models>/rad/`. Answers the check's state. |

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
@@ -20,6 +21,25 @@ func (n RadNeed) String() string {
 		return n.Arch + " (unquantised)"
 	}
 	return n.Arch + " at " + n.Quant
+}
+
+// PluginSet names the plugin set that is known to load such a file, "" when
+// none is, as for a file that Radiance loads by itself.
+func (n RadNeed) PluginSet() string {
+	if slices.Contains(ktqQuants, n.Quant) {
+		return KTQName
+	}
+	return ""
+}
+
+// partQuants are what files have as a quantisation that go with a model and
+// are none of their own.
+var partQuants = []string{"sidecar", "drafter"}
+
+// Listed reports whether a PluginTable without n means that Radiance cannot
+// load such a file as a model.
+func (n RadNeed) Listed() bool {
+	return n.Quant != fp8Quant && !slices.Contains(partQuants, n.Quant)
 }
 
 // ErrRadHeader is ReadRadNeed's error for a file that is no .rad file, or
@@ -61,10 +81,13 @@ func ReadRadNeed(r io.ReadSeeker) (RadNeed, error) {
 	}
 	var n RadNeed
 	var err error
-	if n.Arch, err = h.str(r, h.Arch); err != nil {
+	// The quantisation first: most files have it close to the header, and
+	// the architecture megabytes further on. A remote file is then read in
+	// two parts, not three.
+	if n.Quant, err = h.str(r, h.Quant); err != nil {
 		return RadNeed{}, err
 	}
-	if n.Quant, err = h.str(r, h.Quant); err != nil {
+	if n.Arch, err = h.str(r, h.Arch); err != nil {
 		return RadNeed{}, err
 	}
 	if n.Arch == "" {
@@ -94,10 +117,10 @@ func (h radHeader) str(r io.ReadSeeker, off uint64) (string, error) {
 	return string(s), nil
 }
 
-// modelNeed is what a model entry's file needs; ok is false when that is
+// ModelNeed is what a model entry's file needs; ok is false when that is
 // not known: a checkpoint folder, a file that is not there, or a header
 // that toolchest cannot read.
-func modelNeed(modelsDir, file string) (n RadNeed, ok bool) {
+func ModelNeed(modelsDir, file string) (n RadNeed, ok bool) {
 	if filepath.Ext(file) != ".rad" {
 		return RadNeed{}, false
 	}

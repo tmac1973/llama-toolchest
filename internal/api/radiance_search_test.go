@@ -126,6 +126,42 @@ func TestRadianceModelSearch(t *testing.T) {
 	}
 }
 
+// A repo with a format of radiance-ktq in its name says so. The owner's name
+// does not count.
+func TestRadianceRepoPlugins(t *testing.T) {
+	for repo, want := range map[string]string{
+		"ktquant/nemochonk-nano-95B-a7b-preview-uncensored-ktq": "radiance-ktq",
+		"o/Qwen4-35B-KTQ-4bit":           "radiance-ktq",
+		"o/glm_5.3.exl3":                 "radiance-ktq",
+		"o/model-exl3-4.0bpw":            "radiance-ktq",
+		"o/exl3":                         "radiance-ktq",
+		"o/ktq.v2":                       "radiance-ktq",
+		"o/mktq-model":                   "",
+		"o/model-ktquant":                "",
+		"o/exl30":                        "",
+		"ktq/model-iq8r":                 "",
+		"my-exl3-models/model":           "",
+		"StillDeadcode/minicpm5-2b-iq8r": "",
+	} {
+		if got := radianceRepoPlugins(repo); got != want {
+			t.Errorf("%s: %q, want %q", repo, got, want)
+		}
+	}
+}
+
+func TestRadianceModelSearchPlugins(t *testing.T) {
+	s, _ := radianceSearchServer(t, []huggingface.TaggedModel{{ID: "o/model-ktq"}, {ID: "ktq/model"}}, nil)
+	const note = `>needs radiance-ktq</span>`
+	page := radianceHTMX(s, "GET", "/api/radiance/models/search", nil).Body.String()
+	if n := strings.Count(page, note); n != 1 || strings.Index(page, note) > strings.Index(page, "ktq/model<") {
+		t.Errorf("%d notes, want one on the first repo:\n%s", n, page)
+	}
+	body := radianceAPI(s, "GET", "/api/radiance/models/search", "").Body.String()
+	if strings.Count(body, `"plugins":"radiance-ktq"`) != 1 || strings.Count(body, `"plugins"`) != 1 {
+		t.Errorf("JSON: %s", body)
+	}
+}
+
 func TestRadianceModelSearchError(t *testing.T) {
 	s, _ := radianceSearchServer(t, nil, errors.New("offline"))
 	rec := radianceAPI(s, "GET", "/api/radiance/models/search", "")

@@ -27,6 +27,8 @@ import (
 // one Radiance release.
 
 const (
+	// KTQName is the plugin set's name.
+	KTQName = "radiance-ktq"
 	// KTQSite is the server with radiance-ktq's releases, and KTQRepo the
 	// repository there.
 	KTQSite = "https://git.stilldeadco.de"

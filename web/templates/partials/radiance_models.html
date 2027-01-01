@@ -72,7 +72,7 @@
 <div class="rec-card">
     <div class="rec-card-main">
         <span><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a>{{if .Curated}} <small class="rec-muted" title="A curated model downloads from this repo, with the settings upstream uses.">· curated model</small>{{end}}</span>
-        <small class="rec-muted">{{.Kind}}{{with .TPLabel}} · <span title="The tp that the repo states in its tags or file names.">{{.}}</span>{{end}} · {{template "hub_row_stats" .}}</small>
+        <small class="rec-muted">{{.Kind}}{{with .TPLabel}} · <span title="The tp that the repo states in its tags or file names.">{{.}}</span>{{end}}{{with .Plugins}} · <span title="By its name, this repo has models in a format that needs the {{.}} plugin set. Files shows it for each file.">needs {{.}}</span>{{end}} · {{template "hub_row_stats" .}}</small>
         {{- if .OldFormat}}<small class="rec-muted" title="Radiance 2.x refuses some files made for 1.x.">Last changed before Radiance 2.0. It may not load.</small>{{end}}
         {{- template "hub_row_gated" .}}
         {{template "hub_row_files" (.FilesButton $i)}}
@@ -94,7 +94,7 @@
 <table class="phone-rows" style="font-size:0.85rem;">
     <tbody>
     {{- range .Files}}
-        <tr><td><code>{{.Target.File}}</code></td><td>{{template "model_download" .Download}}</td></tr>
+        <tr><td><code>{{.Target.File}}</code><span hx-get="/api/radiance/models/needs?repo={{.Target.Repo | urlquery}}&file={{.Target.File | urlquery}}" hx-trigger="load" hx-swap="outerHTML"></span></td><td>{{template "model_download" .Download}}</td></tr>
     {{- end}}
     {{- with .Whole}}
         <tr><td><span title="A checkpoint folder: config.json with safetensors files. Radiance loads the folder.">The whole repo (checkpoint folder)</span></td><td>{{template "model_download" .Download}}</td></tr>
@@ -105,6 +105,10 @@
 <p><small>{{.Repo}} has no .rad files and is not a checkpoint repo (config.json with safetensors files).</small></p>
 {{- end}}
 {{end}}
+
+{{/* What a file of a repo needs to load, nothing when Radiance loads it by
+     itself or that is not known. Data: radianceNeedView. */}}
+{{define "radiance_need"}}{{with .Label}}<br><small class="rec-muted" title="{{$.Tip}}">{{.}}</small>{{end}}{{end}}
 
 {{/* The Models page's Radiance models section. Data: []radianceModelRow. */}}
 {{define "radiance_models"}}
