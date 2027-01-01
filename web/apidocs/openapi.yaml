@@ -38,7 +38,7 @@ info:
     switched on, the llama.cpp fork instances that are running, and the
     models of Radiance, Basalt and Strata instances and external
     endpoints. `meta.kind` is `text`, `image`, `video`, `music`,
-    `upscale`, `vupscale` (video upscale), `sound` or `3d`, and
+    `upscale`, `vupscale` (video upscale), `sound`, `3d` or `rig`, and
     `meta.api` lists which routes serve a generation instance. A fork
     instance is a `text` model with `meta.fork` set; send its ID as
     `model` to the chat and completion routes. The first entry is often
@@ -46,11 +46,13 @@ info:
     says which one it goes to now. Add `?kind=image`, or another
     kind, to list only one kind. For generation routes, `model` is an
     instance ID or its model set's ID. It may be left out when only one
-    instance of that kind can take the job.
+    instance of that kind can take the job. For rig jobs, it may also be
+    left out when all instances that can take the job have the same model
+    set.
 
     ## Jobs
 
-    Image, video, music, sound and 3D jobs share one life cycle. A job is
+    Image, video, music, sound, 3D and rig jobs share one life cycle. A job is
     `queued` while it waits for its GPU (one generation job runs on a GPU
     at a time), `running` while it has the GPU, and then `succeeded`, `failed`
     or `cancelled`. `phase` says what a waiting or running job is doing.
@@ -105,7 +107,9 @@ tags:
   - name: 3D
     description: |
       Textured 3D models with trellis.cpp (TRELLIS.2 4B): one picture of an
-      object in, one GLB file out.
+      object in, one GLB file out. Rig jobs give a 3D model a skeleton and
+      skin weights with skin-tokens.cpp (SkinTokens): a GLB file in, a GLB
+      file out.
   - name: ACE-Step compatible
     description: |
       The routes of the official ACE-Step 1.5 server, for tools written
@@ -117,12 +121,12 @@ paths:
     get:
       tags: [Models]
       operationId: listModels
-      summary: List models (LLM, image, video, music, upscale, sound, 3D)
+      summary: List models (LLM, image, video, music, upscale, sound, 3D, rig)
       description: |
         Lists every model you can send as `model`: the LLMs for chat, and
-        the image, video, music, sound, upscaler and 3D generation models.
+        the image, video, music, sound, upscaler, 3D and rigging models.
         Each entry's `meta.kind` is `text`, `image`, `video`, `music`,
-        `sound`, `upscale`, `vupscale` (video upscale) or `3d`.
+        `sound`, `upscale`, `vupscale` (video upscale), `3d` or `rig`.
 
         Only enabled models are listed. The default model name comes
         first (`meta.virtual` set), when it is on and has a model to go to.
@@ -153,7 +157,7 @@ paths:
             is listed.
           schema:
             type: string
-            enum: [text, image, video, music, upscale, vupscale, sound, 3d]
+            enum: [text, image, video, music, upscale, vupscale, sound, 3d, rig]
       responses:
         "200":
           description: The model list.
@@ -1870,6 +1874,221 @@ paths:
         "409":
           $ref: "#/components/responses/NotReady"
 
+  /v1/3d/rig/jobs:
+    post:
+      tags: [3D]
+      operationId: createRigJob
+      summary: Create a rig job
+      description: |
+        Gives a 3D model a skeleton and skin weights, so that it can be
+        animated. The result is the same model, with its materials and
+        textures. Send a GLB file, or the ID of a finished 3D job (`job`).
+        A 3D job can be deleted as soon as the rig job is made.
+
+        The file is checked before the job is made. One file is read at a
+        time, so a request can wait for another one. What the file may be:
+
+        - a GLB file (binary glTF 2.0) up to 256 MiB, with everything
+          inside it
+        - triangles only: at most 4,194,304 vertices and 8,388,608
+          triangles
+        - no skeleton and no animation
+        - no Draco or meshopt compression, no quantized positions and no
+          KTX2 textures
+
+        When the skeleton is human-like, its bones get the names that
+        Mixamo or Godot uses, so that animations made for those fit.
+        Otherwise they are named `bone_0`, `bone_1` and so on.
+
+        The result depends on the seed. When a skeleton is not good, try
+        another seed. On a Radeon AI PRO R9700, a character takes 14 to 40
+        seconds.
+      requestBody:
+        required: true
+        description: A multipart form with the GLB file as `file` or the ID of a 3D job as `job`, or JSON with `job`. JSON cannot have a file in it, and may be up to 64 KiB.
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/RigOptions"
+                - type: object
+                  description: Exactly one of `file` and `job`.
+                  properties:
+                    file:
+                      type: string
+                      format: binary
+                      description: One GLB file, up to 256 MiB.
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/RigOptions"
+                - type: object
+                  required: [job]
+            example:
+              job: 3f9c0a12b4d5e6f7
+              bone_names: godot
+              seed: 42
+      responses:
+        "202":
+          $ref: "#/components/responses/JobAccepted"
+        "400":
+          description: |
+            About the model: `missing_input` (neither `file` nor `job`),
+            `too_many_inputs` (both, or two files), `bad_glb` (not a GLB
+            file, or damaged), `already_rigged`, `has_animation`,
+            `unsupported_glb` (the message names what was found and how to
+            save the file), `no_triangles`, `too_many_vertices`,
+            `too_many_triangles`.
+
+            About the other fields: `bad_seed`, `bad_bone_names`, and
+            `bad_request` (not JSON or a form, an unknown field, a value
+            that is too long, or a file in JSON).
+
+            About the instance: `model_required` (the instances that can
+            take the job have different model sets; the message lists
+            them), or `not_rig_model` (`model` names another kind of
+            instance).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: "`not_found` (generation is not switched on), `model_not_found` (no rigging instance matches `model`, or there is none), or `job_not_found` (no 3D job with the ID in `job`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`job_not_ready`: the 3D job has not succeeded; the message gives its status."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "`too_large`: the file is larger than 256 MiB, or a JSON request is larger than 64 KiB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/QueueFull"
+        "500":
+          description: "`server_error`: the file could not be saved or read on the server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/BackendUnavailable"
+    get:
+      tags: [3D]
+      operationId: listRigJobs
+      summary: List rig jobs
+      description: Newest first. At most 200 finished jobs are kept.
+      parameters:
+        - $ref: "#/components/parameters/StatusFilter"
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object:
+                    const: list
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RigJob"
+        "400":
+          $ref: "#/components/responses/BadStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GenNotFound"
+
+  /v1/3d/rig/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [3D]
+      operationId: getRigJob
+      summary: Get a rig job
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RigJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+    delete:
+      tags: [3D]
+      operationId: deleteRigJob
+      summary: Cancel or delete a rig job
+      description: |
+        A job that has not finished is cancelled. A waiting job leaves the
+        queue, and the engine of a running one is stopped. The next job can
+        start at once. The cancelled job stays listed; a second DELETE
+        removes it. A finished job is deleted with its file.
+      responses:
+        "204":
+          description: Cancelled, or deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+
+  /v1/3d/rig/jobs/{id}/model:
+    get:
+      tags: [3D]
+      operationId: getRigJobModel
+      summary: Download the rigged model
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - name: bone_names
+          in: query
+          required: false
+          description: |
+            Give the bones these names instead of the ones the job was made
+            with. It needs no new job. A skeleton that is not human-like
+            always has the names `bone_0`, `bone_1` and so on.
+          schema:
+            $ref: "#/components/schemas/BoneNames"
+      responses:
+        "200":
+          description: The model with its skeleton, a GLB (binary glTF 2.0) file. Range requests are supported.
+          content:
+            model/gltf-binary:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "`bad_bone_names`: `bone_names` is not one of the values above."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+        "409":
+          $ref: "#/components/responses/NotReady"
+        "500":
+          description: "`server_error`: the file could not be read, or its copy with other names could not be saved."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /release_task:
     post:
       tags: [ACE-Step compatible]
@@ -2657,13 +2876,13 @@ components:
       properties:
         kind:
           type: string
-          enum: [image, video, music, upscale, vupscale, sound, 3d]
+          enum: [image, video, music, upscale, vupscale, sound, 3d, rig]
         model_set:
           type: string
           description: The model set's ID, which also works as `model`.
         recipe:
           type: string
-          description: The sd-server recipe; empty for music and upscale. For vupscale, the script (`relayvsr` or `seedvr2`).
+          description: The sd-server recipe; empty for music, upscale, sound, 3D and rigging. For vupscale, the script (`relayvsr` or `seedvr2`).
         capabilities:
           type: array
           items:
@@ -2685,6 +2904,11 @@ components:
         state:
           type: string
           enum: [stopped, starting, running, failed]
+          description: |
+            A `stopped` instance takes jobs too: its engine starts for the
+            next one. A rigging instance has no server. It is `running`
+            during a job and `stopped` at other times, also after a job
+            that failed.
         measuring:
           type: boolean
           description: |
@@ -2749,7 +2973,7 @@ components:
           type: array
           items:
             type: string
-            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step, sound.jobs, 3d.jobs]
+            enum: [images.sync, images.jobs, images.edits, images.jobs.edits, images.upscale, video.jobs, video.sync, music.jobs, music.ace_step, sound.jobs, 3d.jobs, 3d.rig.jobs]
           description: |
             The routes that serve this instance: `images.sync`
             (`/v1/images/generations`), `images.jobs`, `images.edits`,
@@ -2758,7 +2982,8 @@ components:
             took only JSON jobs), `images.upscale` (`/v1/images/upscale`,
             upscaler instances only), `video.jobs`, `video.sync`
             (`/v1/videos/generations`), `music.jobs`, `music.ace_step`
-            (the ACE-Step compatible routes), `sound.jobs` and `3d.jobs`.
+            (the ACE-Step compatible routes), `sound.jobs`, `3d.jobs` and
+            `3d.rig.jobs`.
             Versions before this field existed had only the synchronous image routes and music jobs.
         tasks:
           type: array
@@ -2867,8 +3092,22 @@ components:
           type: array
           items:
             type: string
-          description: 3D only. The formats of the picture.
+          description: 3D and rigging only. The formats of the picture, or of the 3D model that gets a skeleton (`glb`).
           examples: [[png, jpeg, webp]]
+        bone_names:
+          type: array
+          items:
+            $ref: "#/components/schemas/BoneNames"
+          description: Rigging only. The `bone_names` a rig job takes.
+          examples: [[mixamo, godot, none]]
+        max_file_bytes:
+          type: integer
+          description: Rigging only. The largest GLB file a rig job takes.
+          examples: [268435456]
+        max_vertices:
+          type: integer
+          description: Rigging only. The most vertices the model in that file may have.
+          examples: [4194304]
         tracks:
           type: array
           items:
@@ -3711,6 +3950,85 @@ components:
             model_url:
               type: string
               examples: [/v1/3d/jobs/3f9c0a12b4d5e6f7/model]
+
+    BoneNames:
+      type: string
+      enum: [mixamo, godot, none]
+      description: |
+        The names of the bones of a human-like skeleton. `mixamo`:
+        `mixamorig:Hips`, `mixamorig:LeftArm` and so on. `godot`: the names
+        of Godot's humanoid profile, such as `Hips` and `LeftUpperArm`.
+        `none`: `bone_0`, `bone_1` and so on.
+
+    RigOptions:
+      type: object
+      description: The fields of a rig job besides the file.
+      properties:
+        model:
+          type: string
+          description: |
+            A rigging instance or model set. May be left out when all
+            rigging instances that can take jobs have the same model set.
+            The one whose GPU has the fewest jobs is taken.
+        job:
+          type: string
+          description: The ID of a succeeded 3D job of this server. Its model is copied when the rig job is made.
+          examples: [3f9c0a12b4d5e6f7]
+        seed:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: Another seed gives another skeleton. Left out, a random seed is picked and reported in the job.
+        bone_names:
+          allOf:
+            - $ref: "#/components/schemas/BoneNames"
+          default: mixamo
+
+    RigJob:
+      allOf:
+        - $ref: "#/components/schemas/JobBase"
+        - type: object
+          required: [model_set, seed, bone_names]
+          properties:
+            phase:
+              type: string
+              enum: [queued, rigging, finishing]
+              description: |
+                What the job is doing: waiting for the GPU (`queued`),
+                making the skeleton (`rigging`), or adding it to the model
+                (`finishing`, which needs no GPU). Left out once the job
+                has finished.
+            model_set:
+              type: string
+            source_job:
+              type: string
+              description: The 3D job that made the model. Left out for an uploaded file.
+            seed:
+              type: integer
+              description: The seed, also when it was picked at random.
+            bone_names:
+              $ref: "#/components/schemas/BoneNames"
+            skeleton:
+              type: string
+              enum: [humanoid, other]
+              description: |
+                `humanoid` when toolchest found the body parts of a
+                human-like figure, and named the bones after them. With
+                `other`, they are named `bone_0`, `bone_1` and so on.
+                Only on `succeeded` jobs, like the fields after it.
+            joints:
+              type: integer
+              description: The number of bones.
+            triangles:
+              type: integer
+            vertices:
+              type: integer
+            size_bytes:
+              type: integer
+              description: The size of the GLB file.
+            model_url:
+              type: string
+              examples: [/v1/3d/rig/jobs/9a41c0de77b25f08/model]
 
     AceError:
       type: object

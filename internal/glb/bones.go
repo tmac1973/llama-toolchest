@@ -45,6 +45,9 @@ const (
 	NoNames Scheme = "none"
 )
 
+// Schemes are all of them, the usual one first.
+var Schemes = []Scheme{Mixamo, Godot, NoNames}
+
 var partNames = map[Scheme]map[Part]string{
 	Mixamo: {
 		Hips: "mixamorig:Hips", Spine: "mixamorig:Spine", Chest: "mixamorig:Spine1", UpperChest: "mixamorig:Spine2",

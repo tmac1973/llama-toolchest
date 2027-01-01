@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tmac1973/llama-toolchest/internal/generation"
+	"github.com/tmac1973/llama-toolchest/internal/glb"
 	"github.com/tmac1973/llama-toolchest/internal/models"
 )
 
@@ -66,7 +67,7 @@ func (s *Server) openAIModel(m *models.Model, cfg *models.ModelConfig) map[strin
 }
 
 // v1ModelKinds are the meta.kind values /v1/models?kind= accepts.
-var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale", "sound", "3d"}
+var v1ModelKinds = []string{"text", "image", "video", "music", "upscale", "vupscale", "sound", "3d", "rig"}
 
 // handleV1Models returns an OpenAI-compatible model list with meta extensions.
 // ?kind= keeps only the models of one meta.kind.
@@ -123,7 +124,7 @@ func (s *Server) genV1Models() []map[string]any {
 	}
 	var out []map[string]any
 	for _, inst := range s.gen.Instances() {
-		if !s.genListed(inst) {
+		if !genServed(inst) {
 			continue
 		}
 		if obj := s.genV1Model(inst); obj != nil {
@@ -171,6 +172,12 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		api = []string{"sound.jobs"}
 	case generation.KindTrellis:
 		api = []string{"3d.jobs"}
+	case generation.KindSkinTokens:
+		api = []string{"3d.rig.jobs"}
+	}
+	status := s.genMgr.Status(inst.ID)
+	if set.Kind.PerJob() {
+		status = rigStatus(status)
 	}
 	meta := map[string]any{
 		"kind":         kind,
@@ -179,7 +186,7 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		"capabilities": caps,
 		"gpu":          inst.GPU,
 		"reserved_mib": inst.ReservedMiB,
-		"state":        s.genMgr.Status(inst.ID).State,
+		"state":        status.State,
 		// measuring is true while a measured test run has the instance;
 		// requests are refused with backend_unavailable until it ends.
 		"measuring": s.genMgr.IsMeasuring(inst.ID),
@@ -231,6 +238,13 @@ func (s *Server) genV1Model(inst generation.Instance) map[string]any {
 		meta["max_resolution"], _ = generation.TrellisLimit(inst)
 		meta["faces"] = map[string]int{"min": model3DMinFaces, "max": model3DMaxFaces}
 		meta["input_formats"] = picture3DFormats
+	}
+	if set.Kind == generation.KindSkinTokens {
+		// What a /v1/3d/rig/jobs request may send and ask for.
+		meta["input_formats"] = []string{"glb"}
+		meta["bone_names"] = glb.Schemes
+		meta["max_file_bytes"] = rigFileLimit
+		meta["max_vertices"] = glb.MaxVertices
 	}
 	// attribution is the credit the model's license asks a client to show
 	// where people make or play its output: text linked to url.
@@ -316,7 +330,7 @@ func (s *Server) handleV1Model(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if m == nil && s.genEnabled() {
-		if inst, err := s.gen.Instance(id); err == nil && s.genListed(inst) {
+		if inst, err := s.gen.Instance(id); err == nil && genServed(inst) {
 			if obj := s.genV1Model(inst); obj != nil {
 				respondJSON(w, obj)
 				return

@@ -328,11 +328,7 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 		}
 		if row.Kind.PerJob() {
 			row.RigState = rigState(inst, row.Status)
-			if row.Status.State == process.StateFailed {
-				// The last job failed, not the instance: the next one can
-				// work. The job and the log say what happened.
-				row.Status.State, row.Status.Error = process.StateStopped, ""
-			}
+			row.Status = rigStatus(row.Status)
 		}
 		if row.Kind == generation.KindTrellis {
 			row.Resolution, row.ResolutionMeasured = generation.TrellisLimit(inst)
@@ -1066,17 +1062,11 @@ func (s *Server) autoStartGenInstances(afterRouter bool) {
 }
 
 // genServed reports whether a generation instance can take work: it is
-// enabled and has a VRAM reservation. A stopped one starts on its first
-// request. genListed says whether clients can see it.
+// enabled and has a VRAM reservation. Clients see such an instance in
+// /v1/models and in Available Models. A stopped one starts on its first
+// request.
 func genServed(inst generation.Instance) bool {
 	return inst.Enabled && inst.ReservedMiB > 0
-}
-
-// genListed reports whether clients see a generation instance, in
-// /v1/models and in Available Models: one that is served, except a rigging
-// instance, which has no API yet.
-func (s *Server) genListed(inst generation.Instance) bool {
-	return genServed(inst) && !s.genPerJob(inst)
 }
 
 // genPerJob reports whether an instance's set is of a kind that runs once

@@ -29,7 +29,7 @@ On the llama.cpp tab. State, the build to run (*Auto* picks the newest), the evi
 
 Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding, reranking, speech (text-to-speech, called at `/tts`) and decision (called at `/v1/systemone`) models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
 
-- **Generation**: each enabled and measured instance, with its kind (image, video, music, sound, 3d, upscale, or vupscale for video). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
+- **Generation**: each enabled and measured instance, with its kind (image, video, music, sound, 3d, rig, upscale, or vupscale for video). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*. A rigging instance shows *loaded* only during a job.
 - **Radiance**: the models of each running instance, with the state Radiance reports. An embedding or reranking model has *embedding* or *reranking* after its name, once it has loaded for the first time. Radiance loads and parks its models itself.
 - **Basalt**: the models of each instance that runs, or that a request starts again. An instance has one model loaded at a time. The load icon of another one loads it now, and unloads the first.
 - **Strata**: the model of each instance that runs, or that a request starts again. The load icon of a stopped one starts its instance.

@@ -456,7 +456,8 @@ func (m *jobStore[T]) pruneOrphansLocked(now time.Time) {
 }
 
 // outputJobID is the job ID an output file name starts with: images are
-// <id>-<n>.png, songs, videos and 3D models <id>.<format>.
+// <id>-<n>.png, songs, videos and 3D models <id>.<format>, and the input of a
+// rig job <id>-input.glb.
 func outputJobID(name string) string {
 	if i := strings.IndexAny(name, "-."); i >= 0 {
 		return name[:i]
@@ -476,6 +477,7 @@ func (s *Server) openGenJobs() {
 		{"music", s.genMusic.open, s.musicDir()},
 		{"sound", s.genSound.open, s.soundDir()},
 		{"3d", s.gen3D.open, s.model3DDir()},
+		{"3d-rig", s.genRigJobs.open, s.rigDir()},
 		{"images", s.genImageJobs.open, s.imageDir()},
 		{"videos", s.genVideoJobs.open, s.videoDir()},
 		{"vupscale", s.genVUpscaleJobs.open, s.vupscaleDir()},
@@ -486,6 +488,7 @@ func (s *Server) openGenJobs() {
 	}
 	s.clearVUpscaleWork()
 	s.clearRigRuns()
+	s.clearRigFiles()
 }
 
 // clearVUpscaleWork empties the video upscale folders that only hold
@@ -524,6 +527,7 @@ func (s *Server) watchGenJobs() {
 		s.genMusic.prune(now)
 		s.genSound.prune(now)
 		s.gen3D.prune(now)
+		s.genRigJobs.prune(now)
 		s.genImageJobs.prune(now)
 		s.genVideoJobs.prune(now)
 		s.genVUpscaleJobs.prune(now)

@@ -105,22 +105,26 @@ func upstreamRowKind(m endpointModel) string {
 }
 
 // genModelGroup lists the generation instances clients can call: enabled
-// and measured. One that is stopped starts on its first request.
+// and measured. One that is stopped starts on its first request. A rigging
+// instance shows as loaded only during a job.
 func (s *Server) genModelGroup() availableModelGroup {
 	g := availableModelGroup{TabID: tabGeneration, Label: engineTabLabels[tabGeneration]}
 	if !s.genEnabled() {
 		return g
 	}
 	for _, inst := range s.gen.Instances() {
-		if !s.genListed(inst) {
+		if !genServed(inst) {
 			continue
 		}
-		kind := "image"
+		kind, when := "image", "A stopped instance starts on its first request."
 		if set, err := s.gen.ModelSet(inst.ModelSetID); err == nil {
 			kind = genKindLabel(set.Kind)
+			if set.Kind.PerJob() {
+				when = "It loads for each job, and unloads when the job is done."
+			}
 		}
 		row := availableModelRow{ID: inst.ID, PublicName: inst.ID, Kind: kind, NoLoad: true,
-			Tooltip: kind + " · " + inst.Name + ". A stopped instance starts on its first request."}
+			Tooltip: kind + " · " + inst.Name + ". " + when}
 		if s.genMgr.IsRunning(inst.ID) {
 			row.State = "loaded"
 		}
