@@ -41,7 +41,7 @@ trellis.cpp also has Vulkan steps of its own that ignore `GGML_VK_VISIBLE_DEVICE
 
 The project shows on Builds while generation backends are on. A build makes `trellis-server` and `trellis-cli`, and takes about 3 minutes on a 16-core CPU. While it configures, it downloads the source of libwebp from GitHub, so the machine needs internet access. On a ROCm host install it also needs the hipCUB headers; see [Manual install](../manual-install.md#image-and-music-generation-backends).
 
-We have run it on a Radeon AI PRO R9700 with ROCm. CUDA builds are not tested yet, and Metal builds are offered but nobody has tried one with toolchest.
+We have run it on a Radeon AI PRO R9700 with ROCm and with Vulkan, and on a GeForce RTX 5080 with CUDA. Metal builds are offered, but not tested with toolchest.
 
 ## skin-tokens.cpp { #skintokens }
 
