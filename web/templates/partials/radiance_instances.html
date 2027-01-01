@@ -176,7 +176,7 @@
     {{- end}}
 
     <details>
-        <summary title="YAML merged into Radiance's config file: memory, scheduler, defaults... llama-toolchest sets server and cards itself.">Instance YAML</summary>
+        <summary title="YAML merged into Radiance's config file: memory, scheduler, plugin-options, defaults, and server with only kernels in it. llama-toolchest sets the rest of server, and cards.">Instance YAML</summary>
         <textarea name="extra_yaml" rows="4" placeholder="memory:&#10;  gpu-headroom-mib: 160">{{.Inst.ExtraYAML}}</textarea>
     </details>
     <details{{if .Inst.Env}} open{{end}}>
@@ -268,14 +268,17 @@
 {{- if or .Found .TP}}
 <p style="margin:0 0 0.5rem;"><small>
     {{- if .Found}}Settings from {{.Source}}:{{else}}The model card has no serve settings.{{end}}
-    TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}.
+    TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}{{with .InstanceKeys}}, instance settings ({{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}){{end}}.
     {{- if .Usable}}
     <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
-            data-name="{{.Name}}" data-tp="{{.TP}}" data-context="{{.ContextK}}" data-yaml="{{.ExtraYAML}}"
-            title="Put these settings in this row. The name is set only when the row has none. Extra YAML is replaced."
+            data-name="{{.Name}}" data-tp="{{.TP}}" data-context="{{.ContextK}}" data-yaml="{{.ExtraYAML}}" data-instance-yaml="{{.InstanceYAML}}"
+            title="Put these settings in this row, and the instance settings in the Instance YAML. The name is set only when the row has none. Extra YAML is replaced. Instance settings that you have stay."
             onclick="radianceUseCard(this)">Use these</button>
     {{- end}}
 </small></p>
+{{- if .InstanceYAML}}
+<small class="radiance-card-result" role="status" style="display:block;margin:0 0 0.5rem;overflow-wrap:anywhere;"></small>
+{{- end}}
 {{- end}}
 {{- with .PluginNote}}
 <p style="margin:0 0 0.5rem;"><small>The model card mentions the {{.}} plugin set. If the model does not start, choose that set under <em>Plugins</em>.</small></p>
@@ -289,7 +292,10 @@
 {{- if .TooManyGPUs}}
 <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">
     {{- if .TPEstimated}}By its file size the model needs about {{.TP}} GPUs, but this machine has {{.MaxTP}}.
-    {{- else}}The card uses TP {{.TP}}, but this machine has {{.MaxTP}} GPU{{if ne .MaxTP 1}}s{{end}}. The model may not fit on fewer GPUs.{{end}}</small></p>
+    {{- else}}The card uses TP {{.TP}}, but this machine has {{.MaxTP}} GPU{{if ne .MaxTP 1}}s{{end}}.
+    {{- if eq .SizeTP 0}} The model may not fit on fewer GPUs.
+    {{- else if le .SizeTP .MaxTP}} By its file size the model fits on {{.SizeTP}}. You may have to lower the context.
+    {{- else}} By its file size the model needs about {{.SizeTP}}.{{end}}{{end}}</small></p>
 {{- end}}
 {{- if .Image}}
 <p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">The card serves the model with the image {{.Image}}, not the stock Radiance image. The model or its settings may need that image.</small></p>

@@ -2,7 +2,9 @@ package radiance
 
 import (
 	_ "embed"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -46,11 +48,42 @@ var (
 // command line sets it for its one model.
 var knownKeys = parseHelp(helpText)
 
-// parseHelp reads the key list out of `radiance --help`: the server,
-// memory and scheduler sections list their keys two spaces in, the
-// models section four spaces in (under its NAME line).
+// instanceKeys are the keys of radiance-help.txt by level, for the blocks
+// of a config that are not a model's. Unlike knownKeys it also has the keys
+// that a model can set too.
+var instanceKeys = parseInstanceKeys(helpText)
+
 func parseHelp(text string) map[string]keyInfo {
 	out := map[string]keyInfo{}
+	for _, k := range helpKeys(text) {
+		if out[k.name].Level != levelModel {
+			out[k.name] = k.keyInfo
+		}
+	}
+	return out
+}
+
+func parseInstanceKeys(text string) map[string]map[string]bool {
+	out := map[string]map[string]bool{levelServer: {}, levelMemory: {}, levelScheduler: {}}
+	for _, k := range helpKeys(text) {
+		if keys := out[k.Level]; keys != nil {
+			keys[k.name] = true
+		}
+	}
+	return out
+}
+
+// helpKey is one line of the help that names a key.
+type helpKey struct {
+	name string
+	keyInfo
+}
+
+// helpKeys reads the key list out of `radiance --help`: the server,
+// memory and scheduler sections list their keys two spaces in, the
+// models section four spaces in (under its NAME line).
+func helpKeys(text string) []helpKey {
+	var out []helpKey
 	section := ""
 	for _, line := range strings.Split(text, "\n") {
 		if m := helpSection.FindStringSubmatch(line); m != nil {
@@ -68,10 +101,7 @@ func parseHelp(text string) map[string]keyInfo {
 		if m == nil {
 			continue
 		}
-		if old, ok := out[m[1]]; ok && old.Level == levelModel {
-			continue
-		}
-		out[m[1]] = keyInfo{Level: level, Value: m[2]}
+		out = append(out, helpKey{m[1], keyInfo{Level: level, Value: m[2]}})
 	}
 	return out
 }
@@ -137,7 +167,7 @@ var cliOnlyFlags = map[string]bool{
 // Why a key is not applied.
 const (
 	whyToolchest  = "llama-toolchest sets it"
-	whyInstance   = "an instance setting: add it to the instance YAML if you want it"
+	whyMachine    = "it depends on the card author's machine"
 	whyPath       = "a path on the card author's machine"
 	whyOutput     = "a file that Radiance writes, on the card author's machine"
 	whyNeedsSave  = "it works only with prefix-cache-save"
@@ -147,8 +177,9 @@ const (
 	whyUnknown    = "not a key in Radiance " + helpVersion
 )
 
-// placeKey says where a card's key goes: "" for the model entry, or why
-// it is left out.
+// placeKey says whether a key of a card's model or command line is used: ""
+// when it is, or why it is left out. A key with an instanceLevel goes into
+// the instance's YAML, any other into the model entry.
 func placeKey(key string) string {
 	if toolchestModelKeys[key] {
 		return whyToolchest
@@ -169,12 +200,65 @@ func placeKey(key string) string {
 	switch {
 	case !ok:
 		return whyUnknown
-	case info.Level == levelServer:
-		return whyToolchest
-	case info.Level == levelMemory, info.Level == levelScheduler:
-		return whyInstance
+	case info.Level != levelModel:
+		return placeInstanceKey(info.Level, name)
 	case pathValues[info.Value]:
 		return whyPath
 	}
 	return ""
+}
+
+// Keys of the instance's YAML that toolchest has rules for.
+const (
+	kernelsKey     = "kernels"
+	gpuHeadroomKey = "gpu-headroom-mib"
+	gpuMemoryKey   = "gpu-memory-mib"
+)
+
+// instanceLevel is the block of a config that a command line's flag belongs
+// to when it is a setting of the whole instance, "" for any other flag.
+func instanceLevel(key string) string {
+	if level := knownKeys[key].Level; instanceKeys[level] != nil {
+		return level
+	}
+	return ""
+}
+
+// placeInstanceKey is placeKey for a key of the server, memory or scheduler
+// block. Of memory only the GPU headroom is used: the other keys are sizes
+// and places of the card author's machine.
+func placeInstanceKey(level, key string) string {
+	switch {
+	case level == levelServer && key == kernelsKey:
+		return ""
+	case level == levelServer:
+		return whyToolchest
+	case !instanceKeys[level][key]:
+		return whyUnknown
+	case level == levelMemory && key != gpuHeadroomKey:
+		return whyMachine
+	}
+	return ""
+}
+
+// placePluginOption is placeKey for a value of the plugin-options block.
+// The help does not list a plugin's options, so any name is used.
+func placePluginOption(value any) string {
+	if hasPath(value) {
+		return whyPath
+	}
+	return ""
+}
+
+// hasPath reports whether a value is a path on a machine, or has one in it.
+func hasPath(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return strings.HasPrefix(v, "/") || strings.HasPrefix(v, "~") || strings.HasPrefix(v, ".")
+	case []any:
+		return slices.ContainsFunc(v, hasPath)
+	case map[string]any:
+		return slices.ContainsFunc(slices.Collect(maps.Values(v)), hasPath)
+	}
+	return false
 }

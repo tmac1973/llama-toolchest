@@ -1,0 +1,29 @@
+# Written by llama-toolchest for Radiance instance rad01. Changes here are
+# overwritten: edit the instance on the Server page instead.
+cards:
+  - 0
+  - 1
+defaults:
+  ttl: 15m
+memory:
+  gpu-headroom-mib: 300
+  host-mib: 49152
+models:
+  big:
+    max-model-len: 200000
+    model: /data/models/rad/a/big.rad
+    priority: 10
+    tp: 2
+  small:
+    model: /data/models/rad/b/small.rad
+    tp: 1
+plugin-options:
+  ds41:
+    tail-min: 512
+scheduler:
+  load-timeout: 600s
+  swap-hold: 60s
+server:
+  api-key-env: RADIANCE_API_KEY
+  host: 0.0.0.0
+  port: 8000

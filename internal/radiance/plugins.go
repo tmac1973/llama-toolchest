@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ const (
 	pluginsTimeout = 60 * time.Second
 	// homeEnv names the folders Radiance looks for plugins in.
 	homeEnv = "RADIANCE_HOME"
+	// kernelsEnv names the kernel libraries to load, in order. server.kernels
+	// in the config wins over it.
+	kernelsEnv = "RADIANCE_KERNELS"
+	// kernelsKind is the Kind of a kernel library.
+	kernelsKind = "kernels"
 	// unquantised is how rad-info shows a model with no quantisation.
 	unquantised = "(unquantised)"
 	// fp8Quant is the quantisation that Radiance can also give to another
@@ -100,7 +106,7 @@ func ParsePlugins(lines []string) (t PluginTable, ok bool) {
 			}
 		case "quantizers":
 			p.Quantizers = f[4:]
-		case "kernels":
+		case kernelsKind:
 		default:
 			continue
 		}
@@ -260,6 +266,77 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 		out = append(out, text)
 	}
 	return out
+}
+
+// KernelNotes says what is wrong with the kernel order that the user set in
+// the instance's YAML or as RADIANCE_KERNELS. Radiance loads only the
+// libraries in the list, and a name it does not find is only a line in its
+// log. So these are notes, not errors. The image must be there.
+func (m *Manager) KernelNotes(ctx context.Context, inst Instance, p Placement) []string {
+	top, err := parseYAMLMap(inst.ExtraYAML)
+	if err != nil || CheckPluginSet(p.ModelsDir, inst) != nil {
+		return nil
+	}
+	names := yamlKernels(top)
+	if names == nil && inst.ConfigKernels() == "" {
+		names = kernelNames(envValue(inst.Env, kernelsEnv))
+	}
+	if names == nil {
+		return nil
+	}
+	// With the variable, rad-info does not list the libraries it leaves out.
+	inst.Env = slices.DeleteFunc(slices.Clone(inst.Env), func(kv string) bool { return strings.HasPrefix(kv, kernelsEnv+"=") })
+	t, err := m.PluginTable(ctx, inst, p)
+	if err != nil {
+		slog.Info("the kernel order of a Radiance instance is not checked", "instance", inst.ID, "image", inst.Image, "reason", err)
+		return nil
+	}
+	var unknown, ofSet []string
+	for _, name := range names {
+		if !slices.ContainsFunc(t.Plugins, func(l Plugin) bool { return l.isKernels(name) }) {
+			unknown = append(unknown, name)
+		}
+	}
+	setNamed := false
+	if inst.Plugins != "" {
+		for _, l := range t.Plugins {
+			if l.Kind == kernelsKind && within(l.Path, PluginSetDir(p.ModelsDir, inst.Plugins)) {
+				ofSet = append(ofSet, l.Name)
+				setNamed = setNamed || slices.ContainsFunc(names, l.isKernels)
+			}
+		}
+	}
+	var out []string
+	if len(unknown) > 0 {
+		where, them := "This image does not", "it"
+		if inst.Plugins != "" {
+			where = "This image and its plugin set do not"
+		}
+		if len(unknown) > 1 {
+			them = "them"
+		}
+		out = append(out, fmt.Sprintf("The kernel order names %s. %s have %s.", strings.Join(unknown, ", "), where, them))
+	}
+	if len(ofSet) > 0 && !setNamed {
+		out = append(out, fmt.Sprintf("The kernel order leaves out the libraries of the plugin set: %s. Add them to the list, or remove the list.", strings.Join(ofSet, ", ")))
+	}
+	return out
+}
+
+// isKernels reports whether a name in a kernel order is this library, as
+// Radiance's loader does (core/plugin/loader.cpp): by the library's own name,
+// or by its file, for which libr4d, r4d, libr4d.so and a path to it are one.
+func (l Plugin) isKernels(name string) bool {
+	return l.Kind == kernelsKind && (name == l.Name || libraryStem(name) == libraryStem(l.Path))
+}
+
+// libraryStem is a library's file name without its folder, lib and .so.
+func libraryStem(file string) string {
+	stem := strings.TrimSuffix(path.Base(file), ".so")
+	if short := strings.TrimPrefix(stem, "lib"); short != "" {
+		return short
+	}
+	return stem
 }
 
 // refusedPlugins is the text about plugins that Radiance refuses, from the

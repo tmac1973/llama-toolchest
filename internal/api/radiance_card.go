@@ -16,6 +16,7 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/huggingface"
 	"github.com/tmac1973/llama-toolchest/internal/models"
+	"github.com/tmac1973/llama-toolchest/internal/monitor"
 	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
@@ -43,6 +44,9 @@ type radianceCardView struct {
 	Repo  string
 	// TPEstimated: tp comes from the file size, not from the publisher.
 	TPEstimated bool
+	// SizeTP is the tp by the file's size, 0 when that is not known. It can
+	// be more than MaxTP.
+	SizeTP int
 	// MaxTP is the number of GPUs; TP above it cannot be used here.
 	MaxTP int
 	// Err is a failed read of the card.
@@ -66,7 +70,7 @@ func (v radianceCardView) ContextShort() string { return contextKShort(int64(v.M
 func (v radianceCardView) TooManyGPUs() bool { return v.TP > v.MaxTP }
 
 // Usable reports whether the Use button has anything to set.
-func (v radianceCardView) Usable() bool { return v.TP > 0 || v.MaxModelLen > 0 || v.ExtraYAML != "" }
+func (v radianceCardView) Usable() bool { return !v.Empty() }
 
 // radianceRepoOf returns the Hugging Face repo a model file was
 // downloaded from: downloads put it in <Owner>--<repo>/. "" when the
@@ -267,21 +271,9 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	if v.TP == 0 {
-		var vram []int
-		for _, g := range gpus {
-			vram = append(vram, g.VRAMTotalMiB)
-		}
-		var size int64
-		cfg := s.cfgCopy()
-		for _, f := range radiance.ListModelFiles(cfg.ModelsPath()) {
-			if f.Path == file {
-				size = f.SizeBytes
-			}
-		}
-		if v.TP = radianceEstimateTP(size, vram); v.TP > 0 {
-			v.TPEstimated = true
-		}
+	v.SizeTP = s.radianceSizeTP(file, gpus)
+	if v.TP == 0 && v.SizeTP > 0 {
+		v.TP, v.TPEstimated = v.SizeTP, true
 	}
 	if !v.Found && v.TP == 0 && v.Err == "" && v.PluginNote == "" {
 		return
@@ -290,6 +282,21 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 		v.Name = radianceNameFromFile(file)
 	}
 	s.renderPartial(w, "radiance_card_settings", v)
+}
+
+// radianceSizeTP is radianceEstimateTP for a model file on the disk.
+func (s *Server) radianceSizeTP(file string, gpus []monitor.GPUInfo) int {
+	var vram []int
+	for _, g := range gpus {
+		vram = append(vram, g.VRAMTotalMiB)
+	}
+	cfg := s.cfgCopy()
+	for _, f := range radiance.ListModelFiles(cfg.ModelsPath()) {
+		if f.Path == file {
+			return radianceEstimateTP(f.SizeBytes, vram)
+		}
+	}
+	return 0
 }
 
 // radiancePluginNote is the plugin set that a model's card mentions when the

@@ -128,6 +128,59 @@ func TestRadianceModelCardEstimateTooBig(t *testing.T) {
 	}
 }
 
+// A card's settings for the whole instance are on the button, and the line
+// names them. What depends on the author's machine is listed as not used.
+func TestRadianceModelCardInstanceSettings(t *testing.T) {
+	const models = "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n"
+	card := "```yaml\nserver:\n  port: 9000\n  kernels: libr4d:spechub\nmemory:\n  gpu-headroom-mib: 512\n  host-mib: 65536\n" + models + "```\n"
+	s := radianceCardServer(t, map[string]string{"o/r/README.md": card, "o/plain/README.md": "```yaml\n" + models + "```\n"}, nil)
+	page := getRadianceCard(t, s, "o--r/m.rad")
+	for _, want := range []string{
+		"TP 1, instance settings (memory.gpu-headroom-mib, server.kernels).",
+		"data-instance-yaml=\"memory:\n  gpu-headroom-mib: 512\nserver:\n  kernels: libr4d,spechub\n\"",
+		`<small class="radiance-card-result" role="status"`,
+		"memory.host-mib: 65536 — it depends on the card author&#39;s machine",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing %q in:\n%s", want, page)
+		}
+	}
+	page = getRadianceCard(t, s, "o--plain/m.rad")
+	if !strings.Contains(page, `data-instance-yaml=""`) || strings.Contains(page, "radiance-card-result") || strings.Contains(page, "instance settings (") {
+		t.Errorf("a card without instance settings:\n%s", page)
+	}
+}
+
+// A card's tp above the number of GPUs: the file's size says whether fewer
+// GPUs can do. radianceServer has two GPUs of 32 GB.
+func TestRadianceModelCardTooManyGPUs(t *testing.T) {
+	card := "```yaml\nmodels:\n  m:\n    model: /models/m.rad\n    tp: 4\n```\n"
+	for name, tc := range map[string]struct {
+		gib  int64
+		want string
+	}{
+		"fits":           {20, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model fits on 1. You may have to lower the context."},
+		"fits on both":   {40, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model fits on 2. You may have to lower the context."},
+		"does not fit":   {70, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model needs about 3."},
+		"size not known": {0, "The card uses TP 4, but this machine has 2 GPUs. The model may not fit on fewer GPUs."},
+	} {
+		s := radianceCardServer(t, map[string]string{"o/r/README.md": card}, nil)
+		if tc.gib > 0 {
+			file := filepath.Join(s.radModelsDir(), "o--r", "m.rad")
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.WriteFile(file, nil, 0o644), os.Truncate(file, tc.gib<<30)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page := strings.Join(strings.Fields(getRadianceCard(t, s, "o--r/m.rad")), " ")
+		if !strings.Contains(page, tc.want) || strings.Contains(page, "(an estimate") {
+			t.Errorf("%s: missing %q in:\n%s", name, tc.want, page)
+		}
+	}
+}
+
 // A card that mentions radiance-ktq gives a note, with settings or without,
 // for a file on the disk whose header does not name a format of the set.
 func TestRadianceModelCardPluginNote(t *testing.T) {

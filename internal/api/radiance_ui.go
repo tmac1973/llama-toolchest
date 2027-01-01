@@ -951,28 +951,39 @@ func radianceOldModels(old, now radiance.Instance, changed func(was, is radiance
 
 // radianceNeedsRestart reports whether a running instance must restart
 // to apply a change, rather than reload: its GPUs, port, io_uring, its
-// environment (a new container), or memory.queue-reserve, which Radiance
-// reads only at start (upstream's docs/MULTIMODEL.md). Changes of the
-// image or the plugin set replace the container anyway.
+// environment (a new container), its kernel order, or one of the
+// radianceStartKeys. Changes of the image or the plugin set replace the
+// container anyway.
 func radianceNeedsRestart(old, now radiance.Instance) bool {
 	if !slices.Equal(old.GPUs, now.GPUs) || old.Port != now.Port || old.AllowIOURing != now.AllowIOURing || !slices.Equal(old.Env, now.Env) {
 		return true
 	}
-	return queueReserve(old.ExtraYAML) != queueReserve(now.ExtraYAML)
+	return old.ConfigKernels() != now.ConfigKernels() || !slices.Equal(radianceStartSettings(old.ExtraYAML), radianceStartSettings(now.ExtraYAML))
 }
 
-// queueReserve is the memory.queue-reserve value in an instance's YAML,
-// as text; "" when it is not set.
-func queueReserve(text string) string {
+// radianceStartKeys are the settings of an instance's YAML, by block, that
+// Radiance reads only when it starts. It refuses a reload that changes one
+// (the check before a reload in its core/fleet/fleet.cpp).
+var radianceStartKeys = [][2]string{
+	{"scheduler", "keepalive"},
+	{"memory", "host-mib"}, {"memory", "host-floor-mib"}, {"memory", "card-headroom-mib"}, {"memory", "queue-reserve"},
+}
+
+// radianceStartSettings are the values of radianceStartKeys in an instance's
+// YAML, as text; "" for one that is not set.
+func radianceStartSettings(text string) []string {
+	out := make([]string, len(radianceStartKeys))
 	var top map[string]any
 	if yaml.Unmarshal([]byte(text), &top) != nil {
-		return ""
+		return out
 	}
-	mem, _ := top["memory"].(map[string]any)
-	if v, ok := mem["queue-reserve"]; ok {
-		return fmt.Sprint(v)
+	for i, k := range radianceStartKeys {
+		block, _ := top[k[0]].(map[string]any)
+		if v, ok := block[k[1]]; ok {
+			out[i] = fmt.Sprint(v)
+		}
 	}
-	return ""
+	return out
 }
 
 // handleRadianceSaveStatus is the save job's progress, polled by the
@@ -1028,8 +1039,9 @@ func (s *Server) radianceWarnings(ctx context.Context, inst radiance.Instance) [
 }
 
 // radiancePluginProblems says which models of the dialog a save would
-// refuse because no plugin of the image loads them. It says nothing while
-// the form is not complete, or before the image is pulled.
+// refuse because no plugin of the image loads them, and what is wrong with
+// a kernel order, which a save does not refuse. It says nothing while the
+// form is not complete, or before the image is pulled.
 func (s *Server) radiancePluginProblems(ctx context.Context, inst radiance.Instance) []string {
 	if !s.radianceEnabled() || s.radianceMgr == nil || s.engine == nil || radiance.Validate(inst) != nil {
 		return nil
@@ -1041,7 +1053,7 @@ func (s *Server) radiancePluginProblems(ctx context.Context, inst radiance.Insta
 	if err != nil {
 		return nil
 	}
-	return s.radianceMgr.PluginProblems(ctx, inst, p)
+	return append(s.radianceMgr.PluginProblems(ctx, inst, p), s.radianceMgr.KernelNotes(ctx, inst, p)...)
 }
 
 // radianceImageTooOld notes each model whose curated model needs a newer
@@ -1087,6 +1099,35 @@ func (s *Server) handleRadianceWarnings(w http.ResponseWriter, r *http.Request) 
 	inst, _ := radianceFromForm(r)
 	respondHTML(w)
 	s.renderPartial(w, "radiance_warnings", s.radianceWarnings(r.Context(), inst))
+}
+
+// mergeSettingsLimit is how long each field of a merge can be.
+const mergeSettingsLimit = 64 << 10
+
+// handleRadianceMergeSettings adds a model card's instance settings
+// (card_yaml) to the Instance YAML of the dialog (extra_yaml) and answers
+// the new text. Values that the user has set stay, and the answer lists
+// them. It stores nothing.
+func (s *Server) handleRadianceMergeSettings(w http.ResponseWriter, r *http.Request) {
+	if !parseForm(w, r) {
+		return
+	}
+	for _, f := range [][2]string{{"extra_yaml", "the Instance YAML"}, {"env", "the Environment"}, {"card_yaml", "the card's settings"}} {
+		if len(r.Form.Get(f[0])) > mergeSettingsLimit {
+			answerError(w, r, http.StatusBadRequest, fmt.Errorf("%s may not be longer than %d KiB", f[1], mergeSettingsLimit>>10))
+			return
+		}
+	}
+	merged, added, kept, err := radiance.MergeInstanceYAML(r.Form.Get("extra_yaml"), radiance.ParseEnv(r.Form.Get("env")), r.Form.Get("card_yaml"))
+	if err != nil {
+		answerError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	respondJSON(w, struct {
+		YAML  string                 `json:"yaml"`
+		Added []string               `json:"added"`
+		Kept  []radiance.KeptSetting `json:"kept"`
+	}{merged, append([]string{}, added...), append([]radiance.KeptSetting{}, kept...)})
 }
 
 // --- logs and the GPU map ---

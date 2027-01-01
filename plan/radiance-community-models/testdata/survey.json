@@ -382,7 +382,8 @@
   "repo": "kr4ckhe4d/huihui-inkling-2-mini-abliterated-i8-u6e-dflash2-radiance",
   "revision": "4b5794b9b0799936b98ab6219645c62a771516bc",
   "file": "huihui-inkling2-mini-u6e-dflash2-vl.rad",
-  "gpu_headroom_mib": "768"
+  "gpu_headroom_mib": "768",
+  "kernels": "libr4d"
  },
  {
   "repo": "kr4ckhe4d/huihui-qwen3.8-27b-abliterated-iq8r-dflash2-radiance",
@@ -400,7 +401,8 @@
   "repo": "kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance",
   "revision": "82baaa4891bf1b7475c4f99b08048630a1fd673e",
   "file": "inkling2-mini-i8-u6e-dflash2-vl.rad",
-  "gpu_headroom_mib": "768"
+  "gpu_headroom_mib": "768",
+  "kernels": "libr4d"
  },
  {
   "repo": "kr4ckhe4d/Nemotron-Labs-Cascade-3-30B-A3B-Radiance-IQ6R",

@@ -152,3 +152,14 @@ func (inst Instance) UsesPluginSet(modelsDir, name string) bool {
 func (inst Instance) hasEnv(name string) bool {
 	return slices.ContainsFunc(inst.Env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
 }
+
+// envValue is the value of a variable in a list of NAME=value, "" when it is
+// not there.
+func envValue(env []string, name string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}

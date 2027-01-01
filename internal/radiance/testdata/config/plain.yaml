@@ -1,0 +1,19 @@
+# Written by llama-toolchest for Radiance instance rad0. Changes here are
+# overwritten: edit the instance on the Server page instead.
+cards:
+  - 0
+memory:
+  gpu-headroom-mib: 160
+models:
+  inkling-2-mini:
+    kv-cache-dtype: i8
+    max-model-len: 65536
+    model: /data/models/rad/StillDeadcode--inkling-2-mini-iq4r-v4/inkling-2-mini-iq4r-v4.rad
+    num-speculative-tokens: 7
+    tp: 1
+scheduler:
+  load-timeout: 600s
+server:
+  api-key-env: RADIANCE_API_KEY
+  host: 0.0.0.0
+  port: 8000

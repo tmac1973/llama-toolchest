@@ -30,8 +30,8 @@ type Curated struct {
 	// it over the defaults, under the instance's own YAML.
 	InstanceYAML string
 	// Kernels is server.kernels, the kernel libraries in the order
-	// Radiance picks from; empty leaves Radiance's own order. The instance
-	// YAML cannot set server, so WriteConfig writes it.
+	// Radiance picks from; empty leaves Radiance's own order. A list in the
+	// instance YAML wins over it.
 	Kernels string
 	// Source says where the keys come from.
 	Source string
