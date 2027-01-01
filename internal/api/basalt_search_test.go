@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -23,10 +22,10 @@ func TestBasaltModelSearch(t *testing.T) {
 		{ID: "acme/bare", Files: []string{"c.basalt"}},
 		{ID: "acme/source", Files: []string{"model.gguf", "a.basalt.sha256"}},
 	}
-	var asked []string
+	var asked []huggingface.TagSearch
 	var fail error
-	r.tagSearchFake = func(_ context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error) {
-		asked = append(asked, fmt.Sprint(tag, " ", query, " ", sort, " ", limit))
+	r.tagSearchFake = func(_ context.Context, ts huggingface.TagSearch) ([]huggingface.TaggedModel, error) {
+		asked = append(asked, ts)
 		return list, fail
 	}
 	for range 2 {
@@ -37,8 +36,8 @@ func TestBasaltModelSearch(t *testing.T) {
 			t.Errorf("results:\n%s", body)
 		}
 	}
-	if len(asked) != 1 || asked[0] != "basalt ds likes 100" {
-		t.Errorf("asked the Hub %q", asked)
+	if len(asked) != 1 || asked[0] != (huggingface.TagSearch{Tag: "basalt", Query: "ds", Sort: "likes", Limit: 100}) {
+		t.Errorf("asked the Hub %+v", asked)
 	}
 	r.models(t, "GET", "/search?q=ds&sort=likes", "", http.StatusOK, `{"repo":"acme/ds","license":"other","downloads":0,"likes":0,"gated":true,"last_modified":"0001-01-01T00:00:00Z","packs":1,"tested":false}`)
 

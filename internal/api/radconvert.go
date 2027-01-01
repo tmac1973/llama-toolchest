@@ -145,7 +145,8 @@ func (s *Server) handleConvertDiscover(w http.ResponseWriter, r *http.Request) {
 	var hfResults []radconvert.DiscoverModel
 	var searchErr string
 	if q != "" && s.hfClient != nil {
-		raw, err := s.hfClient.SearchTag(r.Context(), "safetensors", q, huggingface.SortDownloads, 25)
+		raw, err := s.hfClient.SearchTag(r.Context(), huggingface.TagSearch{
+			Tag: "safetensors", Query: q, Sort: huggingface.SortDownloads, Limit: 25})
 		if err != nil {
 			searchErr = err.Error()
 		} else {

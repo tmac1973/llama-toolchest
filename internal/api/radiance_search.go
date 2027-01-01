@@ -22,15 +22,18 @@ import (
 // radianceHubTag is the tag Radiance model repos carry.
 const radianceHubTag = "radiance"
 
-// radianceSearchLimit is how many repos one search asks for. About 230
-// repos carried the tag on 2026-12-04, so one search reads them all and
-// the kind filter, which runs here, sees every repo.
+// radianceSearchLimit is how many repos one search asks for. 546 repos
+// carried the tag on 2027-01-01, so a search of all publishers without a
+// name misses some, and the kind and tp filters, which run here, do not see
+// those. A search of one publisher reads all of its repos.
 const radianceSearchLimit = 500
 
-// radiance2Released is the day Radiance 2.0.0 came out. 2.x refuses some
-// 1.x model files, and the Hub does not say which format a repo has, so
-// a repo last changed before this day gets a note.
-var radiance2Released = time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
+// radianceAuthor is the publisher whose models the card shows first: the
+// author of Radiance.
+const radianceAuthor = "StillDeadcode"
+
+// hubAuthorName is the form of a user or organisation name on the Hub.
+var hubAuthorName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // radianceKinds are the kinds the search can narrow to, each with the
 // Hugging Face tasks it covers.
@@ -126,8 +129,6 @@ type radianceSearchRow struct {
 	Likes        int       `json:"likes"`
 	Gated        bool      `json:"gated"`
 	LastModified time.Time `json:"last_modified"`
-	// OldFormat is true when the repo was last changed before Radiance 2.0.
-	OldFormat bool `json:"old_format"`
 	// Curated is the ID of the curated model that downloads from this repo.
 	Curated string `json:"curated,omitempty"`
 	// TP are the tensor-parallel sizes the repo states (tags, file names,
@@ -149,6 +150,20 @@ func (r radianceSearchRow) TPLabel() string {
 	return "tp " + strings.Join(parts, ", ")
 }
 
+// Owner is who published the repo, "" for a repo without an owner.
+func (r radianceSearchRow) Owner() string {
+	owner, _, ok := strings.Cut(r.Repo, "/")
+	if !ok {
+		return ""
+	}
+	return owner
+}
+
+// AfterOwner is the rest of the repo's name, "/name".
+func (r radianceSearchRow) AfterOwner() string {
+	return strings.TrimPrefix(r.Repo, r.Owner())
+}
+
 // Updated is the day the repo last changed, for the card.
 func (r radianceSearchRow) Updated() string {
 	return hubDay(r.LastModified)
@@ -161,9 +176,8 @@ func (r radianceSearchRow) FilesButton(i int) hubRowFiles {
 }
 
 // radianceSearchRows narrows a search to a kind and to a stated
-// tensor-parallel size (tp 0 keeps all), and marks curated model repos and
-// repos older than Radiance 2.0. A repo that states no size is left out
-// when tp is set.
+// tensor-parallel size (tp 0 keeps all), and marks curated model repos. A
+// repo that states no size is left out when tp is set.
 func radianceSearchRows(list []huggingface.TaggedModel, kind string, tp int) []radianceSearchRow {
 	curatedIDs := map[string]string{}
 	curatedTPs := map[string][]int{}
@@ -186,27 +200,33 @@ func radianceSearchRows(list []huggingface.TaggedModel, kind string, tp int) []r
 		rows = append(rows, radianceSearchRow{
 			Repo: m.ID, Kind: radianceKindLabel(m.PipelineTag), Downloads: m.Downloads, Likes: m.Likes,
 			Gated: m.Gated, LastModified: m.LastModified,
-			OldFormat: !m.LastModified.IsZero() && m.LastModified.Before(radiance2Released),
-			Curated:   curatedIDs[m.ID],
-			TP:        tps,
-			Plugins:   radianceRepoPlugins(m.ID),
+			Curated: curatedIDs[m.ID],
+			TP:      tps,
+			Plugins: radianceRepoPlugins(m.ID),
 		})
 	}
 	return rows
 }
 
 // handleRadianceModelSearch searches Hugging Face for Radiance model
-// repos: ?q= narrows by name, kind= by task, tp= to repos that state
-// that tensor-parallel size, sort= is downloads, likes or lastModified.
+// repos: ?q= narrows by name, author= to one publisher, kind= by task, tp=
+// to repos that state that tensor-parallel size, sort= is downloads, likes
+// or lastModified.
 func (s *Server) handleRadianceModelSearch(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceModelsReady(w) {
 		return
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	sort := r.URL.Query().Get("sort")
+	// The form sends an empty author for all publishers.
+	author := strings.TrimSpace(r.URL.Query().Get("author"))
+	if author != "" && !hubAuthorName.MatchString(author) {
+		answerError(w, r, http.StatusBadRequest, fmt.Errorf("%q is not a Hugging Face user or organisation.", author))
+		return
+	}
 	kind := r.URL.Query().Get("kind")
 	tp, _ := strconv.Atoi(r.URL.Query().Get("tp"))
-	list, err := s.hubTagSearch(r.Context(), radianceHubTag, query, sort, radianceSearchLimit)
+	list, err := s.hubTagSearch(r.Context(), huggingface.TagSearch{
+		Tag: radianceHubTag, Query: query, Author: author, Sort: r.URL.Query().Get("sort"), Limit: radianceSearchLimit})
 	if err != nil {
 		answerError(w, r, http.StatusBadGateway, fmt.Errorf("Hugging Face could not be searched: %w", err))
 		return
@@ -216,12 +236,16 @@ func (s *Server) handleRadianceModelSearch(w http.ResponseWriter, r *http.Reques
 		respondJSON(w, rows)
 		return
 	}
+	if _, ok := radianceKinds[kind]; !ok {
+		kind = "" // it narrows nothing
+	}
 	respondHTML(w)
 	s.renderPartial(w, "radiance_search_results", struct {
-		Rows  []radianceSearchRow
-		Query string
-		TP    int
+		Rows                []radianceSearchRow
+		Query, Author, Kind string
+		TP                  int
+		// Full is set when the Hub has more repos than one search reads.
 		Full  bool
 		Limit int
-	}{rows, query, tp, len(list) >= radianceSearchLimit, radianceSearchLimit})
+	}{rows, query, author, kind, tp, len(list) >= radianceSearchLimit, radianceSearchLimit})
 }

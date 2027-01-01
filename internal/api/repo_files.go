@@ -28,22 +28,21 @@ func validHubRepo(repo string) bool {
 // card again does not ask the Hub again.
 const tagSearchTTL = 5 * time.Minute
 
-// hubTagSearch lists the repos that carry tag, from the cache when the
-// search is recent.
-func (s *Server) hubTagSearch(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error) {
-	key := strings.Join([]string{tag, sort, query}, "\x00")
-	if list, ok := s.tagSearches.Get(key, tagSearchTTL); ok {
+// hubTagSearch lists the repos that ts looks for, from the cache when the
+// same search is recent.
+func (s *Server) hubTagSearch(ctx context.Context, ts huggingface.TagSearch) ([]huggingface.TaggedModel, error) {
+	if list, ok := s.tagSearches.Get(ts, tagSearchTTL); ok {
 		return list, nil
 	}
 	search := s.hfClient.SearchTag
 	if s.tagSearchFake != nil {
 		search = s.tagSearchFake
 	}
-	list, err := search(ctx, tag, query, sort, limit)
+	list, err := search(ctx, ts)
 	if err != nil {
 		return nil, err
 	}
-	s.tagSearches.Set(key, list)
+	s.tagSearches.Set(ts, list)
 	return list, nil
 }
 

@@ -142,8 +142,8 @@ type Server struct {
 	hfRepoFake  hfRepoAPI
 	// tagSearches keeps recent searches of Hugging Face by a tag (Radiance
 	// and Basalt models); tagSearchFake replaces the search in tests.
-	tagSearches   syncmap.TTL[string, []huggingface.TaggedModel]
-	tagSearchFake func(ctx context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error)
+	tagSearches   syncmap.TTL[huggingface.TagSearch, []huggingface.TaggedModel]
+	tagSearchFake func(ctx context.Context, ts huggingface.TagSearch) ([]huggingface.TaggedModel, error)
 	// uploadStores holds the Upload model store, by models directory.
 	uploadStores syncmap.Map[string, *modelupload.Store]
 	// radianceCardFake replaces the reads of model cards and repo files
@@ -213,8 +213,9 @@ type Server struct {
 	ktqUnpackFn  func(archive, destRoot, name string) error
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
-	// radianceNeeds is what files on Hugging Face need, by their SHA-256.
-	radianceNeeds syncmap.Map[string, radiance.RadNeed]
+	// radianceNeeds is what the headers of files on Hugging Face say, by the
+	// SHA-256 of the file.
+	radianceNeeds syncmap.Map[string, radianceHeader]
 	// radianceFits are the KV cache sizes seen in running instances.
 	radianceFits radianceFits
 	// radConvert holds conversion jobs, saved calibrations, and custom corpora.

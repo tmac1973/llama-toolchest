@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -46,6 +47,16 @@ func (n RadNeed) Listed() bool {
 // one of a format that toolchest does not know.
 var ErrRadHeader = errors.New("not a .rad header that llama-toolchest can read")
 
+// RadVersionError is ReadRadNeed's error for a .rad file of another format
+// version than the one that Radiance 2 reads. It is an ErrRadHeader too.
+type RadVersionError struct{ Version uint32 }
+
+func (e *RadVersionError) Error() string {
+	return fmt.Sprintf("a .rad file of format version %d, and Radiance 2 reads only version %d", e.Version, radVersion)
+}
+
+func (e *RadVersionError) Unwrap() error { return ErrRadHeader }
+
 const (
 	radMagic   = 0x31444152 // "RAD1"
 	radVersion = 2
@@ -76,8 +87,11 @@ func ReadRadNeed(r io.ReadSeeker) (RadNeed, error) {
 		}
 		return RadNeed{}, err
 	}
-	if h.Magic != radMagic || h.Version != radVersion {
+	if h.Magic != radMagic {
 		return RadNeed{}, ErrRadHeader
+	}
+	if h.Version != radVersion {
+		return RadNeed{}, &RadVersionError{h.Version}
 	}
 	var n RadNeed
 	var err error

@@ -477,7 +477,11 @@ func (s *Server) handleRadianceModelCatalog(w http.ResponseWriter, r *http.Reque
 		rows = append(rows, curatedRow{Curated: st, Download: s.radianceDownloadView(curatedTarget(st))})
 	}
 	respondHTML(w)
-	s.renderPartial(w, "radiance_catalog", struct{ Curated []curatedRow }{rows})
+	s.renderPartial(w, "radiance_catalog", struct {
+		Curated []curatedRow
+		// Author is the publisher that the search opens with.
+		Author string
+	}{rows, radianceAuthor})
 }
 
 // radianceModelRow is one model in the Models page's Radiance section.

@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// SearchTag asks for the tag, the name search, the sort and the fields
-// it reads (tags and file names too), and reads gated as false or as an approval kind.
+// SearchTag asks for the tag, the name search, the author when there is one,
+// the sort and the fields it reads (tags and file names too), and reads gated
+// as false or as an approval kind.
 func TestSearchTag(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -22,12 +23,12 @@ func TestSearchTag(t *testing.T) {
 	defer srv.Close()
 	c := NewClient("")
 	c.apiBase = srv.URL
-	list, err := c.SearchTag(context.Background(), "radiance", "qwen4", "bogus", 50)
+	list, err := c.SearchTag(context.Background(), TagSearch{Tag: "radiance", Query: "qwen4", Sort: "bogus", Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
 	q, _ := url.ParseQuery(got)
-	if q.Get("filter") != "radiance" || q.Get("search") != "qwen4" || q.Get("sort") != SortDownloads || q.Get("limit") != "50" || len(q["expand[]"]) != 8 {
+	if q.Get("filter") != "radiance" || q.Get("search") != "qwen4" || q.Get("sort") != SortDownloads || q.Get("limit") != "50" || len(q["expand[]"]) != 8 || q.Has("author") {
 		t.Errorf("query %s", got)
 	}
 	if len(list) != 2 || list[0].ID != "a/one" || list[0].Gated || list[0].Downloads != 5 || list[0].PipelineTag != "text-generation" || list[0].LastModified.IsZero() {
@@ -38,5 +39,12 @@ func TestSearchTag(t *testing.T) {
 	}
 	if !list[1].Gated || list[1].CreatedAt.IsZero() {
 		t.Errorf("second: %+v", list[1])
+	}
+
+	if _, err := c.SearchTag(context.Background(), TagSearch{Tag: "radiance", Author: "StillDeadcode", Sort: SortRecent, Limit: 50}); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := url.ParseQuery(got); q.Get("author") != "StillDeadcode" || q.Get("sort") != SortRecent || q.Has("search") {
+		t.Errorf("query for an author: %s", got)
 	}
 }

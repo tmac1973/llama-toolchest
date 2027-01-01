@@ -9,6 +9,24 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
+// A .rad file of another format version is an error with that version, which
+// callers that do not ask for it see as any other header they cannot read.
+func TestReadRadNeedVersion(t *testing.T) {
+	for _, version := range []uint32{1, 3} {
+		file := radiancetest.RadFileVersion(version)
+		_, err := ReadRadNeed(bytes.NewReader(file))
+		var ve *RadVersionError
+		if !errors.As(err, &ve) || ve.Version != version || !errors.Is(err, ErrRadHeader) {
+			t.Errorf("version %d: %v", version, err)
+		}
+	}
+	// Another file has no version, whatever is in its place.
+	var ve *RadVersionError
+	if _, err := ReadRadNeed(bytes.NewReader(append([]byte("GGUF"), radiancetest.RadFileVersion(1)[4:]...))); errors.As(err, &ve) || !errors.Is(err, ErrRadHeader) {
+		t.Errorf("a GGUF file: %v", err)
+	}
+}
+
 func TestReadRadNeed(t *testing.T) {
 	good := radiancetest.RadFile("mistrallarge5", "ktq")
 	with := func(off int, v any) []byte {

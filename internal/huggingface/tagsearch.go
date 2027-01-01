@@ -32,23 +32,37 @@ const (
 	SortRecent    = "lastModified"
 )
 
-// SearchTag lists the repositories that carry tag, optionally narrowed by
-// a search on their names, most downloaded, most liked or most recently
-// changed first. Unlike Search it does not ask for GGUF files.
-func (c *Client) SearchTag(ctx context.Context, tag, query, sort string, limit int) ([]TaggedModel, error) {
-	switch sort {
+// TagSearch is what SearchTag looks for: the repositories that carry Tag.
+type TagSearch struct {
+	Tag string
+	// Query narrows by name, and Author to the repositories of one user or
+	// organisation, spelled as on the Hub. Both can be empty.
+	Query, Author string
+	// Sort is one of the sort orders above; anything else is SortDownloads.
+	Sort  string
+	Limit int
+}
+
+// SearchTag lists the repositories that s looks for, most downloaded, most
+// liked or most recently changed first. Unlike Search it does not ask for
+// GGUF files.
+func (c *Client) SearchTag(ctx context.Context, s TagSearch) ([]TaggedModel, error) {
+	switch s.Sort {
 	case SortDownloads, SortLikes, SortRecent:
 	default:
-		sort = SortDownloads
+		s.Sort = SortDownloads
 	}
 	q := url.Values{}
-	q.Set("filter", tag)
-	if query != "" {
-		q.Set("search", query)
+	q.Set("filter", s.Tag)
+	if s.Query != "" {
+		q.Set("search", s.Query)
 	}
-	q.Set("sort", sort)
+	if s.Author != "" {
+		q.Set("author", s.Author)
+	}
+	q.Set("sort", s.Sort)
 	q.Set("direction", "-1")
-	q.Set("limit", fmt.Sprint(limit))
+	q.Set("limit", fmt.Sprint(s.Limit))
 	for _, f := range []string{"downloads", "likes", "pipeline_tag", "gated", "lastModified", "createdAt", "tags", "siblings"} {
 		q.Add("expand[]", f)
 	}
