@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -40,6 +41,53 @@ type imageTagsRead[T any] struct {
 // radianceTagCache is Radiance's list, as the Server has it. Those of the
 // managed engines are in managedEngine.
 type radianceTagCache = imageTags[containerapi.Tag]
+
+// imageDigestKeep is how long the digest of an image that nothing asks for
+// is kept.
+const imageDigestKeep = time.Hour
+
+// imageDigests keeps the digest that a registry has under the name of each
+// image, with the rules of imageTags. read asks the registry; without it,
+// as in most tests, no digest is known.
+type imageDigests struct {
+	read func(ctx context.Context, image string) (string, error)
+
+	mu      sync.Mutex
+	byImage map[string]*imageDigest
+}
+
+type imageDigest struct {
+	imageTags[string]
+	asked time.Time
+}
+
+// get gives the digest of an image, as imageTags.get gives a list.
+func (c *imageDigests) get(ctx context.Context, image string, wait time.Duration) (string, error) {
+	if c.read == nil {
+		return "", errImageTagsUnread
+	}
+	now := time.Now()
+	c.mu.Lock()
+	maps.DeleteFunc(c.byImage, func(_ string, d *imageDigest) bool { return now.Sub(d.asked) > imageDigestKeep })
+	d := c.byImage[image]
+	if d == nil {
+		d = &imageDigest{}
+		if c.byImage == nil {
+			c.byImage = map[string]*imageDigest{}
+		}
+		c.byImage[image] = d
+	}
+	d.asked = now
+	c.mu.Unlock()
+	list, err := d.imageTags.get(ctx, wait, func(ctx context.Context) ([]string, error) {
+		digest, err := c.read(ctx, image)
+		return []string{digest}, err
+	})
+	if err != nil {
+		return "", err
+	}
+	return list[0], nil
+}
 
 // get gives the list. An old one is read again in the background with
 // read, and the call waits at most wait for that: with 0 it gives what is

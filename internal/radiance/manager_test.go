@@ -925,6 +925,41 @@ func TestAdopt(t *testing.T) {
 	}
 }
 
+// A build is run, checked and found again by its digest, and the tag on the
+// disk is not used.
+func TestRunByDigest(t *testing.T) {
+	r := newRig(t)
+	r.up.Store(true)
+	inst := testInstance(0)
+	inst.Image, inst.ImageDigest = "x/radiance-lab:latest", "sha256:"+strings.Repeat("a", 64)
+	ref := "docker.io/x/radiance-lab@" + inst.ImageDigest
+	r.eng.Images[inst.Image] = true
+	if err := r.m.Check(context.Background(), inst, r.p); err != nil {
+		t.Fatal(err)
+	}
+	r.start(inst)
+	r.waitState("main", process.StateRunning)
+	if r.eng.Called("pull "+ref) != 1 || r.eng.Called("pull ") != 1 {
+		t.Errorf("pulls: %v", r.eng.Calls)
+	}
+	spec, _, err := BuildSpec(inst, r.p, r.gpus)
+	if err != nil || spec.Image != ref || spec.Labels[LabelImage] != ref {
+		t.Errorf("spec: image %s, labels %v, %v", spec.Image, spec.Labels, err)
+	}
+
+	m2 := NewManager(r.eng)
+	m2.baseURL, m2.pollInterval = r.m.baseURL, r.m.pollInterval
+	if err := m2.Adopt(context.Background(), []Instance{inst}, r.p, r.gpus); err != nil || r.eng.Called("remove "+ContainerName("main")) != 0 {
+		t.Errorf("not adopted: %v, %v", err, r.eng.Calls)
+	}
+	inst.ImageDigest = "sha256:" + strings.Repeat("b", 64)
+	m2 = NewManager(r.eng)
+	m2.baseURL, m2.pollInterval = r.m.baseURL, r.m.pollInterval
+	if err := m2.Adopt(context.Background(), []Instance{inst}, r.p, r.gpus); err != nil || r.eng.Called("remove "+ContainerName("main")) != 1 {
+		t.Errorf("another build adopted: %v, %v", err, r.eng.Calls)
+	}
+}
+
 func TestReloadKeepsAdoption(t *testing.T) {
 	r := newRig(t)
 	r.up.Store(true)

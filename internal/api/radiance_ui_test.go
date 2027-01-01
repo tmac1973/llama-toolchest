@@ -1242,6 +1242,12 @@ func TestRadianceSaveStatusCodes(t *testing.T) {
 
 	// The Hub cannot be read: that is not the client's fault.
 	s.radianceTagsFn = func(context.Context) ([]containerapi.Tag, error) { return nil, errors.New("no route to host") }
+	storeRadianceInstance(t, s, "main")
+	inst, _ := s.radiance.Instance("main")
+	inst.Image = "stilldeadcode/radiance:2.4.1"
+	if _, err := s.radiance.Update(inst); err != nil {
+		t.Fatal(err)
+	}
 	rec := radianceAPI(s, "POST", "/api/radiance/instances/main/update", "")
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "no route to host") {
 		t.Errorf("update without tags: %d %s", rec.Code, rec.Body)

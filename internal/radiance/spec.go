@@ -288,7 +288,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 	env := inst.environment(p.ModelsDir)
 	spec := containerapi.CreateSpec{
 		Name:  ContainerName(inst.ID),
-		Image: inst.Image,
+		Image: inst.ImageRef(),
 		Cmd:   []string{"--config", ConfigPath(p.DataDir, inst.ID)},
 		// The instance's own variables come first, so the ones toolchest
 		// sets win even in a store edited by hand.
@@ -299,7 +299,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		Labels: map[string]string{
 			LabelInstance: inst.ID,
 			LabelConfig:   ConfigHash(config),
-			LabelImage:    inst.Image,
+			LabelImage:    inst.ImageRef(),
 			LabelGPUs:     devs,
 		},
 		Init:             true,

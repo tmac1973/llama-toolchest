@@ -521,9 +521,9 @@ func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJS
 // carryStoredFields gives an edited instance what an edit does not set
 // from the stored instance old: the lock (only lock and unlock change
 // it), the port (radiancePort then applies a new one), the API key when
-// the edit sends none, the values of Env lines sent masked, and the image
-// and plugin set Roll back goes to. An edit of one of these two makes them
-// the pair before it.
+// the edit sends none, the values of Env lines sent masked, the build of an
+// image that stays, and the image and plugin set Roll back goes to. An edit
+// of one of these two makes them the pair before it.
 func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
 	inst.Locked = old.Locked
 	inst.Port = old.Port
@@ -533,9 +533,13 @@ func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
 	if len(inst.Env) > 0 {
 		inst.Env = radiance.ParseEnv(config.UnmaskEnvText(strings.Join(inst.Env, "\n"), strings.Join(old.Env, "\n")))
 	}
-	inst.PrevImage, inst.PrevPlugins = old.PrevImage, old.PrevPlugins
+	inst.ImageDigest = ""
+	if inst.Image == old.Image {
+		inst.ImageDigest = old.ImageDigest
+	}
+	inst.PrevImage, inst.PrevImageDigest, inst.PrevPlugins = old.PrevImage, old.PrevImageDigest, old.PrevPlugins
 	if inst.Image != old.Image || inst.Plugins != old.Plugins {
-		inst.PrevImage, inst.PrevPlugins = old.Image, old.Plugins
+		inst.PrevImage, inst.PrevImageDigest, inst.PrevPlugins = old.Image, old.ImageDigest, old.Plugins
 	}
 }
 
@@ -640,6 +644,7 @@ func decodeRadianceInstance(r *http.Request) (radiance.Instance, error) {
 		return inst, fmt.Errorf("read the instance: %w", err)
 	}
 	inst.DropLegacy()
+	inst.ImageDigest, inst.PrevImageDigest = "", "" // only an update sets them
 	return inst, nil
 }
 
@@ -843,9 +848,14 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 			return
 		}
 		inst.Image, inst.PrevImage = inst.PrevImage, inst.Image
+		inst.ImageDigest, inst.PrevImageDigest = inst.PrevImageDigest, inst.ImageDigest
 		inst.Plugins, inst.PrevPlugins = inst.PrevPlugins, inst.Plugins
 		if err := s.checkRadianceRollback(r, inst); err != nil {
 			writeInstanceError(w, r, err)
+			return
+		}
+		if err := s.checkRadianceBuild(r.Context(), inst); err != nil {
+			writeUpdateError(w, r, err)
 			return
 		}
 		if inst, err = s.radiance.Update(inst); err != nil {

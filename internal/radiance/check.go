@@ -33,7 +33,7 @@ func checkContainerName(id string) string { return "llama-toolchest-check-radian
 // It pulls the image first when needed. A config Radiance refuses gives
 // an error with the last 20 lines of its output.
 func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
-	if err := EnsureImage(ctx, m.eng, inst.Image, m.logf(inst.ID)); err != nil {
+	if err := EnsureImage(ctx, m.eng, inst.ImageRef(), m.logf(inst.ID)); err != nil {
 		return err
 	}
 	config, err := p.Config(inst)
@@ -62,7 +62,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 	defer cancel()
 	code, lines, err := containerrun.RunToEnd(ctx, m.eng, containerapi.CreateSpec{
 		Name:        checkContainerName(inst.ID),
-		Image:       inst.Image,
+		Image:       inst.ImageRef(),
 		Cmd:         []string{"--config", checkPath, "--check"},
 		Env:         append(slices.Clone(inst.environment(p.ModelsDir)), APIKeyEnv+"=check"),
 		Labels:      map[string]string{LabelCheck: inst.ID},

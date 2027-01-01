@@ -4,7 +4,11 @@
 // Radiance's configuration file.
 package radiance
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
+)
 
 // Instance is one Radiance server: a container on whole GPUs that serves
 // its model entries.
@@ -21,14 +25,19 @@ type Instance struct {
 	// Image is the pinned image, "stilldeadcode/radiance:2.4.1", or a
 	// local one such as "radiance:2.4.1".
 	Image string `json:"image"`
+	// ImageDigest is the build of Image that the instance runs,
+	// "sha256:...", set by an update to a new build of the same tag; "" for
+	// the one that the tag has on this machine.
+	ImageDigest string `json:"image_digest,omitempty"`
 	// Plugins is the plugin set that the instance uses, a folder in
 	// <models>/rad-plugins/; "" for none.
 	Plugins string `json:"plugins,omitempty"`
-	// PrevImage and PrevPlugins are the image and the plugin set before
-	// the last change of one of them, for Roll back. PrevImage is "" when
-	// there was no change.
-	PrevImage   string `json:"prev_image,omitempty"`
-	PrevPlugins string `json:"prev_plugins,omitempty"`
+	// PrevImage, PrevImageDigest and PrevPlugins are the image, its build
+	// and the plugin set before the last change of one of them, for Roll
+	// back. PrevImage is "" when there was no change.
+	PrevImage       string `json:"prev_image,omitempty"`
+	PrevImageDigest string `json:"prev_image_digest,omitempty"`
+	PrevPlugins     string `json:"prev_plugins,omitempty"`
 	// AllowIOURing turns SELinux labels off for the container, so
 	// Radiance can use io_uring.
 	AllowIOURing bool `json:"allow_io_uring,omitempty"`
@@ -74,6 +83,18 @@ type ModelEntry struct {
 	// LegacyStarter is read from a store file of version 1, for
 	// upgradeInstances, which empties it.
 	LegacyStarter string `json:"starter,omitempty"`
+}
+
+// ImageRef is the name that the container engine gets the image by: Image,
+// or with an ImageDigest, exactly that build. Texts for the user have Image.
+func (inst Instance) ImageRef() string {
+	if inst.ImageDigest == "" {
+		return inst.Image
+	}
+	// With its registry, because Podman finds a build that has no tag only
+	// by its full name.
+	name, _ := containerapi.SplitRef(containerapi.QualifyRef(inst.Image))
+	return name + "@" + inst.ImageDigest
 }
 
 // ContainerName is the name of an instance's container.

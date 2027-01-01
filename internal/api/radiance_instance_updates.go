@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,10 +17,11 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
 )
 
-// The updates of a Radiance instance (#746, #1076): to a newer image, and
-// for one with radiance-ktq, to the build that fits it. A build fits one
-// Radiance release, so the two move together. Nothing changes until the
-// user asks for it.
+// The updates of a Radiance instance (#746, #1076, #1110): to a newer image,
+// and for one with radiance-ktq, to the build that fits it. A build fits one
+// Radiance release, so the two move together. An image other than the stock
+// one has no releases that are known here: for it, an update is a new build
+// under the same tag. Nothing changes until the user asks for it.
 
 // radianceUpdateOffer is what an instance can be updated to.
 type radianceUpdateOffer struct {
@@ -32,6 +34,18 @@ type radianceUpdateOffer struct {
 	Waiting string
 	// NewBuild is a newer build for the release that the instance runs.
 	NewBuild *radiance.KTQBuild
+	// NewDigest is another build of the instance's image, under the same
+	// tag; only for an image other than the stock one.
+	NewDigest string
+}
+
+// radianceMove is what an update moves an instance to.
+type radianceMove struct {
+	// Digest is the build of Image, "" for the one under its tag.
+	Image, Digest, Plugins string
+	// From is the build that the instance runs by its tag now, for Roll
+	// back; "" when it has an ImageDigest, or when that is not known.
+	From string
 }
 
 // radianceUpdates works out the updates of an instance. version is the
@@ -58,7 +72,7 @@ func radianceUpdates(inst radiance.Instance, version string, tags []containerapi
 	if b := newest(version); b != nil && (set.RadianceVersion != version || radiance.CompareVersions(b.Build, set.Build) > 0) {
 		o.NewBuild = b
 	}
-	if repo, _ := radianceSplitImage(inst.Image); repo != radianceRepo || len(builds) == 0 {
+	if !radianceStockImage(inst.Image) || len(builds) == 0 {
 		return o
 	}
 	var newer []string
@@ -93,7 +107,7 @@ func (s *Server) radianceUpdatesOf(ctx context.Context, inst radiance.Instance, 
 	if _, ok := radiance.KTQSetBuild(inst.Plugins); !ok {
 		return radianceUpdates(inst, "", tags, nil), nil
 	}
-	version := s.radianceImageVersion(ctx, inst.Image)
+	version := s.radianceImageVersion(ctx, inst.ImageRef())
 	if version == "" {
 		return radianceUpdateOffer{}, conflictf("The Radiance version of %s is not known, so the plugin build that fits is not known.", inst.Image)
 	}
@@ -102,6 +116,62 @@ func (s *Server) radianceUpdatesOf(ctx context.Context, inst radiance.Instance, 
 		return radianceUpdateOffer{}, err
 	}
 	return radianceUpdates(inst, version, tags, builds), nil
+}
+
+// radianceNewBuild is the build that the registry has now under the tag of
+// an instance's image, for an image other than the stock one. It waits at
+// most wait for the registry. The error says why there is nothing to update
+// to: a radianceConflict, or that of the registry.
+func (s *Server) radianceNewBuild(ctx context.Context, inst radiance.Instance, wait time.Duration) (radianceMove, error) {
+	none := func(format string, a ...any) (radianceMove, error) { return radianceMove{}, conflictf(format, a...) }
+	local := func() (radianceMove, error) {
+		return none("%s is a local build. There is no registry to ask for a newer one.", inst.Image)
+	}
+	name, tag := containerapi.SplitRef(containerapi.QualifyRef(inst.Image))
+	switch {
+	case containerapi.IsDigest(tag):
+		return none("The image is fixed to one build by its digest.")
+	case containerapi.IsLocalRef(inst.Image):
+		return local()
+	case s.engine == nil:
+		return none(radianceEngineNeeded)
+	}
+	to := radianceMove{Image: inst.Image, Plugins: inst.Plugins}
+	have := []string{inst.ImageDigest}
+	if inst.ImageDigest == "" {
+		info, err := s.engine.InspectImage(ctx, inst.Image)
+		switch {
+		case containerapi.IsNotFound(err):
+			return none("The image %s is not on the disk yet. Starting the instance gets its newest build.", inst.Image)
+		case err != nil:
+			return radianceMove{}, fmt.Errorf("look for image %s: %w", inst.Image, err)
+		case len(info.RepoDigests) == 0:
+			return local()
+		}
+		have = have[:0]
+		for _, ref := range info.RepoDigests {
+			repo, digest := containerapi.SplitRef(containerapi.QualifyRef(ref))
+			have = append(have, digest)
+			if repo == name && to.From == "" && containerapi.IsDigest(digest) {
+				to.From = digest
+			}
+		}
+	}
+	digest, err := s.radianceDigests.get(ctx, inst.Image, wait)
+	if err != nil {
+		return radianceMove{}, fmt.Errorf("the registry could not be asked for a new build of %s: %w", inst.Image, err)
+	}
+	if slices.Contains(have, digest) {
+		return none("Radiance instance %s already runs the newest build of %s.", inst.ID, inst.Image)
+	}
+	to.Digest = digest
+	return to, nil
+}
+
+// radianceBuildName is a build of an image in texts: "latest", its tag.
+func radianceBuildName(image string) string {
+	_, tag := radianceSplitImage(image)
+	return tag
 }
 
 // --- the table ---
@@ -139,6 +209,10 @@ func (r radianceRow) UpdateButtons() []radianceUpdateButton {
 		out = append(out, button("update", "update available: "+o.ImageTag, "Docker Hub has a newer Radiance image.",
 			"Radiance "+o.ImageTag, "the image", "it", r.ImageLabel))
 	}
+	if r.Updates.NewDigest != "" {
+		out = append(out, button("update", "new build of "+radianceBuildName(r.Image), "The registry has a newer build under this tag.",
+			"the new build of "+r.Image, "the image", "it", "the build it uses now"))
+	}
 	if b := r.Updates.NewBuild; b != nil {
 		out = append(out, button("update-plugins", "plugin update: "+b.Build, "radiance-ktq has a newer build for the Radiance release of this instance.",
 			"radiance-ktq "+b.Build, "the plugins", "them", r.PluginsLabel()))
@@ -150,13 +224,23 @@ func (r radianceRow) UpdateButtons() []radianceUpdateButton {
 
 // handleRadianceUpdateImage moves an instance to the newest Hub image, and
 // one with radiance-ktq to the newest image that has a build, with that
-// build: the same check and save as an edit that changes only these, so a
-// running instance restarts and Roll back goes back. The dialog shows the
-// progress; a failed check opens the form with the error. Without htmx it
-// runs to the end and answers with the instance.
+// build. One with another image than the stock one moves to the build that
+// its tag has now. This is the same check and save as an edit that changes
+// only these, so a running instance restarts and Roll back goes back. The
+// dialog shows the progress; a failed check opens the form with the error.
+// Without htmx it runs to the end and answers with the instance.
 func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Request) {
 	old, ok := s.radianceToUpdate(w, r)
 	if !ok {
+		return
+	}
+	if !radianceStockImage(old.Image) {
+		to, err := s.radianceNewBuild(r.Context(), old, radianceDigestWait)
+		if err != nil {
+			writeUpdateError(w, r, err)
+			return
+		}
+		s.updateRadiance(w, r, old, to)
 		return
 	}
 	tags, err := s.radianceTags(r.Context())
@@ -176,11 +260,11 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 		writeInstanceError(w, r, conflictf("Radiance instance %s already runs the newest image.", old.ID))
 		return
 	}
-	plugins := old.Plugins
+	to := radianceMove{Image: radianceImageWithTag(old.Image, offer.ImageTag), Plugins: old.Plugins}
 	if offer.Set != nil {
-		plugins = offer.Set.SetName()
+		to.Plugins = offer.Set.SetName()
 	}
-	s.updateRadiance(w, r, old, radianceImageWithTag(old.Image, offer.ImageTag), plugins)
+	s.updateRadiance(w, r, old, to)
 }
 
 // handleRadianceUpdatePlugins moves an instance with radiance-ktq to the
@@ -201,7 +285,7 @@ func (s *Server) handleRadianceUpdatePlugins(w http.ResponseWriter, r *http.Requ
 	case offer.NewBuild == nil:
 		writeInstanceError(w, r, conflictf("There is no newer build of radiance-ktq for the Radiance release of instance %s.", old.ID))
 	default:
-		s.updateRadiance(w, r, old, old.Image, offer.NewBuild.SetName())
+		s.updateRadiance(w, r, old, radianceMove{Image: old.Image, Digest: old.ImageDigest, Plugins: offer.NewBuild.SetName()})
 	}
 }
 
@@ -228,9 +312,9 @@ func writeUpdateError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // updateRadiance moves an instance to an image and a plugin set.
-func (s *Server) updateRadiance(w http.ResponseWriter, r *http.Request, old radiance.Instance, image, plugins string) {
-	job := &radianceSaveJob{IsUpdate: true}
-	inst := radianceMoved(old, image, plugins)
+func (s *Server) updateRadiance(w http.ResponseWriter, r *http.Request, old radiance.Instance, to radianceMove) {
+	job := &radianceSaveJob{Update: &to}
+	inst := radianceMoved(old, to)
 	check := inst
 	if _, get := s.ktqToGet(job, inst); get {
 		check.Plugins = "" // not on the disk yet
@@ -251,9 +335,9 @@ func (s *Server) updateRadiance(w http.ResponseWriter, r *http.Request, old radi
 
 // radianceMoved is the instance on another image and plugin set, with
 // those it has now as the ones to roll back to.
-func radianceMoved(inst radiance.Instance, image, plugins string) radiance.Instance {
-	inst.PrevImage, inst.PrevPlugins = inst.Image, inst.Plugins
-	inst.Image, inst.Plugins = image, plugins
+func radianceMoved(inst radiance.Instance, to radianceMove) radiance.Instance {
+	inst.PrevImage, inst.PrevImageDigest, inst.PrevPlugins = inst.Image, cmp.Or(inst.ImageDigest, to.From), inst.Plugins
+	inst.Image, inst.ImageDigest, inst.Plugins = to.Image, to.Digest, to.Plugins
 	return inst
 }
 
@@ -262,7 +346,7 @@ func radianceMoved(inst radiance.Instance, image, plugins string) radiance.Insta
 func radianceEdited(old, now radiance.Instance, p radiance.Placement) bool {
 	was, _ := p.Config(old)
 	is, _ := p.Config(now)
-	return old.Image != now.Image || old.Plugins != now.Plugins || !slices.Equal(old.Env, now.Env) || !bytes.Equal(was, is)
+	return old.ImageRef() != now.ImageRef() || old.Plugins != now.Plugins || !slices.Equal(old.Env, now.Env) || !bytes.Equal(was, is)
 }
 
 // --- the plugins of an update ---
@@ -280,7 +364,7 @@ const (
 func (s *Server) ktqToGet(job *radianceSaveJob, inst radiance.Instance) (radiance.KTQBuild, bool) {
 	b, ok := radiance.KTQSetBuild(inst.Plugins)
 	cfg := s.cfgCopy()
-	return b, ok && job.IsUpdate && !radiance.HasPluginSet(cfg.ModelsPath(), inst.Plugins)
+	return b, ok && job.Update != nil && !radiance.HasPluginSet(cfg.ModelsPath(), inst.Plugins)
 }
 
 // getKTQSet downloads a build and waits until it is a plugin set. report

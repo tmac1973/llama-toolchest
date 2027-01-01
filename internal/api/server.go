@@ -197,6 +197,9 @@ type Server struct {
 	// radianceTagState remembers a failed lookup.
 	radianceTagsFn   func(context.Context) ([]containerapi.Tag, error)
 	radianceTagState radianceTagCache
+	// radianceDigests are the builds that registries have of the images of
+	// instances, and cardDigests those of the images that model cards name.
+	radianceDigests, cardDigests imageDigests
 	// radianceSaves are the Radiance dialog's saves in progress.
 	radianceSaves saveJobs[*radianceSaveJob]
 	// ktq reads the releases of the radiance-ktq plugin set. ktqBuilds
@@ -674,6 +677,9 @@ func NewServer(cfg *config.Config, configPath string) *Server {
 		updates:        make(map[string]*modelUpdate),
 		defaultState:   loadDefaultModelState(filepath.Join(cfg.DataDir, "default-model.json")),
 		ktq:            radiance.KTQClient{Site: radiance.KTQSite},
+
+		radianceDigests: imageDigests{read: containerapi.RemoteDigest},
+		cardDigests:     imageDigests{read: containerapi.PublicDigest},
 	}
 	s.downloader.SetHashStore(s.hashes)
 	// The downloads a restart stopped, read before anything starts a

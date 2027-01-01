@@ -333,7 +333,7 @@ func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus [
 			return "", err
 		}
 	}
-	if err := EnsureImage(ctx, m.eng, inst.Image, logf); err != nil {
+	if err := EnsureImage(ctx, m.eng, inst.ImageRef(), logf); err != nil {
 		return "", err
 	}
 	if err := SaveConfig(p.DataDir, inst.ID, config); err != nil {
@@ -358,7 +358,7 @@ func (m *Manager) create(ctx context.Context, inst Instance, p Placement, gpus [
 		return "", fmt.Errorf("start container: %w", err)
 	}
 	writeServed(p.DataDir, inst.ID, spec.Labels[LabelConfig])
-	logf(fmt.Sprintf("Started container %s (%s) on %s", spec.Name, inst.Image, spec.Labels[LabelGPUs]))
+	logf(fmt.Sprintf("Started container %s (%s) on %s", spec.Name, spec.Image, spec.Labels[LabelGPUs]))
 	return cid, nil
 }
 
@@ -747,7 +747,7 @@ func (m *Manager) ChangeImage(ctx context.Context, inst Instance, newImage strin
 	if err := EnsureImage(ctx, m.eng, newImage, m.logf(inst.ID)); err != nil {
 		return err
 	}
-	inst.Image = newImage
+	inst.Image, inst.ImageDigest = newImage, ""
 	return m.Restart(ctx, inst, p, gpus)
 }
 

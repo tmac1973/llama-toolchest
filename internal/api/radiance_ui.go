@@ -88,16 +88,32 @@ func (m radianceModelView) CopyButton() copyButtonData {
 func (r radianceRow) PluginsLabel() string { return radiance.PluginSetLabel(r.Plugins) }
 
 // RollbackTo says what Roll back goes back to: the image before the last
-// change, and the plugin set when it or the instance now has one.
+// change, or the build of it, and the plugin set when that or the instance
+// now has one.
 func (r radianceRow) RollbackTo() string {
+	image := r.PrevImage
+	if r.PrevImage == r.Image && r.PrevImageDigest != r.ImageDigest {
+		image = "the build of " + radianceBuildName(r.Image) + " from before"
+		if r.PrevImageDigest != "" {
+			image += " (" + shortDigest(r.PrevImageDigest) + ")"
+		}
+	}
 	switch {
 	case r.PrevPlugins != "":
-		return r.PrevImage + " with " + radiance.PluginSetLabel(r.PrevPlugins)
+		return image + " with " + radiance.PluginSetLabel(r.PrevPlugins)
 	case r.Plugins != "":
-		return r.PrevImage + " without a plugin set"
+		return image + " without a plugin set"
 	}
-	return r.PrevImage
+	return image
 }
+
+// BuildLabel is the build of the image that the instance stays on, "" when
+// it runs the one under the tag.
+func (r radianceRow) BuildLabel() string { return shortDigest(r.ImageDigest) }
+
+// shortDigest is a digest with 12 of its digits, as the container engines
+// show one.
+func shortDigest(digest string) string { return digest[:min(len(digest), len("sha256:")+12)] }
 
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
@@ -168,6 +184,11 @@ func (s *Server) radianceSection(ctx context.Context) radianceSectionView {
 		}
 		row.ImageLabel, _ = radianceImageInfo(inst.Image, tags)
 		row.Updates, _ = s.radianceUpdatesOf(ctx, inst, tags, 0)
+		if !radianceStockImage(inst.Image) {
+			if to, err := s.radianceNewBuild(ctx, inst, 0); err == nil {
+				row.Updates.NewDigest = to.Digest
+			}
+		}
 		if row.Status.State == process.StateRunning {
 			row.Fleet, row.FleetErr = s.radianceFleet(ctx, inst)
 			if row.FleetErr == "" {
@@ -199,8 +220,8 @@ func radianceImageInfo(image string, tags []containerapi.Tag) (label, update str
 	if mine != nil && len(tags) > 0 && tags[0].Name != tag && tags[0].Updated.After(mine.Updated) {
 		update = tags[0].Name
 	}
-	if digest, ok := strings.CutPrefix(tag, "sha256:"); ok && len(digest) > 12 {
-		tag = "sha256:" + digest[:12]
+	if containerapi.IsDigest(tag) {
+		tag = shortDigest(tag)
 	}
 	return tag, update
 }
@@ -215,9 +236,20 @@ func radianceSplitImage(image string) (repo, tag string) {
 	return repo, tag
 }
 
+// radianceStockImage reports whether an image is one of Radiance's own on
+// Docker Hub, with any tag.
+func radianceStockImage(image string) bool {
+	repo, _ := radianceSplitImage(image)
+	return repo == radianceRepo
+}
+
 // radianceTagsWait is how long a dialog or an update waits for the list of
 // the published images.
 const radianceTagsWait = 4 * time.Second
+
+// radianceDigestWait is how long an update waits for the registry of an
+// image, which answers or fails before that.
+const radianceDigestWait = 15 * time.Second
 
 // radianceTags lists Radiance's Hub tags, newest first.
 func (s *Server) radianceTags(ctx context.Context) ([]containerapi.Tag, error) {
@@ -580,9 +612,10 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 // pull, for an update the download of its plugins, the config check, then
 // the save and what follows it.
 type radianceSaveJob struct {
-	// IsUpdate is set before the save starts, for a move to another image or
-	// radiance-ktq build that changes nothing else of the instance.
-	IsUpdate bool
+	// Update is set before the save starts, for a move to another image or
+	// radiance-ktq build that changes nothing else of the instance; nil for
+	// a save of the dialog.
+	Update *radianceMove
 
 	mu sync.Mutex
 	// Phase is "image", "plugins", "check", "reload" or "done"; Line is the
@@ -634,7 +667,7 @@ func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 // the only one that has the job.
 func (j *radianceSaveJob) view(token string) instanceSaveView {
 	size := "" // not known for other images
-	if repo, _ := radianceSplitImage(j.Image); repo == radianceRepo {
+	if radianceStockImage(j.Image) {
 		size = "about 1 GB"
 	}
 	return instanceSaveView{Engine: "radiance", Token: token, Phase: j.Phase, Line: j.Line,
@@ -711,7 +744,7 @@ func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, job *
 	if _, get := s.ktqToGet(job, inst); get {
 		job.Phase = "plugins"
 	}
-	if ok, err := s.engine.ImageExists(r.Context(), inst.Image); err == nil && !ok {
+	if ok, err := s.engine.ImageExists(r.Context(), inst.ImageRef()); err == nil && !ok {
 		job.Phase = "image"
 	}
 	view := job.view(s.radianceSaves.add(job))
@@ -764,11 +797,11 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 	}
 	fail := func(err error) {
 		shown := inst
-		if job.IsUpdate {
+		if job.Update != nil {
 			// A save from the dialog must not take back what was changed since
 			// the update began.
 			if now, err := s.radiance.Instance(old.ID); err == nil {
-				shown = radianceMoved(now, inst.Image, inst.Plugins)
+				shown = radianceMoved(now, *job.Update)
 			}
 		}
 		v := s.radianceFormData(ctx, shown, editing)
@@ -778,7 +811,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		v.Error = capitalize(err.Error())
 		set(func() { job.Phase, job.Form, job.Err, job.done = "done", v, err, time.Now() })
 	}
-	err := radiance.EnsureImage(ctx, s.engine, inst.Image, func(line string) {
+	err := radiance.EnsureImage(ctx, s.engine, inst.ImageRef(), func(line string) {
 		set(func() { job.Line = line })
 	})
 	if err != nil {
@@ -806,7 +839,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		fail(err)
 		return
 	}
-	if job.IsUpdate {
+	if job.Update != nil {
 		// The pull and the download can take minutes, in which the user can
 		// lock or edit the instance.
 		now, err := s.radiance.Instance(old.ID)
@@ -817,7 +850,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 			fail(err)
 			return
 		}
-		inst, old = radianceMoved(now, inst.Image, inst.Plugins), now
+		inst, old = radianceMoved(now, *job.Update), now
 	}
 	wasActive := editing && s.radianceActive(old.ID)
 	if renamed && wasActive {
@@ -866,7 +899,7 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 	} else if editing && wasActive {
 		switch {
-		case saved.Image != old.Image || saved.Plugins != old.Plugins:
+		case saved.ImageRef() != old.ImageRef() || saved.Plugins != old.Plugins:
 			if err := s.radianceMgr.RestartAsync(saved, p, s.gpuReadings()); err != nil {
 				msg = "Saved, but the instance did not restart: " + err.Error()
 			} else {
@@ -894,8 +927,11 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 // that changed its image, its plugin set or both.
 func radianceRestartText(old, now radiance.Instance) string {
 	text := "Saved. The instance restarts"
-	if now.Image != old.Image {
+	switch {
+	case now.Image != old.Image:
 		text += " on " + now.Image
+	case now.ImageDigest != old.ImageDigest:
+		text += " on the new build of " + radianceBuildName(now.Image)
 	}
 	switch {
 	case now.Plugins == old.Plugins:
@@ -1034,7 +1070,7 @@ func (s *Server) radiancePluginProblems(ctx context.Context, inst radiance.Insta
 	if !s.radianceEnabled() || s.radianceMgr == nil || s.engine == nil || radiance.Validate(inst) != nil {
 		return nil
 	}
-	if ok, err := s.engine.ImageExists(ctx, inst.Image); err != nil || !ok {
+	if ok, err := s.engine.ImageExists(ctx, inst.ImageRef()); err != nil || !ok {
 		return nil
 	}
 	p, err := s.radiancePlacement(ctx)

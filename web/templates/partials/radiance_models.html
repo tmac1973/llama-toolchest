@@ -108,7 +108,7 @@
      stock one. Data: radianceImageView. */}}
 {{define "radiance_repo_image"}}
 {{- if .Local}}<p style="margin-bottom:0.5rem;"><small>{{template "radiance_local_image" .}}</small></p>
-{{- else if .Image}}<p style="margin-bottom:0.5rem;"><small>The model card runs this model with the image <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, not with the stock one. You can choose it in the dialog of an instance.</small></p>
+{{- else if .Image}}<p style="margin-bottom:0.5rem;"><small>The model card runs this model with the image <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, not with the stock one. You can choose it in the dialog of an instance.{{with .ImageProblem}} <span style="color:var(--pico-del-color);">{{.}}</span>{{end}}</small></p>
 {{- end}}
 {{- end}}
 
