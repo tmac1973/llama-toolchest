@@ -232,9 +232,9 @@ type radianceStart struct {
 }
 
 // prepareRadianceStart runs the checks of a start: switch, engine,
-// placement and free GPUs. Idle router models on the instance's GPUs are
-// unloaded first. A nil start with no error means the instance is
-// already starting or running.
+// placement, plugin set and free GPUs. Idle router models on the
+// instance's GPUs are unloaded before the last one. A nil start with no
+// error means the instance is already starting or running.
 func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radianceStart, error) {
 	if !s.radianceEnabled() {
 		return nil, conflictf(radianceOff + ".")
@@ -258,6 +258,9 @@ func (s *Server) prepareRadianceStart(ctx context.Context, id string) (*radiance
 		if inst, err = s.radiance.Update(inst); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.checkRadiancePluginSet(inst); err != nil {
+		return nil, err
 	}
 	if err := s.checkRadianceGPUs(inst, true); err != nil {
 		return nil, err
@@ -516,7 +519,8 @@ func (s *Server) radianceInstanceView(inst radiance.Instance) radianceInstanceJS
 // from the stored instance old: the lock (only lock and unlock change
 // it), the port (radiancePort then applies a new one), the API key when
 // the edit sends none, the values of Env lines sent masked, and the image
-// Roll back goes to: the one before this edit.
+// and plugin set Roll back goes to. An edit of one of these two makes them
+// the pair before it.
 func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
 	inst.Locked = old.Locked
 	inst.Port = old.Port
@@ -526,9 +530,9 @@ func carryStoredFields(inst *radiance.Instance, old radiance.Instance) {
 	if len(inst.Env) > 0 {
 		inst.Env = radiance.ParseEnv(config.UnmaskEnvText(strings.Join(inst.Env, "\n"), strings.Join(old.Env, "\n")))
 	}
-	inst.PrevImage = old.PrevImage
-	if inst.Image != old.Image {
-		inst.PrevImage = old.Image
+	inst.PrevImage, inst.PrevPlugins = old.PrevImage, old.PrevPlugins
+	if inst.Image != old.Image || inst.Plugins != old.Plugins {
+		inst.PrevImage, inst.PrevPlugins = old.Image, old.Plugins
 	}
 }
 
@@ -565,9 +569,9 @@ func (s *Server) handleRadianceInstances(w http.ResponseWriter, r *http.Request)
 }
 
 // checkRadianceInstance checks what the store cannot: model names other
-// things already use, GPUs that exist, and a free port. skipID is the
-// instance's existing ID when editing (or renaming), so its own models
-// and port do not clash with itself.
+// things already use, GPUs and a plugin set that exist, and a free port.
+// skipID is the instance's existing ID when editing (or renaming), so its
+// own models and port do not clash with itself.
 func (s *Server) checkRadianceInstance(inst radiance.Instance, skipID string) error {
 	if skipID == "" {
 		skipID = inst.ID
@@ -579,6 +583,9 @@ func (s *Server) checkRadianceInstance(inst radiance.Instance, skipID string) er
 	}
 	if f := s.radianceStillDownloading(inst); f != "" {
 		return conflictf("%s is still downloading.", f)
+	}
+	if err := s.checkRadiancePluginSet(inst); err != nil {
+		return err
 	}
 	readings := s.gpuReadings()
 	for _, gpu := range inst.GPUs {
@@ -774,8 +781,8 @@ func (s *Server) forgetRadiance(id string) {
 // handleRadianceInstanceAction starts, stops, restarts, locks, unlocks
 // or rolls back an instance. A start answers 202 once its checks pass; the pull and the
 // container start go on in the background, and the status says how they
-// went. Roll back swaps the image with the one before it, and replaces a
-// running container.
+// went. Roll back swaps the image and the plugin set with the ones before
+// them, and replaces a running container.
 func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Request) {
 	if !s.radianceAPIReady(w, r) {
 		return
@@ -790,6 +797,12 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 	switch action := chi.URLParam(r, "action"); action {
 	case "start", "restart":
 		if action == "restart" && s.radianceActive(id) {
+			// Before the stop: a start that is refused would leave it
+			// stopped.
+			if err := s.checkRadiancePluginSet(inst); err != nil {
+				writeInstanceError(w, r, err)
+				return
+			}
 			if err := s.radianceMgr.Stop(id); err != nil {
 				writeInstanceError(w, r, err)
 				return
@@ -842,6 +855,11 @@ func (s *Server) handleRadianceInstanceAction(w http.ResponseWriter, r *http.Req
 			return
 		}
 		inst.Image, inst.PrevImage = inst.PrevImage, inst.Image
+		inst.Plugins, inst.PrevPlugins = inst.PrevPlugins, inst.Plugins
+		if err := s.checkRadianceRollback(r, inst); err != nil {
+			writeInstanceError(w, r, err)
+			return
+		}
 		if inst, err = s.radiance.Update(inst); err != nil {
 			writeInstanceError(w, r, err)
 			return

@@ -64,7 +64,7 @@ func (m *Manager) Check(ctx context.Context, inst Instance, p Placement) error {
 		Name:        checkContainerName(inst.ID),
 		Image:       inst.Image,
 		Cmd:         []string{"--config", checkPath, "--check"},
-		Env:         append(slices.Clone(inst.Env), APIKeyEnv+"=check"),
+		Env:         append(slices.Clone(inst.environment(p.ModelsDir)), APIKeyEnv+"=check"),
 		Labels:      map[string]string{LabelCheck: inst.ID},
 		Init:        true,
 		NetworkMode: "none",

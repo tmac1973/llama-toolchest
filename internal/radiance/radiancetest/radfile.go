@@ -54,3 +54,16 @@ func PluginLines(pairs ...string) []string {
 		return rows
 	}())
 }
+
+// WritePluginSet makes a plugin set with one architecture plugin in
+// <modelsDir>/rad-plugins/.
+func WritePluginSet(t testing.TB, modelsDir, name string) {
+	t.Helper()
+	dir := filepath.Join(modelsDir, "rad-plugins", name, "architectures")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.so"), []byte("plugin of "+name), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

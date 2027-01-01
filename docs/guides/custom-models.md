@@ -113,13 +113,14 @@ Put these in the same layout. Toolchest reads the GGUF to find out whether it is
 
 ## Folders the scan skips { #skipped-folders }
 
-Five folders directly inside the models folder belong to other parts of toolchest. The scan does not look in them, and Upload Model does not accept them as a model folder:
+Six folders directly inside the models folder belong to other parts of toolchest. The scan does not look in them, and Upload Model does not accept them as a model folder:
 
 | Folder | Holds |
 |---|---|
 | `gen-models/` | Image, video, music, sound-effect and 3D model files ([Image, video and music](generation.md)) |
 | `fork-models/` | Model sets for the [llama.cpp forks](forks.md) |
 | `rad/` | [Radiance](radiance.md) models |
+| `rad-plugins/` | [Plugin sets](radiance.md#plugins) for Radiance |
 | `basalt/` | [Basalt](basalt.md#files) models |
 | `strata/` | Strata models |
 

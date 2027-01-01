@@ -134,18 +134,19 @@ func (t PluginTable) serving(arch string) []RadNeed {
 var errNoPluginTable = errors.New("the image does not list its plugins")
 
 // pluginTable lists the plugins that Radiance finds with an instance's
-// image and environment. It runs `rad-info --plugins` in a throwaway
-// container without GPUs or a network. The image must be there.
+// image, plugin set and environment. It runs `rad-info --plugins` in a
+// throwaway container without GPUs or a network. The image must be there.
 //
-// The table is kept for an image, except with a RADIANCE_HOME of the
-// user's: the files there can change without a sign. With
+// The table is kept for an image and a set, until the set's files change.
+// It is not kept with a RADIANCE_HOME of the user's: the files there can
+// change without a sign. With
 // errNoPluginTable, Errors of the table returned can say why.
 func (m *Manager) pluginTable(ctx context.Context, inst Instance, p Placement) (PluginTable, error) {
 	img, err := m.eng.InspectImage(ctx, inst.Image)
 	if err != nil {
 		return PluginTable{}, err
 	}
-	sum := sha256.Sum256([]byte(img.ID + "\x00" + EnvHash(inst.Env)))
+	sum := sha256.Sum256([]byte(img.ID + "\x00" + EnvHash(inst.environment(p.ModelsDir)) + "\x00" + pluginSetState(p.ModelsDir, inst.Plugins)))
 	key := hex.EncodeToString(sum[:])
 	// One run at a time: two of them would remove each other's container.
 	turn := m.pluginTurns.GetOrSet(key, func() chan struct{} { return make(chan struct{}, 1) })
@@ -155,7 +156,7 @@ func (m *Manager) pluginTable(ctx context.Context, inst Instance, p Placement) (
 	case <-ctx.Done():
 		return PluginTable{}, ctx.Err()
 	}
-	keep := !slices.ContainsFunc(inst.Env, func(kv string) bool { return strings.HasPrefix(kv, homeEnv+"=") })
+	keep := !inst.hasEnv(homeEnv)
 	r, found := pluginRead{}, false
 	if keep {
 		r, found = m.pluginTables.Get(key)
@@ -200,7 +201,7 @@ func (m *Manager) runRadInfo(ctx context.Context, inst Instance, p Placement, ke
 		Image:       inst.Image,
 		Entrypoint:  []string{"rad-info"},
 		Cmd:         []string{"--plugins"},
-		Env:         slices.Clone(inst.Env),
+		Env:         slices.Clone(inst.environment(p.ModelsDir)),
 		Labels:      map[string]string{LabelCheck: "plugins"},
 		Init:        true,
 		NetworkMode: "none",
@@ -214,13 +215,17 @@ func (m *Manager) runRadInfo(ctx context.Context, inst Instance, p Placement, ke
 }
 
 // PluginProblems says why Radiance's plugins cannot load an instance's
-// models, one text for each problem: plugins that Radiance refuses, and
-// models that no plugin loads. The image must be there.
+// models, one text for each problem: a plugin set that is not there,
+// plugins that Radiance refuses, and models that no plugin loads. The
+// image must be there.
 //
 // It gives nothing about what it cannot be sure of: an image that does
 // not list its plugins, a file whose need is not known (modelNeed), and
 // fp8 files, for which the list does not show all that Radiance does.
 func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement) []string {
+	if err := CheckPluginSet(p.ModelsDir, inst); err != nil {
+		return []string{err.Error()}
+	}
 	t, err := m.pluginTable(ctx, inst, p)
 	if errors.Is(err, errNoPluginTable) {
 		if refused := refusedPlugins(t.Errors); refused != "" {
@@ -231,13 +236,17 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 		slog.Info("the plugins of a Radiance image are not checked", "instance", inst.ID, "image", inst.Image, "reason", err)
 		return nil
 	}
+	where := inst.Image
+	if inst.Plugins != "" {
+		where += " or of " + PluginSetLabel(inst.Plugins)
+	}
 	var out []string
 	for _, e := range inst.Models {
 		n, ok := modelNeed(p.ModelsDir, e.File)
 		if !ok || n.Quant == fp8Quant || t.Serves(n) {
 			continue
 		}
-		text := fmt.Sprintf("No plugin of %s can load %s: it needs one for %s.", inst.Image, e.Name, n)
+		text := fmt.Sprintf("No plugin of %s can load %s: it needs one for %s.", where, e.Name, n)
 		if have := t.serving(n.Arch); len(have) > 0 {
 			names := make([]string, len(have))
 			for i, h := range have {
@@ -245,7 +254,7 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 			}
 			text += " There are plugins for " + strings.Join(names, ", ") + "."
 		}
-		if slices.Contains(ktqQuants, n.Quant) {
+		if slices.Contains(ktqQuants, n.Quant) && !ktqSetName.MatchString(inst.Plugins) {
 			text += " The radiance-ktq plugin set has plugins for this format."
 		}
 		out = append(out, text)
