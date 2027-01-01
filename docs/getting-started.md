@@ -76,6 +76,8 @@ Podman 3.4, the version in Ubuntu 22.04, cannot use these files at all. Use Dock
 
 If you run `podman-compose` yourself, without `setup.sh`, add `--podman-run-args=--stop-timeout=60`. It uses the limit in the compose file only for its own `down`, `stop` and `restart`.
 
+On a host install, systemd gives toolchest and its engines 90 seconds.
+
 ## First steps { #first-steps }
 
 Open `http://localhost:3000`, then:

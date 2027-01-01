@@ -8,6 +8,9 @@ Type=simple
 ExecStart=/usr/bin/llama-toolchest
 Restart=on-failure
 RestartSec=5
+# Engines that are slow to end get this long after a stop, before they are
+# killed. The default is 10 seconds on some systems.
+TimeoutStopSec=90
 
 # Drop-in overrides go in /etc/systemd/system/llama-toolchest.service.d/
 # (system) or ~/.config/systemd/user/llama-toolchest.service.d/ (user) —

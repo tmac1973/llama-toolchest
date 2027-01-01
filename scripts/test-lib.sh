@@ -2114,7 +2114,8 @@ apt-get install -y podman-compose" "$(cat "$calls")"
     check_false "compose: a command that fails has no version" podman_compose_version podman-compose
 )
 
-# The container gets the same time to stop in every kind of container install.
+# The container gets the same time to stop in every kind of container install,
+# and a host install does not depend on the default of systemd.
 test_stop_limit() (
     load_setup_fns "${GEN_SETUP_FNS[@]}"
     gen_setup_env
@@ -2126,6 +2127,10 @@ test_stop_limit() (
     # systemd must wait longer than Podman.
     check_eq "stop limit: Quadlet unit" "PodmanArgs=--stop-timeout=60
 TimeoutStopSec=90" "$(generate_quadlet_app | grep -E 'stop-timeout|TimeoutStopSec')"
+    for f in service user.service; do
+        check_eq "stop limit: host $f" "TimeoutStopSec=90" \
+            "$(grep TimeoutStopSec "${REPO_DIR}/packaging/systemd/llama-toolchest.$f")"
+    done
 )
 
 # podman-compose before 1.2 stops on the long form of env_file, so it gets a
