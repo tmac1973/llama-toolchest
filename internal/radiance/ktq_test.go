@@ -85,6 +85,15 @@ func TestKTQBuilds(t *testing.T) {
 		t.Errorf("got  %q, %v\nwant %q", tags, err, want)
 	}
 
+	// The archive of a build is the one with all plugins.
+	got, err = ktqSite(t, map[string]string{ktqListPath: `[{"tag_name":"ktq-2.14.0-r0.8.0","assets":[
+		{"name":"radiance-ktq-community-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz","size":1},
+		{"name":"radiance-ktq-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz","size":3},
+		{"name":"radiance-ktq-core-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz","size":2}]}]`}).Builds(ctx)
+	if err != nil || len(got) != 1 || got[0].SizeBytes != 3 {
+		t.Errorf("parts of a release: %+v, %v", got, err)
+	}
+
 	for name, tc := range map[string]struct{ answer, want string }{
 		"no repository": {"", "has no repository ktquant/radiance-ktq"},
 		"down":          {"down", "answered HTTP 502"},
@@ -138,6 +147,21 @@ func TestKTQManifest(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "the manifest of "+ktqTestTag+" cannot be used: ") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+
+	// Since r0.8.0 a release has several plugins. The archive with all of
+	// them is the one of radiance-ktq, wherever it is in the list.
+	const tag8 = "ktq-2.14.0-r0.8.0"
+	path8 := strings.Replace(ktqManifestPath, ktqTestTag, tag8, 1)
+	plugins := readTestdata(t, "ktq-manifest-plugins.json")
+	m, err = ktqSite(t, map[string]string{path8: plugins}).Manifest(ctx, tag8)
+	if err != nil || m.File != "radiance-ktq-2.14.0-r0.8.0-linux-x86_64-gfx1201.tar.gz" || m.SizeBytes != 166921797 ||
+		m.SHA256 != "f5798ce361fe294ede08ad111c93a524f296953358b9ef8b18475ab01000eb23" || !m.Supports([]string{"gfx1201"}) {
+		t.Errorf("several plugins: %+v, %v", m, err)
+	}
+	parts := strings.Replace(plugins, `"name": "radiance-ktq",`, `"name": "other",`, 1)
+	if _, err := ktqSite(t, map[string]string{path8: parts}).Manifest(ctx, tag8); !errors.Is(err, ErrKTQManifest) {
+		t.Errorf("only parts: %v", err)
 	}
 	for _, tag := range []string{"ktq-2.14.0-r0.7.20", "ktq-2.14.0-r0.7.19/..", "latest", ""} {
 		if _, err := ktqSite(t, map[string]string{ktqManifestPath: good}).Manifest(ctx, tag); !errors.Is(err, ErrKTQUnknown) {

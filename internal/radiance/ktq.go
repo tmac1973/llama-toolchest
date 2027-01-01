@@ -43,13 +43,19 @@ const (
 )
 
 var (
-	ktqTag    = regexp.MustCompile(`^ktq-(\d+\.\d+\.\d+)-(r\d+(?:\.\d+)*)$`)
-	ktqFile   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$`)
+	ktqTag  = regexp.MustCompile(`^ktq-(\d+\.\d+\.\d+)-(r\d+(?:\.\d+)*)$`)
+	ktqFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$`)
+	// ktqPart is an archive with only some of a release's plugins. Since
+	// r0.8.0 a release has two of them beside the one with all plugins.
+	ktqPart   = regexp.MustCompile(`^radiance-ktq-(core|community)-`)
 	sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // ErrKTQUnknown is a build that the site does not have.
 var ErrKTQUnknown = errors.New("radiance-ktq has no such build")
+
+// ErrKTQManifest is a manifest that was read but that toolchest cannot use.
+var ErrKTQManifest = errors.New("cannot be used")
 
 // KTQBuild is one published build of radiance-ktq.
 type KTQBuild struct {
@@ -139,7 +145,7 @@ func (c KTQClient) Builds(ctx context.Context) ([]KTQBuild, error) {
 			continue
 		}
 		for _, a := range r.Assets {
-			if ktqFile.MatchString(a.Name) {
+			if ktqFile.MatchString(a.Name) && !ktqPart.MatchString(a.Name) {
 				b.File, b.SizeBytes, b.Published = a.Name, a.Size, r.Published
 				out = append(out, b)
 				break
@@ -173,24 +179,32 @@ func (c KTQClient) Manifest(ctx context.Context, tag string) (KTQManifest, error
 	if !ok {
 		return KTQManifest{}, ErrKTQUnknown
 	}
+	type asset struct {
+		File       string   `json:"filename"`
+		OS         string   `json:"os"`
+		Arch       string   `json:"arch"`
+		GPUTargets []string `json:"gpu_targets"`
+		SizeBytes  int64    `json:"size_bytes"`
+		SHA256     string   `json:"sha256"`
+	}
 	var raw struct {
 		Schema          int    `json:"schema_version"`
 		Version         string `json:"version"`
 		RadianceVersion string `json:"radiance_version"`
-		Assets          []struct {
-			File       string   `json:"filename"`
-			OS         string   `json:"os"`
-			Arch       string   `json:"arch"`
-			GPUTargets []string `json:"gpu_targets"`
-			SizeBytes  int64    `json:"size_bytes"`
-			SHA256     string   `json:"sha256"`
-		} `json:"assets"`
+		// Assets are the archives up to r0.7.20. Since r0.8.0 a release has
+		// several plugins with archives of their own; the one that is named
+		// as the set has all of them.
+		Assets  []asset `json:"assets"`
+		Plugins []struct {
+			Name   string  `json:"name"`
+			Assets []asset `json:"assets"`
+		} `json:"plugins"`
 	}
 	if err := c.get(ctx, c.FileURL(tag, "plugin-manifest.json"), ktqManifestLimit, &raw); err != nil {
 		return KTQManifest{}, err
 	}
 	bad := func(format string, a ...any) (KTQManifest, error) {
-		return KTQManifest{}, fmt.Errorf("the manifest of %s cannot be used: %s", tag, fmt.Sprintf(format, a...))
+		return KTQManifest{}, fmt.Errorf("the manifest of %s %w: %s", tag, ErrKTQManifest, fmt.Sprintf(format, a...))
 	}
 	switch {
 	case raw.Schema != 1:
@@ -200,7 +214,13 @@ func (c KTQClient) Manifest(ctx context.Context, tag string) (KTQManifest, error
 	case raw.RadianceVersion != b.RadianceVersion:
 		return bad("it is for Radiance %q", raw.RadianceVersion)
 	}
-	for _, a := range raw.Assets {
+	assets := raw.Assets
+	for _, p := range raw.Plugins {
+		if p.Name == KTQName {
+			assets = append(assets, p.Assets...)
+		}
+	}
+	for _, a := range assets {
 		if a.OS != "linux" || a.Arch != "x86_64" {
 			continue
 		}

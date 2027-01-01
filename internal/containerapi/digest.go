@@ -126,6 +126,13 @@ func remoteDigest(ctx context.Context, client *http.Client, ref string) (string,
 		}
 	}
 	if err != nil {
+		var failed *url.Error // its text has the whole address
+		if errors.As(err, &failed) {
+			if failed.Timeout() {
+				return "", fmt.Errorf("%s did not answer in time", m[1])
+			}
+			err = failed.Err
+		}
 		return "", fmt.Errorf("%s: %w", m[1], err)
 	}
 	resp.Body.Close()
