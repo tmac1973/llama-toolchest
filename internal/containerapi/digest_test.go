@@ -105,6 +105,18 @@ func TestRemoteDigestToken(t *testing.T) {
 	}
 }
 
+// TestRemoteDigestOff names the registry that does not answer and the
+// reason, without the address of the request.
+func TestRemoteDigestOff(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	host := strings.TrimPrefix(srv.URL, "http://")
+	srv.Close()
+	_, err := RemoteDigest(context.Background(), host+"/lab/radiance:1")
+	if err == nil || !strings.HasPrefix(err.Error(), host+": ") || strings.Contains(err.Error(), "/v2/") {
+		t.Errorf("a registry that is off: %v", err)
+	}
+}
+
 // TestRemoteDigestErrors are the answers that give no digest. Each comes
 // with an error that is no RegistryError, unless the registry refused.
 func TestRemoteDigestErrors(t *testing.T) {
@@ -174,7 +186,7 @@ func TestRemoteDigestHangs(t *testing.T) {
 	host, _ := fakeRegistry(t, func(http.ResponseWriter, *http.Request) { <-stop })
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := RemoteDigest(ctx, host+"/lab/radiance:1"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := RemoteDigest(ctx, host+"/lab/radiance:1"); err == nil || err.Error() != host+" did not answer in time" {
 		t.Errorf("a registry that hangs: %v", err)
 	}
 }
