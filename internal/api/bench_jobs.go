@@ -1216,7 +1216,7 @@ func (s *Server) handleJobProgress(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	sse, err := NewSSEWriter(w)
+	sse, err := NewSSEWriter(w, r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
