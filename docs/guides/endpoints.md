@@ -44,6 +44,8 @@ When the endpoint gives a context size (Radiance and vLLM send `max_model_len`, 
 
 An endpoint does not say how many requests it can serve at once, so its models show `parallel: 1` and `context_shared: false`, in `meta` and in the capabilities. A client such as Haruspex then sends one request at a time, which is safe on any server. If you know the server takes more (vLLM, llama-server with `-np`), turn on parallel requests in the client. When the endpoint marks a model as taking images, `meta.capabilities` lists `vision` and the capabilities show `vision: true`.
 
+An endpoint's model is listed as a chat model (`chat` in `meta.capabilities`) unless the endpoint says that it isn't one. Radiance does: its embedding models list `embedding`, and its rerankers `rerank`, in place of `chat`, as the models of a [Radiance instance](radiance.md#routing) do. Most other servers don't say what a model is for.
+
 A Basalt endpoint also says how a model thinks. `meta.reasoning_effort_levels` then lists the `reasoning_effort` values it takes, with `none` (thinking off) first, and the capabilities carry the same `reasoning` block as for a [Radiance instance](radiance.md#api).
 
 ## Live Performance { #live-performance }

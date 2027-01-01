@@ -2556,7 +2556,13 @@ components:
           type: array
           items:
             type: string
-            enum: [chat, vision]
+            enum: [chat, embedding, rerank, vision]
+          description: |
+            The requests the model takes, and `vision` when it reads images.
+            A model is listed with `chat` unless its server says that it
+            does not chat, as Radiance does for embedding, reranking and
+            image models. Radiance says so once it has loaded the model. The
+            list is empty for a model that takes none of these requests.
         reasoning_effort_levels:
           type: array
           items:

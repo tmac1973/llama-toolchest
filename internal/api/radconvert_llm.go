@@ -59,8 +59,10 @@ type AssistantReadinessResult struct {
 // ListAssistantModels enumerates all chat models toolchest can call for
 // conversion assistance: the running Radiance models, the built-in helper
 // model, the other Radiance models, the llama-server chat models, and the
-// external endpoints. The endpoints are last, because the page selects the
-// first model: text leaves this machine only when the user selects one.
+// external endpoints. A model whose server says that it does not chat (an
+// embedding model) is left out. The endpoints are last, because the page
+// selects the first model: text leaves this machine only when the user
+// selects one.
 func (s *Server) ListAssistantModels() []AssistantModelOption {
 	var resident, other []AssistantModelOption
 
@@ -79,6 +81,9 @@ func (s *Server) ListAssistantModels() []AssistantModelOption {
 				readiness = "restoring"
 			}
 			for _, m := range inst.Models {
+				if !s.upstreamChats(radianceKey(inst.ID), m.Name) {
+					continue
+				}
 				opt := AssistantModelOption{
 					Ref:       "radiance:" + inst.ID + ":" + m.Name,
 					Label:     fmt.Sprintf("%s (%s)", m.Name, inst.ID),
@@ -139,6 +144,9 @@ func (s *Server) ListAssistantModels() []AssistantModelOption {
 				continue
 			}
 			for _, m := range ep.Models {
+				if !s.upstreamChats(ep.ID, m) {
+					continue
+				}
 				out = append(out, AssistantModelOption{
 					Ref:       "endpoint:" + ep.ID + ":" + m,
 					Label:     fmt.Sprintf("%s (%s)", m, ep.ID),

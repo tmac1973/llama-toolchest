@@ -463,3 +463,51 @@ func TestProberKeepsReasoningOfColdModels(t *testing.T) {
 		t.Errorf("cold after a listing without reasoning: %+v", m.Capabilities)
 	}
 }
+
+// Radiance says that a model embeds and does not chat. A cold listing
+// without capabilities keeps that, also after a restart. A later listing
+// replaces all of it: a model that was a reranker is not one any more. A
+// model of which nothing is known can chat.
+func TestProberKeepsEmbeddingOfColdModels(t *testing.T) {
+	const cold = `{"data":[{"id":"embed","state":"cold","max_model_len":8192},{"id":"never","state":"cold"}]}`
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "endpoint-models.json")
+	p := &Prober{Client: srv.Client(), Path: path}
+	ep := Endpoint{ID: "r", BaseURL: srv.URL}
+
+	for _, c := range []struct {
+		name, caps              string
+		chat, embedding, rerank bool
+	}{
+		{"reranker", `{"chat":false,"embedding":false,"rerank":true}`, false, false, true},
+		{"embedding model", `{"chat":false,"embedding":true,"image":true}`, false, true, false},
+		{"chat model", `{"chat":true,"embedding":false}`, true, false, false},
+		{"image model", `{"chat":false,"embedding":false,"image_generation":true}`, false, false, false},
+	} {
+		check := func(when string, m RemoteModel) {
+			t.Helper()
+			got := m.Capabilities
+			if !got.ChatKnown || got.CanChat() != c.chat || got.Embedding != c.embedding || got.Rerank != c.rerank {
+				t.Errorf("%s, %s: %+v", c.name, when, got)
+			}
+		}
+		answer = `{"data":[{"id":"embed","state":"resident","max_model_len":8192,"capabilities":` + c.caps + `}]}`
+		p.Forget("r")
+		check("loaded", p.Status(context.Background(), ep).Models["embed"])
+
+		answer = cold
+		p.Forget("r")
+		st := p.Status(context.Background(), ep)
+		check("cold", st.Models["embed"])
+		if n := st.Models["never"].Capabilities; n.ChatKnown || !n.CanChat() {
+			t.Errorf("a model never listed in full: %+v", n)
+		}
+		restarted := &Prober{Client: srv.Client(), Path: path}
+		check("after a restart", restarted.Status(context.Background(), ep).Models["embed"])
+		check("not asked", p.Remembered("r", "embed"))
+	}
+}

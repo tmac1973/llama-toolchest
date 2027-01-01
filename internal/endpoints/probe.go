@@ -123,14 +123,25 @@ type RemoteCapabilities struct {
 	// "none" means that the model thinks only when asked to. Empty when
 	// the server does not say.
 	DefaultEffort string `json:"-"`
-	// ImageKnown and ReasoningKnown are true when the entry said whether
-	// the model takes images and whether it thinks, or when the prober
-	// filled that in from the last entry that did. Radiance leaves the
-	// capabilities out for a cold model, and Basalt for a model it has
-	// not checked yet.
+	// Chat, Embedding and Rerank are the requests the model takes
+	// (Radiance). They say something only when ChatKnown is true: most
+	// servers do not tell, and CanChat is then true.
+	Chat      bool `json:"-"`
+	Embedding bool `json:"-"`
+	Rerank    bool `json:"-"`
+	// ImageKnown, ReasoningKnown and ChatKnown are true when the entry
+	// said whether the model takes images, whether it thinks and whether
+	// it chats, or when the prober filled that in from the last entry that
+	// did. Radiance leaves the capabilities out for a cold model, and
+	// Basalt for a model it has not checked yet.
 	ImageKnown     bool `json:"-"`
 	ReasoningKnown bool `json:"-"`
+	ChatKnown      bool `json:"-"`
 }
+
+// CanChat reports whether the model is offered for chat: always, unless its
+// server says that it does not chat.
+func (c RemoteCapabilities) CanChat() bool { return c.Chat || !c.ChatKnown }
 
 // UnmarshalJSON marks the capabilities as known.
 func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
@@ -142,18 +153,39 @@ func (c *RemoteCapabilities) UnmarshalJSON(data []byte) error {
 	*c = RemoteCapabilities(v)
 	c.ImageKnown = string(data) != "null"
 	c.ReasoningKnown = c.ImageKnown
+
+	// Read one by one: another server may use these names for something
+	// that is not a boolean, which then says nothing.
+	var takes struct {
+		Chat      json.RawMessage `json:"chat"`
+		Embedding json.RawMessage `json:"embedding"`
+		Rerank    json.RawMessage `json:"rerank"`
+	}
+	if err := json.Unmarshal(data, &takes); err != nil {
+		return err
+	}
+	c.Chat, c.ChatKnown = field[bool](takes.Chat)
+	c.Embedding, _ = field[bool](takes.Embedding)
+	c.Rerank, _ = field[bool](takes.Rerank)
+	// An entry can have a part of the fields only (Radiance, from the
+	// capabilities in a model's config). One that embeds or reranks and
+	// does not mention chat does not chat.
+	c.ChatKnown = c.ChatKnown || c.Embedding || c.Rerank
 	return nil
 }
 
 // remembered is what the prober keeps of a model between listings: each
-// field as last listed. Image and Reasoning are nil until an entry said
-// them.
+// field as last listed. Image, Reasoning and Chat are nil until an entry
+// said them. Embedding and Rerank belong to Chat.
 type remembered struct {
 	MaxModelLen      int      `json:"max_model_len,omitempty"`
 	Image            *bool    `json:"image,omitempty"`
 	Reasoning        *bool    `json:"reasoning,omitempty"`
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
 	DefaultEffort    string   `json:"default_effort,omitempty"`
+	Chat             *bool    `json:"chat,omitempty"`
+	Embedding        bool     `json:"embedding,omitempty"`
+	Rerank           bool     `json:"rerank,omitempty"`
 }
 
 // fill gives m what it does not say itself.
@@ -169,13 +201,17 @@ func (r remembered) fill(m *RemoteModel) {
 		c.Reasoning, c.ReasoningEfforts, c.DefaultEffort = *r.Reasoning, slices.Clone(r.ReasoningEfforts), r.DefaultEffort
 		c.ReasoningKnown = true
 	}
+	if !c.ChatKnown && r.Chat != nil {
+		c.Chat, c.Embedding, c.Rerank, c.ChatKnown = *r.Chat, r.Embedding, r.Rerank, true
+	}
 }
 
 // equal reports whether r and o hold the same details.
 func (r remembered) equal(o remembered) bool {
 	return r.MaxModelLen == o.MaxModelLen && sameBool(r.Image, o.Image) &&
 		sameBool(r.Reasoning, o.Reasoning) && slices.Equal(r.ReasoningEfforts, o.ReasoningEfforts) &&
-		r.DefaultEffort == o.DefaultEffort
+		r.DefaultEffort == o.DefaultEffort && sameBool(r.Chat, o.Chat) &&
+		r.Embedding == o.Embedding && r.Rerank == o.Rerank
 }
 
 // Status is what a probe of an endpoint found.
@@ -343,8 +379,8 @@ func (p *Prober) Last(id string) (st Status, ok bool) {
 }
 
 // fillDetailsLocked gives each model of st that is listed without a
-// context size, vision or reasoning the ones it was last listed with, and
-// keeps those it is listed with. It saves them when they changed.
+// context size, vision, reasoning or chat the ones it was last listed with,
+// and keeps those it is listed with. It saves them when they changed.
 func (p *Prober) fillDetailsLocked(id string, st Status) {
 	known := p.full[id]
 	if known == nil {
@@ -365,6 +401,10 @@ func (p *Prober) fillDetailsLocked(id string, st Status) {
 		if c := m.Capabilities; c.ReasoningKnown {
 			reasons := c.Reasoning
 			r.Reasoning, r.ReasoningEfforts, r.DefaultEffort = &reasons, slices.Clone(c.ReasoningEfforts), c.DefaultEffort
+		}
+		if c := m.Capabilities; c.ChatKnown {
+			chats := c.Chat
+			r.Chat, r.Embedding, r.Rerank = &chats, c.Embedding, c.Rerank
 		}
 		r.fill(&m)
 		st.Models[name] = m

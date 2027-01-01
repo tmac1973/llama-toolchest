@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -410,6 +413,141 @@ func TestRadianceModelLists(t *testing.T) {
 		t.Errorf("inkling capabilities = %v", c)
 	}
 	s.radianceMgr.Stop("main")
+}
+
+// Each list shows an embedding model and a reranker of Radiance as what they
+// are, and not as chat models: while the model is loaded, after Radiance
+// unloaded it (a cold model is listed without its capabilities), and while
+// the instance starts again. A model of which Radiance says nothing is a chat
+// model, as before.
+func TestRadianceModelsThatDoNotChat(t *testing.T) {
+	const loaded = `{"object":"list","data":[
+		{"id":"embed","state":"resident","max_model_len":32768,"capabilities":{"chat":false,"tools":false,"reasoning":false,"embedding":true,"image":true,"decision":null}},
+		{"id":"ranker","state":"resident","max_model_len":32768,"capabilities":{"chat":false,"tools":false,"reasoning":false,"embedding":false,"rerank":true,"image":false}},
+		{"id":"painter","state":"resident","max_model_len":32768,"capabilities":{"chat":false,"tools":false,"reasoning":false,"embedding":false,"image":false,"image_generation":true}},
+		{"id":"talker","state":"resident","max_model_len":32768,"capabilities":{"chat":true,"tools":true,"reasoning":false,"embedding":false,"image":false}},
+		{"id":"silent","state":"resident","max_model_len":32768}]}`
+	const cold = `{"object":"list","data":[{"id":"embed","state":"cold"},{"id":"ranker","state":"cold"},
+		{"id":"painter","state":"cold"},{"id":"talker","state":"cold"},{"id":"silent","state":"cold"}]}`
+	var answer atomic.Value // "" is a server that does not answer yet
+	answer.Store(loaded)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answer.Load() == "" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, answer.Load())
+	}))
+	t.Cleanup(srv.Close)
+
+	s, _, _ := radianceServer(t)
+	s.radianceMgr.SetTestHooks(srv.URL, 10*time.Millisecond)
+	if rec := radianceAPI(s, "POST", "/api/radiance/instances", `{"id":"main","gpus":[0],"image":"radiance:1","models":[
+		{"name":"embed","file":"o--r/embed.rad","tp":1},{"name":"ranker","file":"o--r/ranker.rad","tp":1},
+		{"name":"painter","file":"o--r/painter.rad","tp":1},{"name":"talker","file":"o--r/talker.rad","tp":1},
+		{"name":"silent","file":"o--r/silent.rad","tp":1}]}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	t.Cleanup(func() { s.radianceMgr.Stop("main") })
+	start := func(state string) {
+		t.Helper()
+		if rec := radianceAPI(s, "POST", "/api/radiance/instances/main/start", ""); rec.Code != http.StatusAccepted {
+			t.Fatalf("start: %d %s", rec.Code, rec.Body)
+		}
+		waitRadianceState(t, s, "main", state)
+		waitRadianceContainer(t, s, "main")
+	}
+
+	check := func(when, state string) {
+		t.Helper()
+		// What /v1/models?kind=text gives, and the kind on the Server page.
+		rec := httptest.NewRecorder()
+		s.handleV1Models(rec, httptest.NewRequest("GET", "/v1/models?kind=text", nil))
+		var list struct {
+			Data []struct {
+				ID   string `json:"id"`
+				Meta struct {
+					Kind         string   `json:"kind"`
+					State        string   `json:"state"`
+					Capabilities []string `json:"capabilities"`
+				} `json:"meta"`
+			} `json:"data"`
+		}
+		json.Unmarshal(rec.Body.Bytes(), &list)
+		words := map[string][]string{}
+		for _, d := range list.Data {
+			words[d.ID] = d.Meta.Capabilities
+			if d.Meta.Kind != "text" || d.Meta.State != state {
+				t.Errorf("%s: %s has kind %q, state %q; want text, %s", when, d.ID, d.Meta.Kind, d.Meta.State, state)
+			}
+		}
+		if want := map[string][]string{"embed": {"embedding", "vision"}, "ranker": {"rerank"}, "painter": {},
+			"talker": {"chat"}, "silent": {"chat"}}; !reflect.DeepEqual(words, want) {
+			t.Errorf("%s: capabilities %v, want %v", when, words, want)
+		}
+		kinds := map[string]string{}
+		for _, g := range s.otherModelGroups(context.Background()) {
+			for _, row := range g.Rows {
+				kinds[row.PublicName] = row.Kind
+			}
+		}
+		if want := map[string]string{"embed": "embedding", "ranker": "reranking", "painter": "", "talker": "", "silent": ""}; !maps.Equal(kinds, want) {
+			t.Errorf("%s: kinds on the Server page %v, want %v", when, kinds, want)
+		}
+
+		rec = httptest.NewRecorder()
+		s.renderLoadedModelsJSON(rec)
+		var out struct {
+			Models []struct {
+				ID           string         `json:"id"`
+				Capabilities map[string]any `json:"capabilities"`
+			} `json:"models"`
+		}
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		if len(out.Models) != 5 {
+			t.Fatalf("%s: loaded models = %s", when, rec.Body)
+		}
+		for _, m := range out.Models {
+			for key, want := range map[string]bool{"chat": m.ID == "talker" || m.ID == "silent", "embedding": m.ID == "embed", "rerank": m.ID == "ranker"} {
+				if m.Capabilities[key] != want {
+					t.Errorf("%s: loaded models: %s has %s = %v, want %v", when, m.ID, key, m.Capabilities[key], want)
+				}
+			}
+		}
+
+		// Toolchest itself sends chat requests only to models that chat.
+		var bench, assistants []string
+		for _, g := range s.jobFormInstanceGroups() {
+			for _, m := range g.Models {
+				bench = append(bench, m.ID)
+			}
+		}
+		if want := []string{"radiance:main/talker", "radiance:main/silent"}; !slices.Equal(bench, want) {
+			t.Errorf("%s: benchmark forms offer %v, want %v", when, bench, want)
+		}
+		for _, o := range s.ListAssistantModels() {
+			if o.Engine == "Radiance" {
+				assistants = append(assistants, o.Ref)
+			}
+		}
+		if want := []string{"radiance:main:talker", "radiance:main:silent"}; !slices.Equal(assistants, want) {
+			t.Errorf("%s: converter assistant offers %v, want %v", when, assistants, want)
+		}
+	}
+
+	start(process.StateRunning)
+	check("loaded", "loaded")
+	answer.Store(cold)
+	s.endpointProber.Forget(radianceKey("main"))
+	check("cold", "unloaded")
+
+	if err := s.radianceMgr.Stop("main"); err != nil {
+		t.Fatal(err)
+	}
+	waitRadianceState(t, s, "main", process.StateStopped)
+	answer.Store("")
+	start(process.StateStarting)
+	check("starting", "loading")
 }
 
 func TestRadianceModelParallel(t *testing.T) {

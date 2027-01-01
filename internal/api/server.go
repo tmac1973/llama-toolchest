@@ -1972,7 +1972,7 @@ type availableModelRow struct {
 	// State is "loaded", "loading" or "" (idle: offers the load button
 	// unless NoLoad).
 	State string
-	// Kind is shown after the name when set ("image", "music", …).
+	// Kind is shown after the name when set ("image", "embedding", …).
 	Kind string
 	// NoLoad leaves out the load button: the engine loads the model
 	// itself (another engine than llama.cpp).

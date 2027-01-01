@@ -43,7 +43,7 @@ The profile is marked *(benchmark)*, with a note naming the job and what the res
 
 ## Fork, Radiance, Basalt and Strata models { #fork-and-radiance-models }
 
-A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the models of [Radiance](radiance.md), [Basalt](basalt.md) and [Strata](strata.md) instances, next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Radiance doesn't say which of its models make images, so those are listed too; a cell for one fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on another engine in one job, and the results sit side by side in the job's table and in *Compare*.
+A job can also measure [fork instances](forks.md) (Avalon, llamAmpere) and the models of [Radiance](radiance.md), [Basalt](basalt.md) and [Strata](strata.md) instances, next to your llama.cpp models. The New job form lists them in their own groups under *Models*. Benchmarks send chat requests, so a Radiance model that doesn't chat, such as an embedding or image model, is left out. Radiance says so only after it has loaded the model once. Until then the model is listed, and a cell for it fails on its first request, with Radiance's own error. Tick a llama.cpp model and the same model on another engine in one job, and the results sit side by side in the job's table and in *Compare*.
 
 *Quick Benchmark* lists them too, under the llama.cpp models. A quick run of one of these models needs no build and works while the llama.cpp server is stopped. The presets they cannot take are turned off while one is picked.
 
