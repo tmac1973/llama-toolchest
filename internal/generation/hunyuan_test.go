@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,5 +78,23 @@ func TestVideoSizesFollowBuild(t *testing.T) {
 	inst := Instance{MeasuredFrames: 121, MeasuredWidth: 1280, MeasuredHeight: 720, MeasuredSuggestedMiB: 1000, ReservedMiB: 1000}
 	if got, measured := VideoLimit(inst, old); !measured || got.Frames != 69 || got.Label != "Full" {
 		t.Errorf("limit on an old build = %+v, %v; want Full, 69 frames", got, measured)
+	}
+}
+
+// Only the 720p sets decode in tiles: without --vae-tiling sd.cpp cuts
+// their decode in time, which puts a grid pattern on the video.
+func TestHunyuanTiles720p(t *testing.T) {
+	n := 0
+	for _, e := range Catalog() {
+		if !strings.HasPrefix(e.Recipe, "hunyuan-video-15-") {
+			continue
+		}
+		n++
+		if got, want := slices.Contains(e.LaunchArgs, "--vae-tiling"), e.MaxHeight == 720; got != want {
+			t.Errorf("%s: --vae-tiling = %v, want %v", e.ID, got, want)
+		}
+	}
+	if n == 0 {
+		t.Error("no HunyuanVideo sets in the catalog")
 	}
 }

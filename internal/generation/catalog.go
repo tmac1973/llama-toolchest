@@ -171,19 +171,31 @@ func hunyuanEntry(id, name, recipe string, model Component, hd bool, steps, cfg,
 	if recipe == "hunyuan-video-15-i2v" {
 		caps = []string{CapStartImage}
 	}
+	launch := []string{"--steps", steps, "--cfg-scale", cfg, "--flow-shift", shift, "--sampling-method", "euler", "--diffusion-fa"}
+	flagNotes := map[string]string{
+		"--steps":      "Tencent's setting for this version of HunyuanVideo 1.5 (the model card's table).",
+		"--cfg-scale":  "Tencent's setting for this version. CFG-distilled and step-distilled versions run at 1: one pass per step.",
+		"--flow-shift": "Tencent's setting for this version of HunyuanVideo 1.5 (the model card's table).",
+	}
+	if hd {
+		// The whole 720p decode does not fit in 32 GB. Without
+		// --vae-tiling sd.cpp then decodes in pieces of 4 latent frames,
+		// and each piece starts with a grid pattern that fades over a few
+		// frames: seen every 12 frames on an R9700 (master-1352,
+		// 2027-01-01). Tiles in space only have neither that nor visible
+		// seams, and take about as long.
+		launch = append(launch, "--vae-tiling")
+		flagNotes["--vae-tiling"] = "Decodes each frame in tiles and keeps the video whole in time. A whole 720p decode needs more than 31 GB. Without this flag, stable-diffusion.cpp decodes a few frames at a time, which put a grid pattern on the video every 12 frames."
+	}
+	launch = append(launch, "--backend", "te=cpu")
 	return CatalogEntry{
-		ID:         id,
-		Name:       name,
-		Kind:       KindVideo,
-		Recipe:     recipe,
-		Components: []Component{model, qwen25VL, hunyuanByT5, hunyuanVAE},
-		LaunchArgs: []string{"--steps", steps, "--cfg-scale", cfg, "--flow-shift", shift, "--sampling-method", "euler",
-			"--diffusion-fa", "--backend", "te=cpu"},
-		FlagNotes: map[string]string{
-			"--steps":      "Tencent's setting for this version of HunyuanVideo 1.5 (the model card's table).",
-			"--cfg-scale":  "Tencent's setting for this version. CFG-distilled and step-distilled versions run at 1: one pass per step.",
-			"--flow-shift": "Tencent's setting for this version of HunyuanVideo 1.5 (the model card's table).",
-		},
+		ID:            id,
+		Name:          name,
+		Kind:          KindVideo,
+		Recipe:        recipe,
+		Components:    []Component{model, qwen25VL, hunyuanByT5, hunyuanVAE},
+		LaunchArgs:    launch,
+		FlagNotes:     flagNotes,
 		Capabilities:  caps,
 		License:       hunyuanLicense,
 		Notes:         notes + " " + hunyuanNVIDIA + " Shares its text models and VAE with the other HunyuanVideo 1.5 sets, and Qwen2.5-VL with Qwen-Image-Edit 2511. Licence: Tencent Hunyuan Community License, not valid in the EU, the UK or South Korea; terms at https://huggingface.co/tencent/HunyuanVideo-1.5.",
@@ -220,16 +232,15 @@ const hunyuanNVIDIA = "Does not work on NVIDIA cards yet: stable-diffusion.cpp c
 const hunyuan480Fit = "On a Radeon AI PRO R9700 (32 GB), all sizes up to 5 s fit, with a reservation of about 27.5 GiB."
 
 // hunyuan720Fit and hunyuan720Measure say how the 720p HunyuanVideo 1.5
-// sets fared on a Radeon AI PRO R9700 (32 GB), measured 2026-10-29 with
-// the text model on the CPU. The untiled decode at 1280x720 needs 31.4 GB,
-// so sd.cpp falls back to decoding in smaller pieces (225 s for 33 frames,
-// no seams). Short reserves 13-14.5 GiB; at 65 frames that decode ran out
-// of memory. Full was 121 frames until 2026-11-24, which crashed during
-// sampling with "CONCAT failed" (see hunyuan720MaxFrames); at 69 frames
-// sampling passed and the decode failed as at 65.
+// sets fared on a Radeon AI PRO R9700 (32 GB) with the text model on the
+// CPU and the decode in tiles, measured with the I2V CFG-distilled set on
+// sd.cpp master-1352 (2027-01-01): peaks of 14.8, 15.8 and 19.3 GiB for
+// Short, Medium and Full. The peak of Full comes from sampling; its decode
+// stays below 10 GiB. Builds before the CONCAT fix make at most 69 frames
+// (SetForBuild).
 const (
-	hunyuan720Fit     = "On a Radeon AI PRO R9700 (32 GB), only Short (33 frames) works, with a reservation of about 14.5 GiB and the decode in parts. Longer videos ran out of memory. stable-diffusion.cpp makes at most 69 frames at 1280×720 (almost 3 s); longer videos crash it."
-	hunyuan720Measure = "On a Radeon AI PRO R9700, measuring Short took about 5 minutes. Medium and Full ran out of memory in the decode."
+	hunyuan720Fit     = "On a Radeon AI PRO R9700 (32 GB), all sizes up to 5 s fit, with a reservation of about 16.5 GiB for Short, 17.5 GiB for Medium and 21.5 GiB for Full. Videos longer than 69 frames (almost 3 s) need stable-diffusion.cpp master-1338 or newer."
+	hunyuan720Measure = "On a Radeon AI PRO R9700, measuring Full took about 10 minutes, Medium about 5 and Short about 3."
 )
 
 // hunyuanGGUF is a HunyuanVideo 1.5 video model from jayn7's GGUF repos,
@@ -902,12 +913,12 @@ func Catalog() []CatalogEntry {
 		hunyuanEntry("hunyuan15-i2v-720p-cfg-distilled", "HunyuanVideo 1.5 I2V 720p CFG-distilled (Q8)", "hunyuan-video-15-i2v",
 			hunyuanGGUF("I2V_720p", "720p_distilled/hunyuanvideo1.5_720p_i2v_cfg_distilled-Q8_0.gguf"), true, "50", "1", "7",
 			"Image-to-video at 1280×720, 50 steps. CFG-distilled: one pass per step, so about twice as fast as the base 720p I2V set. Needs a start image. "+
-				hunyuan720Fit+" A 33-frame video took about 37 minutes.",
+				hunyuan720Fit+" A 5-second video took about 67 minutes.",
 			hunyuan720Measure),
 		hunyuanEntry("hunyuan15-i2v-720p", "HunyuanVideo 1.5 I2V 720p (Q8)", "hunyuan-video-15-i2v",
 			hunyuanGGUF("I2V_720p", "720p/hunyuanvideo1.5_720p_i2v-Q8_0.gguf"), true, "50", "6", "7",
 			"Image-to-video at 1280×720, 50 steps, the base 720p model of Tencent with the most detail. Needs a start image. "+
-				hunyuan720Fit+" Not timed; expect about twice the 37 minutes of the CFG-distilled 720p set for 33 frames.",
+				hunyuan720Fit+" Not timed; expect about twice the 67 minutes of the CFG-distilled 720p set for a 5-second video.",
 			hunyuan720Measure),
 		hunyuanEntry("hunyuan15-t2v-480p-cfg-distilled", "HunyuanVideo 1.5 T2V 480p CFG-distilled (Q8)", "hunyuan-video-15-t2v",
 			hunyuanGGUF("T2V_480p", "480p_distilled/hunyuanvideo1.5_480p_t2v_cfg_distilled-Q8_0.gguf"), false, "50", "1", "5",
@@ -922,7 +933,7 @@ func Catalog() []CatalogEntry {
 		hunyuanEntry("hunyuan15-t2v-720p", "HunyuanVideo 1.5 T2V 720p (Q8)", "hunyuan-video-15-t2v",
 			hunyuanGGUF("T2V_720p", "720p/hunyuanvideo1.5_720p_t2v-Q8_0.gguf"), true, "50", "6", "9",
 			"Text-to-video at 1280×720, 50 steps, the base 720p model of Tencent with the most detail. There is no CFG-distilled 720p T2V model yet. "+
-				hunyuan720Fit+" A 33-frame video took about 70 minutes.",
+				hunyuan720Fit+" A 33-frame video took about 70 minutes on an older build (master-1015).",
 			hunyuan720Measure),
 		{
 			ID:         "ace-step-turbo",
