@@ -210,6 +210,8 @@ type Server struct {
 	ktqUnpackFn  func(archive, destRoot, name string) error
 	// radianceDLs are the Radiance model downloads started since start.
 	radianceDLs radianceDownloads
+	// radianceNeeds is what files on Hugging Face need, by their SHA-256.
+	radianceNeeds syncmap.Map[string, radiance.RadNeed]
 	// radianceFits are the KV cache sizes seen in running instances.
 	radianceFits radianceFits
 	// radConvert holds conversion jobs, saved calibrations, and custom corpora.
@@ -1336,6 +1338,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/", s.handleRadianceModelDelete)
 			r.Get("/catalog", s.handleRadianceModelCatalog)
 			r.Get("/card", s.handleRadianceModelCard)
+			r.Get("/needs", s.handleRadianceModelNeeds)
 			r.Get("/repo", s.handleRadianceRepoFiles)
 			r.Get("/search", s.handleRadianceModelSearch)
 			r.Get("/status", s.handleRadianceModelStatus)

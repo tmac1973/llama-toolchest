@@ -94,7 +94,7 @@ type Manager struct {
 	// fits carries the log's numbers from one run to the next.
 	fits fitMemo
 
-	// pluginTables holds what pluginTable read, and pluginTurns lets it
+	// pluginTables holds what PluginTable read, and pluginTurns lets it
 	// read one at a time, both by image and environment.
 	pluginTables syncmap.Map[string, pluginRead]
 	pluginTurns  syncmap.Map[string, chan struct{}]

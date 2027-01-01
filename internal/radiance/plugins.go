@@ -129,19 +129,19 @@ func (t PluginTable) serving(arch string) []RadNeed {
 	return out
 }
 
-// errNoPluginTable is pluginTable's error for an image whose rad-info does
+// errNoPluginTable is PluginTable's error for an image whose rad-info does
 // not list its plugins.
 var errNoPluginTable = errors.New("the image does not list its plugins")
 
-// pluginTable lists the plugins that Radiance finds with an instance's
+// PluginTable lists the plugins that Radiance finds with an instance's
 // image, plugin set and environment. It runs `rad-info --plugins` in a
 // throwaway container without GPUs or a network. The image must be there.
 //
 // The table is kept for an image and a set, until the set's files change.
 // It is not kept with a RADIANCE_HOME of the user's: the files there can
-// change without a sign. With
-// errNoPluginTable, Errors of the table returned can say why.
-func (m *Manager) pluginTable(ctx context.Context, inst Instance, p Placement) (PluginTable, error) {
+// change without a sign. With errNoPluginTable, Errors of the table
+// returned can say why.
+func (m *Manager) PluginTable(ctx context.Context, inst Instance, p Placement) (PluginTable, error) {
 	img, err := m.eng.InspectImage(ctx, inst.Image)
 	if err != nil {
 		return PluginTable{}, err
@@ -220,13 +220,13 @@ func (m *Manager) runRadInfo(ctx context.Context, inst Instance, p Placement, ke
 // image must be there.
 //
 // It gives nothing about what it cannot be sure of: an image that does
-// not list its plugins, a file whose need is not known (modelNeed), and
+// not list its plugins, a file whose need is not known (ModelNeed), and
 // fp8 files, for which the list does not show all that Radiance does.
 func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement) []string {
 	if err := CheckPluginSet(p.ModelsDir, inst); err != nil {
 		return []string{err.Error()}
 	}
-	t, err := m.pluginTable(ctx, inst, p)
+	t, err := m.PluginTable(ctx, inst, p)
 	if errors.Is(err, errNoPluginTable) {
 		if refused := refusedPlugins(t.Errors); refused != "" {
 			return []string{refused}
@@ -242,7 +242,7 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 	}
 	var out []string
 	for _, e := range inst.Models {
-		n, ok := modelNeed(p.ModelsDir, e.File)
+		n, ok := ModelNeed(p.ModelsDir, e.File)
 		if !ok || n.Quant == fp8Quant || t.Serves(n) {
 			continue
 		}
@@ -254,7 +254,7 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 			}
 			text += " There are plugins for " + strings.Join(names, ", ") + "."
 		}
-		if _, ktq := KTQSetBuild(inst.Plugins); !ktq && slices.Contains(ktqQuants, n.Quant) {
+		if _, ktq := KTQSetBuild(inst.Plugins); !ktq && n.PluginSet() == KTQName {
 			text += " The radiance-ktq plugin set has plugins for this format. Choose or download it under Plugins."
 		}
 		out = append(out, text)

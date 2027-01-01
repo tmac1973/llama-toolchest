@@ -265,6 +265,7 @@
 
 {{define "radiance_card_settings"}}
 {{- /* A model row's serve settings from its model card or repo (#894). */}}
+{{- if or .Found .TP}}
 <p style="margin:0 0 0.5rem;"><small>
     {{- if .Found}}Settings from {{.Source}}:{{else}}The model card has no serve settings.{{end}}
     TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}.
@@ -275,6 +276,10 @@
             onclick="radianceUseCard(this)">Use these</button>
     {{- end}}
 </small></p>
+{{- end}}
+{{- with .PluginNote}}
+<p style="margin:0 0 0.5rem;"><small>The model card mentions the {{.}} plugin set. If the model does not start, choose that set under <em>Plugins</em>.</small></p>
+{{- end}}
 {{- if .Files}}
 <p style="margin:0 0 0.5rem;"><small title="The settings name these files of the repo. They download with the model, into its folder. The settings point to that copy, but for a setting listed as not used.">Files from the repo: {{range $i, $f := .Files}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}.</small></p>
 {{- end}}

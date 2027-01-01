@@ -1,0 +1,182 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tmac1973/llama-toolchest/internal/modelsource"
+	"github.com/tmac1973/llama-toolchest/internal/radiance"
+)
+
+// What a model on Hugging Face needs, said before the download (#1076).
+// Radiance loads a .rad file only with a plugin for it. What that plugin
+// must do is in the file's header, so a few kilobytes of it are enough.
+
+const (
+	// radianceNeedWait bounds the read of one header, and the look at the
+	// plugins of an image.
+	radianceNeedWait = 15 * time.Second
+	// radianceNeedReads is how many headers are read at the same time.
+	radianceNeedReads = 4
+)
+
+var radianceNeedTurns = make(chan struct{}, radianceNeedReads)
+
+// Whether the stock Radiance image on this machine loads a file.
+const (
+	servedYes     = "yes"
+	servedNo      = "no"
+	servedUnknown = "unknown"
+)
+
+// radianceNeedView is what a file needs: its JSON answer, and the data of
+// the radiance_need partial.
+type radianceNeedView struct {
+	Arch   string `json:"arch"`
+	Quant  string `json:"quant"`
+	Served string `json:"served"`
+	// Plugins is the plugin set that loads the file, "" when none is known.
+	Plugins string `json:"plugins"`
+}
+
+// Label is the note beside the file, "" when there is nothing to say.
+func (v radianceNeedView) Label() string {
+	switch {
+	case v.Plugins != "":
+		return "needs " + v.Plugins
+	case v.Served == servedNo:
+		return "needs a plugin for " + radiance.RadNeed{Arch: v.Arch, Quant: v.Quant}.String()
+	}
+	return ""
+}
+
+// Tip explains Label.
+func (v radianceNeedView) Tip() string {
+	if v.Plugins != "" {
+		return "Radiance loads this file only with the " + v.Plugins + " plugin set. Choose or download the set under Plugins, in the dialog of an instance."
+	}
+	return "The Radiance image on this machine has no plugin for this model. Its model card may say where to get one."
+}
+
+// radianceRemoteNeed reads what a file of a Hugging Face repo needs. An
+// answer is kept by the file's SHA-256, an error is not.
+func (s *Server) radianceRemoteNeed(ctx context.Context, repo string, f modelsource.RepoFile) (radiance.RadNeed, error) {
+	if n, ok := s.radianceNeeds.Get(f.SHA256); ok {
+		return n, nil
+	}
+	select {
+	case radianceNeedTurns <- struct{}{}:
+		defer func() { <-radianceNeedTurns }()
+	case <-ctx.Done():
+		return radiance.RadNeed{}, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, radianceNeedWait)
+	defer cancel()
+	p := url.URL{Path: "/" + repo + "/resolve/main/" + f.Path}
+	r := modelsource.NewRemoteFile(ctx, http.DefaultClient, strings.TrimRight(s.hfSiteBase(), "/")+p.EscapedPath(),
+		s.sourceToken(modelsource.SourceHuggingFace), f.Size)
+	n, err := radiance.ReadRadNeed(r)
+	if err == nil && f.SHA256 != "" {
+		s.radianceNeeds.Set(f.SHA256, n)
+	}
+	return n, err
+}
+
+// newestStockRadiance is the stock Radiance image on the disk with the
+// highest version, "" when there is none. A tag such as latest has none.
+func (s *Server) newestStockRadiance(ctx context.Context) string {
+	if s.engine == nil {
+		return ""
+	}
+	images, err := s.engine.ListImages(ctx, radianceRepo)
+	if err != nil {
+		slog.Debug("the Radiance images are not listed", "error", err)
+		return ""
+	}
+	var newest string
+	for _, img := range images {
+		for _, tag := range img.Tags {
+			if _, ok := parseSemver(tag); ok && (newest == "" || radiance.CompareVersions(tag, newest) > 0) {
+				newest = tag
+			}
+		}
+	}
+	if newest == "" {
+		return ""
+	}
+	return radianceRepo + ":" + newest
+}
+
+// radianceServed says whether the newest stock image on the disk loads a
+// file that needs n (the served constants).
+func (s *Server) radianceServed(ctx context.Context, n radiance.RadNeed) string {
+	if !n.Listed() || s.radianceMgr == nil {
+		return servedUnknown
+	}
+	image := s.newestStockRadiance(ctx)
+	if image == "" {
+		return servedUnknown
+	}
+	ctx, cancel := context.WithTimeout(ctx, radianceNeedWait)
+	defer cancel()
+	p, err := s.radiancePlacement(ctx)
+	if err != nil {
+		slog.Debug("the plugins of the Radiance image are not read", "image", image, "error", err)
+		return servedUnknown
+	}
+	t, err := s.radianceMgr.PluginTable(ctx, radiance.Instance{Image: image}, p)
+	switch {
+	case err != nil:
+		slog.Debug("the plugins of the Radiance image are not read", "image", image, "error", err)
+		return servedUnknown
+	case t.Serves(n):
+		return servedYes
+	}
+	return servedNo
+}
+
+// handleRadianceModelNeeds says what a .rad file of a Hugging Face repo
+// needs: ?repo=<Owner/name>&file=<file>. A header that cannot be read is no
+// error: nothing is known then, and the page shows no note.
+func (s *Server) handleRadianceModelNeeds(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceModelsReady(w) {
+		return
+	}
+	repo, file := r.URL.Query().Get("repo"), r.URL.Query().Get("file")
+	if !validHubRepo(repo) {
+		answerError(w, r, http.StatusBadRequest, fmt.Errorf("%q is not a Hugging Face repo. Type it as Owner/name.", repo))
+		return
+	}
+	files, err := s.repoFiles(r.Context(), repo, "main")
+	if err != nil {
+		answerError(w, r, http.StatusBadGateway, err)
+		return
+	}
+	i := slices.IndexFunc(files, func(f modelsource.RepoFile) bool { return f.Path == file })
+	if i < 0 {
+		answerError(w, r, http.StatusNotFound, fmt.Errorf("%s has no file %q", repo, file))
+		return
+	}
+	v := radianceNeedView{Served: servedUnknown}
+	if n, err := s.radianceRemoteNeed(r.Context(), repo, files[i]); err != nil {
+		slog.Debug("the header of a Radiance model is not read", "repo", repo, "file", file, "error", err)
+	} else {
+		v.Arch, v.Quant, v.Plugins = n.Arch, n.Quant, n.PluginSet()
+		// The note of a known set does not wait for the image.
+		if v.Plugins == "" || !isHTMX(r) {
+			v.Served = s.radianceServed(r.Context(), n)
+		}
+	}
+	if !isHTMX(r) {
+		respondJSON(w, v)
+		return
+	}
+	respondHTML(w)
+	s.renderPartial(w, "radiance_need", v)
+}
