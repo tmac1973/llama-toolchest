@@ -122,20 +122,24 @@ func TestParseMeshRefuses(t *testing.T) {
 		bin        []byte
 		code, text string
 	}{
-		"Draco":            {changes{"extensionsUsed": `["KHR_draco_mesh_compression"]`, "extensionsRequired": `["KHR_draco_mesh_compression"]`, "accessors.0.bufferView": "", "accessors.1.bufferView": ""}, nil, unsupportedGLB, "compressed with KHR_draco_mesh_compression"},
-		"meshopt":          {changes{"extensionsUsed": `["EXT_meshopt_compression"]`}, nil, unsupportedGLB, "compressed with EXT_meshopt_compression"},
-		"KTX2":             {changes{"extensionsUsed": `["KHR_texture_basisu"]`}, nil, unsupportedGLB, "KTX2 textures"},
-		"instancing":       {changes{"extensionsUsed": `["EXT_mesh_gpu_instancing"]`}, nil, unsupportedGLB, "EXT_mesh_gpu_instancing"},
-		"quantized":        {changes{"extensionsRequired": `["KHR_materials_unlit","KHR_mesh_quantization"]`}, nil, unsupportedGLB, `"KHR_mesh_quantization"`},
-		"another buffer":   {changes{"buffers.0.uri": `"model.bin"`}, nil, unsupportedGLB, "outside its binary part"},
-		"a skin":           {changes{"skins": `[{"joints":[0]}]`}, nil, alreadyRigged, "already has a skeleton"},
-		"joints":           {changes{"meshes.0.primitives.0.attributes.JOINTS_0": `0`}, nil, alreadyRigged, "already has a skeleton"},
-		"an animation":     {changes{"animations": `[{"channels":[],"samplers":[]}]`}, nil, hasAnimation, "has an animation"},
-		"sparse positions": {changes{"accessors.0.sparse": `{"count":1}`}, nil, unsupportedGLB, "sparse"},
-		"sparse indices":   {changes{"accessors.1.sparse": `{"count":1}`}, nil, unsupportedGLB, "sparse"},
-		"short positions":  {changes{"accessors.0.componentType": `5122`}, nil, unsupportedGLB, "floating-point"},
-		"a strip":          {changes{"meshes.0.primitives.0.mode": `5`}, nil, unsupportedGLB, "plain triangles"},
-		"lines":            {changes{"meshes.0.primitives.0.mode": `1`}, nil, unsupportedGLB, "plain triangles"},
+		"Draco":                    {changes{"extensionsUsed": `["KHR_draco_mesh_compression"]`, "extensionsRequired": `["KHR_draco_mesh_compression"]`, "accessors.0.bufferView": "", "accessors.1.bufferView": ""}, nil, unsupportedGLB, "compressed with KHR_draco_mesh_compression"},
+		"meshopt":                  {changes{"extensionsUsed": `["EXT_meshopt_compression"]`}, nil, unsupportedGLB, "compressed with EXT_meshopt_compression"},
+		"KTX2":                     {changes{"extensionsUsed": `["KHR_texture_basisu"]`}, nil, unsupportedGLB, "KTX2 textures"},
+		"instancing":               {changes{"extensionsUsed": `["EXT_mesh_gpu_instancing"]`}, nil, unsupportedGLB, "EXT_mesh_gpu_instancing"},
+		"quantized":                {changes{"extensionsRequired": `["KHR_materials_unlit","KHR_mesh_quantization"]`}, nil, unsupportedGLB, `"KHR_mesh_quantization"`},
+		"another buffer":           {changes{"buffers.0.uri": `"model.bin"`}, nil, unsupportedGLB, "outside its binary part"},
+		"an image on the web":      {changes{"images": `[{"uri":"data:image/png;base64,AAAA"},{"uri":"https://example.com/skin.png"}]`}, nil, unsupportedGLB, "an image that is not inside it"},
+		"an image beside the file": {changes{"images": `[{"uri":"textures/data:skin.png"}]`}, nil, unsupportedGLB, "an image that is not inside it"},
+		"an image with a number":   {changes{"images": `[{"uri":5}]`}, nil, unsupportedGLB, "an image that is not inside it"},
+		"Draco and an image":       {changes{"extensionsUsed": `["KHR_draco_mesh_compression"]`, "images": `[{"uri":"skin.png"}]`}, nil, unsupportedGLB, "compressed with KHR_draco_mesh_compression"},
+		"a skin":                   {changes{"skins": `[{"joints":[0]}]`}, nil, alreadyRigged, "already has a skeleton"},
+		"joints":                   {changes{"meshes.0.primitives.0.attributes.JOINTS_0": `0`}, nil, alreadyRigged, "already has a skeleton"},
+		"an animation":             {changes{"animations": `[{"channels":[],"samplers":[]}]`}, nil, hasAnimation, "has an animation"},
+		"sparse positions":         {changes{"accessors.0.sparse": `{"count":1}`}, nil, unsupportedGLB, "sparse"},
+		"sparse indices":           {changes{"accessors.1.sparse": `{"count":1}`}, nil, unsupportedGLB, "sparse"},
+		"short positions":          {changes{"accessors.0.componentType": `5122`}, nil, unsupportedGLB, "floating-point"},
+		"a strip":                  {changes{"meshes.0.primitives.0.mode": `5`}, nil, unsupportedGLB, "plain triangles"},
+		"lines":                    {changes{"meshes.0.primitives.0.mode": `1`}, nil, unsupportedGLB, "plain triangles"},
 
 		"no scene":                 {changes{"scenes": ""}, nil, badGLB, "has no scene"},
 		"another default scene":    {changes{"scene": "1"}, nil, badGLB, "default scene"},
@@ -400,6 +404,21 @@ func TestParseMesh(t *testing.T) {
 	a, _ := f.item("accessors", 0)
 	if low, high := f.numbers(a, "min", 3), f.numbers(a, "max", 3); !reflect.DeepEqual(low, []float64{0, 0, -2}) || !reflect.DeepEqual(high, []float64{7, 6, 8}) {
 		t.Errorf("min %v, max %v", low, high)
+	}
+}
+
+// Images inside the file are accepted, in both ways that glTF has for them.
+func TestParseMeshImages(t *testing.T) {
+	for name, images := range map[string]string{
+		"in a buffer view":          `[{"bufferView":0,"mimeType":"image/png"}]`,
+		"as a data address":         `[{"uri":"data:image/png;base64,AAAA"}]`,
+		"in capital letters":        `[{"uri":"DATA:image/png;base64,AAAA"}]`,
+		"an address of null":        `[{"uri":null,"bufferView":0,"mimeType":"image/png"}]`,
+		"several, and an empty one": `[{"bufferView":0,"mimeType":"image/png"},{"uri":"Data:image/webp;base64,AAAA"},{}]`,
+	} {
+		if _, err := ParseMesh(pack(with(t, triangle, map[string]string{"images": images}), triangleData())); err != nil {
+			t.Errorf("an image %s: %v", name, err)
+		}
 	}
 }
 

@@ -85,7 +85,7 @@ On the same day, after Phase 01, the engine with our patch rigged the golem and 
 - **glTF limits.** A skin uses at most 4 bones per vertex here.
 - **VRAM.** With 4 beams and the fixed token limit the need hardly depends on the model: 3.9 to 4.3 GiB for the whole card in the tests.
 - **Licences.** The port is Apache-2.0. The weights are MIT. nlohmann/json is MIT.
-- **Offline use.** The preview must work with no internet access, like the 3D viewer. The viewer downloads its decoders for Draco and for KTX2 textures from another host, so files with either are refused.
+- **Offline use.** The preview must work with no internet access, like the 3D viewer. The viewer downloads its decoders for Draco and for KTX2 textures from another host, so files with either are refused. It would also load images that are not inside the file, so files with such images are refused too.
 - **Test machines.** asmodean (2× R9700, ROCm) and baphomet (RTX 5080, CUDA). Ask before each use, and before stopping any running model.
 - **Repository rules.** Branches off `origin/main`, Conventional Commits with no attribution, docs in the same pull request as the change.
 

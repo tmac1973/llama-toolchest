@@ -166,6 +166,13 @@ func (p *parser) checkExtensions() error {
 			return refuse(unsupportedGLB, "the file keeps data outside its binary part; save it as one GLB file")
 		}
 	}
+	// The browser's viewer would load such an image, also from another host.
+	for _, image := range p.objects(p.doc, "images") {
+		uri, _ := image["uri"].(string)
+		if image["uri"] != nil && !strings.HasPrefix(strings.ToLower(uri), "data:") {
+			return refuse(unsupportedGLB, "the file uses an image that is not inside it; save it with its textures included")
+		}
+	}
 	return nil
 }
 

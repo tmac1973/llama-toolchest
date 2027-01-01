@@ -24,7 +24,7 @@
    | Step | Code | When |
    |---|---|---|
    | 1 | `bad_glb` | Not a whole GLB 2.0 file; a JSON part above 16 MiB, which is checked before it is read, because JSON that is read takes much more memory than its text: about 50 times its size when it is mostly empty objects, which is 0.8 GB at the limit; or JSON that cannot be read |
-   | 2 | `unsupported_glb` | `extensionsUsed` has `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_texture_basisu` or `EXT_mesh_gpu_instancing`, required or not; `extensionsRequired` has anything but `EXT_texture_webp`, `KHR_texture_transform` or a `KHR_materials_…` name (this covers quantized files); a buffer outside the file |
+   | 2 | `unsupported_glb` | `extensionsUsed` has `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_texture_basisu` or `EXT_mesh_gpu_instancing`, required or not; `extensionsRequired` has anything but `EXT_texture_webp`, `KHR_texture_transform` or a `KHR_materials_…` name (this covers quantized files); a buffer outside the file; an entry of `images` with a `uri` that is not a `data:` address, so a web address or a file name, because the viewer would load it |
    | 3 | `already_rigged` | The file has `skins`, or a primitive has `JOINTS_0` |
    | 3 | `has_animation` | The file has `animations`; adding a skeleton would make them wrong |
    | 4 | `unsupported_glb` | A sparse position or index accessor; positions that are not float; a primitive that is not made of triangles (mode 4) |
