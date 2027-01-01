@@ -43,12 +43,14 @@ the line is the user's decision, together with the approval of the text.
 > the sword rigid and the others bent it. Without the option you have to write
 > your own caller to try that.
 >
-> Tested with a Vulkan build on Linux (RADV), with the F16 models and
+> Tested `rig` with a Vulkan build on Linux (RADV), with the F16 models and
 > `--beams 4`:
 >
 > - no `--seed` and `--seed 0` write the same file, byte for byte;
 > - `--seed 1` writes a different file, and the same one when it is run again;
 > - `ctest` passes, and a build without Vulkan passes it too.
+>
+> `skin` and `bind` read the same options, but I have not run them with a seed.
 
 ## Patch
 
