@@ -788,18 +788,24 @@ func TestBasaltLoadAction(t *testing.T) {
 	}
 }
 
+// givenPorts are the ports that freePorts has given out.
+var givenPorts sync.Map
+
 // freePorts returns the first of n ports in a row that nothing uses. They
 // are below the ports that a system gives to a program that asks for any
 // free one, such as the test servers of the tests that run at the same
-// time. So they stay free until the test takes them.
+// time. So they stay free until the test takes them. No port is given
+// twice, because tests that run in parallel ask before they take theirs.
 func freePorts(t *testing.T, n int) int {
 	t.Helper()
 	free := func(port int) bool {
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err == nil {
-			l.Close()
+		if err != nil {
+			return false
 		}
-		return err == nil
+		l.Close()
+		_, given := givenPorts.LoadOrStore(port, true)
+		return !given
 	}
 	for range 100 {
 		start, ok := 20000+rand.IntN(10000), true
