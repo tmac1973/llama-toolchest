@@ -55,6 +55,9 @@ services:
     # devices turned on, which setup.sh does before Docker 28.3.
     devices:
       - nvidia.com/gpu=all
+    # Engines that are slow to end get this long after a stop, before the
+    # container is killed. The default is 10 seconds.
+    stop_grace_period: 60s
     restart: unless-stopped
 
 volumes:

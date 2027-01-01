@@ -62,6 +62,18 @@ The toolkit then keeps `/var/run/cdi/nvidia.yaml` up to date, and Podman prefers
 
 Podman 3.4, the version in Ubuntu 22.04, cannot use these files at all. Use Docker there.
 
+### Stopping the container { #stop-container }
+
+`./setup.sh down` stops toolchest and the engines it runs, except [Radiance instances](guides/radiance.md#restarts), which keep running. Most stops are quick, but an engine can be slow to end, so the container gets up to 60 seconds before it is killed.
+
+`podman-compose` does not save this limit in the container. After an install with it, a plain `podman stop` or `podman restart` allows only 10 seconds. Give the limit yourself:
+
+```bash
+podman restart -t 60 llama-toolchest
+```
+
+The systemd unit that `./setup.sh enable` writes for rootless Podman also allows 10 seconds.
+
 ## First steps { #first-steps }
 
 Open `http://localhost:3000`, then:
