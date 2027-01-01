@@ -1420,6 +1420,11 @@ const ForkModelsDirName = "fork-models"
 // Radiance loads.
 const RadModelsDirName = "rad"
 
+// RadPluginsDirName is the folder under the models directory that holds
+// plugin sets for Radiance (#1076), one folder each. It is here because
+// each Radiance container has the models directory already.
+const RadPluginsDirName = "rad-plugins"
+
 // BasaltModelsDirName is the folder under the models directory that holds
 // Basalt's models (#1010): .basalt files, which only Basalt loads.
 const BasaltModelsDirName = "basalt"
@@ -1430,8 +1435,9 @@ const BasaltModelsDirName = "basalt"
 const StrataModelsDirName = "strata"
 
 // isAppModelsDir reports whether path is one of the folders directly
-// under the walk root that hold models the router does not run: the
-// generation, fork, Radiance, Basalt and Strata model folders.
+// under the walk root that hold models the router does not run (the
+// generation, fork, Radiance, Basalt and Strata model folders), or
+// Radiance's plugin sets.
 func isAppModelsDir(walkRoot, path string, info os.FileInfo) bool {
 	if info == nil || !info.IsDir() {
 		return false
@@ -1439,7 +1445,7 @@ func isAppModelsDir(walkRoot, path string, info os.FileInfo) bool {
 	switch path {
 	case filepath.Join(walkRoot, GenModelsDirName), filepath.Join(walkRoot, ForkModelsDirName),
 		filepath.Join(walkRoot, RadModelsDirName), filepath.Join(walkRoot, BasaltModelsDirName),
-		filepath.Join(walkRoot, StrataModelsDirName):
+		filepath.Join(walkRoot, StrataModelsDirName), filepath.Join(walkRoot, RadPluginsDirName):
 		return true
 	}
 	return false
@@ -2076,9 +2082,10 @@ func ShardPart(filename string) (base string, part, total int, ok bool) {
 
 // IsAppModelsDirName reports whether name is one of the folders directly
 // under the models directory that belong to other parts of toolchest
-// (generation, fork, Radiance, Basalt and Strata models), compared without case.
+// (generation, fork, Radiance, Basalt and Strata models, and Radiance's
+// plugin sets), compared without case.
 func IsAppModelsDirName(name string) bool {
-	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName, BasaltModelsDirName, StrataModelsDirName} {
+	for _, d := range []string{GenModelsDirName, ForkModelsDirName, RadModelsDirName, RadPluginsDirName, BasaltModelsDirName, StrataModelsDirName} {
 		if strings.EqualFold(name, d) {
 			return true
 		}

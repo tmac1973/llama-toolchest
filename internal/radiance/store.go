@@ -10,6 +10,7 @@ import (
 
 	"github.com/tmac1973/llama-toolchest/internal/endpoints"
 	"github.com/tmac1973/llama-toolchest/internal/instancestore"
+	"github.com/tmac1973/llama-toolchest/internal/models"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -104,6 +105,14 @@ func Validate(inst Instance) error {
 	if err := validateEnv(inst.Env); err != nil {
 		return err
 	}
+	for _, name := range []string{inst.Plugins, inst.PrevPlugins} {
+		if name != "" && !ValidPluginSetName(name) {
+			return fmt.Errorf("plugin set %q is not the name of a folder in %s", name, models.RadPluginsDirName)
+		}
+	}
+	if inst.Plugins != "" && inst.hasEnv(homeEnv) {
+		return fmt.Errorf("choose a plugin set or set %s in the environment, not both", homeEnv)
+	}
 	if len(inst.Models) == 0 {
 		return errors.New("add at least one model")
 	}
@@ -119,6 +128,9 @@ func Validate(inst Instance) error {
 		}
 		if m.TP < 1 || m.TP > len(inst.GPUs) {
 			return fmt.Errorf("model %s: tp must be from 1 to %d, the number of GPUs", m.Name, len(inst.GPUs))
+		}
+		if _, kernels := curatedNeeds(Instance{Models: []ModelEntry{m}}); kernels != "" && inst.Plugins != "" {
+			return fmt.Errorf("%s needs its own list of kernel libraries, which leaves out the plugin set's; put it in another instance", m.Name)
 		}
 		if m.MaxModelLen < 0 {
 			return fmt.Errorf("model %s: max model length may not be negative", m.Name)

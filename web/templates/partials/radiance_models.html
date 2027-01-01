@@ -159,6 +159,42 @@
 {{- end}}
 {{end}}
 
+{{/* The Models page's list of Radiance's plugin sets, nothing when there
+     is none. Data: []radiancePluginRow. */}}
+{{define "radiance_plugins"}}
+{{- if .}}
+<h5 style="margin:1.5rem 0 0.5rem;" title="Plugins for models that the Radiance image cannot load, in the folder rad-plugins of the models folder. You choose one in the dialog of an instance.">Plugin sets</h5>
+<table role="grid" class="phone-rows">
+    <thead>
+        <tr><th>Set</th><th>Size</th><th title="The Radiance instances that use this set, or go back to it with Roll back.">Used by</th><th></th></tr>
+    </thead>
+    <tbody>
+    {{- range .}}
+        <tr>
+            <td>{{.Label}}{{if ne .Label .Name}}<br><small><code>{{.Name}}</code></small>{{end}}</td>
+            <td data-label="Size" style="white-space:nowrap;">{{fmtBytes .SizeBytes}}</td>
+            <td data-label="Used by">{{with .Users}}{{.}}{{else}}—{{end}}</td>
+            <td style="white-space:nowrap;">
+                {{- with .InUse}}
+                <span title="{{.}}" style="display:inline-block;cursor:help;">
+                <button type="button" class="outline secondary" disabled style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;pointer-events:none;">Delete</button>
+                </span>
+                {{- else}}
+                <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.8rem;"
+                        title="Delete this plugin set from the disk."
+                        hx-delete="/api/radiance/plugins?name={{.Name}}"
+                        hx-confirm="Delete the plugin set {{.Name}} ({{fmtBytes .SizeBytes}})?"
+                        hx-target="#radiance-plugins" hx-swap="innerHTML"
+                        data-error-label="Not deleted">Delete</button>
+                {{- end}}
+            </td>
+        </tr>
+    {{- end}}
+    </tbody>
+</table>
+{{- end}}
+{{end}}
+
 {{/* An Update check of one Radiance model: its progress, what it found,
      and the message once the download has started. Data:
      radianceUpdateView (internal/api/radiance_update.go). */}}

@@ -84,6 +84,21 @@ func (m radianceModelView) CopyButton() copyButtonData {
 	return copyButtonData{Title: "Copy model name", Copy: m.Name}
 }
 
+// PluginsLabel is the name of the instance's plugin set, "" for none.
+func (r radianceRow) PluginsLabel() string { return radiance.PluginSetLabel(r.Plugins) }
+
+// RollbackTo says what Roll back goes back to: the image before the last
+// change, and the plugin set when it or the instance now has one.
+func (r radianceRow) RollbackTo() string {
+	switch {
+	case r.PrevPlugins != "":
+		return r.PrevImage + " with " + radiance.PluginSetLabel(r.PrevPlugins)
+	case r.Plugins != "":
+		return r.PrevImage + " without a plugin set"
+	}
+	return r.PrevImage
+}
+
 // Active reports whether the instance is starting or running.
 func (r radianceRow) Active() bool {
 	return activeState(r.Status.Status)
@@ -263,6 +278,10 @@ type radianceFormView struct {
 	TagsErr    string
 	ImageTag   string
 	OtherImage string
+	// PluginSets are the plugin sets on the disk, and PluginsMissing the
+	// label of the instance's own when it is not one of them.
+	PluginSets     []radiance.PluginSet
+	PluginsMissing string
 	// MaxTP is the number of GPUs on this host.
 	MaxTP   int
 	Files   []radiance.ModelFile
@@ -344,6 +363,10 @@ func (s *Server) radianceFormData(ctx context.Context, inst radiance.Instance, e
 	if !s.inContainer() {
 		start, count := cfg.GenPorts(false)
 		v.HostInstall, v.PortStart, v.PortEnd = true, start, start+count-1
+	}
+	v.PluginSets = radiance.ListPluginSets(cfg.ModelsPath())
+	if !slices.ContainsFunc(v.PluginSets, func(p radiance.PluginSet) bool { return p.Name == inst.Plugins }) {
+		v.PluginsMissing = radiance.PluginSetLabel(inst.Plugins)
 	}
 	v.Files = radiance.ListModelFiles(cfg.ModelsPath())
 	for _, m := range inst.Models {
@@ -507,6 +530,7 @@ func radianceFromForm(r *http.Request) (radiance.Instance, error) {
 	}
 	inst := radiance.Instance{
 		ID:           strings.TrimSpace(r.FormValue("id")),
+		Plugins:      strings.TrimSpace(r.FormValue("plugins")),
 		AllowIOURing: r.FormValue("allow_io_uring") == "on",
 		AutoStart:    r.FormValue("auto_start") == "on",
 		ExtraYAML:    strings.TrimSpace(r.FormValue("extra_yaml")),
@@ -716,7 +740,7 @@ func (s *Server) handleRadianceUpdateImage(w http.ResponseWriter, r *http.Reques
 	}
 	inst := old
 	inst.Image = radianceImageWithTag(old.Image, tag)
-	inst.PrevImage = old.Image
+	inst.PrevImage, inst.PrevPlugins = old.Image, old.Plugins
 	p, err := s.radiancePlacement(r.Context())
 	if err == nil {
 		err = s.checkRadianceInstance(inst, old.ID)
@@ -756,8 +780,8 @@ func radianceImageWithTag(image, tag string) string {
 
 // runRadianceSave pulls the image, checks that its plugins can load the
 // models and that Radiance takes the config, saves, and applies
-// the change to a running instance: a new image replaces the container,
-// a change that needs a restart is asked about, anything else reloads.
+// the change to a running instance: a new image or plugin set replaces the
+// container, a change that needs a restart is asked about, anything else reloads.
 func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instance, editing bool, p radiance.Placement) {
 	ctx := context.Background()
 	renamed := editing && inst.ID != old.ID
@@ -839,11 +863,11 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 	} else if editing && wasActive {
 		switch {
-		case saved.Image != old.Image:
+		case saved.Image != old.Image || saved.Plugins != old.Plugins:
 			if err := s.radianceMgr.RestartAsync(saved, p, s.gpuReadings()); err != nil {
-				msg = "Saved, but the instance did not restart on the new image: " + err.Error()
+				msg = "Saved, but the instance did not restart: " + err.Error()
 			} else {
-				msg = "Saved. The instance restarts on " + saved.Image + "."
+				msg = radianceRestartText(old, saved)
 			}
 		case radianceNeedsRestart(old, saved):
 			msg, ask = "Saved.", true
@@ -861,6 +885,23 @@ func (s *Server) runRadianceSave(job *radianceSaveJob, inst, old radiance.Instan
 		}
 	}
 	set(func() { job.Phase, job.Message, job.AskRestart, job.done = "done", msg, ask, time.Now() })
+}
+
+// radianceRestartText says how a running instance restarts after a save
+// that changed its image, its plugin set or both.
+func radianceRestartText(old, now radiance.Instance) string {
+	text := "Saved. The instance restarts"
+	if now.Image != old.Image {
+		text += " on " + now.Image
+	}
+	switch {
+	case now.Plugins == old.Plugins:
+	case now.Plugins == "":
+		text += " without a plugin set"
+	default:
+		text += " with the plugin set " + radiance.PluginSetLabel(now.Plugins)
+	}
+	return text + "."
 }
 
 // radianceChangedModels names the models of old whose context Radiance
@@ -897,8 +938,8 @@ func radianceOldModels(old, now radiance.Instance, changed func(was, is radiance
 // radianceNeedsRestart reports whether a running instance must restart
 // to apply a change, rather than reload: its GPUs, port, io_uring, its
 // environment (a new container), or memory.queue-reserve, which Radiance
-// reads only at start (upstream's docs/MULTIMODEL.md). Image changes
-// replace the container anyway.
+// reads only at start (upstream's docs/MULTIMODEL.md). Changes of the
+// image or the plugin set replace the container anyway.
 func radianceNeedsRestart(old, now radiance.Instance) bool {
 	if !slices.Equal(old.GPUs, now.GPUs) || old.Port != now.Port || old.AllowIOURing != now.AllowIOURing || !slices.Equal(old.Env, now.Env) {
 		return true

@@ -22,9 +22,14 @@ type Instance struct {
 	// Image is the pinned image, "stilldeadcode/radiance:2.4.1", or a
 	// local one such as "radiance:2.4.1".
 	Image string `json:"image"`
-	// PrevImage is the image before the last change, for Roll back; ""
-	// when there is none.
-	PrevImage string `json:"prev_image,omitempty"`
+	// Plugins is the plugin set that the instance uses, a folder in
+	// <models>/rad-plugins/; "" for none.
+	Plugins string `json:"plugins,omitempty"`
+	// PrevImage and PrevPlugins are the image and the plugin set before
+	// the last change of one of them, for Roll back. PrevImage is "" when
+	// there was no change.
+	PrevImage   string `json:"prev_image,omitempty"`
+	PrevPlugins string `json:"prev_plugins,omitempty"`
 	// AllowIOURing turns SELinux labels off for the container, so
 	// Radiance can use io_uring.
 	AllowIOURing bool `json:"allow_io_uring,omitempty"`

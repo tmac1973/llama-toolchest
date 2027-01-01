@@ -44,17 +44,25 @@ func TestScanSkipsGenModelsDir(t *testing.T) {
 	write(filepath.Join(strata, "Niko1221--Qwen4-35B-A3B-Strata", "Qwen4-35B-A3B-PLE-Q4.gguf"), stub)
 	write(filepath.Join(strata, "Niko1221--Qwen4-35B-A3B-Strata", "Qwen4-35B-A3B-MTP.gguf.part"), []byte("x"))
 
+	// Radiance's plugin sets.
+	plugins := filepath.Join(modelsDir, RadPluginsDirName)
+	write(filepath.Join(plugins, "mine", "stray.gguf"), stub)
+	write(filepath.Join(plugins, ".download", "set.gguf.part"), []byte("x"))
+	if !IsAppModelsDirName("Rad-Plugins") {
+		t.Error("rad-plugins can be the folder of an uploaded model")
+	}
+
 	if n := r.ScanModels(); n != 1 {
 		t.Errorf("ScanModels found %d models (%v), want only the LLM", n, modelIDs(r.List()))
 	}
 	for _, m := range r.List() {
-		for _, dir := range []string{gen, fork, basalt, strata} {
+		for _, dir := range []string{gen, fork, basalt, strata, plugins} {
 			if rel, _ := filepath.Rel(dir, m.FilePath); !strings.HasPrefix(rel, "..") {
 				t.Errorf("registered %s from %s: %s", m.ID, filepath.Base(dir), m.FilePath)
 			}
 		}
 	}
 	if got := r.OrphanParts(); len(got) != 0 {
-		t.Errorf("OrphanParts = %+v, want none from gen-models, fork-models, basalt or strata", got)
+		t.Errorf("OrphanParts = %+v, want none from toolchest's own folders", got)
 	}
 }

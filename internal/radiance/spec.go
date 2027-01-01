@@ -36,8 +36,9 @@ const NetworkName = "llama-toolchest-radiance"
 const (
 	LabelInstance = "llama-toolchest.instance"
 	LabelConfig   = "llama-toolchest.config"
-	// LabelEnv is a hash of the instance's extra environment, so a
-	// changed one is found on adopt. It is absent when there is none.
+	// LabelEnv is a hash of the instance's extra environment, its plugin
+	// set included, so a changed one is found on adopt. It is absent when
+	// there is none.
 	LabelEnv   = "llama-toolchest.env"
 	LabelImage = "llama-toolchest.image"
 	LabelGPUs  = "llama-toolchest.gpus"
@@ -284,13 +285,14 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 	if err != nil {
 		return containerapi.CreateSpec{}, nil, err
 	}
+	env := inst.environment(p.ModelsDir)
 	spec := containerapi.CreateSpec{
 		Name:  ContainerName(inst.ID),
 		Image: inst.Image,
 		Cmd:   []string{"--config", ConfigPath(p.DataDir, inst.ID)},
 		// The instance's own variables come first, so the ones toolchest
 		// sets win even in a store edited by hand.
-		Env: append(slices.Clone(inst.Env),
+		Env: append(slices.Clone(env),
 			APIKeyEnv+"="+inst.APIKey,
 			"ROCR_VISIBLE_DEVICES="+devs,
 		),
@@ -308,7 +310,7 @@ func BuildSpec(inst Instance, p Placement, gpus []monitor.GPUInfo) (containerapi
 		Mounts:           mounts,
 		StopTimeout:      int(stopTimeout.Seconds()),
 	}
-	if h := EnvHash(inst.Env); h != "" {
+	if h := EnvHash(env); h != "" {
 		spec.Labels[LabelEnv] = h
 	}
 	if p.KeepGroups {

@@ -1330,6 +1330,8 @@ func (s *Server) buildRouter() chi.Router {
 			r.Post("/update", s.handleRadianceUpdateApply)
 			r.Delete("/update", s.handleRadianceUpdateDismiss)
 		})
+		r.Get("/radiance/plugins", s.handleRadiancePlugins)
+		r.Delete("/radiance/plugins", s.handleRadiancePluginDelete)
 		r.Route("/radiance/convert", func(r chi.Router) {
 			r.Get("/images", s.handleConvertImages)
 			r.Get("/sources", s.handleConvertSources)

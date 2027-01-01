@@ -247,9 +247,10 @@ func (m *Manager) WaitRunning(ctx context.Context, id string) error {
 
 // Start runs an instance: pulls its image when needed, writes its
 // config, and creates and starts its container. It returns once the
-// container runs; the state becomes running when Radiance answers.
+// container runs; the state becomes running when Radiance answers. An
+// instance whose plugin set is not there is refused (CheckPluginSet).
 func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
-	in, r, err := m.begin(ctx, inst)
+	in, r, err := m.begin(ctx, inst, p)
 	if err != nil {
 		return err
 	}
@@ -260,7 +261,7 @@ func (m *Manager) Start(ctx context.Context, inst Instance, p Placement, gpus []
 // and the container start go on in the background, until a Stop cancels
 // them. A failure shows in the status.
 func (m *Manager) StartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo) error {
-	in, r, err := m.begin(context.Background(), inst)
+	in, r, err := m.begin(context.Background(), inst, p)
 	if err != nil {
 		return err
 	}
@@ -268,9 +269,12 @@ func (m *Manager) StartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo)
 	return nil
 }
 
-// begin sets an instance starting, refusing one that is active. ctx is
-// for the start's engine calls.
-func (m *Manager) begin(ctx context.Context, inst Instance) (*instance, *run, error) {
+// begin sets an instance starting, refusing one that is active or whose
+// plugin set is not there. ctx is for the start's engine calls.
+func (m *Manager) begin(ctx context.Context, inst Instance, p Placement) (*instance, *run, error) {
+	if err := CheckPluginSet(p.ModelsDir, inst); err != nil {
+		return nil, nil, err
+	}
 	in := m.instance(inst.ID)
 	in.mu.Lock()
 	if s := in.status.State; s == process.StateStarting || s == process.StateRunning {
@@ -677,16 +681,23 @@ func (m *Manager) Discard(id string) error {
 	return m.eng.Remove(ctx, cid, true)
 }
 
-// Restart stops and starts an instance.
+// Restart stops and starts an instance. One whose plugin set is not there
+// is not stopped.
 func (m *Manager) Restart(ctx context.Context, inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	if err := CheckPluginSet(p.ModelsDir, inst); err != nil {
+		return err
+	}
 	if err := m.Stop(inst.ID); err != nil {
 		return err
 	}
 	return m.Start(ctx, inst, p, gpus)
 }
 
-// RestartAsync stops an instance, then starts it with StartAsync.
+// RestartAsync is Restart with StartAsync.
 func (m *Manager) RestartAsync(inst Instance, p Placement, gpus []monitor.GPUInfo) error {
+	if err := CheckPluginSet(p.ModelsDir, inst); err != nil {
+		return err
+	}
 	if err := m.Stop(inst.ID); err != nil {
 		return err
 	}

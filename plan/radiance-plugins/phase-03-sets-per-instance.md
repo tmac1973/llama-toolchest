@@ -27,25 +27,26 @@ An instance can use one plugin set from `<models>/rad-plugins/`. The user picks 
    - A name that matches `^radiance-ktq-(\d+\.\d+\.\d+)-(r\d+(?:\.\d+)*)$` is a radiance-ktq build and gives `RadianceVersion` and `Build`. Every other set has both empty.
    - `Label()`: "radiance-ktq r0.7.19 (Radiance 2.14.0)", or the folder's name.
 2. **The instance.** Add `Plugins string` (`json:"plugins,omitempty"`) and `PrevPlugins string` (`json:"prev_plugins,omitempty"`): folder names, empty for none. `Validate` refuses:
-   - a name that does not match the pattern above;
+   - a name that does not match the pattern above, in either field;
    - `Plugins` together with `RADIANCE_HOME` in `Env`: "Choose a plugin set or set RADIANCE_HOME in the environment, not both.";
    - `Plugins` when `curatedNeeds` returns a kernel list: "<model> needs its own list of kernel libraries, which leaves out the plugin set's. Put it in another instance."
 3. **The environment.** `func (inst Instance) environment(modelsDir string) []string` returns `Env`, plus `RADIANCE_HOME=<modelsDir>/rad-plugins/<Plugins>:/opt/radiance/share/radiance` when `Plugins` is set. `/opt/radiance/share/radiance` is a constant, `stockHome`: the image compiles it in.
    - `BuildSpec`, `Check` and `pluginTable` use it in place of `inst.Env`. `LabelEnv` is the `EnvHash` of it, so an adopted container with another set does not match. Without a set the list equals `Env`, so the labels of running containers stay the same and nothing restarts after the update of toolchest.
    - The models folder is mounted already, read-only and at the same path. No mount changes.
-   - A models folder whose path has a `:` cannot be on the search path: `BuildSpec`, `Check` and `pluginTable` return "The models folder's path has a colon, so Radiance cannot find plugin sets in it."
+   - A models folder whose path has a `:` cannot be on the search path. `CheckPluginSet` (step 4) refuses it: "The models folder's path has a colon, so Radiance cannot find plugin sets in it."
    - The cache key of `pluginTable` also gets the names, sizes and times of the set's `.so` files, so a set that was replaced under the same name is read again.
-4. **A missing set.** `func (p Placement) CheckPluginSet(inst Instance) error` returns an error when the set's folder is not there: "The plugin set <name> is not in <models>/rad-plugins. Choose another one, or put it back." Without this, Radiance would skip the folder and fail with a message about the model.
+4. **A missing set.** `func CheckPluginSet(modelsDir string, inst Instance) error` returns an error when the set's folder is not there, or has no plugin in it: "The plugin set <name> is not in <models>/rad-plugins. Choose another one, or put it back." Without this, Radiance would skip the folder and fail with a message about the model.
    - `Manager.Start` and `StartAsync` call it before `begin`. Every start goes through them: the Start button, auto-start, a load on demand, the start after a rename, and the restore after a conversion.
-   - `RestartAsync` and `ChangeImage` call it before they stop anything, so a running instance stays up.
+   - `Restart`, which `ChangeImage` uses, and `RestartAsync` call it before they stop anything, so a running instance stays up.
    - The **Restart** button does not use `RestartAsync`: `handleRadianceInstanceAction` stops the instance, then starts it. It calls `CheckPluginSet` before the stop. `prepareRadianceStart` calls it before `checkRadianceGPUs`, so a start that is refused unloads no other model.
-   - `CheckPlugins` calls it first, so a save is refused too.
+   - `PluginProblems` calls it first, so the dialog's notes show it.
+   - `checkRadianceInstance` calls it, so a save, an **Update** and a JSON `POST` are refused before the image is pulled.
 5. **Save.**
    - `carryStoredFields` keeps `PrevImage` and `PrevPlugins`. When the image or the set changes, both take the old instance's values, so they always belong together. `handleRadianceUpdateImage` sets `PrevImage` itself and does not use this function, so it gets `PrevPlugins = old.Plugins` in this phase as well.
    - `CheckPlugins` uses the set through `environment`. Its message about a model without a plugin names the set too: "No plugin of <image> or of <set> can load …".
    - In `runRadianceSave`, a change of the set on a running instance restarts it, as a change of the image does: "Saved. The instance restarts with the plugin set <label>.", or "… restarts without a plugin set."
 6. **Roll back.** The action `rollback` swaps the image and the set together. Before it stores anything, it tests the swapped instance: `CheckPluginSet` always, and `CheckPlugins` when either side has a set and the old image is on the disk. A refusal answers with the message and changes nothing. When the image is not on the disk, only the second test is left out, and the start pulls the image, as today. The menu item's text says "Go back to <image> with <set>", or "without a plugin set" when only the set goes.
-7. **Dialog.** A select **Plugins** under **Image**: "None", then each set's label. The tooltip: "Extra plugins for models that the Radiance image cannot load. A set fits only one Radiance version." A stored set that is not on the disk shows as "<name> (missing)" and stays selected. `radianceFromForm` reads the field `plugins`. The warnings refresh when it changes, as for every other field.
+7. **Dialog.** A select **Plugins** under **Image**: "None", then each set's label. The tooltip: "Extra plugins for models that the Radiance image cannot load. A set fits only one Radiance version." A stored set that is not on the disk shows as "<name> (missing)" and stays selected. `radianceFromForm` reads the field `plugins`. The warnings refresh when it changes, as for every other field. Without a set on the disk, a line under it links to the docs.
 8. **Row.** Under the image, a small line with the set's label. Its tooltip names the folder.
 9. **Models page.** In the Radiance panel, below the models: **Plugin sets**, with a row for each set: label, folder, size, the instances that use it (with "for Roll back" when only `PrevPlugins` names it), and **Delete**. An instance uses a set when `Plugins` names it, or when a part of a hand-written `RADIANCE_HOME` is the set's folder or a folder in it. The section shows only when there is a set.
    - `GET /api/radiance/plugins` answers the list as JSON (`name`, `radiance_version`, `build`, `size_bytes`, `used_by`, `rollback_of`), or the section for htmx.
