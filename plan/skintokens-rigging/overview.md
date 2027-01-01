@@ -24,10 +24,25 @@ Radeon AI PRO R9700 (asmodean, GPU 1), commit `43aac7b`, F16 weights. The inputs
 - **The textures are lost, and can be put back.** The engine writes no texture coordinates and no textures. But it returns every vertex at the same position and in the same order, so the skeleton and the weights can be added to the original file. This was done for all the test files.
 - **Bones have no real names**, only `bone_0`, `bone_1` and so on. Every bone has only a position, no rotation of its own.
 - **No server.** There is a command-line program and a C library. The program loads in about 1.5 s, ends after one model and leaves no GPU memory behind.
-- **No seed option.** The library takes a seed, but the program always uses 0, and the same input gave the same file.
+- **No seed option.** The library takes a seed, but the program always uses 0, and the same input gave the same file. Phase 01 added the option; [the seed test](#what-the-seed-test-found) used it.
 - **It can end up on the CPU without a word.** `--device auto` takes the CPU when it finds no GPU, and prints nothing about it.
-- **The build needs `nlohmann_json` 3.11**, which the toolchest images do not have.
+- **The build needs `nlohmann_json` 3.11.** The ROCm 10 image has it inside ROCm, as Phase 01 found out. The other builds have to download it.
 - Not tested: CUDA, Metal, animals and other shapes that are not human-like, a real animation on the rig.
+
+### What the seed test found
+
+On the same day, after Phase 01, the engine with our patch rigged the golem and the knight with the seeds 0 to 9, at 4 beams on the same kind of card.
+
+| Model | Different joint trees | Joints | Against seed 0 |
+|---|---|---|---|
+| Golem | 1 | 34 | the joints are 1–2% of the model's size away on average, 5% at most |
+| Knight | 8 | 28 to 67 | most of the extra joints are in the hands |
+
+- **The seed hardly matters for an easy model and a lot for a hard one.** No golem was clearly better or worse than another.
+- **A few seeds keep the sword stiff.** With both upper arms turned by 40°, the sword kept its shape and turned with the hands for seeds 1 and 3. For the other eight it lost its shape, by 1.5 to 5% of the knight's height on average. Seed 0, the only one the engine uses without our patch, is one of those. This was one model, so 2 of 10 is not a rate to expect elsewhere.
+- **More joints take longer.** With two runs on each card at once, the knights with 60 or more joints took 38 to 59 s, and the others 18 to 38 s. The hand test had the same: 33 s for 59 joints, 15 s for 28.
+- **The same seed gives the same file**, also on the other card and with four runs at the same time.
+- **The first rule for the body parts was too strict.** It called the knight of seed 1 not human-like, because one upper arm had an extra joint next to the lower arm. Seed 1 is one of the two with a stiff sword. In three other knights it left out toes, because the foot had a heel joint too. Phase 03 has the changed rule.
 
 ## Goals
 
@@ -58,7 +73,7 @@ Radeon AI PRO R9700 (asmodean, GPU 1), commit `43aac7b`, F16 weights. The inputs
 2. On **Models → Download Models**, the admin downloads *SkinTokens F16*.
 3. On the **Server** page, the admin adds an instance for the set on a GPU and presses **Measure**. The row then reads *Ready*.
 4. In the Try it dialog of a TRELLIS.2 instance, the admin makes a model of a character and presses **Rig it**. About 20 seconds later the viewer shows the character raising its arms and bending its knees.
-5. The result looks wrong at a shoulder. The admin presses **Rig it** again with another seed, is happy with that one, chooses Godot bone names and downloads the GLB.
+5. The result bends in the wrong place. The admin presses **Rig it** again, tries a few other seeds, is happy with one of them, chooses Godot bone names and downloads the GLB.
 6. A game tool does the same with the API: `POST /v1/3d/jobs`, wait, `POST /v1/3d/rig/jobs` with `job` set to the first job's ID, wait, download.
 
 ## Constraints
@@ -108,7 +123,7 @@ Settled by the hand test, or by how the other kinds work:
 - **Default names** → Mixamo.
 - **Default seed** → random, and reported in the job, as for 3D jobs.
 - **Mesh for the engine** → toolchest writes a file of its own with only the positions and the triangles, in the order of the input. So the engine never reads an uploaded file, and every vertex it returns has a known place in the input.
-- **Bone rule** → toolchest finds the body parts from the shape of the skeleton. The rule found all 22 body bones in the ten skeletons of the hand test ([saved here](hand-test-skeletons.json)), also in the knight, whose hands cross.
+- **Bone rule** → toolchest finds the body parts from the shape of the skeleton. The rule finds all 22 body bones in the 28 saved skeletons of the hand test and the seed test ([in this file](hand-test-skeletons.json)), also in the knight, whose hands cross.
 - **Extra launch arguments** → none for this kind. The engine ignores flags that it does not know, so a mistake would change nothing and say nothing.
 - **Textures** → the rig is added to the input file. The engine's own file is only read for the skeleton and the weights.
 

@@ -13,7 +13,7 @@
 - `internal/glb/rig.go` (new) — read the engine's file, add a rig.
 - `internal/glb/bones.go` (new) — the body-part rule and the names.
 - `internal/glb/motion.go` (new) — the test motion.
-- `internal/glb/*_test.go`, `internal/glb/testdata/` (new) — tests. `testdata/hand-test-skeletons.json` is a copy of [hand-test-skeletons.json](hand-test-skeletons.json) in this folder: for each of the ten skeletons the parents, the positions, and the joint of each body part.
+- `internal/glb/*_test.go`, `internal/glb/testdata/` (new) — tests. `testdata/hand-test-skeletons.json` is a copy of [hand-test-skeletons.json](hand-test-skeletons.json) in this folder: for each of the 28 skeletons the parents, the positions, and the joint of each body part.
 
 ## Steps
 
@@ -49,12 +49,13 @@
    - One skin per mesh node, because its inverse bind matrices are the engine's matrix times the node's world matrix. glTF ignores the transform of a node that has a skin, so this keeps the part in place.
    - A mesh node that has a parent or a transform of its own gives its mesh to a new node directly under the scene. Nodes that share a mesh get a copy of the mesh entry each; the copies use the same geometry.
    - A TRELLIS.2 file has one node with no transform, so there the result is the input plus one skin.
-7. **Body parts.** `Humanoid(rig) (map[int]Part, bool)`. The rule was tried in Python on the ten skeletons of the hand test and found all 22 parts in each of them.
+7. **Body parts.** `Humanoid(rig) (map[int]Part, bool)`. The rule was tried in Python on the 28 skeletons of the hand test and the seed test, and found all 22 parts in each of them.
+   - *Chains*: a chain goes from a joint to its child. Where a joint has several children and exactly one of them has children of its own, the chain follows that one. The others are extra joints and get no name: one knight has such a joint at an upper arm, next to the lower arm. In every other case with several children the chain ends, so it does not follow a hand with several fingers.
    - *Hips*: the one root.
    - *Trunk*: the one child chain of the hips that ends at a joint with three or more children, two to five joints long. That last joint must be above the hips by at least its sideways distance from them, so the trunk stands at 45° or steeper. In the hand test it stood at 85 to 90°; an animal's back lies flat. The first joint is Spine, the last is the chest, and the middle one (rounded down) is between them. A trunk of two joints has no middle one.
-   - *Legs*: of the other child chains of the hips with at least three joints, the two whose third joint is lowest, both below the hips. Joints one to four are upper leg, lower leg, foot and toes; the toes may be missing.
-   - *Arms*: the two child chains of the chest with at least four joints before they branch: shoulder, upper arm, lower arm, hand. There must be exactly two.
-   - *Neck and head*: of the chest's other child chains, the one that ends highest. Its first joint is the neck and its last is the head. A chain of one joint is the head.
+   - *Legs*: of the other child chains of the hips with at least three joints, the two whose third joint is lowest, both below the hips. Joints one to four are upper leg, lower leg, foot and toes. When the chain ends at the foot and the foot has children, the toes are the child that is farthest from the foot sideways; the other one is a heel. The toes may be missing.
+   - *Arms*: the two child chains of the chest with at least four joints: shoulder, upper arm, lower arm, hand. There must be exactly two.
+   - *Neck and head*: of the chest's other child chains, the one that ends highest. Its first joint is the neck and its last is the head. A chain of one joint is the head. Known limit: a neck with two end joints counts as the head, and the neck gets no name. No skeleton so far has one.
    - *Left and right*: the front is the average direction from foot to toes on the ground, or +Z when there are no toes. Left is up × front. The **upper** arm and the upper leg decide the side, not the hand: the knight's hands cross.
    - When a step does not fit, the skeleton is not human-like, and no joint gets a name.
 8. **Names.** `Names(rig, scheme) []string` with `mixamo`, `godot` or `none`. A joint without a part keeps `bone_N`.
@@ -77,7 +78,7 @@
     - Everything that was in the JSON before is still there after `WithRig`, and the old binary part is the start of the new one.
     - Each refusal in the table, from a small file made in the test. Also a Draco file whose accessors have no buffer view, which is `unsupported_glb` and not `bad_glb`; 60 nodes that each list the next one twice, and a JSON part above the limit, which are both refused in under a second; and a file with a morph target accessor that has no buffer view, which is accepted.
     - `ReadRig` refuses a moved vertex, a changed triangle, two roots, a wrong joint index and wrong weights.
-    - `Humanoid` on the ten stored skeletons: the same 22 joints as in the file. Also on a copy of one that is turned by 180°: left stays left. Also on a hand-made four-legged skeleton with a neck, and on a single chain: not human-like.
+    - `Humanoid` on the 28 stored skeletons: the same 22 joints as in the file. Also on copies that are turned by 90°, 180° and 270°: left stays left. Also on copies with one extra joint at each body part except the neck, the head and the toes: the same 22 joints. Not human-like: a hand-made four-legged skeleton with a neck, a single chain, and the golem without its two shoulder joints, where the fingers must not become hands.
     - `Rename` from each scheme to each other gives the same file as naming it directly.
     - `WithTestMotion`: the first and the last key are the rest pose, all rotations have length 1, and the file without the animation has the same skin.
     - A fuzz test for `ParseMesh` and `ReadRig`: no panic and no huge allocation from a small file. Every length is checked against the size of the file, and the totals against the limits, before memory is taken. One test has a small file with one large mesh that 10,000 nodes show.

@@ -33,14 +33,14 @@ Under `/api`, without an API key, like the rest of the browser's routes. They us
 
 - **Model**: from Rig it, a line with the name of the 3D model. From Try it, a file field that also takes a dropped GLB file.
 - **Instance**: a choice, shown only when more than one rigging instance can be used. From Try it, the row's instance is selected. From Rig it, *Automatic* is selected: toolchest takes the usable instance whose GPU has the fewest jobs. *Automatic* sends no `model`. It must not send the set ID: the first instance has the same name by default, and an instance wins over a set. *Automatic* is offered only when the usable instances have one model set; otherwise the first instance is selected. When the choice is hidden, Try it sends the row's instance, and Rig it sends no `model`.
-- **Seed**: empty for a random one. Tooltip: "Another seed gives another skeleton. Try one when the model bends in the wrong place."
+- **Seed**: empty for a random one. Tooltip: "Another seed gives another rig. Try a few when the model bends in the wrong place. A simple character changes little; one that holds or wears something can change a lot."
 - **Rig model** starts the job. The status line says "Waiting for the GPU (position 2)", "Making the skeleton and the skin weights", "Putting the rig into the model", then "Done" or the error.
 - **The result**: the viewer with the preview, and under it:
   - **Test motion**, a switch, on at first. Off shows the file as it is downloaded, standing still.
   - The facts: joints, "human-like skeleton" or "other skeleton", file size, seed.
   - **Bone names**: Mixamo, Godot, or none. It only changes the download link. For a skeleton that is not human-like it is disabled: "Toolchest names the bones of human-like skeletons only."
   - **Download GLB**, named after the source and the seed: `goblin-s42-rigged.glb`.
-- A line under the fields: "Takes about 20 seconds on a Radeon AI PRO R9700. Swords, capes and other held things bend with the body, so make the character without them."
+- A line under the fields: "Takes about 20 seconds on a Radeon AI PRO R9700, and up to twice as long for a skeleton with many joints. Swords, capes and other held things often bend with the body. Make the character without them, or try a few seeds."
 - Closing the dialog does not stop the job; **Cancel job** does. The last job of each source is kept in the tab's `sessionStorage`, as in the 3D dialog.
 
 ## Steps
@@ -54,7 +54,7 @@ Under `/api`, without an API key, like the rest of the browser's routes. They us
    - Setup: build, download, instance, Measure. Why the instance has no Start button, and when it holds its memory.
    - From a picture to a rigged character: both steps in the browser and with `curl`.
    - Models that work well: one character, arms away from the body (T-pose or A-pose), no weapons, cape or long hair.
-   - How to judge a rig, and what to do about a bad one: another seed, another pose, a model with fewer faces.
+   - How to judge a rig, and what to do about a bad one: a few other seeds, another pose, a model with fewer faces. Say what the seed test found: a simple character hardly changes, and for the knight 2 of 10 seeds kept the sword stiff.
    - Bone names. In Godot: import with the humanoid bone map. In Blender and Unity: what the Mixamo names are good for. The names do not turn the bones: an animation still has to be fitted to this skeleton (retargeting). Fingers keep `bone_N`.
    - Files that are refused, and how to make them fit.
    - Limits: no weights for an existing skeleton, no animations; Metal and Vulkan are not tested in toolchest (Phase 07 tests Vulkan and changes this line).
