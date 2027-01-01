@@ -133,17 +133,18 @@ func TestRadianceModelNeeds(t *testing.T) {
 		want radianceNeedView
 		note string // in the page, "" for an empty one
 	}{
-		"served":      {radiancetest.RadFile("qwen4", "iq8r"), radianceNeedView{"qwen4", "iq8r", "yes", ""}, ""},
-		"unquantised": {radiancetest.RadFile("quokka", ""), radianceNeedView{"quokka", "", "yes", ""}, ""},
-		"ktq":         {radiancetest.RadFile("qwen4", "ktq"), radianceNeedView{"qwen4", "ktq", "no", "radiance-ktq"}, ">needs radiance-ktq<"},
-		"exl3":        {radiancetest.RadFile("glm", "exl3"), radianceNeedView{"glm", "exl3", "no", "radiance-ktq"}, ">needs radiance-ktq<"},
-		"no plugin":   {radiancetest.RadFile("quokka", "w8a8_fwht128"), radianceNeedView{"quokka", "w8a8_fwht128", "no", ""}, ">needs a plugin for quokka at w8a8_fwht128<"},
+		"served":      {radiancetest.RadFile("qwen4", "iq8r"), radianceNeedView{"qwen4", "iq8r", "yes", "", 0}, ""},
+		"unquantised": {radiancetest.RadFile("quokka", ""), radianceNeedView{"quokka", "", "yes", "", 0}, ""},
+		"ktq":         {radiancetest.RadFile("qwen4", "ktq"), radianceNeedView{"qwen4", "ktq", "no", "radiance-ktq", 0}, ">needs radiance-ktq<"},
+		"exl3":        {radiancetest.RadFile("glm", "exl3"), radianceNeedView{"glm", "exl3", "no", "radiance-ktq", 0}, ">needs radiance-ktq<"},
+		"no plugin":   {radiancetest.RadFile("quokka", "w8a8_fwht128"), radianceNeedView{"quokka", "w8a8_fwht128", "no", "", 0}, ">needs a plugin for quokka at w8a8_fwht128<"},
 		// The table does not say all about these.
-		"fp8":        {radiancetest.RadFile("qwen4", "fp8_e4m3"), radianceNeedView{"qwen4", "fp8_e4m3", "unknown", ""}, ""},
-		"sidecar":    {radiancetest.RadFile("qwen4", "sidecar"), radianceNeedView{"qwen4", "sidecar", "unknown", ""}, ""},
-		"drafter":    {radiancetest.RadFile("qwen4", "drafter"), radianceNeedView{"qwen4", "drafter", "unknown", ""}, ""},
-		"no header":  {[]byte("this is no .rad file"), radianceNeedView{"", "", "unknown", ""}, ""},
-		"empty file": {nil, radianceNeedView{"", "", "unknown", ""}, ""},
+		"fp8":        {radiancetest.RadFile("qwen4", "fp8_e4m3"), radianceNeedView{"qwen4", "fp8_e4m3", "unknown", "", 0}, ""},
+		"sidecar":    {radiancetest.RadFile("qwen4", "sidecar"), radianceNeedView{"qwen4", "sidecar", "unknown", "", 0}, ""},
+		"drafter":    {radiancetest.RadFile("qwen4", "drafter"), radianceNeedView{"qwen4", "drafter", "unknown", "", 0}, ""},
+		"no header":  {[]byte("this is no .rad file"), radianceNeedView{"", "", "unknown", "", 0}, ""},
+		"empty file": {nil, radianceNeedView{"", "", "unknown", "", 0}, ""},
+		"format 1":   {radiancetest.RadFileVersion(1), radianceNeedView{"", "", "unknown", "", 1}, ">format 1: Radiance 2 does not load it<"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _, _ := needsServer(t, map[string][]byte{"m.rad": tc.file})
@@ -184,6 +185,23 @@ func TestRadianceModelNeedsRequests(t *testing.T) {
 			t.Errorf("%s: a second read: %+v", file, again)
 		}
 	}
+}
+
+// The note about the format says what the header has and what to do. The
+// answer is kept, as it is for a file that toolchest can read.
+func TestRadianceModelNeedsFormat(t *testing.T) {
+	s, eng, hub := needsServer(t, map[string][]byte{"old.rad": radiancetest.RadFileVersion(1), "new.rad": radiancetest.RadFileVersion(3), "m.rad": radiancetest.RadFile("qwen4", "iq8r")})
+	wantTexts(t, needNote(t, s, "old.rad"), []string{"The header of this file has format version 1. Radiance 2 reads only version 2. Look for a newer file of this model."}, nil)
+	wantTexts(t, needNote(t, s, "new.rad"), []string{"format 3: Radiance 2 does not load it", "This file may need a newer Radiance."}, []string{"Look for a newer file"})
+	if n := len(hub.requests()); n != 2 {
+		t.Errorf("%d requests for two headers", n)
+	}
+	body := radianceAPI(s, "GET", needsPath("old.rad"), "").Body.String()
+	wantTexts(t, body, []string{`"format_version":1`, `"served":"unknown"`}, nil)
+	if got := hub.requests(); len(got) != 0 || len(eng.PluginsRuns) != 0 {
+		t.Errorf("a second ask: requests %q, rad-info %+v", got, eng.PluginsRuns)
+	}
+	wantTexts(t, radianceAPI(s, "GET", needsPath("m.rad"), "").Body.String(), []string{`"arch":"qwen4"`}, []string{"format_version"})
 }
 
 // A repo with many files does not ask Hugging Face for all at once.

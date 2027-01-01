@@ -75,7 +75,8 @@ func (s *Server) handleBasaltModelSearch(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	list, err := s.hubTagSearch(r.Context(), basaltHubTag, query, r.URL.Query().Get("sort"), basaltSearchLimit)
+	list, err := s.hubTagSearch(r.Context(), huggingface.TagSearch{
+		Tag: basaltHubTag, Query: query, Sort: r.URL.Query().Get("sort"), Limit: basaltSearchLimit})
 	if err != nil {
 		answerError(w, r, http.StatusBadGateway, err)
 		return

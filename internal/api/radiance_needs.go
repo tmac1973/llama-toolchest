@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -43,11 +44,16 @@ type radianceNeedView struct {
 	Served string `json:"served"`
 	// Plugins is the plugin set that loads the file, "" when none is known.
 	Plugins string `json:"plugins"`
+	// FormatVersion is the format version of a file that Radiance 2 does not
+	// read because of it. Nothing else is known of such a file.
+	FormatVersion int `json:"format_version,omitempty"`
 }
 
 // Label is the note beside the file, "" when there is nothing to say.
 func (v radianceNeedView) Label() string {
 	switch {
+	case v.FormatVersion != 0:
+		return fmt.Sprintf("format %d: Radiance 2 does not load it", v.FormatVersion)
 	case v.Plugins != "":
 		return "needs " + v.Plugins
 	case v.Served == servedNo:
@@ -58,17 +64,32 @@ func (v radianceNeedView) Label() string {
 
 // Tip explains Label.
 func (v radianceNeedView) Tip() string {
-	if v.Plugins != "" {
+	switch {
+	case v.FormatVersion != 0:
+		advice := "Look for a newer file of this model."
+		if v.FormatVersion > 2 {
+			advice = "This file may need a newer Radiance."
+		}
+		return fmt.Sprintf("The header of this file has format version %d. Radiance 2 reads only version 2. %s", v.FormatVersion, advice)
+	case v.Plugins != "":
 		return "Radiance loads this file only with the " + v.Plugins + " plugin set. Choose or download the set under Plugins, in the dialog of an instance."
 	}
 	return "The Radiance image on this machine has no plugin for this model. Its model card may say where to get one."
 }
 
+// radianceHeader is what the header of a .rad file says: what the file
+// needs, or as err the format version that Radiance 2 does not read.
+type radianceHeader struct {
+	need radiance.RadNeed
+	err  error
+}
+
 // radianceRemoteNeed reads what a file of a Hugging Face repo needs. An
-// answer is kept by the file's SHA-256, an error is not.
+// answer is kept by the file's SHA-256, and so is a RadVersionError, since
+// the file says it. Other errors are not kept.
 func (s *Server) radianceRemoteNeed(ctx context.Context, repo string, f modelsource.RepoFile) (radiance.RadNeed, error) {
-	if n, ok := s.radianceNeeds.Get(f.SHA256); ok {
-		return n, nil
+	if h, ok := s.radianceNeeds.Get(f.SHA256); ok {
+		return h.need, h.err
 	}
 	select {
 	case radianceNeedTurns <- struct{}{}:
@@ -82,8 +103,9 @@ func (s *Server) radianceRemoteNeed(ctx context.Context, repo string, f modelsou
 	r := modelsource.NewRemoteFile(ctx, http.DefaultClient, strings.TrimRight(s.hfSiteBase(), "/")+p.EscapedPath(),
 		s.sourceToken(modelsource.SourceHuggingFace), f.Size)
 	n, err := radiance.ReadRadNeed(r)
-	if err == nil && f.SHA256 != "" {
-		s.radianceNeeds.Set(f.SHA256, n)
+	var version *radiance.RadVersionError
+	if (err == nil || errors.As(err, &version)) && f.SHA256 != "" {
+		s.radianceNeeds.Set(f.SHA256, radianceHeader{n, err})
 	}
 	return n, err
 }
@@ -164,7 +186,10 @@ func (s *Server) handleRadianceModelNeeds(w http.ResponseWriter, r *http.Request
 		return
 	}
 	v := radianceNeedView{Served: servedUnknown}
-	if n, err := s.radianceRemoteNeed(r.Context(), repo, files[i]); err != nil {
+	var version *radiance.RadVersionError
+	if n, err := s.radianceRemoteNeed(r.Context(), repo, files[i]); errors.As(err, &version) {
+		v.FormatVersion = int(version.Version)
+	} else if err != nil {
 		slog.Debug("the header of a Radiance model is not read", "repo", repo, "file", file, "error", err)
 	} else {
 		v.Arch, v.Quant, v.Plugins = n.Arch, n.Quant, n.PluginSet()

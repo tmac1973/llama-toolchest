@@ -29,6 +29,13 @@ func RadFile(arch, quant string) []byte {
 	return b.Bytes()
 }
 
+// RadFileVersion is a RadFile whose header has another format version.
+func RadFileVersion(version uint32) []byte {
+	out := RadFile("qwen4", "iq8r")
+	binary.LittleEndian.PutUint32(out[4:], version)
+	return out
+}
+
 // WriteRadFile puts a RadFile at file, a path in <modelsDir>/rad/.
 func WriteRadFile(t testing.TB, modelsDir, file, arch, quant string) {
 	t.Helper()

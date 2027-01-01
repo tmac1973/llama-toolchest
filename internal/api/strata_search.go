@@ -92,7 +92,8 @@ func (s *Server) handleStrataModelSearch(w http.ResponseWriter, r *http.Request)
 	}
 	query := strings.TrimPrefix(strings.TrimSpace(r.URL.Query().Get("q")), "https://huggingface.co/")
 	query = strings.TrimSuffix(query, "/")
-	list, err := s.hubTagSearch(r.Context(), strataHubTag, query, r.URL.Query().Get("sort"), strataSearchLimit)
+	list, err := s.hubTagSearch(r.Context(), huggingface.TagSearch{
+		Tag: strataHubTag, Query: query, Sort: r.URL.Query().Get("sort"), Limit: strataSearchLimit})
 	if err != nil {
 		answerError(w, r, http.StatusBadGateway, err)
 		return

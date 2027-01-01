@@ -27,10 +27,10 @@ func TestStrataModelSearch(t *testing.T) {
 		{ID: "fan/tune", Tags: []string{"license:other"}, Gated: true},
 		{ID: "fan/bare"},
 	}
-	var asked []string
+	var asked []huggingface.TagSearch
 	var fail error
-	r.tagSearchFake = func(_ context.Context, tag, query, sort string, limit int) ([]huggingface.TaggedModel, error) {
-		asked = append(asked, fmt.Sprint(tag, " ", query, " ", sort, " ", limit))
+	r.tagSearchFake = func(_ context.Context, ts huggingface.TagSearch) ([]huggingface.TaggedModel, error) {
+		asked = append(asked, ts)
 		return list, fail
 	}
 	for range 2 {
@@ -39,8 +39,8 @@ func TestStrataModelSearch(t *testing.T) {
 			"own license", "license not given", "Gated: accept its terms", "/api/strata/models/repo?repo=fan/tune")
 		r.without(t, body, "more repos", "did not find this repo")
 	}
-	if len(asked) != 1 || asked[0] != "strata tune likes 200" {
-		t.Errorf("asked the Hub %q", asked)
+	if len(asked) != 1 || asked[0] != (huggingface.TagSearch{Tag: "strata", Query: "tune", Sort: "likes", Limit: 200}) {
+		t.Errorf("asked the Hub %+v", asked)
 	}
 	r.call("GET", "/models/search?q=tune&sort=likes", "", http.StatusOK,
 		`{"repo":"fan/tune","license":"other","downloads":0,"likes":0,"gated":true,"last_modified":"0001-01-01T00:00:00Z","tested":false}`)
@@ -49,8 +49,8 @@ func TestStrataModelSearch(t *testing.T) {
 	// it. The address of its page does the same.
 	r.without(t, r.pageText("/models/search?q=FAN/Tune", "fan/tune"), "did not find this repo", "FAN/Tune")
 	r.pageText("/models/search?q=https://huggingface.co/fan/other/", "The search did not find this repo", "/api/strata/models/repo?repo=fan/other")
-	if last := asked[len(asked)-1]; last != "strata fan/other  200" {
-		t.Errorf("asked the Hub %q", last)
+	if last := asked[len(asked)-1]; last != (huggingface.TagSearch{Tag: "strata", Query: "fan/other", Limit: 200}) {
+		t.Errorf("asked the Hub %+v", last)
 	}
 
 	for len(list) < strataSearchLimit {

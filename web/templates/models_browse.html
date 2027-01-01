@@ -19,6 +19,12 @@
     .rec-card-main { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
     .rec-card mark { padding: 0 0.3rem; font-size: 0.8rem; }
     .rec-card button { padding: 0.25rem 0.8rem; font-size: 0.85rem; margin: 0; }
+    /* A name in a result that filters the search: a button that looks like text. */
+    .rec-card button.link-button { all: unset; cursor: pointer; color: var(--pico-primary); overflow-wrap: anywhere; }
+    .rec-card button.link-button:hover { text-decoration: underline; }
+    .rec-card button.link-button:focus-visible { outline: 2px solid var(--pico-primary-focus, var(--pico-primary)); outline-offset: 2px; }
+    /* On a touch screen it takes taps above and below its line, which stays as high as the others. */
+    @media (pointer: coarse) { .rec-card button.link-button { padding: 0.6rem 0; margin: -0.6rem 0; } }
     .rec-slow { color: var(--pico-del-color, #c62828); }
     .rec-more summary { font-size: 0.9rem; }
     .rec-detail:empty { display: none; }
@@ -223,6 +229,25 @@
             return;
         }
         engineTabs.select(name, { hash: true });
+    };
+
+    // radiancePublisher shows only the models of one publisher in the search
+    // of the Radiance card, or those of all publishers for ''. The kind, tp
+    // and order stay. A name in the search field goes when there is a
+    // publisher, so all of their models show. For all publishers it stays,
+    // so the same search runs again.
+    window.radiancePublisher = function (owner) {
+        var select = document.getElementById('radiance-search-author');
+        var known = Array.from(select.options).some(function (o) { return o.value === owner; });
+        if (!known) {
+            var option = document.createElement('option');
+            option.value = owner;
+            option.textContent = owner;
+            select.appendChild(option);
+        }
+        if (owner) select.closest('form').querySelector('input[name="q"]').value = '';
+        select.value = owner;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
     };
 
     // Opened from the download icon of a model on the Models page: show
