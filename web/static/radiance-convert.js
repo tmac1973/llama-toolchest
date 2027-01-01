@@ -267,6 +267,7 @@
         lastAdvice: null,
         discoverData: null,
         discoverFilter: 'all',
+        discoverQuery: '',
         selectedRecipeName: '',
         selectedCandidate: null,
         // What the user or the assistant chose, so that the next check of
@@ -976,7 +977,7 @@
         const f = state.discoverFilter || 'all';
         let items = [];
         const seen = new Set();
-        (d.curated || []).forEach(m => {
+        (d.recipe_models || []).forEach(m => {
             seen.add((m.repo || '').toLowerCase());
             items.push(m);
         });
@@ -984,9 +985,8 @@
             if (!seen.has((m.repo || '').toLowerCase())) items.push(m);
         });
 
+        const nothing = !items.length;
         items = items.filter(m => {
-            if (f === 'tp1') return m.min_tp === 1;
-            if (f === 'multi') return m.min_tp >= 2;
             if (f === 'rtn') return !m.needs_calib && m.source !== 'huggingface';
             if (f === 'calib') return Boolean(m.needs_calib);
             return true;
@@ -997,7 +997,11 @@
             return;
         }
         if (!items.length) {
-            box.innerHTML = '<small class="convert-muted">No matching models found. Try another search term or switch filters.</small>';
+            // Without a search, the list has only what the recipes name.
+            const text = !nothing || state.discoverQuery
+                ? 'No matching models found. Try another search term or switch filters.'
+                : (d.probe_warning ? 'The recipes of this image are unknown.' : 'The recipes of this image name no models.') + ' Search Hugging Face above.';
+            box.innerHTML = '<small class="convert-muted">' + text + '</small>';
             return;
         }
         box.innerHTML = '';
@@ -1005,8 +1009,6 @@
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.45rem 0.6rem;border:1px solid var(--pico-muted-border-color);border-radius:var(--pico-border-radius);';
             const badges = [];
-            if (m.params_label) badges.push(m.params_label);
-            if (m.min_tp) badges.push('tp≥' + m.min_tp);
             if (m.source !== 'huggingface') badges.push(m.needs_calib ? 'GPTQ calib' : 'Fast RTN');
             if (m.suggested_recipe) badges.push(m.suggested_recipe);
             if (m.downloads) badges.push(m.downloads.toLocaleString() + ' dl');
@@ -1020,9 +1022,14 @@
                     '<a href="' + escapeHTML(hfURL) + '" target="_blank" rel="noopener" style="font-weight:600;font-size:0.85rem;text-decoration:none;">' + escapeHTML(m.repo) + ' ↗</a> ' + supBadge +
                     '<div class="convert-muted" style="font-size:0.78rem;">' + escapeHTML(badges.join(' · ')) + '</div>' +
                     (m.summary ? '<div style="font-size:0.78rem;">' + escapeHTML(m.summary) + '</div>' : '') +
-                '</div>' +
-                '<button type="button" class="outline" style="width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.78rem;flex-shrink:0;">Use</button>';
-            row.querySelector('button').onclick = () => api.pickDiscoveredRepo(m.repo);
+                '</div>';
+            const use = document.createElement('button');
+            use.type = 'button';
+            use.className = 'outline';
+            use.style.cssText = 'width:auto;margin:0;padding:0.2rem 0.6rem;font-size:0.78rem;flex-shrink:0;';
+            use.textContent = 'Use';
+            use.onclick = () => api.pickDiscoveredRepo(m.repo);
+            row.appendChild(use);
             box.appendChild(row);
         });
     }
@@ -1228,6 +1235,7 @@
                 if (box) box.innerHTML = '<small class="convert-muted">The list did not load.</small>';
                 return;
             }
+            state.discoverQuery = q;
             if (q) state.discoverFilter = 'all';
             renderDiscoverList();
         },

@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/tmac1973/llama-toolchest/internal/containerapi"
 	"github.com/tmac1973/llama-toolchest/internal/radconvert"
 	"github.com/tmac1973/llama-toolchest/internal/radiance"
+	"github.com/tmac1973/llama-toolchest/internal/radiance/radiancetest"
 )
 
 func setupConvertTestServer(t *testing.T) *Server {
@@ -52,6 +55,55 @@ func TestConvertTabVisibilityAndGating(t *testing.T) {
 	s.Router().ServeHTTP(recModels, httptest.NewRequest(http.MethodGet, "/models", nil))
 	if strings.Contains(recModels.Body.String(), `href="/convert"`) {
 		t.Errorf("sidebar still renders /convert when Radiance is off")
+	}
+}
+
+// The model browser lists what the recipes of the image name.
+func TestConvertDiscover(t *testing.T) {
+	s := setupConvertTestServer(t)
+	s.hfClient = nil // no search
+	const image = "stilldeadcode/radiance:2.4.1"
+	eng := s.engine.(*radiancetest.FakeEngine)
+	eng.Images[image] = true
+	eng.OnStart = func(spec containerapi.CreateSpec) (bool, int, []string) {
+		if spec.Labels[radconvert.LabelProbe] != "1" {
+			return false, 0, nil
+		}
+		return true, 0, []string{
+			"===RADCONVERT_ARCHS_START===", "lfm3_bf16.so", "flux2.so", "===RADCONVERT_ARCHS_END===",
+			"===RADCONVERT_RECIPE_START:/opt/radiance/share/radiance/recipes/lfm3-1.7b-iq8r.recipe===",
+			"# rad-convert LiquidAI/LFM3-1.7B", "blk.*.attn_q.weight rtn codes=i8", "===RADCONVERT_RECIPE_END===",
+		}
+	}
+	discover := func(query string) map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.Router().ServeHTTP(rec, httptest.NewRequest("GET", "/api/radiance/convert/discover?"+query, nil))
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("discover: %d %s", rec.Code, rec.Body)
+		}
+		if _, old := got["curated"]; old {
+			t.Error("the answer still has the curated list")
+		}
+		return got
+	}
+	got := discover("image=" + image)
+	models, _ := got["recipe_models"].([]any)
+	if len(models) != 1 || got["probe_warning"] != "" {
+		t.Fatalf("answer = %v", got)
+	}
+	want := map[string]any{"repo": "LiquidAI/LFM3-1.7B", "name": "LiquidAI/LFM3-1.7B", "summary": "rad-convert LiquidAI/LFM3-1.7B", "arch_family": "lfm3",
+		"needs_calib": false, "suggested_recipe": "lfm3-1.7b-iq8r.recipe", "supported": true, "source": "image_recipe"}
+	if !reflect.DeepEqual(models[0], want) {
+		t.Errorf("model = %v, want %v", models[0], want)
+	}
+	if got := discover("q=gemma&image=" + image); got["recipe_models"] != nil {
+		t.Errorf("models of another search = %v", got["recipe_models"])
+	}
+	// No image, no recipes, no models.
+	if got := discover(""); got["recipe_models"] != nil {
+		t.Errorf("models without an image = %v", got["recipe_models"])
 	}
 }
 

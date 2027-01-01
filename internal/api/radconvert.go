@@ -141,7 +141,6 @@ func (s *Server) handleConvertDiscover(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 
 	imgInfo, probeErr := s.tryProbeConvertImage(r.Context(), imgRef)
-	curated := radconvert.CuratedCompatibleModels(imgInfo, q)
 	var hfResults []radconvert.DiscoverModel
 	var searchErr string
 	if q != "" && s.hfClient != nil {
@@ -157,7 +156,7 @@ func (s *Server) handleConvertDiscover(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, map[string]any{
 		"image":           imgRef,
 		"supported_archs": radconvert.SupportedLLMArchFamilies(imgInfo),
-		"curated":         curated,
+		"recipe_models":   radconvert.RecipeModels(imgInfo, q),
 		"hf_results":      hfResults,
 		"probe_warning":   probeErr,
 		"search_error":    searchErr,
