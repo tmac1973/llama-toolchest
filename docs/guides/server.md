@@ -30,11 +30,11 @@ On the llama.cpp tab. State, the build to run (*Auto* picks the newest), the evi
 Every model name clients can call now, from every engine. llama.cpp comes first: every enabled chat model, with a load icon and a copy icon for its public name. Embedding, reranking, speech (text-to-speech, called at `/tts`) and decision (called at `/v1/systemone`) models follow in their own sections. When other engines are on, each has its own heading after llama.cpp:
 
 - **Generation**: each enabled and measured instance, with its kind (image, video, music, sound, 3d, upscale, or vupscale for video). A stopped instance is listed too, because it starts on its first request; a running one shows *loaded*.
-- **Radiance**: the models of each running instance, with the state Radiance reports. Radiance loads and parks its models itself.
+- **Radiance**: the models of each running instance, with the state Radiance reports. An embedding or reranking model has *embedding* or *reranking* after its name, once it has loaded for the first time. Radiance loads and parks its models itself.
 - **Basalt**: the models of each instance that runs, or that a request starts again. An instance has one model loaded at a time. The load icon of another one loads it now, and unloads the first.
 - **Strata**: the model of each instance that runs, or that a request starts again. The load icon of a stopped one starts its instance.
 - **A fork** (for example Avalon): each running fork instance. A stopped one is not listed, even when it has an [idle stop](forks.md) and a request would start it.
-- **Endpoints**: the model names routed to each endpoint that answers.
+- **Endpoints**: the model names routed to each endpoint that answers. Embedding and reranking models are marked as for Radiance, when the endpoint says what they are.
 
 Models of llama.cpp, Radiance, Basalt and Strata have a load icon. The header shows how many names are listed. Hover a row to compare the VRAM measured at the last load (weights, KV cache and buffers, per GPU) with the estimate. Measured figures need *Model loading detail* 4 or higher on the llama-server tab of Settings (`/settings#llama-server`). The use that a card reports is a few hundred MiB higher, for driver overhead.
 

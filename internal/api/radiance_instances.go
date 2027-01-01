@@ -449,8 +449,9 @@ func (s *Server) radiancePort(inst *radiance.Instance, raw, skipID string) error
 }
 
 // radianceModels lists the model names of the starting and running
-// instances: a starting one's as loading, a running one's with what its
-// /v1/models says. An instance that does not answer is left out.
+// instances: a starting one's as loading, with what its /v1/models said
+// last, a running one's with what it says now. An instance that does not
+// answer is left out.
 func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 	if !s.radianceEnabled() {
 		return nil
@@ -461,8 +462,10 @@ func (s *Server) radianceModels(ctx context.Context) []endpointModel {
 		switch state {
 		case process.StateStarting:
 			for _, m := range inst.Models {
-				out = append(out, endpointModel{Name: m.Name, Kind: upstreamRadiance, Radiance: inst,
-					Remote: endpoints.RemoteModel{State: "loading"}, Listed: true})
+				rm := s.endpointProber.Remembered(radianceKey(inst.ID), m.Name)
+				rm.State = "loading"
+				rm.MaxModelLen = s.radianceHeldContext(inst, m, rm.MaxModelLen)
+				out = append(out, endpointModel{Name: m.Name, Kind: upstreamRadiance, Radiance: inst, Remote: rm, Listed: true})
 			}
 		case process.StateRunning:
 			ep := radianceProbeEndpoint(inst, s.radianceBaseURL(inst))

@@ -113,11 +113,30 @@ func TestRemoteModelCapabilities(t *testing.T) {
 		{"null capabilities", `{"id":"m","capabilities":null,"architecture":{"input_modalities":["image"]}}`,
 			RemoteCapabilities{Image: true, ImageKnown: true}},
 		{"other types", `{"id":"m","architecture":"qwen4","reasoning":true}`, RemoteCapabilities{}},
+		// Radiance 2.14: a chat model, an embedding model, a reranker, and a
+		// model that takes none of the three (image generation).
+		{"chat", `{"id":"m","capabilities":{"chat":true,"reasoning":true,"embedding":false,"image":false,"decision":null}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, Reasoning: true, ChatKnown: true, Chat: true}},
+		{"embedding", `{"id":"m","capabilities":{"chat":false,"tools":false,"reasoning":false,"embedding":true,"image":true,"decision":null}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, Image: true, ChatKnown: true, Embedding: true}},
+		{"rerank", `{"id":"m","capabilities":{"chat":false,"embedding":false,"rerank":true}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, ChatKnown: true, Rerank: true}},
+		{"image generation", `{"id":"m","capabilities":{"chat":false,"embedding":false,"image_generation":true}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, ChatKnown: true}},
+		// Only what the model's config says, before its first load.
+		{"embedding without chat", `{"id":"m","capabilities":{"embedding":true}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true, ChatKnown: true, Embedding: true}},
+		{"no embedding, chat not said", `{"id":"m","capabilities":{"embedding":false}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true}},
+		// Another server's use of the same names says nothing.
+		{"not booleans", `{"id":"m","capabilities":{"chat":{"supported":false},"embedding":"no","rerank":1}}`,
+			RemoteCapabilities{ImageKnown: true, ReasoningKnown: true}},
 		{"plain OpenAI row", `{"id":"m","object":"model","created":1,"owned_by":"some-org"}`, RemoteCapabilities{}},
 	} {
 		got := decodeRow(t, c.row).Capabilities
 		if got.Image != c.want.Image || got.ImageKnown != c.want.ImageKnown || got.Reasoning != c.want.Reasoning ||
 			got.ReasoningKnown != c.want.ReasoningKnown || got.DefaultEffort != c.want.DefaultEffort ||
+			got.Chat != c.want.Chat || got.ChatKnown != c.want.ChatKnown || got.Embedding != c.want.Embedding || got.Rerank != c.want.Rerank ||
 			!slices.Equal(got.ReasoningEfforts, c.want.ReasoningEfforts) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}

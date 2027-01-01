@@ -34,7 +34,7 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 	str := availableModelGroup{TabID: tabStrata, Label: engineTabLabels[tabStrata]}
 	ep := availableModelGroup{TabID: tabEndpoints, Label: engineTabLabels[tabEndpoints]}
 	for _, m := range upstream {
-		row := availableModelRow{ID: m.Name, PublicName: m.Name, NoLoad: true, State: upstreamRowState(m)}
+		row := availableModelRow{ID: m.Name, PublicName: m.Name, Kind: upstreamRowKind(m), NoLoad: true, State: upstreamRowState(m)}
 		switch m.Kind {
 		case upstreamBasalt:
 			row.Tooltip = "Basalt instance " + m.Managed.ID + ". It has one model loaded at a time, and loads the one a request names."
@@ -85,6 +85,21 @@ func (s *Server) otherModelGroups(ctx context.Context) []availableModelGroup {
 func upstreamRowState(m endpointModel) string {
 	if st := endpointModelState(m.Remote.State); st != "unloaded" {
 		return st
+	}
+	return ""
+}
+
+// upstreamRowKind names an upstream model that does not chat, as the card's
+// llama.cpp sections do: "embedding", "reranking", or "" for the rest.
+func upstreamRowKind(m endpointModel) string {
+	c := m.Remote.Capabilities
+	switch {
+	case c.CanChat():
+		return ""
+	case c.Rerank:
+		return "reranking"
+	case c.Embedding:
+		return "embedding"
 	}
 	return ""
 }

@@ -594,10 +594,11 @@ type jobFormGroup struct {
 
 // jobFormInstanceGroups lists what the benchmark forms offer next to the
 // llama.cpp models: the fork instances, then the Radiance, the Basalt and
-// the Strata models, in instance order. An engine with none is left out. Radiance does
-// not say which of its models make images rather than text, so all are
-// listed; an image model's cell fails on its first chat request, with
-// Radiance's reason.
+// the Strata models, in instance order. An engine with none is left out. So
+// is a Radiance model that Radiance says does not chat (an embedding or an
+// image model), because every preset sends chat requests. Radiance says it
+// when it has loaded the model once; before that the model is listed, and its
+// cell fails on the first request, with Radiance's reason.
 func (s *Server) jobFormInstanceGroups() []jobFormGroup {
 	forkGroup := jobFormGroup{Title: "Fork instances"}
 	radianceGroup := jobFormGroup{Title: "Radiance models"}
@@ -612,6 +613,9 @@ func (s *Server) jobFormInstanceGroups() []jobFormGroup {
 		for _, inst := range s.radiance.Instances() {
 			running := s.radianceStatus(inst.ID).State == process.StateRunning
 			for _, e := range inst.Models {
+				if !s.upstreamChats(radianceKey(inst.ID), e.Name) {
+					continue
+				}
 				radianceGroup.add(s, benchmark.Target{Kind: benchmark.TargetRadiance, Instance: inst.ID, Model: e.Name}, running)
 			}
 		}

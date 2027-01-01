@@ -114,7 +114,7 @@ sequenceDiagram
 
 ## LLM assistant { #assistant }
 
-Every assistant action in the converter is strictly on-demand and can use any of these chat models: the built-in 4B helper (`default`), a llama.cpp model, a model of a Radiance instance, or a model of an external endpoint. A model that is not loaded yet loads when you use it. Models of fork and Strata instances are not in the list. The list shows the models on your own server first; text leaves the server only when you pick an external endpoint.
+Every assistant action in the converter is strictly on-demand and can use any of these chat models: the built-in 4B helper (`default`), a llama.cpp model, a model of a Radiance instance, or a model of an external endpoint. A model that is not loaded yet loads when you use it. Models of fork and Strata instances are not in the list, nor are models that don't chat, such as embedding models. The list shows the models on your own server first; text leaves the server only when you pick an external endpoint.
 
 - **Ask Assistant to explain & recommend / Draft custom recipe** (Wizard Step 3): Explains the deterministic fit table in plain language or drafts a custom `.recipe` block, which toolchest immediately re-checks with the deterministic planner before applying. Includes a one-click **Apply recommended settings** button that populates the recommended recipe, calibration/KLD toggles, context length, KV cache dtype, and calibration GPU count.
 - **Read HF model card** (Wizard Step 3): Extracts Radiance serve hints (`kv-cache-dtype`, `max-model-len`, `extra_env`, sampling notes) from the source repo's `README.md`.

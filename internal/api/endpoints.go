@@ -272,7 +272,8 @@ func (s *Server) endpointModels(ctx context.Context) []endpointModel {
 // endpointV1Model is a routed model as a /v1/models entry, with
 // meta.kind "text", meta.endpoint naming the endpoint (or meta.radiance,
 // meta.basalt or meta.strata the instance, with meta.gpus), and meta.state "loaded",
-// "loading" or "unloaded".
+// "loading" or "unloaded". An embedding or reranking model has the kind
+// "text" too, as a local one does; meta.capabilities tells them apart.
 func endpointV1Model(m endpointModel) map[string]any {
 	meta := map[string]any{
 		"kind":  "text",
@@ -297,7 +298,7 @@ func endpointV1Model(m endpointModel) map[string]any {
 	parallel, shared := m.parallel()
 	meta["parallel"] = parallel
 	meta["context_shared"] = shared
-	caps := []string{"chat"}
+	caps := endpointRequests(m.Remote.Capabilities)
 	in := []string{"text"}
 	if m.Remote.Capabilities.Image {
 		caps = append(caps, "vision")
@@ -319,6 +320,32 @@ func endpointV1Model(m endpointModel) map[string]any {
 	}
 }
 
+// endpointRequests is the requests a routed model takes, in the words of
+// models.Model.Capabilities: "chat" unless the upstream says that the model
+// does not chat, "embedding" and "rerank". It is empty, not nil, for a model
+// that takes none of them, such as an image model of Radiance.
+func endpointRequests(c endpoints.RemoteCapabilities) []string {
+	words := []string{}
+	if c.CanChat() {
+		words = append(words, "chat")
+	}
+	if c.Embedding {
+		words = append(words, "embedding")
+	}
+	if c.Rerank {
+		words = append(words, "rerank")
+	}
+	return words
+}
+
+// upstreamChats reports whether a model of an endpoint or an instance is
+// offered where toolchest itself sends chat requests. It is, unless the
+// server said that the model does not chat, now or when it was last asked.
+// id is the prober's: an endpoint's ID, or a key such as "radiance:<id>".
+func (s *Server) upstreamChats(id, model string) bool {
+	return s.endpointProber.Remembered(id, model).Capabilities.CanChat()
+}
+
 // endpointCapabilities is a routed model's capabilities, in the shape of
 // buildCapabilities, from what the endpoint lists. nil when the endpoint
 // gives no context size; the client then uses its own defaults.
@@ -334,7 +361,9 @@ func endpointCapabilities(m endpointModel) map[string]any {
 		"context_shared":      shared,
 		"context_per_request": m.Remote.MaxModelLen,
 		"vision":              m.Remote.Capabilities.Image,
-		"chat":                true,
+		"embedding":           m.Remote.Capabilities.Embedding,
+		"rerank":              m.Remote.Capabilities.Rerank,
+		"chat":                m.Remote.Capabilities.CanChat(),
 		"reasoning":           endpointReasoning(m),
 	}
 }
