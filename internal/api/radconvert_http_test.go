@@ -529,7 +529,7 @@ func TestConvertLogsOfAClosedChannel(t *testing.T) {
 			ch <- "two\nparts"
 			close(ch)
 			rec := httptest.NewRecorder()
-			sse, err := NewSSEWriter(rec)
+			sse, err := NewSSEWriter(rec, context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -466,7 +466,7 @@ func (s *Server) handleConvertJobLogs(w http.ResponseWriter, r *http.Request) {
 	// Subscribe before the look at the state, so no line is lost between.
 	ch := s.radConvertRunner.SubscribeLogs(job.ID)
 	defer s.radConvertRunner.UnsubscribeLogs(job.ID, ch)
-	sse, err := NewSSEWriter(w)
+	sse, err := NewSSEWriter(w, r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

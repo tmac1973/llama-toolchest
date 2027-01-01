@@ -290,6 +290,8 @@ type Server struct {
 	// closing is set when the server shuts down: no generation instance
 	// starts after that.
 	closing atomic.Bool
+	// streams ends the open event streams when the server shuts down.
+	streams streamEnd
 	// aceMusicCleaned is, per ACE Music instance, the start time of the
 	// run whose library was last cleaned (cleanAceMusicLibrary).
 	aceMusicCleaned   map[string]time.Time
@@ -614,7 +616,9 @@ func (s *Server) SetVersion(v string) { s.version = v }
 // Today that's the child llama-server router and the generation backends:
 // without this, the cgroup keeps them alive until systemd's TimeoutStopSec
 // fires SIGKILL. Generation jobs stop being saved first (jobStore.close).
+// It also ends the open event streams, which the HTTP server waits for.
 func (s *Server) Shutdown() {
+	s.streams.end()
 	// A job whose backend stops gives its GPU to the next one waiting,
 	// which would start its backend again.
 	s.closing.Store(true)
@@ -1088,6 +1092,7 @@ func (s *Server) Router() http.Handler {
 func (s *Server) buildRouter() chi.Router {
 	r := chi.NewRouter()
 	r.Use(requestLogger)
+	r.Use(s.streams.middleware)
 	r.Use(middleware.Recoverer)
 	r.Use(crossOriginProtection)
 	r.Use(middleware.Compress(5))

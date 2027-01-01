@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -14,16 +15,72 @@ import (
 // stream ends instead of waiting for a log line that may never come.
 var sseKeepAliveInterval = 30 * time.Second
 
+// streamEndWrite is how long a stream's last write can take once
+// llama-toolchest shuts down.
+const streamEndWrite = time.Second
+
+// streamEnd ends the open event streams when llama-toolchest shuts down.
+// An HTTP server that shuts down waits for its requests to finish, and an
+// event stream finishes only when the browser leaves, so one open page
+// used up the whole time limit. Every other request, such as a chat answer
+// or a download, keeps that time to finish. The zero value is ready to use.
+type streamEnd struct {
+	once   sync.Once
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (e *streamEnd) init() {
+	e.once.Do(func() { e.ctx, e.cancel = context.WithCancel(context.Background()) })
+}
+
+// end ends the open streams, and each new one as soon as it opens.
+func (e *streamEnd) end() {
+	e.init()
+	e.cancel()
+}
+
+// endWithStreamsKey is the request context's key for the function that
+// makes the request end with the streams.
+type endWithStreamsKey struct{}
+
+// middleware gives every request a context that NewSSEWriter can end
+// together with the streams.
+func (e *streamEnd) middleware(next http.Handler) http.Handler {
+	e.init()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		endWithStreams := func() {
+			forget := context.AfterFunc(e.ctx, func() {
+				cancel()
+				// A browser that has gone without closing the connection
+				// leaves the handler in a write, where it cannot see that
+				// ctx has ended.
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(streamEndWrite))
+			})
+			context.AfterFunc(ctx, func() { forget() })
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, endWithStreamsKey{}, endWithStreams)))
+	})
+}
+
 // SSEWriter wraps an http.ResponseWriter for Server-Sent Events.
 type SSEWriter struct {
 	w       http.ResponseWriter
 	flusher http.Flusher
 }
 
-func NewSSEWriter(w http.ResponseWriter) (*SSEWriter, error) {
+// NewSSEWriter starts an event stream as the answer to the request with
+// context ctx. From then on ctx also ends when llama-toolchest shuts down,
+// so a handler that returns when ctx ends does not hold up the stop.
+func NewSSEWriter(w http.ResponseWriter, ctx context.Context) (*SSEWriter, error) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return nil, errors.New("streaming not supported")
+	}
+	if endWithStreams, ok := ctx.Value(endWithStreamsKey{}).(func()); ok {
+		endWithStreams()
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -76,7 +133,7 @@ func (s *SSEWriter) SendKeepAlive() error {
 // cannot be written. Pages close the stream when the done event arrives;
 // see web/static/live-stream.js.
 func StreamLines(w http.ResponseWriter, ctx context.Context, ch <-chan string, doneMsg string) {
-	sse, err := NewSSEWriter(w)
+	sse, err := NewSSEWriter(w, ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

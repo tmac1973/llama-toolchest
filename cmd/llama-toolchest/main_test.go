@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,9 +39,9 @@ type ended struct {
 	engine int64 // requests to the container engine
 }
 
-// start starts llama-toolchest with a container engine that counts its
-// requests, and waits until the program has ended by itself.
-func start(t *testing.T, home string, args ...string) ended {
+// command is a start of llama-toolchest with a container engine that
+// counts its requests.
+func command(ctx context.Context, t *testing.T, home string, args ...string) (*exec.Cmd, *atomic.Int64) {
 	t.Helper()
 	// Unix socket paths are short (108 bytes); t.TempDir can be longer.
 	dir, err := os.MkdirTemp("", "lt")
@@ -53,7 +54,7 @@ func start(t *testing.T, home string, args ...string) ended {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var requests atomic.Int64
+	requests := new(atomic.Int64)
 	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		fmt.Fprint(w, "[]")
@@ -61,10 +62,18 @@ func start(t *testing.T, home string, args ...string) ended {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], args...)
 	cmd.Env = []string{envRunMain + "=1", "HOME=" + home, "PATH=" + os.Getenv("PATH"), containerapi.EnvSocket + "=" + socket}
+	return cmd, requests
+}
+
+// start starts llama-toolchest and waits until the program has ended by
+// itself.
+func start(t *testing.T, home string, args ...string) ended {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd, requests := command(ctx, t, home, args...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		t.Fatalf("llama-toolchest %v still runs after 30 s:\n%s", args, out)
@@ -141,5 +150,65 @@ func TestPortInUse(t *testing.T) {
 	}
 	if after := files(t, home); strings.Join(after, " ") != strings.Join(before, " ") {
 		t.Errorf("files before %v, after %v", before, after)
+	}
+}
+
+// Docker and Podman kill a container 10 s after they ask it to stop. An
+// open page, which holds an event stream, must not use up that time.
+func TestStopWithAnOpenStream(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	home := t.TempDir()
+	cfg := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(cfg, []byte(fmt.Sprintf("listen_addr: %q\ndata_dir: %q\n", addr, filepath.Join(home, "data"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd, _ := command(ctx, t, home, "--config", cfg)
+	// This test is about the stop. With -race, a race that the detector
+	// finds anywhere else would change the exit status.
+	cmd.Env = append(cmd.Env, "GORACE=exitcode=0")
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	fail := func(format string, args ...any) {
+		t.Helper()
+		cancel()
+		cmd.Wait()
+		t.Fatalf(format+"\n%s", append(args, out.String())...)
+	}
+
+	// A connection of its own for the stream, as a browser has.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	var stream *http.Response
+	for stream == nil {
+		if stream, err = client.Get("http://" + addr + "/api/service/logs"); err != nil {
+			if ctx.Err() != nil {
+				fail("no answer: %v", err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	defer stream.Body.Close()
+	if ct := stream.Header.Get("Content-Type"); ct != "text/event-stream" {
+		fail("HTTP %d, Content-Type %q, want an open event stream", stream.StatusCode, ct)
+	}
+
+	begin := time.Now()
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		fail("%v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("stop: %v\n%s", err, out.String())
+	}
+	if took := time.Since(begin); took > 5*time.Second {
+		t.Errorf("the stop took %v with an open stream\n%s", took, out.String())
 	}
 }

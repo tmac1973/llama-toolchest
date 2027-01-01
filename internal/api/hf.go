@@ -304,7 +304,7 @@ func (s *Server) handleHFDownloadProgress(w http.ResponseWriter, r *http.Request
 	}
 	defer s.downloader.Unsubscribe(id, ch)
 
-	sse, err := NewSSEWriter(w)
+	sse, err := NewSSEWriter(w, r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
