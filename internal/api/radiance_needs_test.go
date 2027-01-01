@@ -133,18 +133,18 @@ func TestRadianceModelNeeds(t *testing.T) {
 		want radianceNeedView
 		note string // in the page, "" for an empty one
 	}{
-		"served":      {radiancetest.RadFile("qwen4", "iq8r"), radianceNeedView{"qwen4", "iq8r", "yes", "", 0}, ""},
-		"unquantised": {radiancetest.RadFile("quokka", ""), radianceNeedView{"quokka", "", "yes", "", 0}, ""},
-		"ktq":         {radiancetest.RadFile("qwen4", "ktq"), radianceNeedView{"qwen4", "ktq", "no", "radiance-ktq", 0}, ">needs radiance-ktq<"},
-		"exl3":        {radiancetest.RadFile("glm", "exl3"), radianceNeedView{"glm", "exl3", "no", "radiance-ktq", 0}, ">needs radiance-ktq<"},
-		"no plugin":   {radiancetest.RadFile("quokka", "w8a8_fwht128"), radianceNeedView{"quokka", "w8a8_fwht128", "no", "", 0}, ">needs a plugin for quokka at w8a8_fwht128<"},
+		"served":      {radiancetest.RadFile("qwen4", "iq8r"), radianceNeedView{"qwen4", "iq8r", "yes", "", 0, ""}, ""},
+		"unquantised": {radiancetest.RadFile("quokka", ""), radianceNeedView{"quokka", "", "yes", "", 0, ""}, ""},
+		"ktq":         {radiancetest.RadFile("qwen4", "ktq"), radianceNeedView{"qwen4", "ktq", "no", "radiance-ktq", 0, ""}, ">needs radiance-ktq<"},
+		"exl3":        {radiancetest.RadFile("glm", "exl3"), radianceNeedView{"glm", "exl3", "no", "radiance-ktq", 0, ""}, ">needs radiance-ktq<"},
+		"no plugin":   {radiancetest.RadFile("quokka", "w8a8_fwht128"), radianceNeedView{"quokka", "w8a8_fwht128", "no", "", 0, ""}, ">needs a plugin for quokka at w8a8_fwht128<"},
 		// The table does not say all about these.
-		"fp8":        {radiancetest.RadFile("qwen4", "fp8_e4m3"), radianceNeedView{"qwen4", "fp8_e4m3", "unknown", "", 0}, ""},
-		"sidecar":    {radiancetest.RadFile("qwen4", "sidecar"), radianceNeedView{"qwen4", "sidecar", "unknown", "", 0}, ""},
-		"drafter":    {radiancetest.RadFile("qwen4", "drafter"), radianceNeedView{"qwen4", "drafter", "unknown", "", 0}, ""},
-		"no header":  {[]byte("this is no .rad file"), radianceNeedView{"", "", "unknown", "", 0}, ""},
-		"empty file": {nil, radianceNeedView{"", "", "unknown", "", 0}, ""},
-		"format 1":   {radiancetest.RadFileVersion(1), radianceNeedView{"", "", "unknown", "", 1}, ">format 1: Radiance 2 does not load it<"},
+		"fp8":        {radiancetest.RadFile("qwen4", "fp8_e4m3"), radianceNeedView{"qwen4", "fp8_e4m3", "unknown", "", 0, ""}, ""},
+		"sidecar":    {radiancetest.RadFile("qwen4", "sidecar"), radianceNeedView{"qwen4", "sidecar", "unknown", "", 0, ""}, ""},
+		"drafter":    {radiancetest.RadFile("qwen4", "drafter"), radianceNeedView{"qwen4", "drafter", "unknown", "", 0, ""}, ""},
+		"no header":  {[]byte("this is no .rad file"), radianceNeedView{"", "", "unknown", "", 0, ""}, ""},
+		"empty file": {nil, radianceNeedView{"", "", "unknown", "", 0, ""}, ""},
+		"format 1":   {radiancetest.RadFileVersion(1), radianceNeedView{"", "", "unknown", "", 1, ""}, ">format 1: Radiance 2 does not load it<"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _, _ := needsServer(t, map[string][]byte{"m.rad": tc.file})

@@ -97,7 +97,8 @@ func radianceRepoFileWanted(p string) bool {
 	return true
 }
 
-// radianceTargetFiles lists the files a target needs from Hugging Face.
+// radianceTargetFiles lists the files a target needs from Hugging Face. A
+// model whose parts do not make a whole file is a partsError.
 func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]modelsource.RepoFile, error) {
 	files, err := s.repoFiles(ctx, t.Repo, "main")
 	if err != nil {
@@ -105,6 +106,11 @@ func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]m
 	}
 	var companions []string
 	if !t.Whole() {
+		var problems map[string]string
+		files, problems = radiance.JoinParts(files)
+		if p := problems[t.File]; p != "" {
+			return nil, partsError{errors.New(p)}
+		}
 		companions = s.radianceCompanions(ctx, t.Repo, t.File)
 	}
 	var out []modelsource.RepoFile
@@ -118,6 +124,11 @@ func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]m
 			return nil, fmt.Errorf("%s has no model files", t.Repo)
 		}
 		return nil, fmt.Errorf("%s has no file %s", t.Repo, t.File)
+	}
+	for _, f := range out {
+		if err := s.radianceCheckParts(ctx, t.Repo, f); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -173,6 +184,16 @@ type radianceDLView struct {
 	// SizeBytes is the download's size, 0 when not known, and OnDisk what
 	// is there of an unfinished one.
 	SizeBytes, OnDisk int64
+	// Parts is how many parts the repo has the file in, 0 for a whole file,
+	// and Problem is why they do not make one. Only the file list sets them.
+	Parts   int
+	Problem string
+}
+
+// Refused reports whether the file list shows the problem of the parts in
+// place of a button that starts the download.
+func (v radianceDLView) Refused() bool {
+	return v.Problem != "" && v.State != downloadDone && v.State != downloadRunning
 }
 
 // StatusURL is where the fragment polls its state.
@@ -313,8 +334,11 @@ func (s *Server) handleRadianceModelDownload(w http.ResponseWriter, r *http.Requ
 	}
 	if err := s.startRadianceDownload(r.Context(), t); err != nil {
 		code := http.StatusBadGateway
-		if errors.As(err, new(noSpaceError)) {
+		switch {
+		case errors.As(err, new(noSpaceError)):
 			code = http.StatusInsufficientStorage
+		case errors.As(err, new(partsError)):
+			code = http.StatusConflict
 		}
 		answerError(w, r, code, err)
 		return
@@ -345,12 +369,15 @@ type radianceDownloadJSON struct {
 	Percent   int    `json:"percent"`
 	SizeBytes int64  `json:"size_bytes,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Parts and Problem are in the file list only (radianceDLView).
+	Parts   int    `json:"parts,omitempty"`
+	Problem string `json:"problem,omitempty"`
 }
 
 // JSON is the download's state in the API.
 func (v radianceDLView) JSON() radianceDownloadJSON {
 	return radianceDownloadJSON{Repo: v.Target.Repo, File: v.Target.File, Path: v.Target.Key(),
-		State: v.State, Percent: v.Percent, SizeBytes: v.SizeBytes, Error: v.Error}
+		State: v.State, Percent: v.Percent, SizeBytes: v.SizeBytes, Error: v.Error, Parts: v.Parts, Problem: v.Problem}
 }
 
 func (s *Server) writeRadianceDownloadView(w http.ResponseWriter, r *http.Request, v radianceDLView) {
@@ -391,10 +418,16 @@ func (s *Server) handleRadianceRepoFiles(w http.ResponseWriter, r *http.Request)
 	view := radianceRepoView{Repo: repo}
 	var config, safetensors bool
 	var whole int64
+	joined, problems := radiance.JoinParts(files)
+	for _, f := range joined {
+		if strings.HasSuffix(f.Path, ".rad") {
+			v := s.radianceDownloadView(radianceTarget{Repo: repo, File: f.Path, Size: f.Size})
+			v.Parts, v.Problem = len(f.Parts), problems[f.Path]
+			view.Files = append(view.Files, v)
+		}
+	}
 	for _, f := range files {
 		switch {
-		case strings.HasSuffix(f.Path, ".rad"):
-			view.Files = append(view.Files, s.radianceDownloadView(radianceTarget{Repo: repo, File: f.Path, Size: f.Size}))
 		case f.Path == "config.json":
 			config = true
 		case strings.HasSuffix(f.Path, ".safetensors"):

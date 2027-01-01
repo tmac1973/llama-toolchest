@@ -92,7 +92,9 @@
 <table class="phone-rows" style="font-size:0.85rem;">
     <tbody>
     {{- range .Files}}
-        <tr><td><code>{{.Target.File}}</code><span hx-get="/api/radiance/models/needs?repo={{.Target.Repo | urlquery}}&file={{.Target.File | urlquery}}" hx-trigger="load" hx-swap="outerHTML"></span></td><td>{{template "model_download" .Download}}</td></tr>
+        <tr><td><code>{{.Target.File}}</code>{{if and .Parts (not .Problem)}} <small class="rec-muted" title="The repo has this model in {{.Parts}} {{if eq .Parts 1}}part{{else}}parts{{end}}. Toolchest downloads them into one file and checks each one.">{{.Parts}} {{if eq .Parts 1}}part{{else}}parts{{end}}</small>{{end}}
+            {{- if not .Problem}}<span hx-get="/api/radiance/models/needs?repo={{.Target.Repo | urlquery}}&file={{.Target.File | urlquery}}" hx-trigger="load" hx-swap="outerHTML"></span>{{end}}</td><td>
+            {{- if .Refused}}<small title="Toolchest cannot put this model together. Tell its publisher, or look for the model in another repo.">{{.Problem}}</small>{{else}}{{template "model_download" .Download}}{{end}}</td></tr>
     {{- end}}
     {{- with .Whole}}
         <tr><td><span title="A checkpoint folder: config.json with safetensors files. Radiance loads the folder.">The whole repo (checkpoint folder)</span></td><td>{{template "model_download" .Download}}</td></tr>

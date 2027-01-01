@@ -68,6 +68,10 @@ type download struct {
 	// empty for the default branch.
 	revision string
 
+	// parts are set for a file that the repository has in parts, which
+	// the download puts together (see StartJoined).
+	parts []Part
+
 	// expectedBytes is the size the caller gave to Start, StartTo or
 	// StartToAt. For a sharded download it is the size of all shards
 	// together.
@@ -413,6 +417,7 @@ func (d *Downloader) DismissFailed(downloadID string) bool {
 // again after a restart.
 type startReq struct {
 	source, modelID, revision, filename string
+	parts                               []Part
 	expectedBytes                       int64
 	idPrefix, destRoot, destDir         string
 	onDone                              FileDoneFunc
@@ -469,6 +474,7 @@ func (d *Downloader) startDl(req startReq) (string, error) {
 		destRoot:      destRoot,
 		destDir:       destDir,
 		revision:      revision,
+		parts:         req.parts,
 		expectedBytes: expectedBytes,
 	}
 	if onDone != nil {
@@ -669,7 +675,13 @@ func (d *Downloader) run(ctx context.Context, source, downloadID, modelID, filen
 			label = fmt.Sprintf("%s [%d/%d]", fn, i+1, len(filenames))
 		}
 
-		downloaded, err := d.downloadFile(ctx, source, downloadID, modelID, fn, label, modelDir, totalDownloaded, combinedTotal, wantSize, dl)
+		var downloaded int64
+		var err error
+		if len(dl.parts) > 0 {
+			downloaded, err = d.downloadJoined(ctx, source, downloadID, modelID, fn, modelDir, dl)
+		} else {
+			downloaded, err = d.downloadFile(ctx, source, downloadID, modelID, fn, label, modelDir, totalDownloaded, combinedTotal, wantSize, dl)
+		}
 		if err != nil {
 			// A mid-file cancellation surfaces as ctx.Err() from downloadFile —
 			// report it as "cancelled" like the between-files check above, not
@@ -817,23 +829,10 @@ func (d *Downloader) downloadFile(ctx context.Context, source, downloadID, model
 	}
 
 	p := d.provider(source)
-	req, err := http.NewRequestWithContext(ctx, "GET", p.fileURL(modelID, dl.revision, filename), nil)
+	fileURL := p.fileURL(modelID, dl.revision, filename)
+	resp, err := openFile(ctx, p, fileURL, existingSize)
 	if err != nil {
 		return 0, err
-	}
-
-	if p.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+p.Token)
-	}
-	if existingSize > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingSize))
-	}
-
-	resp, err := fileClient.Do(req)
-	if err != nil {
-		// After a redirect the URL can be a CDN's presigned one, whose
-		// signature must not reach the log or the page.
-		return 0, redact.Error(err)
 	}
 	defer resp.Body.Close()
 
@@ -845,18 +844,15 @@ func (d *Downloader) downloadFile(ctx context.Context, source, downloadID, model
 	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existingSize > 0 {
 		total, ok := unsatisfiedRangeTotal(resp)
 		if !ok {
-			total, ok = d.headSize(ctx, p, req.URL.String())
+			total, ok = d.headSize(ctx, p, fileURL)
 		}
 		if ok && total == existingSize {
 			return d.finishWholePart(partPath, finalPath, filename, existingSize, wantSize)
 		}
 	}
 
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		if source == "" || source == modelsource.SourceHuggingFace {
-			return 0, statusError(resp, modelID, p.Token != "")
-		}
-		return 0, fmt.Errorf("download server returned HTTP %d", resp.StatusCode)
+	if err := fileStatusError(resp, source, modelID, p); err != nil {
+		return 0, err
 	}
 
 	// Whether the body is the whole file or just the tail we asked for
@@ -901,54 +897,89 @@ func (d *Downloader) downloadFile(ctx context.Context, source, downloadID, model
 		}
 	}
 
-	buf := make([]byte, 256*1024)
-	downloaded := existingSize
-	lastReport := time.Now()
-	lastBytes := baseDownloaded + downloaded
-
-	for {
-		select {
-		case <-ctx.Done():
-			return downloaded, ctx.Err()
-		default:
-		}
-
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				return downloaded, werr
-			}
-			hasher.Write(buf[:n])
-			downloaded += int64(n)
-		}
-
-		if time.Since(lastReport) >= 500*time.Millisecond {
-			globalDownloaded := baseDownloaded + downloaded
-			speed := int64(float64(globalDownloaded-lastBytes) / time.Since(lastReport).Seconds())
-			lastReport = time.Now()
-			lastBytes = globalDownloaded
-
-			sendProgress(DownloadStatus{
-				ID:              downloadID,
-				ModelID:         modelID,
-				Filename:        label,
-				BytesDownloaded: globalDownloaded,
-				TotalBytes:      reportTotal,
-				SpeedBPS:        speed,
-				Status:          "downloading",
-			})
-		}
-
-		if errors.Is(readErr, io.EOF) {
-			break
-		}
-		if readErr != nil {
-			return downloaded, readErr
-		}
+	copied, err := copyBody(ctx, io.MultiWriter(f, hasher), resp.Body, func(copied, bps int64) {
+		sendProgress(DownloadStatus{
+			ID:              downloadID,
+			ModelID:         modelID,
+			Filename:        label,
+			BytesDownloaded: baseDownloaded + existingSize + copied,
+			TotalBytes:      reportTotal,
+			SpeedBPS:        bps,
+			Status:          "downloading",
+		})
+	})
+	downloaded := existingSize + copied
+	if err != nil {
+		return downloaded, err
 	}
 
 	f.Close()
 	return downloaded, d.finishPart(partPath, finalPath, filename, hex.EncodeToString(hasher.Sum(nil)), downloaded, wantSize)
+}
+
+// openFile asks for a file from offset to its end. The caller closes the
+// answer's body, and checks its status (fileStatusError).
+func openFile(ctx context.Context, p Provider, fileURL string, offset int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if p.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+p.Token)
+	}
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+	resp, err := fileClient.Do(req)
+	if err != nil {
+		// After a redirect the URL can be a CDN's presigned one, whose
+		// signature must not reach the log or the page.
+		return nil, redact.Error(err)
+	}
+	return resp, nil
+}
+
+// fileStatusError is the error for an answer that has no file in it, nil
+// for one that has.
+func fileStatusError(resp *http.Response, source, modelID string, p Provider) error {
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent {
+		return nil
+	}
+	if source == "" || source == modelsource.SourceHuggingFace {
+		return statusError(resp, modelID, p.Token != "")
+	}
+	return fmt.Errorf("download server returned HTTP %d", resp.StatusCode)
+}
+
+// copyBody copies body to w until body or ctx ends. About twice a second it
+// calls report with the bytes copied so far and the speed since the last
+// call. It returns how many bytes it copied.
+func copyBody(ctx context.Context, w io.Writer, body io.Reader, report func(copied, bps int64)) (int64, error) {
+	buf := make([]byte, 256*1024)
+	var copied, lastCopied int64
+	lastReport := time.Now()
+	for {
+		if err := ctx.Err(); err != nil {
+			return copied, err
+		}
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			if _, err := w.Write(buf[:n]); err != nil {
+				return copied, err
+			}
+			copied += int64(n)
+		}
+		if since := time.Since(lastReport); since >= 500*time.Millisecond {
+			report(copied, int64(float64(copied-lastCopied)/since.Seconds()))
+			lastReport, lastCopied = time.Now(), copied
+		}
+		if errors.Is(readErr, io.EOF) {
+			return copied, nil
+		}
+		if readErr != nil {
+			return copied, readErr
+		}
+	}
 }
 
 // fileClient fetches file contents. It has no timeout, because a large
