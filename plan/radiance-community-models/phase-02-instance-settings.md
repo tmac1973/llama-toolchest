@@ -93,7 +93,7 @@
 - The notes of step 8 with a fake plugin table, and none when the image is not on the disk.
 - The three texts of step 9.
 - JavaScript: the fields after an answer with added and kept settings, after an error, and that a second click while a request runs does nothing.
-- By hand, once: a throwaway test gets the card of each repo in `testdata/survey.json` at its revision (`https://huggingface.co/<repo>/raw/<revision>/README.md`), and compares `InstanceYAML` with the values there. 62 cards give a headroom and 19 a kernel order. It is not part of CI, which must not need Hugging Face.
+- By hand, once: a throwaway test gets the card of each repo in `testdata/survey.json` at its revision (`https://huggingface.co/<repo>/raw/<revision>/README.md`), and compares `InstanceYAML` with the values there. 62 cards give a headroom and 21 a kernel order. It is not part of CI, which must not need Hugging Face.
 
 ## Commit
 

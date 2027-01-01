@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
 	"github.com/tmac1973/llama-toolchest/internal/models"
@@ -66,11 +67,16 @@ func ConfigPath(dataDir, id string) string {
 //     the file;
 //   - cards: 0 to len(GPUs)-1, since Radiance numbers the GPUs it is
 //     given from 0;
-//   - memory.gpu-headroom-mib and scheduler.load-timeout defaults;
-//   - the InstanceYAML of each curated model the instance serves, and
-//     its Kernels as server.kernels (see curatedNeeds);
+//   - server.kernels, when the instance has a kernel order (see
+//     ConfigKernels);
+//   - memory.gpu-headroom-mib and scheduler.load-timeout defaults; no
+//     headroom when the instance YAML sets memory.gpu-memory-mib, since
+//     Radiance refuses the two together;
+//   - the InstanceYAML of each curated model the instance serves (see
+//     curatedNeeds);
 //   - the instance YAML merged in at the top level (it wins over the
-//     defaults; it may not set server or cards, see Validate);
+//     defaults; of server and cards it may set only server.kernels, see
+//     Validate);
 //   - one entry per model under models: its file under
 //     <modelsDir>/rad/, tp and max-model-len, then the entry's YAML
 //     merged in. The model path is always toolchest's.
@@ -83,7 +89,7 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 		"memory":    map[string]any{"gpu-headroom-mib": GPUHeadroomMiB},
 		"scheduler": map[string]any{"load-timeout": defaultLoadTimeout},
 	}
-	needs, kernels := curatedNeeds(inst)
+	needs, _ := curatedNeeds(inst)
 	for _, text := range needs {
 		need, err := parseYAMLMap(text)
 		if err != nil {
@@ -96,13 +102,16 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 		return nil, fmt.Errorf("instance YAML: %w", err)
 	}
 	mergeMaps(cfg, top)
+	if own, _ := top[levelMemory].(map[string]any); own[gpuMemoryKey] != nil && own[gpuHeadroomKey] == nil {
+		delete(cfg[levelMemory].(map[string]any), gpuHeadroomKey)
+	}
 	server := map[string]any{
 		"host":        bind,
 		"port":        port,
 		"api-key-env": APIKeyEnv,
 	}
-	if kernels != "" {
-		server["kernels"] = kernels
+	if kernels := inst.ConfigKernels(); kernels != "" {
+		server[kernelsKey] = kernels
 	}
 	cfg["server"] = server
 	cards := make([]int, len(inst.GPUs))
@@ -138,6 +147,19 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// ConfigKernels is server.kernels in the instance's config, the kernel
+// libraries in the order Radiance picks from: the list of its YAML, else the
+// one of its curated models. "" leaves Radiance's own order.
+func (inst Instance) ConfigKernels() string {
+	if top, err := parseYAMLMap(inst.ExtraYAML); err == nil {
+		if names := yamlKernels(top); len(names) > 0 {
+			return strings.Join(names, ",")
+		}
+	}
+	_, kernels := curatedNeeds(inst)
+	return kernels
 }
 
 // curatedNeeds is what the instance's curated models need beyond their

@@ -73,10 +73,12 @@ If toolchest cannot reach the container engine, the section says why and how to 
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
 - **Start with llama-toolchest**.
 - **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the [context](#context) in K tokens, and extra YAML for the model's entry. An instance can have several rows; see [Several models in one instance](#several-models). To add a row, pick a model under **Curated model** and press **Add**, or press **Add other model** for an empty row where you choose any file you downloaded. A curated row has the settings upstream uses for a known model: Inkling 2 Mini, Qwen3.8-27B, Qwen3.8-Flash-Next (one GPU or two), Qwen4-35B-A3B, GLM-5.3-Flash, MiniCPM5-2B or Qwen-Image 2.1 Turbo. The Qwen4-35B-A3B curated model is split over two GPUs (`tp: 2`, about 30 GiB on each, two 32 GB cards such as the R9700), so the instance needs two GPUs, and it needs Radiance 2.5.0 or newer. Qwen3.8-Flash-Next is a 113 GiB file whose experts do not all fit on the cards, so Radiance keeps the rest in pinned host memory: about 42 GiB on one GPU (a host with 64 GB or more) or 16 GiB split over two GPUs. Keep its file on an NVMe drive, because Radiance reads part of it from disk while it generates. GLM-5.3-Flash is a 163 GiB file split over four GPUs (`tp: 4`, four 32 GB cards), and it needs Radiance 2.3.0 or newer. The host needs about 151 GiB of free memory for it: a 64 GiB expert pool, a 32 GiB prefix cache and 55 GiB of attention snapshots. It takes about four minutes to load. For GLM-5.3-Flash toolchest also writes upstream's kernel order (`server.kernels: glm,libr4d,libavx,libref`) and a 30-minute `load-timeout` into the instance's config; your Instance YAML can still set a different `load-timeout`. The dialog warns when the instance's image is older than a curated model needs. A curated model whose file is not there yet has a **Download** button; the row shows the progress and picks the file when it is done. You cannot save an instance while one of its files is still downloading.
-- **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `defaults` and so on. toolchest writes `server` and `cards` itself, and `server.kernels` when a curated model needs a kernel order.
+- **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `plugin-options`, `defaults` and so on. toolchest writes `cards` and `server` itself. The one key of `server` you can set is `kernels`, the kernel libraries Radiance loads, in order: `server: {kernels: "libr4d,spechub"}`. Your list replaces the one toolchest writes for a curated model, and it wins over `RADIANCE_KERNELS` in the Environment. toolchest leaves 160 MiB free on each GPU (`memory.gpu-headroom-mib`) unless you set another number, or set `memory.gpu-memory-mib`, which Radiance doesn't accept together with a headroom. [Settings from the model card](#card-settings) can fill in some of this for you.
 - **Environment**: extra environment variables for the container, one `NAME=value` per line. Some model cards ask for one, such as `RADIANCE_DS41_CHAIN=1` for DeepSeek-V4.1 models. Blank lines and lines starting with `#` are skipped. You cannot set the variables toolchest sets itself (`RADIANCE_API_KEY`) or ones that pick the GPUs (`ROCR_VISIBLE_DEVICES`, `HIP_VISIBLE_DEVICES`, `GPU_DEVICE_ORDINAL`, `CUDA_VISIBLE_DEVICES`): choose the GPUs above instead. The `radiance --check` run on save gets the same variables. A value whose name contains `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL` or `AUTH` shows as `********`, here and in the API. Leave that line as it is to keep the stored value.
 
 The dialog says when a model has no plugin that can load it, which a save refuses (see below). It also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), when an instance has several GPUs but every model has `tp: 1`, and when a model's context is more than [what fits](#context).
+
+It checks a kernel order too, once the image is on the disk. Radiance loads only the libraries on the list, and a name it can't find is just a line in its log. So the dialog names each library that neither the image nor the plugin set has, and tells you when the list leaves out all kernel libraries of the plugin set you chose.
 
 When you save, toolchest pulls the image if it does not have it yet (the dialog shows the progress). Then it makes two checks in short-lived containers, without GPUs or a network:
 
@@ -125,12 +127,21 @@ This is plain parsing. Nothing is guessed, and no language model reads the card.
 
 **Use these** puts the settings in the row: `tp`, the context, and the other model keys as the row's Extra YAML, which it replaces. It fills in the name only when the row has none. Nothing changes until you press it, and saving still runs `radiance --check`.
 
+Some settings belong to the whole instance, so they go into the [Instance YAML](#dialog) instead:
+
+- `memory.gpu-headroom-mib`, the VRAM left free on each GPU;
+- the `scheduler` keys, such as `load-timeout`;
+- `server.kernels`, the kernel order. A `--kernels` flag counts, and so does `RADIANCE_KERNELS=…` in the card's command;
+- the options of each plugin under `plugin-options`.
+
+They're only added. If you already have a different value for one of them, yours stays, and a line under the button shows both: "Your scheduler.load-timeout stays 3600s. The card has 1800s." That also covers two settings that would clash with the card's: `memory.gpu-memory-mib`, which Radiance refuses next to a headroom, and `RADIANCE_KERNELS` in the Environment. Your comments and the order of your keys stay as well. In an instance with several models, remember that these settings apply to all of them.
+
 When the card mentions the [radiance-ktq](#radiance-ktq) plugin set and the file does not say itself that it needs it, a note under the file tells you. It is only a hint: cards also name the set for other files of the repo. Try it when the model does not start.
 
 Some keys are left out, and **What the publisher wrote** lists them with the reason:
 
 - keys toolchest sets itself, such as `model`, `host` and `port` (these are not listed);
-- `memory`, `scheduler` and top-level `plugin-options` keys, such as `gpu-headroom-mib` and `load-timeout`. They apply to the whole instance, so add them to the Instance YAML if you want them;
+- the other `memory` keys, such as `host-mib`, because they depend on the publisher's machine. Add them to the Instance YAML yourself if they suit yours;
 - keys whose value is a path, such as `override-chat-template`, because the path is on the publisher's machine. The exception is a path that names a file of the model's repo: see [Files the settings name](#companion-files);
 - `prefix-cache-save`, a file Radiance writes, so it is never matched to a file of the repo;
 - keys that need another part of the publisher's setup. `prefix-cache-ttl-stop` needs `prefix-cache-save`. `edit-lora`, `max-lora-rank` and `lora-target-modules` need a [LoRA adapter](#companion-files) that `lora` sets up. `prefill-model`, `handoff-…` and `aligner` work with a second model. Radiance refuses most of them, and the whole config with them, when that part is missing. toolchest downloads no files for them either;
@@ -155,7 +166,7 @@ Three cases need more than a matching path:
 
 The files come from the settings the line shows. A file that only another preset of the repo names is not downloaded.
 
-When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has, and when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
+When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has. **Use these** then sets `tp` to the number of GPUs there are, and the warning says whether the model fits on them by its file size. It may need a shorter context there than on the publisher's machine. Another warning shows when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
 
 Model cards and repo files are cached for a day. An [Update check](#model-update) of the model reads them again, so the dialog then shows what the publisher has changed since. Curated models already have their settings, so their rows do not read the card.
 
@@ -209,7 +220,7 @@ Radiance's log suggests a larger `host-pool-mib` to give the cache that room. Th
 Saving a running instance applies the change:
 
 - a change to the models, or to most of the instance YAML, is sent to Radiance as a reload, and its other models keep running. Each changed model gets up to 30 seconds to finish its requests, then unloads, and its next request loads it again. The save waits for this;
-- a change to the GPUs, to io_uring, to the [environment](#dialog) or to `memory.queue-reserve` needs a restart, and the dialog asks whether to restart now (its models unload) or later;
+- a change to the GPUs, to io_uring, to the [environment](#dialog) or to a setting Radiance reads only when it starts needs a restart, and the dialog asks whether to restart now (its models unload) or later. Those settings are `server.kernels`, `scheduler.keepalive`, and `host-mib`, `host-floor-mib`, `card-headroom-mib` and `queue-reserve` under `memory`;
 - a new image replaces the container straight away.
 
 The same rules apply to an edit through the [API](#api). You never need a restart just to change a model's context: the reload picks it up, and `/v1/models` lists the new context as soon as Radiance does. Radiance lists a cold or parked model without its context, so toolchest normally fills in the one it saw at the model's last load. After a save that changes a model, or the instance's GPUs or YAML, toolchest forgets that figure, and the model shows no context until it loads again rather than an old one. It keeps the model's vision unless the model now points at another file.

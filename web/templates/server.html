@@ -703,8 +703,10 @@ function radianceReadCard(el) {
 }
 // radianceUseCard puts a model card's serve settings in its row: the name
 // only when the row has none, the TP (at most the GPUs there are), the
-// context and the Extra YAML.
+// context and the Extra YAML. Its settings for the whole instance go into
+// the Instance YAML.
 function radianceUseCard(btn) {
+    if (btn.disabled) return;
     var row = btn.closest('.radiance-entry');
     var d = btn.dataset;
     var name = row.querySelector('input[name="model_name"]');
@@ -727,6 +729,46 @@ function radianceUseCard(btn) {
     [name, tp, ctx, yaml].forEach(function(el) {
         if (el) el.dispatchEvent(new Event('change', {bubbles: true}));
     });
+    if (d.instanceYaml) return radianceMergeSettings(btn);
+}
+// radianceMergeSettings lets the server add a card's instance settings to
+// the Instance YAML, and says under the button what it did.
+function radianceMergeSettings(btn) {
+    var out = btn.closest('.radiance-card').querySelector('.radiance-card-result');
+    var form = btn.closest('form');
+    var yaml = form.querySelector('textarea[name="extra_yaml"]');
+    var sent = yaml.value;
+    btn.disabled = true;
+    return fetch('/api/radiance/instances/merge-settings', {method: 'POST', body: new URLSearchParams({
+        extra_yaml: sent,
+        env: form.querySelector('textarea[name="env"]').value,
+        card_yaml: btn.dataset.instanceYaml,
+    })}).then(function(r) {
+        return r.text().then(function(text) {
+            if (!r.ok) throw new Error(errorMessageFrom(r.status, text, r.headers.get('Content-Type')));
+            return JSON.parse(text);
+        });
+    }).then(function(got) {
+        // The text changed while the request ran: by hand, or by another row.
+        if (yaml.value !== sent) return radianceMergeSettings(btn);
+        out.textContent = radianceMergeText(got);
+        if (!got.added.length) return;
+        yaml.value = got.yaml;
+        yaml.closest('details').open = true;
+        yaml.dispatchEvent(new Event('change', {bubbles: true}));
+    }).catch(function(e) {
+        out.textContent = 'The instance settings were not added: ' + e.message;
+    }).then(function() {
+        btn.disabled = false;
+    });
+}
+// radianceMergeText says what a merge did with a card's instance settings.
+function radianceMergeText(got) {
+    var lines = got.kept.map(function(k) {
+        return 'Your ' + k.key + ' stays ' + k.yours + '. The card has ' + k.card + '.';
+    });
+    if (got.added.length) lines.unshift('Added to the Instance YAML: ' + got.added.join(', ') + '.');
+    return lines.join(' ') || 'The Instance YAML has the instance settings of the card already.';
 }
 // radianceOptionAt is where a file's option goes in a file select with
 // these option values: before "Other…", or -1 when it is there already.

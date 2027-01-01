@@ -69,8 +69,31 @@ func CheckNewID(id string) error {
 	return nil
 }
 
-// toolchestKeys are the top-level config keys toolchest writes itself.
-var toolchestKeys = []string{"server", "cards"}
+// checkToolchestKeys refuses the top-level keys of an instance's YAML that
+// toolchest writes itself: cards, and server but for the kernel order.
+func checkToolchestKeys(top map[string]any) error {
+	const refused = "instance YAML may not set %q: llama-toolchest sets it"
+	if _, ok := top["cards"]; ok {
+		return fmt.Errorf(refused, "cards")
+	}
+	v, ok := top[levelServer]
+	if !ok {
+		return nil
+	}
+	server, _ := v.(map[string]any)
+	for _, k := range sortedKeys(server) {
+		if k != kernelsKey {
+			return fmt.Errorf(refused, levelServer+"."+k)
+		}
+	}
+	if len(server) == 0 {
+		return fmt.Errorf(refused+", but for %s", levelServer, kernelsSetting)
+	}
+	if len(yamlKernels(top)) == 0 {
+		return fmt.Errorf("instance YAML: %s must name kernel libraries, such as libr4d,spechub", kernelsSetting)
+	}
+	return nil
+}
 
 // Validate checks what the store can check alone. GPUs that exist, a free
 // port and free GPUs depend on the host and are the caller's, and so are
@@ -97,10 +120,8 @@ func Validate(inst Instance) error {
 	if err != nil {
 		return fmt.Errorf("instance YAML: %w", err)
 	}
-	for _, k := range toolchestKeys {
-		if _, ok := top[k]; ok {
-			return fmt.Errorf("instance YAML may not set %q: llama-toolchest sets it", k)
-		}
+	if err := checkToolchestKeys(top); err != nil {
+		return err
 	}
 	if err := validateEnv(inst.Env); err != nil {
 		return err

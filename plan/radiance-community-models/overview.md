@@ -18,7 +18,7 @@ All 546 repos tagged `radiance`, on 2027-01-01, with toolchest's own card parser
 | …whose card gives settings that toolchest can read | 44 of the 46 cards that open without a login |
 | Cards with settings toolchest can read, all publishers | 248 |
 | …that set something for the whole instance, which **Use these** leaves out | 81 |
-| …of these, the GPU headroom / a kernel order | 62 / 19 |
+| …of these, the GPU headroom / a kernel order | 62 / 21 |
 | Community cards that mention `radiance-ktq` or a plugin folder (works since #1076) | about 64 of 478 |
 | Community cards that name an image other than the stock one | 33, of which toolchest finds 14 |
 | …an image that others can pull / only the author's own build | 21 / 12 |
@@ -77,7 +77,7 @@ The user is an admin with one or more AMD GPUs.
 
 - The card's first view lists all 58 StillDeadcode repos. None of them has a format note unless the header of a file has another version than 2.
 - A click on a publisher's name lists that publisher's repos, also those that are not among the newest 500.
-- On the survey's cards, **Use these** applies the GPU headroom for all 62 cards that set it, and the kernel order for all 19.
+- On the survey's cards, **Use these** applies the GPU headroom for all 62 cards that set it, and the kernel order for all 21.
 - With `load-timeout: 3600s` in the Instance YAML and `1800s` on the card, the Instance YAML keeps `3600s`, and the dialog shows both values.
 - An Instance YAML with `memory.gpu-memory-mib` passes `radiance --check`.
 - `grep -ri curated internal/radiance` finds nothing but the migration. A GLM-5.3-Flash instance from before the update has the same config file, byte for byte, and its running container is kept.

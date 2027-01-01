@@ -718,6 +718,107 @@ func TestRadianceLoadFromCard(t *testing.T) {
 		"Radiance was not asked to load minicpm")
 }
 
+// Radiance refuses a reload that changes one of these, so toolchest asks
+// for a restart. Everything else is reloaded.
+func TestRadianceNeedsRestart(t *testing.T) {
+	base := radiance.Instance{ID: "main", GPUs: []int{0}, Models: []radiance.ModelEntry{{Name: "a", File: "o--r/a.rad", TP: 1}},
+		ExtraYAML: "server: {kernels: 'a,b'}\nscheduler: {keepalive: 10s}\nmemory: {host-mib: 1, host-floor-mib: 2, card-headroom-mib: 3, queue-reserve: 4, gpu-headroom-mib: 5}\n"}
+	for change, want := range map[[2]string]bool{
+		{"'a,b'", "'b,a'"}:                                        true,
+		{"server: {kernels: 'a,b'}\n", ""}:                        true,
+		{"'a,b'", "[a, b]"}:                                       false, // the same list
+		{"keepalive: 10s", "keepalive: 20s"}:                      true,
+		{"host-mib: 1", "host-mib: 9"}:                            true,
+		{"host-floor-mib: 2", "host-floor-mib: 9"}:                true,
+		{"card-headroom-mib: 3", "card-headroom-mib: 9"}:          true,
+		{"queue-reserve: 4, ", ""}:                                true,
+		{"gpu-headroom-mib: 5", "gpu-headroom-mib: 9"}:            false,
+		{"keepalive: 10s", "keepalive: 10s, load-timeout: 9s"}:    false,
+		{"memory:", "plugin-options: {ds41: {tail: 1}}\nmemory:"}: false,
+	} {
+		now := base
+		now.ExtraYAML = strings.Replace(base.ExtraYAML, change[0], change[1], 1)
+		if now.ExtraYAML == base.ExtraYAML {
+			t.Fatalf("%q is not in the YAML", change[0])
+		}
+		if got := radianceNeedsRestart(base, now); got != want {
+			t.Errorf("%q to %q: %v, want %v", change[0], change[1], got, want)
+		}
+	}
+	// A model that brings a kernel order changes server.kernels too.
+	glm, _ := radiance.FindCurated("glm-5.3-flash")
+	plain := radiance.Instance{GPUs: []int{0}}
+	with := plain
+	with.Models = []radiance.ModelEntry{glm.Entry}
+	if !radianceNeedsRestart(plain, with) {
+		t.Error("a new kernel order of a curated model: no restart")
+	}
+}
+
+// The dialog's Use these: the answer has the merged text and what was done.
+// Nothing is stored.
+func TestRadianceMergeSettings(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	merge := func(yours, env, card string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/radiance/instances/merge-settings",
+			strings.NewReader(url.Values{"extra_yaml": {yours}, "env": {env}, "card_yaml": {card}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		s.buildRouter().ServeHTTP(rec, req)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	const card = "scheduler:\n  load-timeout: 1800s\nserver:\n  kernels: libr4d\n"
+	for _, tc := range []struct {
+		yours, env, card string
+		code             int
+		want             string
+	}{
+		{"scheduler:\n  load-timeout: 3600s", "", card, 200,
+			`{"yaml":"scheduler:\n  load-timeout: 3600s\nserver:\n  kernels: libr4d\n","added":["server.kernels"],"kept":[{"key":"scheduler.load-timeout","yours":"3600s","card":"1800s"}]}`},
+		{card, "", card, 200, `{"yaml":"scheduler:\n  load-timeout: 1800s\nserver:\n  kernels: libr4d\n","added":[],"kept":[]}`},
+		{"", "# mine\nRADIANCE_KERNELS = glm\r\n", "server:\n  kernels: libr4d\n", 200,
+			`{"yaml":"","added":[],"kept":[{"key":"RADIANCE_KERNELS","yours":" glm","card":"libr4d"}]}`},
+		{"a: 1\na: 2", "", card, 400, `"error":"the Instance YAML cannot be read: `},
+		{"", strings.Repeat("x", 64<<10+1), card, 400, `{"error":"the Environment may not be longer than 64 KiB"}`},
+	} {
+		if code, body := merge(tc.yours, tc.env, tc.card); code != tc.code || !strings.Contains(body, tc.want) {
+			t.Errorf("%.40q: %d %s, want %d %s", tc.yours, code, body, tc.code, tc.want)
+		}
+	}
+	if n := len(s.radiance.Instances()); n != 0 {
+		t.Errorf("%d instances stored", n)
+	}
+}
+
+// The dialog's notes have those about the kernel order, and a save does not
+// refuse it.
+func TestRadianceWarnsOfAKernelOrder(t *testing.T) {
+	s, eng, _ := radianceUIServer(t)
+	eng.PluginsLogs = append(radiancetest.PluginLines("mistrallarge5 @ ktq"),
+		"  2 libr4d           0.5.0    kernels        668 kernel(s), 207 schema(s), built for gfx1201", "     /opt/radiance/share/radiance/kernels/libr4d.so")
+	form := radianceForm("2.4.1", "0")
+	form["extra_yaml"] = []string{"server: {kernels: 'libhalo,libr4d'}"}
+	const want = "<li><small>The kernel order names libhalo. This image does not have it.</small></li>"
+	notes := func() string {
+		return radianceHTMX(s, "POST", "/api/radiance/instances/warnings", form).Body.String()
+	}
+	if body := notes(); strings.Contains(body, "kernel order") {
+		t.Errorf("an image that is not pulled:\n%s", body)
+	}
+	eng.Images["stilldeadcode/radiance:2.4.1"] = true
+	if body := notes(); !strings.Contains(body, want) {
+		t.Errorf("notes lack %q:\n%s", want, body)
+	}
+	if rec := waitRadianceSave(t, s, radianceHTMX(s, "POST", "/api/radiance/instances/", form)); strings.Contains(rec.Body.String(), "radiance-edit-form") {
+		t.Errorf("not saved:\n%s", rec.Body)
+	}
+	form["extra_yaml"] = []string{"server: {kernels: libr4d}"}
+	if body := notes(); strings.Contains(body, "kernel order") {
+		t.Errorf("a library that is there:\n%s", body)
+	}
+}
+
 func TestRadianceChangedModels(t *testing.T) {
 	a := radiance.ModelEntry{Name: "a", File: "o--r/a.rad", TP: 1, MaxModelLen: 65536}
 	b := radiance.ModelEntry{Name: "b", File: "o--r/b.rad", TP: 1}

@@ -125,7 +125,11 @@ func TestValidate(t *testing.T) {
 		{"bad port", mod(func(i *Instance) { i.Port = 70000 }), "not a port number"},
 		{"no image", mod(func(i *Instance) { i.Image = " " }), "choose an image"},
 		{"no models", mod(func(i *Instance) { i.Models = nil }), "at least one model"},
-		{"server in YAML", mod(func(i *Instance) { i.ExtraYAML = "server:\n  port: 9000\n" }), `may not set "server"`},
+		{"server in YAML", mod(func(i *Instance) { i.ExtraYAML = "server:\n  port: 9000\n" }), `may not set "server.port": llama-toolchest sets it`},
+		{"server with kernels and more", mod(func(i *Instance) { i.ExtraYAML = "server: {kernels: x, port: 1}" }), `may not set "server.port"`},
+		{"server not a mapping", mod(func(i *Instance) { i.ExtraYAML = "server: 5" }), `may not set "server": llama-toolchest sets it, but for server.kernels`},
+		{"empty kernel order", mod(func(i *Instance) { i.ExtraYAML = "server: {kernels: ' , '}" }), "server.kernels must name kernel libraries"},
+		{"kernel order of numbers", mod(func(i *Instance) { i.ExtraYAML = "server: {kernels: [a, 1]}" }), "server.kernels must name kernel libraries"},
 		{"cards in YAML", mod(func(i *Instance) { i.ExtraYAML = "cards: all\n" }), `may not set "cards"`},
 		{"YAML not a mapping", mod(func(i *Instance) { i.ExtraYAML = "- a\n- b\n" }), "mapping"},
 		{"broken YAML", mod(func(i *Instance) { i.ExtraYAML = "memory: [\n" }), "instance YAML"},
@@ -401,6 +405,47 @@ func TestWriteConfigCuratedNeeds(t *testing.T) {
 	}
 	if got, _ := WriteConfig(inkling(), "0.0.0.0", 8000, "/m"); strings.Contains(string(got), "kernels") {
 		t.Errorf("an instance without such a model got kernels:\n%s", got)
+	}
+}
+
+// The instance YAML's kernel order goes into the config, over a curated
+// model's, and may be text or a list.
+func TestWriteConfigKernels(t *testing.T) {
+	glm, _ := FindCurated("glm-5.3-flash")
+	for yaml, want := range map[string]string{
+		"server: {kernels: 'libr4d:spechub'}":              "libr4d,spechub",
+		"server:\n  kernels: [halo, libr4d]\n":             "halo,libr4d",
+		"scheduler: {warm-up: false}":                      "glm,libr4d,libavx,libref",
+		"server: {kernels: x}\nmemory: {host-mib: 1024}\n": "x",
+	} {
+		inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", ExtraYAML: yaml, Models: []ModelEntry{glm.Entry}}
+		if err := Validate(inst); err != nil {
+			t.Errorf("%s: %v", yaml, err)
+		}
+		got, err := WriteConfig(inst, "127.0.0.1", 8090, "/m")
+		if block := "server:\n  api-key-env: RADIANCE_API_KEY\n  host: 127.0.0.1\n  kernels: " + want + "\n  port: 8090\n"; err != nil || !strings.Contains(string(got), block) {
+			t.Errorf("%s: %v, config lacks %q:\n%s", yaml, err, block, got)
+		}
+	}
+}
+
+// Radiance refuses gpu-memory-mib beside gpu-headroom-mib, so toolchest's
+// default headroom goes away for it. Two values of the user are both
+// written: Radiance's check explains them.
+func TestWriteConfigHeadroom(t *testing.T) {
+	for yaml, want := range map[string]string{
+		"":                                "memory:\n  gpu-headroom-mib: 160\n",
+		"memory: {host-mib: 1024}":        "memory:\n  gpu-headroom-mib: 160\n  host-mib: 1024\n",
+		"memory: {gpu-memory-mib: 20000}": "memory:\n  gpu-memory-mib: 20000\n",
+		"memory: {gpu-headroom-mib: 300}": "memory:\n  gpu-headroom-mib: 300\n",
+		"memory: {gpu-memory-mib: 20000, gpu-headroom-mib: 300}": "memory:\n  gpu-headroom-mib: 300\n  gpu-memory-mib: 20000\n",
+	} {
+		inst := inkling()
+		inst.ExtraYAML = yaml
+		got, err := WriteConfig(inst, "0.0.0.0", 8000, "/m")
+		if err != nil || !strings.Contains(string(got), want+"models:") {
+			t.Errorf("%q: %v, config lacks %q:\n%s", yaml, err, want, got)
+		}
 	}
 }
 

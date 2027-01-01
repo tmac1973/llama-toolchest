@@ -1280,6 +1280,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Get("/", s.handleRadianceInstances)
 			r.Get("/form", s.handleRadianceForm)
 			r.Post("/warnings", s.handleRadianceWarnings)
+			r.Post("/merge-settings", s.handleRadianceMergeSettings)
 			r.Get("/save/{token}", s.handleRadianceSaveStatus)
 			r.Get("/{id}/logs", s.handleRadianceInstanceLogs)
 			r.Post("/", s.handleRadianceAddInstance)

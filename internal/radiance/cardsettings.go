@@ -39,6 +39,10 @@ type CardSettings struct {
 	// ExtraYAML are the source's other model keys, as YAML for the
 	// entry's Extra YAML; "" when there are none.
 	ExtraYAML string
+	// InstanceYAML are the source's settings for the whole instance, as YAML
+	// for the instance's YAML (see MergeInstanceYAML); "" when there are
+	// none.
+	InstanceYAML string
 	// Skipped are the keys that are not applied, with why. Keys
 	// llama-toolchest sets itself (model, host, port...) are not listed.
 	Skipped []SkippedKey
@@ -64,7 +68,19 @@ type SkippedKey struct {
 
 // Empty reports whether the settings set nothing.
 func (c CardSettings) Empty() bool {
-	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == ""
+	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == "" && c.InstanceYAML == ""
+}
+
+// InstanceKeys names the settings of InstanceYAML: "server.kernels".
+func (c CardSettings) InstanceKeys() []string {
+	top, _ := parseYAMLMap(c.InstanceYAML)
+	var out []string
+	for _, level := range instanceLevels {
+		if block, ok := top[level]; ok {
+			out = append(out, settingNames(level, block, settingDepth(level))...)
+		}
+	}
+	return out
 }
 
 var (
@@ -125,8 +141,8 @@ func FromConfigFile(name, text, file string) (CardSettings, bool) {
 }
 
 // fromConfigYAML reads a Radiance config: the entry under models: whose
-// model is file (else the first by name), with defaults: under it.
-// Keys of other levels are listed as skipped.
+// model is file (else the first by name), with defaults: under it, and
+// the blocks for the whole instance.
 func fromConfigYAML(text, file string) (CardSettings, bool) {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
@@ -162,15 +178,8 @@ func fromConfigYAML(text, file string) (CardSettings, bool) {
 	for k, v := range modelsMap[pick].(map[string]any) {
 		keys[k] = v
 	}
-	c := settingsFrom(pick, keys)
+	c := settingsFrom(pick, keys, doc)
 	c.Quote = strings.TrimSpace(text)
-	for _, level := range []string{levelMemory, levelScheduler, levelPlugins} {
-		if m, ok := doc[level].(map[string]any); ok {
-			for _, k := range sortedKeys(m) {
-				c.Skipped = append(c.Skipped, SkippedKey{Key: level + "." + k, Value: scalarText(m[k]), Why: whyInstance})
-			}
-		}
-	}
 	return c, true
 }
 
@@ -222,7 +231,12 @@ func fromCommands(cmds []string, file string) (CardSettings, bool) {
 	} else if len(loras) > 1 {
 		keys[loraKey] = loras
 	}
-	c := settingsFrom(flags.get("served-model-name"), keys)
+	if _, ok := keys[kernelsKey]; !ok {
+		if list := commandEnv(pick, kernelsEnv); list != "" {
+			keys[kernelsKey] = list
+		}
+	}
+	c := settingsFrom(flags.get("served-model-name"), keys, nil)
 	c.Quote = pick
 	return c, true
 }
@@ -268,6 +282,18 @@ func commandFlags(line string) flagList {
 		out = append(out, flag{name: name, value: value})
 	}
 	return out
+}
+
+// commandEnv is the value a command line gives an environment variable: in
+// front of the command (NAME=value radiance ...), or for a container (-e
+// NAME=value, --env=NAME=value). "" when it gives none.
+func commandEnv(line, name string) string {
+	for _, t := range shellFields(line) {
+		if v, ok := strings.CutPrefix(strings.TrimPrefix(t, "--env="), name+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // shellFields splits a command line as a shell would for plain words and
@@ -318,15 +344,17 @@ func flagValue(v string) any {
 	return v
 }
 
-// settingsFrom sorts a model's keys into the settings: tp and
-// max-model-len into their fields, the other model keys into ExtraYAML,
-// the rest into Skipped.
-func settingsFrom(name string, keys map[string]any) CardSettings {
+// settingsFrom sorts a source's keys into the settings. keys are the
+// model's: tp and max-model-len go into their fields, the other model keys
+// into ExtraYAML. A command line has the settings of the whole instance
+// among them, and a config has those in the blocks of doc: they go into
+// InstanceYAML. The rest goes into Skipped.
+func settingsFrom(name string, keys, doc map[string]any) CardSettings {
 	c := CardSettings{keys: keys}
 	if endpoints.ValidModelName(name) {
 		c.Name = name
 	}
-	extra := map[string]any{}
+	extra, instance := map[string]any{}, map[string]any{}
 	for _, k := range sortedKeys(keys) {
 		v := keys[k]
 		why := placeKey(k)
@@ -337,6 +365,9 @@ func settingsFrom(name string, keys map[string]any) CardSettings {
 			continue
 		} else if why != "" {
 			c.Skipped = append(c.Skipped, SkippedKey{Key: k, Value: scalarText(v), Why: why})
+			continue
+		} else if level := instanceLevel(k); level != "" {
+			setInstance(instance, v, level, k)
 			continue
 		}
 		switch k {
@@ -358,7 +389,56 @@ func settingsFrom(name string, keys map[string]any) CardSettings {
 			c.ExtraYAML = string(b)
 		}
 	}
+	place := func(why string, v any, path ...string) {
+		switch why {
+		case "":
+			setInstance(instance, v, path...)
+		case whyToolchest:
+		default:
+			c.Skipped = append(c.Skipped, SkippedKey{Key: strings.Join(path, "."), Value: scalarText(v), Why: why})
+		}
+	}
+	for _, level := range instanceLevels {
+		block, _ := doc[level].(map[string]any)
+		for _, k := range sortedKeys(block) {
+			if level != levelPlugins {
+				place(placeInstanceKey(level, k), block[k], level, k)
+				continue
+			}
+			options, _ := block[k].(map[string]any)
+			for _, o := range sortedKeys(options) {
+				place(placePluginOption(options[o]), options[o], level, k, o)
+			}
+		}
+	}
+	if len(instance) > 0 {
+		if b, err := encodeYAML(instance); err == nil {
+			c.InstanceYAML = b
+		}
+	}
 	return c
+}
+
+// setInstance puts a card's setting into the instance's YAML at path. A
+// kernel list becomes text with commas; one without names is dropped.
+func setInstance(instance map[string]any, v any, path ...string) {
+	if path[0] == levelServer {
+		names := kernelNames(v)
+		if len(names) == 0 {
+			return
+		}
+		v = strings.Join(names, ",")
+	}
+	m := instance
+	for _, k := range path[:len(path)-1] {
+		next, ok := m[k].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[k] = next
+		}
+		m = next
+	}
+	m[path[len(path)-1]] = v
 }
 
 // otherImage finds a Radiance image named in text that is not the
@@ -390,7 +470,8 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-// scalarText is a value as one short line of text.
+// scalarText is a value as one line of text, as YAML would have it: a map
+// is "{a: 1, b: 2}".
 func scalarText(v any) string {
 	switch v := v.(type) {
 	case string:
@@ -398,11 +479,16 @@ func scalarText(v any) string {
 	case nil:
 		return ""
 	case map[string]any, []any:
-		b, err := yaml.Marshal(v)
+		n := yaml.Node{}
+		if err := n.Encode(v); err != nil {
+			return fmt.Sprint(v)
+		}
+		n.Style = yaml.FlowStyle
+		text, err := encodeYAML(&n)
 		if err != nil {
 			return fmt.Sprint(v)
 		}
-		return strings.Join(strings.Fields(strings.ReplaceAll(string(b), "\n", ", ")), " ")
+		return strings.TrimSpace(text)
 	}
 	return fmt.Sprint(v)
 }
@@ -468,7 +554,9 @@ func (c *CardSettings) UseRepoFiles(file string, repoFiles []string, localDir st
 			continue
 		}
 		f := ""
-		if k.Why == whyPath || k.Why == whyUnknown {
+		// Only a key of the model: a file for a setting of the whole
+		// instance is not used.
+		if _, ok := c.keys[k.Key]; ok && (k.Why == whyPath || k.Why == whyUnknown) {
 			f = repoFileFor(k.Value, repoFiles)
 		}
 		if f == "" && k.Why == whyPath && k.Key == expertProfileKey {

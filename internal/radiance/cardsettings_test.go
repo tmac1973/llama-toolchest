@@ -46,7 +46,9 @@ func TestPlaceKey(t *testing.T) {
 	for key, want := range map[string]string{
 		// In 2.14.0 and not in 2.4.1.
 		"preload": "", "prefill-staging": "", "kv-streaming": "", "request-defaults": "", "flex": "", "park": "",
-		"host-floor-mib": whyInstance, "keep-sweep-buffers": whyInstance,
+		"host-floor-mib": whyMachine, "keep-sweep-buffers": whyMachine,
+		// Settings of the whole instance that do not depend on the machine.
+		"gpu-headroom-mib": "", "load-timeout": "", "kernels": "", "port": whyToolchest,
 		// The older name of kv-streaming, which Radiance still takes.
 		"kv-resident": "",
 		// In 2.4.1 and not in 2.14.0, which refuses them.
@@ -114,8 +116,10 @@ func TestFromCardForkKeys(t *testing.T) {
 	for _, k := range c.Skipped {
 		why[k.Key] = k.Why
 	}
-	want := map[string]string{"draft-confidence": whyUnknown, "expert-fast-adapt": whyUnknown, "place-shadow-slots": whyUnknown,
-		"plugin-options.ds41": whyInstance}
+	if want := "plugin-options:\n  ds41:\n    tail-min: 512\n"; c.InstanceYAML != want {
+		t.Errorf("InstanceYAML %q, want %q", c.InstanceYAML, want)
+	}
+	want := map[string]string{"draft-confidence": whyUnknown, "expert-fast-adapt": whyUnknown, "place-shadow-slots": whyUnknown}
 	if !maps.Equal(why, want) {
 		t.Errorf("skipped %v, want %v", why, want)
 	}
@@ -198,13 +202,16 @@ func TestFromCardYAMLBlock(t *testing.T) {
 	if c.Image != "" {
 		t.Errorf("stock image reported as other: %q", c.Image)
 	}
+	if c.InstanceYAML != "memory:\n  gpu-headroom-mib: 512\n" {
+		t.Errorf("InstanceYAML %q", c.InstanceYAML)
+	}
 	why := map[string]string{}
 	for _, s := range c.Skipped {
 		why[s.Key] = s.Why
 	}
 	want := map[string]string{
-		"memory.gpu-headroom-mib": whyInstance, "override-chat-template": whyPath,
-		"debug-graph": whyTest, "some-future-key": whyUnknown,
+		"override-chat-template": whyPath,
+		"debug-graph":            whyTest, "some-future-key": whyUnknown,
 	}
 	for k, w := range want {
 		if why[k] != w {
@@ -252,8 +259,8 @@ func TestFromCardCommandLine(t *testing.T) {
 	if c.Image != "ghcr.io/someone/radiance-plugin" {
 		t.Errorf("Image %q", c.Image)
 	}
-	if len(c.Skipped) != 1 || c.Skipped[0].Key != "gpu-headroom-mib" || c.Skipped[0].Why != whyInstance {
-		t.Errorf("Skipped %+v", c.Skipped)
+	if c.InstanceYAML != "memory:\n  gpu-headroom-mib: 96\n" || len(c.Skipped) != 0 {
+		t.Errorf("InstanceYAML %q, Skipped %+v", c.InstanceYAML, c.Skipped)
 	}
 	if !strings.Contains(c.Quote, "--model /models/big-iq4.rad") {
 		t.Errorf("Quote %q", c.Quote)
@@ -261,6 +268,74 @@ func TestFromCardCommandLine(t *testing.T) {
 	small, _ := FromCard(commandCard, "o--r/small-iq4.rad")
 	if small.TP != 1 || small.MaxModelLen != 32768 || small.Name != "" {
 		t.Errorf("second command: %+v", small)
+	}
+}
+
+// The settings of the whole instance come from the blocks of a config, or
+// from a command line's flags and RADIANCE_KERNELS. What depends on the
+// author's machine, and what Radiance does not know, is left out.
+func TestFromCardInstanceSettings(t *testing.T) {
+	yamlText := func(blocks string) string {
+		return "```yaml\n" + blocks + "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n```\n"
+	}
+	command := func(text string) string { return "```sh\n" + text + "\n```\n" }
+	const kernels = "server:\n  kernels: libr4d,spechub\n"
+	for name, tc := range map[string]struct {
+		card, want string
+		keys       []string
+		skipped    map[string]string
+	}{
+		"all four blocks": {
+			card: yamlText("server:\n  port: 9000\n  kernels: [spechub, libr4d]\n  api-key: x\n" +
+				"memory:\n  gpu-headroom-mib: 512\n  host-mib: 65536\n  disk-tier: /mnt/x\n  new-size: 1\n" +
+				"scheduler:\n  load-timeout: 1800s\n  warm-up: false\n  mixed-step: 4\n" +
+				"plugin-options:\n  ds41: {tail-min: 512, mode: \"off\", profile: /home/me/p.json, dirs: [a, ~/b]}\n  other: ./x\n"),
+			want: "memory:\n  gpu-headroom-mib: 512\nplugin-options:\n  ds41:\n    mode: \"off\"\n    tail-min: 512\n" +
+				"scheduler:\n  load-timeout: 1800s\n  warm-up: false\nserver:\n  kernels: spechub,libr4d\n",
+			keys: []string{"memory.gpu-headroom-mib", "scheduler.load-timeout", "scheduler.warm-up", "server.kernels",
+				"plugin-options.ds41.mode", "plugin-options.ds41.tail-min"},
+			skipped: map[string]string{"memory.host-mib": whyMachine, "memory.disk-tier": whyMachine, "memory.new-size": whyUnknown,
+				"scheduler.mixed-step": whyUnknown, "plugin-options.ds41.profile": whyPath, "plugin-options.ds41.dirs": whyPath},
+		},
+		"flags": {
+			card: command("radiance --model m.rad --tp 1 --kernels libr4d:spechub --gpu-headroom-mib 512 --load-timeout 900s --host-mib 4096 --port 9000"),
+			want: "memory:\n  gpu-headroom-mib: 512\nscheduler:\n  load-timeout: 900s\n" + kernels,
+			keys: []string{"memory.gpu-headroom-mib", "scheduler.load-timeout", "server.kernels"}, skipped: map[string]string{"host-mib": whyMachine},
+		},
+		"variable in front": {card: command("RADIANCE_KERNELS=libr4d:spechub radiance --model m.rad --tp 1"), want: kernels, keys: []string{"server.kernels"}},
+		"variable of a container": {card: command("podman run -e 'RADIANCE_KERNELS=libr4d, spechub' x/radiance:1 --model m.rad --tp 1"),
+			want: kernels, keys: []string{"server.kernels"}},
+		"--env": {card: command("docker run --env=RADIANCE_KERNELS=libr4d,spechub x/radiance:1 \\\n  --model m.rad --tp 1"), want: kernels, keys: []string{"server.kernels"}},
+		"the flag wins": {card: command("RADIANCE_KERNELS=libref radiance --model m.rad --tp 1 --kernels libr4d,spechub"),
+			want: kernels, keys: []string{"server.kernels"}},
+		"no names":     {card: yamlText("server:\n  kernels: \"\"\nmemory: 5\nscheduler:\n")},
+		"no such list": {card: yamlText("server:\n  kernels: [1, 2]\n")},
+	} {
+		c, ok := FromCard(tc.card, "o--r/m.rad")
+		if !ok {
+			t.Errorf("%s: no settings read", name)
+			continue
+		}
+		if c.InstanceYAML != tc.want || !slices.Equal(c.InstanceKeys(), tc.keys) || c.ExtraYAML != "" {
+			t.Errorf("%s: InstanceYAML\n%s\nwant\n%s\nkeys %q, ExtraYAML %q", name, c.InstanceYAML, tc.want, c.InstanceKeys(), c.ExtraYAML)
+		}
+		skipped := map[string]string{}
+		for _, k := range c.Skipped {
+			skipped[k.Key] = k.Why
+		}
+		if !maps.Equal(skipped, tc.skipped) {
+			t.Errorf("%s: skipped %v, want %v", name, skipped, tc.skipped)
+		}
+	}
+	if (CardSettings{InstanceYAML: kernels}).Empty() {
+		t.Error("settings for the instance alone are empty")
+	}
+
+	// A repo file is never taken for a setting of the instance.
+	c, _ := FromCard(yamlText("plugin-options:\n  ds41: {profile: /home/me/p.json}\nscheduler:\n  new-file: /home/me/p.json\n"), "o--r/m.rad")
+	c.UseRepoFiles("o--r/m.rad", []string{"m.rad", "p.json"}, "/rad/o--r")
+	if len(c.Files) != 0 || c.ExtraYAML != "" || len(c.Skipped) != 2 {
+		t.Errorf("Files %v, ExtraYAML %q, Skipped %+v", c.Files, c.ExtraYAML, c.Skipped)
 	}
 }
 
@@ -279,8 +354,8 @@ func TestFromConfigFile(t *testing.T) {
 	if !ok || c.Source != SourceRepoFile+"m-tp1.radiance.yaml" || c.MaxModelLen != 200000 {
 		t.Fatalf("got %+v, %v", c, ok)
 	}
-	if len(c.Skipped) != 1 || c.Skipped[0].Key != "scheduler.load-timeout" || c.Skipped[0].Value != "900s" {
-		t.Errorf("Skipped %+v", c.Skipped)
+	if c.InstanceYAML != "scheduler:\n  load-timeout: 900s\n" || len(c.Skipped) != 0 {
+		t.Errorf("InstanceYAML %q, Skipped %+v", c.InstanceYAML, c.Skipped)
 	}
 }
 
