@@ -87,6 +87,10 @@ func TestSupervisorKillsAfterStopTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.WaitFor(t, "the fake to start", s.IsRunning)
+	// Only then does the script ignore SIGTERM.
+	testutil.WaitFor(t, "the fake to print ready", func() bool {
+		return slices.Contains(s.RecentLogs(), "ready")
+	})
 
 	start := time.Now()
 	if err := s.Stop(); err != nil {
