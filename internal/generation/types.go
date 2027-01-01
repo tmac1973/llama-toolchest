@@ -42,6 +42,11 @@ const (
 	// 3D model from one picture. Its set is the ten files the server
 	// expects in its models folder; see trellis.go.
 	KindTrellis BackendKind = "trellis"
+	// KindSkinTokens is skin-tokens.cpp's skintokens-cli, which gives a 3D
+	// model a skeleton and skin weights. It is not a server: the program
+	// runs once per job (BackendKind.PerJob). Its set is the three files
+	// the program expects in its models folder; see skintokens.go.
+	KindSkinTokens BackendKind = "skintokens"
 )
 
 // Component is one file of a model set.
@@ -156,7 +161,8 @@ type LastVideo struct {
 }
 
 // Instance is one backend process: a model set, run by one build, on one
-// GPU and one port.
+// GPU and one port. A per-job kind (BackendKind.PerJob) has a process only
+// while it works on a job, and no port.
 type Instance struct {
 	// ID is the slug of Name and is unique. API clients use it as the
 	// model name.
@@ -171,7 +177,8 @@ type Instance struct {
 	Image string `json:"image,omitempty"`
 	// GPU is the monitor's GPU index.
 	GPU int `json:"gpu"`
-	// Port is 0 until one is assigned from the generation port range.
+	// Port is 0 until one is assigned from the generation port range. It
+	// stays 0 for a kind that runs no server (BackendKind.PerJob).
 	Port int `json:"port,omitempty"`
 	// ReservedMiB is the VRAM held for this instance on its GPU; 0 means
 	// it has not been measured yet.

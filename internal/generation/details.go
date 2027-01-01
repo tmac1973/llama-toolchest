@@ -130,6 +130,9 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 	if set.Kind == KindTrellis {
 		d.Program = "trellis-server"
 	}
+	if set.Kind == KindSkinTokens {
+		d.Program = "skintokens-cli"
+	}
 	if set.Kind == KindAceMusic {
 		// The files are the slots; the service gets their folder. The
 		// command is the container's (Phase 03 of the ACE Music plan).
@@ -161,6 +164,11 @@ func (d *SetDetails) fill(set ModelSet, entry CatalogEntry) error {
 
 	for _, f := range SplitFlags(set.RunArgs()) {
 		d.Flags = append(d.Flags, FlagDetail{Flag: f[0], Value: f[1], Reason: FlagReason(f[0], f[1], entry)})
+	}
+
+	if set.Kind.PerJob() {
+		// No command to show: an instance cannot run yet (ErrRigCannotRun).
+		return nil
 	}
 
 	p := argPaths{Host: markerHost, Port: markerPort, UpscalerDir: upscalersFolder, ModelsDir: modelsFolder,
@@ -218,6 +226,8 @@ func KindSlots(kind BackendKind, recipe string) RecipeSlotSet {
 		return RecipeSlotSet{Required: []string{AudioCppSlot}}
 	case KindTrellis:
 		return RecipeSlotSet{Required: TrellisSlots}
+	case KindSkinTokens:
+		return RecipeSlotSet{Required: SkinTokensSlots}
 	}
 	if r, ok := ActiveRecipes().Get(recipe); ok && r.Kind == kind {
 		return r.Slots

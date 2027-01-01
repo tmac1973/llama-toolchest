@@ -123,7 +123,7 @@ func (s *Server) genV1Models() []map[string]any {
 	}
 	var out []map[string]any
 	for _, inst := range s.gen.Instances() {
-		if !genServed(inst) {
+		if !s.genListed(inst) {
 			continue
 		}
 		if obj := s.genV1Model(inst); obj != nil {
@@ -316,7 +316,7 @@ func (s *Server) handleV1Model(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if m == nil && s.genEnabled() {
-		if inst, err := s.gen.Instance(id); err == nil && genServed(inst) {
+		if inst, err := s.gen.Instance(id); err == nil && s.genListed(inst) {
 			if obj := s.genV1Model(inst); obj != nil {
 				respondJSON(w, obj)
 				return
@@ -395,14 +395,17 @@ func (s *Server) modelFromBody(body []byte) (*models.Model, *models.ModelConfig)
 }
 
 // genKindText names a set's kind for people: genKindLabel, but "video
-// upscale" for a video upscaler set, whose API name is "vupscale", and "3D"
-// for a TRELLIS.2 set, whose API name is "3d".
+// upscale" for a video upscaler set, whose API name is "vupscale", "3D" for
+// a TRELLIS.2 set, whose API name is "3d", and "rigging" for a SkinTokens
+// set, whose API name is "rig".
 func genKindText(k generation.BackendKind) string {
 	switch k {
 	case generation.KindVUpscale:
 		return "video upscale"
 	case generation.KindTrellis:
 		return "3D"
+	case generation.KindSkinTokens:
+		return "rigging"
 	}
 	return genKindLabel(k)
 }
@@ -422,6 +425,8 @@ func genKindLabel(k generation.BackendKind) string {
 		return "sound"
 	case generation.KindTrellis:
 		return "3d"
+	case generation.KindSkinTokens:
+		return "rig"
 	}
 	return "image"
 }

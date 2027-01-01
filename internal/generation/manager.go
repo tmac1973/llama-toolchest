@@ -62,6 +62,8 @@ func (m *Manager) Start(id string, kind BackendKind, cfg process.SupervisorConfi
 		label = "audiocpp_server"
 	case KindTrellis:
 		label = "trellis-server"
+	case KindSkinTokens:
+		label = "skintokens-cli"
 	}
 	return m.Instances.Start(id, label+" "+id, cfg)
 }

@@ -134,6 +134,9 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 	if set.Kind == KindAceMusic {
 		return cfg, errors.New("ACE Music runs as a container; use AceMusicSpec")
 	}
+	if set.Kind.PerJob() {
+		return cfg, ErrRigCannotRun
+	}
 	if !set.Complete {
 		return cfg, fmt.Errorf("model set %s is not fully downloaded", set.ID)
 	}
@@ -289,7 +292,7 @@ func LaunchSpec(inst Instance, set ModelSet, build builder.BuildResult, host, da
 // decode for this (R9700, 2026-11-22). The variable is the same for HIP
 // builds, and older builds ignore it. Vulkan's cache is 1 GiB and stays on.
 func sdServerEnv(kind BackendKind, backend string) []string {
-	if kind == KindAce || kind == KindAudioCpp || kind == KindTrellis || (backend != "rocm" && backend != "cuda") {
+	if kind == KindAce || kind == KindAudioCpp || kind == KindTrellis || kind == KindSkinTokens || (backend != "rocm" && backend != "cuda") {
 		return nil
 	}
 	return []string{"GGML_CUDA_REUSE_BUFFERS=0"}

@@ -633,6 +633,9 @@ func (s *Server) handleGenMeasure(w http.ResponseWriter, r *http.Request) {
 // canMeasure refuses a measured test run while anything else uses the
 // instance's GPU: the peak must be this instance's alone.
 func (s *Server) canMeasure(inst generation.Instance) error {
+	if s.genPerJob(inst) {
+		return generation.ErrRigCannotRun
+	}
 	if s.genMgr.IsMeasuring(inst.ID) {
 		return errors.New("this instance is already being measured")
 	}
@@ -1404,6 +1407,9 @@ func (s *Server) runMeasureGeneration(ctx context.Context, inst generation.Insta
 		}
 		_, err := runAudioCppTake(ctx, base, set.ID, m, measureAudioCppTake(m))
 		return err
+	}
+	if set.Kind.PerJob() {
+		return generation.ErrRigCannotRun
 	}
 	if set.Kind == generation.KindTrellis {
 		_, err := runTrellis(ctx, base, measureTrellisRequest(size.Resolution))

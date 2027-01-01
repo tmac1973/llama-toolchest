@@ -30,7 +30,7 @@ Add the set kind `skintokens` and one catalog set, SkinTokens F16. Users can dow
    | `tokenrig` | `F16/tokenrig.gguf` | 948562656 |
 
    - License `MIT`, link `https://huggingface.co/LocalAI-io/SkinTokens-GGUF`.
-   - Notes (tooltip): "Adds a skeleton and skin weights to a 3D model, so that it can be animated. It takes a GLB file, or a model that TRELLIS.2 made. A character took 15 to 18 seconds on a Radeon AI PRO R9700, with a peak of 3.9 GiB of VRAM. Needs a skin-tokens.cpp build."
+   - Notes (tooltip): "Adds a skeleton and skin weights to a 3D model, so that it can be animated. It takes a GLB file, or a model that TRELLIS.2 made. A character took 15 to 33 seconds on a Radeon AI PRO R9700, with a peak of 3.9 to 4.3 GiB of VRAM. A skeleton with many joints takes longer. Needs a skin-tokens.cpp build."
 3. **Tags.** `catalogTags`: "GLB in" ("Takes a GLB file without a skeleton.") and "GLB out" ("Writes the same model with a skeleton and skin weights.").
 4. **Per-job kinds.** `PerJob()` is true for `KindSkinTokens` only: "the backend is a program that runs once per job, not a server. An instance of such a kind has no port and is never started by itself."
 5. **Every kind switch.** Go through `git grep -n "KindTrellis" -- '*.go'` and add a `KindSkinTokens` case where the code would otherwise treat the set as an image or a music set. On 2027-01-01 the places that matter here are:

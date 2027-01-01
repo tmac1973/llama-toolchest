@@ -98,6 +98,11 @@ var SlotLabels = map[string]string{
 	"tex_flow_512":    "Texture model, 512",
 	"tex_flow_1024":   "Texture model, 1024",
 	"tex_dec":         "Texture decoder",
+	// SkinTokens (SkinTokensSlots). TokenRig writes the skeleton and the
+	// skin weights as tokens, and the VAE turns those into weights.
+	"mesh-encoder": "Mesh encoder",
+	"skin-vae":     "Skin weight decoder (VAE)",
+	"tokenrig":     "Rigging model (TokenRig)",
 	// Slots that toolchest has no sd-server flag for. They are named in
 	// the reason a recipe cannot be used.
 	"clip_g":                 "CLIP-G text encoder",
@@ -322,6 +327,8 @@ func ValidateComponents(kind BackendKind, recipe string, comps []Component) erro
 		slots = RecipeSlotSet{Required: []string{AudioCppSlot}}
 	case KindTrellis:
 		slots = RecipeSlotSet{Required: TrellisSlots}
+	case KindSkinTokens:
+		slots = RecipeSlotSet{Required: SkinTokensSlots}
 	default:
 		return fmt.Errorf("unknown backend kind %q", kind)
 	}
@@ -362,6 +369,8 @@ func describeSet(kind BackendKind, recipe string) string {
 		return "an audio.cpp set"
 	case KindTrellis:
 		return "a TRELLIS.2 set"
+	case KindSkinTokens:
+		return "a SkinTokens set"
 	case KindVideo:
 		return "video recipe " + recipe
 	}

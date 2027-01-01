@@ -135,6 +135,17 @@ A measured instance has a *Try it* button on the Server page for making, playing
 
 A measured instance has a *Try it* button on the Server page for making a model, turning it around and downloading it, and clients use [`/v1/3d/jobs`](../api.md#generation-api). [3D models](3d-models.md) has the setup, the dialog, tips for the picture, models for games and the licenses.
 
+## Rigging 3D models { #rigging }
+
+A character that should move needs a *rig*: a skeleton, and skin weights that say how much each point of the surface follows each bone. [skin-tokens.cpp](builds.md#skintokens) makes both for a 3D model, with the SkinTokens model.
+
+The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 15 to 33 seconds, with a peak of 3.9 to 4.3 GiB of VRAM. Skeletons with many joints take longer.
+
+!!! note
+    This feature is being added in parts. You can download the set and add an instance, but the instance cannot rig a model yet: *Measure* answers "rigging instances cannot run yet in this version", and `/v1/models` does not list it.
+
+The engine is not a server. It runs once for each job and then ends, so a rigging instance has no port, no launch arguments and no auto-start. The form hides those fields, and the Server page shows "–" for the port.
+
 ## Video upscaling { #video-upscaling }
 
 A video upscaler set makes a clip larger and sharper. Unlike an image upscaler run on each frame, it looks at several frames at once, so the result stays steady from one frame to the next instead of flickering. Two models are supported, both from stable-diffusion.cpp:

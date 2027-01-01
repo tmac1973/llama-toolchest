@@ -112,7 +112,7 @@ func (s *Server) genModelGroup() availableModelGroup {
 		return g
 	}
 	for _, inst := range s.gen.Instances() {
-		if !genServed(inst) {
+		if !s.genListed(inst) {
 			continue
 		}
 		kind := "image"

@@ -51,6 +51,8 @@ func genNotesSource(kind generation.BackendKind) string {
 		return enginenotes.SourceAudioCpp
 	case generation.KindTrellis:
 		return enginenotes.SourceTrellis
+	case generation.KindSkinTokens:
+		return enginenotes.SourceSkinTokens
 	}
 	return enginenotes.SourceSDServer
 }
