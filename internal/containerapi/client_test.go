@@ -219,6 +219,13 @@ func TestPullImage(t *testing.T) {
 	if q := f.last("/v1.44/images/create").Query; q != "fromImage=docker.io%2Fstilldeadcode%2Fradiance&tag=2.4.1" {
 		t.Errorf("query = %q", q)
 	}
+	// An exact image: the digest goes where the tag goes.
+	if err := c.PullImage(context.Background(), "quay.io/x/radiance@sha256:abc", nil); err != nil {
+		t.Fatal(err)
+	}
+	if q := f.last("/v1.44/images/create").Query; q != "fromImage=quay.io%2Fx%2Fradiance&tag=sha256%3Aabc" {
+		t.Errorf("query of a digest = %q", q)
+	}
 	err := c.PullImage(context.Background(), "stilldeadcode/radiance:9.9.9", nil)
 	if err == nil || !strings.Contains(err.Error(), "manifest unknown") {
 		t.Errorf("missing tag: %v", err)
@@ -270,11 +277,19 @@ func TestQualifyAndSplitRef(t *testing.T) {
 			t.Errorf("QualifyRef(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if n, tag := splitRef("registry.lan:5000/radiance:2"); n != "registry.lan:5000/radiance" || tag != "2" {
-		t.Errorf("splitRef with a port: %q %q", n, tag)
-	}
-	if n, tag := splitRef("registry.lan:5000/radiance"); n != "registry.lan:5000/radiance" || tag != "" {
-		t.Errorf("splitRef without a tag: %q %q", n, tag)
+	const digest = "sha256:d6271c8935f69d95fac8a3d15a3087d7880fc9c75740492ee23438087c17be4e"
+	for in, want := range map[string][2]string{
+		"stilldeadcode/radiance:2.4.1":               {"stilldeadcode/radiance", "2.4.1"},
+		"registry.lan:5000/radiance:2":               {"registry.lan:5000/radiance", "2"},
+		"registry.lan:5000/radiance":                 {"registry.lan:5000/radiance", ""},
+		"quay.io/x/radiance@" + digest:               {"quay.io/x/radiance", digest},
+		"registry.lan:5000/radiance@" + digest:       {"registry.lan:5000/radiance", digest},
+		"registry.lan:5000/radiance:2@" + digest:     {"registry.lan:5000/radiance", digest},
+		"docker.io/stilldeadcode/radiance@" + digest: {"docker.io/stilldeadcode/radiance", digest},
+	} {
+		if name, tag := SplitRef(in); name != want[0] || tag != want[1] {
+			t.Errorf("SplitRef(%q) = %q, %q, want %q", in, name, tag, want)
+		}
 	}
 }
 

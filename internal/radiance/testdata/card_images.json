@@ -1,0 +1,260 @@
+[
+ {
+  "repo": "Aijuus/Matilda-Quokka-1-40B-IQ8R",
+  "revision": "bfdbf867809e1334c6080734066f61ef2732d6f1",
+  "image": "juupp/radiance:2.10.1-quokka",
+  "local": false,
+  "text": "juupp/radiance:2.10.1-quokka"
+ },
+ {
+  "repo": "Aijuus/Relic-Y2K-20B-Chat-rad",
+  "revision": "e879d78782b2c9138e4bfa40c9f1545d8b498d51",
+  "image": "juupp/radiance:2.10.1-relic",
+  "local": false,
+  "text": "docker run --rm -p 8000:8000 \\\n  --device /dev/kfd --device /dev/dri \\\n  -v $PWD/configs/relic-tp2.yaml:/etc/radiance/config.yaml:ro \\\n  -v /path/to/relic-y2k-20b-bf16.rad:/models/relic.rad:ro \\\n  juupp/radiance:2.10.1-relic --config /etc/radiance/config.yaml\nImage: **`juupp/radiance:2.10.1-relic`** — the stock `stilldeadcode/radiance:2.10.1` plus the one"
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash",
+  "revision": "d82f10618be081ecb94a3330816a237fca001f7e",
+  "image": "perire2019/radiance:gemma4-31b-df",
+  "local": false,
+  "text": "image `perire2019/radiance:gemma4-31b-df` is a build of the branch these PRs come from.\ndocker run -d --name radiance --network host \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add \"$(getent group render | cut -d: -f3)\" --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  -v /srv/models:/models:ro perire2019/radiance:gemma4-31b-df \\\n  --model /models/gemma4-31b-dense-w4a8-df.rad --host :: --port 8000 \\\n  --tp 4 --max-num-seqs 16 --max-model-len 65536 --kv-cache-dtype fp8 \\\n  --num-speculative-tokens auto"
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash2",
+  "revision": "715a7822ca2d13c1e426841b325b09dfa5d19b54",
+  "image": "perire2019/radiance:gemma4-31b-df",
+  "local": false,
+  "text": "`perire2019/radiance:gemma4-31b-df` is a build of the branch these PRs come from.\ndocker run -d --name radiance --network host \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add \"$(getent group render | cut -d: -f3)\" --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  -v /srv/models:/models:ro perire2019/radiance:gemma4-31b-df \\\n  --model /models/gemma4-31b-dense-w4a8-df2-qkv.rad --host :: --port 8000 \\\n  --tp 4 --max-num-seqs 16 --max-model-len 65536 --kv-cache-dtype fp8 \\\n  --num-speculative-tokens auto --max-num-batched-tokens 8192 \\\n  --busy-prefill-chunk 512 --prefill-interleave 1"
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash2-b16",
+  "revision": "a502c540615c1a8d9731136c0cd8e6bc9f6a3033",
+  "image": "radiance:tree",
+  "local": true,
+  "text": "docker run -d --name radiance --network host \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add \"$(getent group render | cut -d: -f3)\" --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  -v /srv/models:/models:ro radiance:tree \\\n  --model /models/gemma4-31b-dense-w4a8-df2b16-qkv.rad --host :: --port 8000 \\\n  --tp 4 --max-num-seqs 16 --max-model-len 65536 --kv-cache-dtype fp8 \\\n  --num-speculative-tokens auto --max-num-batched-tokens 8192 \\\n  --busy-prefill-chunk 512 --prefill-interleave 1"
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-gptq-dflash2-b16",
+  "revision": "a1ac8baa1374840efeba32f95200158b7aa27083",
+  "image": "radiance:tree",
+  "local": true,
+  "text": "docker run -d --name radiance --network host \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add \"$(getent group render | cut -d: -f3)\" --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  -v /srv/models:/models:ro radiance:tree \\\n  --model /models/gemma4-31b-dense-w4a8g-df2b16-qkv.rad --host :: --port 8000 \\\n  --tp 4 --max-num-seqs 16 --max-model-len 65536 --kv-cache-dtype fp8 \\\n  --num-speculative-tokens auto --max-num-batched-tokens 8192 \\\n  --busy-prefill-chunk 512 --prefill-interleave 1"
+ },
+ {
+  "repo": "Ashlyn4202025/qwen3.8-27b-kl-iqr-v2",
+  "revision": "ca00fe0dffdf1669b15d8a362568e54bd85ababe",
+  "image": "perire2019/radiance:1.15.1-q38-v2entry2",
+  "local": false,
+  "text": "    zstd -dc radiance-1.15.1-q38-v2entry2.tar.zst | docker load     # perire2019/radiance:1.15.1-q38-v2entry2\n    docker run --rm --network host --init --device /dev/kfd --device /dev/dri \\\n      --security-opt seccomp=unconfined --ulimit memlock=-1:-1 \\\n      -v \"$PWD:/m:ro\" --entrypoint radiance perire2019/radiance:1.15.1-q38-v2entry2 \\\n      --model /m/qwen3.8-27b-kl-v2-nano.rad --tp 2 --kv-cache-dtype bf16 --tp-wire exact \\\n      --max-model-len 262144 --max-num-seqs 16"
+ },
+ {
+  "repo": "AustinM731/glm-5.3-flash-iqr-v4-mtp",
+  "revision": "6cfc81a10e8991817ccfc455bf78083b278ab9b2",
+  "image": "docker.io/aml731/radiance:2.3.0-glm53-mtp",
+  "local": false,
+  "text": "Until that PR merges into an official release, use the drop-in overlay image `docker.io/aml731/radiance:2.3.0-glm53-mtp` (`sha256:e6fdee6ef424302c67ac8c5e72947e3e1013da3f33f486a87004de0b0a640571`), which replaces only `/opt/radiance/share/radiance/architectures/glm5next.so` on top of"
+ },
+ {
+  "repo": "bradymesser/DeepSeek-V4.1-Flash-1017-IQ1_S-rad",
+  "revision": "2080c364db043814c4f29897e6d2846a49c4aee3",
+  "image": "radiance:latest",
+  "local": true,
+  "text": "docker run --rm \\\n  -v /home/b:/w:z -v /mnt/models2:/mnt/models2:z \\\n  --entrypoint rad-convert radiance-ds41 \\\n  /w/ds41-release \\\n  --chat-template /w/ds41-src/ct.jinja \\\n  --add /w/ds41-src/engram-tables.safetensors \\\n  --recipe /w/radiance-ds41/data/recipes/deepseek41-ud-iq1s.recipe \\\n  --imatrix /w/ds41-src/imatrix-merged.gguf \\\n  -o /w/models/deepseek-v4.1-flash.rad\ndocker run --rm -it \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add video --group-add render --ipc host \\\n  --security-opt seccomp=unconfined --security-opt label=disable \\\n  --cap-add SYS_PTRACE --ulimit memlock=-1 \\\n  -v \"$PWD/ds41:/models:ro\" -v \"$HOME/ds41-stats:/stats\" \\\n  -p 8302:8302 radiance:latest \\\n  --model /models/deepseek-v4.1-flash-iq1s.rad \\\n  --tp 2 --host 0.0.0.0 --port 8302 \\\n  --max-model-len 262144 \\\n  --placement expert_tiered --host-pool-mib 38912 \\\n  --ngram-placement ram --prefix-cache-mib 4096 \\\n  --draft-window adaptive --max-num-batched-tokens 4096 \\\n  --checkpoint-interval 4096 --expert-stats /stats/ds41-experts.json"
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-a1-ffnalloc13-radiance",
+  "revision": "6c78a468a14ac9c7a50cffe21a8e721286b8a03b",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true,
+  "text": "| **Built with** | Radiance 2.13.0 `rad-convert` (`libquant`), `localhost/radiance-wsl:2.13.0-glimmer`, compiled for gfx1201 |\nRadiance 2.13.0 built with `GPU_TARGETS=gfx1201` (image `localhost/radiance-wsl:2.13.0-glimmer`, built via"
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-a1-radiance",
+  "revision": "80efa30ef78a118766af69bdee7b773d7de0fb73",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true,
+  "text": "| **Built with** | Radiance 2.13.0 `rad-convert` (`libquant`), `localhost/radiance-wsl:2.13.0-glimmer`, compiled for gfx1201 |\nRadiance 2.13.0 built with `GPU_TARGETS=gfx1201` (image `localhost/radiance-wsl:2.13.0-glimmer`, built via"
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-ora31map-radiance",
+  "revision": "803438cd6c8273f4b3db73a07b9f36aa1c2b60be",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true,
+  "text": "| **Built with** | Radiance 2.13.0 `rad-convert` (`libquant`), `localhost/radiance-wsl:2.13.0-glimmer`, compiled for gfx1201 |\nRadiance 2.13.0 built with `GPU_TARGETS=gfx1201` (image `localhost/radiance-wsl:2.13.0-glimmer`, built via"
+ },
+ {
+  "repo": "Chris0105/Qwen4-35B-A3B-Loop",
+  "revision": "ce31f6b2423c2f4bf8950b77addba226fd48651a",
+  "image": "radiance:qwen4-loop-t2-perf3",
+  "local": true,
+  "text": "docker run -d --name radiance-qwen4-loop \\\n  --device=/dev/kfd --device=/dev/dri --ipc=host --ulimit memlock=-1 \\\n  -p 8088:8088 \\\n  -e RADIANCE_QWEN4_LOOP_CKPT=/models/qwen4_loop_v2_s72_t2_bf16.safetensors \\\n  -v /path/to/models:/models:ro \\\n  -v /path/to/configs/radiance-loop-1m-dflash2.yaml:/etc/radiance/radiance.yaml:ro \\\n  radiance:qwen4-loop-t2-perf3 --config /etc/radiance/radiance.yaml"
+ },
+ {
+  "repo": "EuLocal-Ai/NemoChonk-Flash-422B-A24B-IQ8R-Radiance",
+  "revision": "0d1510a1dc92e0439eb9b5287654b4bb863d747d",
+  "image": "",
+  "local": false,
+  "note": "a Git branch, written like an image",
+  "text": "- **PR branch:** `mwyborski/radiance-mistrallarge5:mistrallarge5-i4r-i6r`"
+ },
+ {
+  "repo": "frank8465/Nemochonk-Flash-422B-A24B-u2u3exps-tp2-Radiance",
+  "revision": "d166070bea2e6a9a1f530b088fa157687eec26cf",
+  "image": "localhost/radiance:e7980833",
+  "local": true,
+  "text": "| Engine tested | `localhost/radiance:e7980833` (`2.12.0-pr1564`, image id `sha256:1e12dd642fd77d78cb56784ae38f92e11bd05b8183cfb952d9bcab87867dccf2`) |"
+ },
+ {
+  "repo": "kr4ckhe4d/Nemotron-Labs-Cascade-3-30B-A3B-Radiance-IQ6R",
+  "revision": "7e0ab045480837be892988ef5bc6808ded0737e3",
+  "image": "radiance:cascade3-nemotronh",
+  "local": true,
+  "text": "docker run --rm --network host --init --ulimit memlock=-1 \\\n  --device /dev/kfd --device /dev/dri --security-opt seccomp=unconfined \\\n  --group-add \"$(getent group render | cut -d: -f3)\" --group-add \"$(getent group video | cut -d: -f3)\" \\\n  -v \"$PWD\":/models:ro -v \"$PWD/radiance.yaml\":/etc/radiance/radiance.yaml:ro \\\n  radiance:cascade3-nemotronh --config /etc/radiance/radiance.yaml"
+ },
+ {
+  "repo": "MichaelAnthony/radiance-qwen4-r9700-kvdisk",
+  "revision": "98a2a5d4368d9a7799030e6743e5f96f0f2912ef",
+  "image": "radiance-qwen4-r9700:0.2.0-kvdisk",
+  "local": true,
+  "text": "from GPU memory and later restored from host memory/page cache/disk instead of being re-prefilled.\nTARGETS=gfx1201 JOBS=3 IMAGE=my-radiance-qwen4:test \\\n  bash qwen4-r9700-examples/build-local-image.sh\ndocker run --rm --network none \\\n  -v \"$PWD/qwen4-r9700-examples/qwen4-r9700-kvdisk.radiance.yaml:/etc/radiance/radiance.yaml:ro\" \\\n  radiance-qwen4-r9700:0.2.0-kvdisk --config /etc/radiance/radiance.yaml --check"
+ },
+ {
+  "repo": "mikoskinen/DeepSeek-V4.1-Flash-1017-exl3-2.25bpw-rad",
+  "revision": "57e019d8535f09f311ccc8f9b68c8c23549766be",
+  "image": "ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5f60dee1",
+  "local": false,
+  "note": "the other tag only converts",
+  "text": "| Engine | a Radiance fork with the radiance-exl3 plugin, as the image `ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5f60dee1`, started with `--vision-tower-placement ram` |\nfrom `--reuse`, and its result had the sha256 `e168865a044e44318e659e81342b0afa88c21873b169f49c1a4ade53eff5e11b`:\ndocker run --rm --network none --user \"$(id -u):$(id -g)\" -w /c \\\n  -v \"$REL\":/c/hf-src/DeepSeek-V4.1-Flash-1017:ro -v \"$PWD/empty\":/c/turboderp/DeepSeek-V4.1-Flash-1017-exl3:ro \\\n  -v \"$PWD/engram-tables.safetensors\":/c/engram-tables.safetensors:ro \\\n  -v \"$PWD/deepseek41-exl3-full225.recipe\":/c/recipe:ro -v \"$PWD/chat_template.jinja\":/c/chat_template.jinja:ro \\\n  -v \"$PWD/imatrix-body.gguf\":/c/imatrix-body.gguf:ro -v \"$PWD/changed-all.txt\":/c/changed.txt:ro \\\n  -v \"$BASE\":/base.rad:ro -v \"$PWD/out\":/out -e EXL3_SRC=turboderp/DeepSeek-V4.1-Flash-1017-exl3 \\\n  --entrypoint rad-convert ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5e86593e \\\n  hf-src/DeepSeek-V4.1-Flash-1017 --add engram-tables.safetensors --recipe recipe \\\n  --tokenizer hf-src/DeepSeek-V4.1-Flash-1017/tokenizer.json -v --chat-template chat_template.jinja \\\n  --imatrix imatrix-body.gguf --reuse /base.rad --changed changed.txt \\\n  -o /out/deepseek-v4.1-flash-1017-exl3-2.25bpw.rad\ndocker run --rm --network none --user \"$(id -u):$(id -g)\" -w /c \\\n  -v \"$REL\":/c/hf-src/DeepSeek-V4.1-Flash-1017:ro -v \"$PWD/empty\":/c/turboderp/DeepSeek-V4.1-Flash-1017-exl3:ro \\\n  -v \"$PWD/engram-tables.safetensors\":/c/engram-tables.safetensors:ro \\\n  -v \"$PWD/deepseek41-exl3-full225.recipe\":/c/recipe:ro -v \"$PWD/chat_template-vis.jinja\":/c/chat_template.jinja:ro \\\n  -v \"$PWD/out\":/out -e EXL3_SRC=turboderp/DeepSeek-V4.1-Flash-1017-exl3 \\\n  --entrypoint rad-convert ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5f60dee1 \\\n  hf-src/DeepSeek-V4.1-Flash-1017 --add engram-tables.safetensors --recipe recipe \\\n  --tokenizer hf-src/DeepSeek-V4.1-Flash-1017/tokenizer.json -v --chat-template chat_template.jinja \\\n  --reuse /out/deepseek-v4.1-flash-1017-exl3-2.25bpw.rad --in-place\ndocker run --rm --network none --user \"$(id -u):$(id -g)\" \\\n  -v \"$PWD/out\":/m -v \"$PWD/dlw-q8_0.recipe\":/r.recipe:ro \\\n  --entrypoint rad-sidecar ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5f60dee1 \\\n  /m/deepseek-v4.1-flash-1017-exl3-2.25bpw.rad -o /m/dspark-dlw-q8_0.rad --recipe /r.recipe"
+ },
+ {
+  "repo": "Muoniolalusta/Ling-3.2-Flash-Uncensored-Radiance-UD-IQ6KDA",
+  "revision": "6aa2e1316a747e43e6aedaf89ff28179f69c032a",
+  "image": "ghcr.io/drwolfen/ling-3.2-flash-r9700-radiance:v3.2.0",
+  "local": false,
+  "text": "- **Container Registry (GHCR):** `ghcr.io/drwolfen/ling-3.2-flash-r9700-radiance:v3.2.0` (`:latest`)\ndocker pull ghcr.io/drwolfen/ling-3.2-flash-r9700-radiance:v3.2.0\ndocker run -d --name ling32-radiance \\\n  --device=/dev/kfd --device=/dev/dri \\\n  --group-add 44 --group-add 992 \\\n  --ipc=host --ulimit memlock=-1 \\\n  --security-opt seccomp=unconfined \\\n  --cpuset-cpus=0-95 \\\n  -p 8000:8000 \\\n  -v /mnt/fast-storage/Ling-3.2-flash-Uncensored-rad:/models \\\n  ghcr.io/drwolfen/ling-3.2-flash-r9700-radiance:v3.2.0 \\\n  --config /models/radiance.yaml"
+ },
+ {
+  "repo": "Muoniolalusta/Ling-3.3-Flash-Uncensored-Radiance-UD-IQ6KDA",
+  "revision": "8859ec1ce0c0d3406e7cae3c8f555dd54421952b",
+  "image": "ghcr.io/drwolfen/ling-3.3-flash-r9700-radiance:v2.1.0",
+  "local": false,
+  "text": "- **Prebuilt GHCR Image:** `ghcr.io/drwolfen/ling-3.3-flash-r9700-radiance:v2.1.0` (`:latest`, digest `sha256:805d94304f77dfbc5a456c19d06fd6b5c885a123629e82f40cd6f383110d3793`)\ndocker run --name ling33-radiance \\\n  --device=/dev/kfd --device=/dev/dri \\\n  --group-add 44 --group-add 992 \\\n  --ipc=host --ulimit memlock=-1 \\\n  --security-opt seccomp=unconfined \\\n  --cpuset-cpus=0-95 \\\n  -e GPU_MAX_HW_QUEUES=1 \\\n  -e RADIANCE_PLE_NUMA_THP=1 \\\n  -e RADIANCE_DUAL_NUMA_POOL=1 \\\n  -e RADIANCE_CPU_TAIL=1 \\\n  -e RADIANCE_CPU_TAIL_THREADS=23 \\\n  -e RADIANCE_CPU_TAIL_PF=2 \\\n  -e RADIANCE_CPU_TAIL_PREFILL_MAX=4096 \\\n  -e RADIANCE_CPU_TAIL_PREFILL_MAX_EXPERT_ROWS=16 \\\n  -e RADIANCE_CPU_TAIL_BALANCE=1 \\\n  -e RADIANCE_CT_BAL_MIN_ROWS=16 \\\n  -e RADIANCE_CPU_TAIL_GPU_SHARE=1 \\\n  -e RADIANCE_CPU_TAIL_GPU_MIN_HOST=5 \\\n  -e RADIANCE_MLA_PAGED_MR=1 \\\n  -e RADIANCE_SAM_PROGRESSION=1 \\\n  -e RADIANCE_DRY_GEN_ONLY=1 \\\n  -e RADIANCE_DRY_RESET_ON_THINK_CLOSE=1 \\\n  -e RADIANCE_DRY_SKIP_CONSTRAINED=1 \\\n  -e RADIANCE_DRY_SKIP_THINK=1 \\\n  -e RADIANCE_PEN_SKIP_THINK=1 \\\n  -e RADIANCE_THINK_FREEZE_BREAKER=1 \\\n  -e RADIANCE_THINK_SOFT_CLOSE_FRAC=0.65 \\\n  -e RADIANCE_THINK_MAX_FRAC=0.75 \\\n  -e RADIANCE_THINK_HESITATION_MAX_NGRAM_REPEAT=3 \\\n  -e RADIANCE_THINK_HESITATION_MIN_TOK=384 \\\n  -e RADIANCE_RECOVER_UNCLOSED_THINK_JSON=1 \\\n  -e RADIANCE_MOVER_DEFER_BUSY=1 \\\n  -e RADIANCE_MOVER_SKIP_STAGED=1 \\\n  -e RADIANCE_DRAFT_RESIDENCY_MULT=3.0 \\\n  -e RADIANCE_HEAT_DRAFT_MULT=3.0 \\\n  -e RADIANCE_ARENA_HOLD_MS=50 \\\n  -e RADIANCE_ARENA_MIN_LEVEL=32 \\\n  -e RADIANCE_STAGER_MAX_FRAC=85 \\\n  -e RADIANCE_HOST_WAIT_SPIN_US=150 \\\n  -e RADIANCE_KFD_PREFLIGHT=1 \\\n  -p 8000:8000 \\\n  -v /mnt/fast-storage/Ling-3.3-flash-OBLITERATED-rad:/models \\\n  ghcr.io/drwolfen/ling-3.3-flash-r9700-radiance:v2.1.0 \\\n  --config /models/radiance.yaml"
+ },
+ {
+  "repo": "Muoniolalusta/NemoChonk-Flash-422B-A24B-Derisked-Radiance-IQ8R-MXFP4",
+  "revision": "5ee1a3195cf956a48d824356fa12436bcfb9958d",
+  "image": "ghcr.io/drwolfen/nemochonk-flash-422b-r9700-radiance:v2.4.0",
+  "local": false,
+  "text": "- **Container Registry (GHCR):** `ghcr.io/drwolfen/nemochonk-flash-422b-r9700-radiance:v2.4.0` (`:latest`, `sha256:2d33bfd0b43cf4675619f48c090bf25ea407da5f19e490cc2669c3aee0dee8c0`)\ndocker pull ghcr.io/drwolfen/nemochonk-flash-422b-r9700-radiance:v2.4.0\ndocker run -d --name nemochonk-radiance \\\n  --device=/dev/kfd --device=/dev/dri \\\n  --group-add 44 --group-add 992 \\\n  --ipc=host --ulimit memlock=-1 --ulimit stack=67108864 \\\n  --security-opt seccomp=unconfined \\\n  --cpuset-cpus=0-95 \\\n  -p 8000:8000 \\\n  -v /mnt/fast-storage/NemoChonk-Flash-422B-Derisked-rad:/models \\\n  ghcr.io/drwolfen/nemochonk-flash-422b-r9700-radiance:v2.4.0 \\\n  --config /models/radiance.yaml"
+ },
+ {
+  "repo": "Muoniolalusta/Qwen4-35B-A3B-Uncensored-Radiance-IQ8R-HQ",
+  "revision": "b6325237fac8a60c481146b50e50983bdd8255d0",
+  "image": "ghcr.io/drwolfen/qwen4-35b-a3b-r9700-radiance:v3.0.0",
+  "local": false,
+  "text": "- **Pre-built Docker image (GHCR):** `ghcr.io/drwolfen/qwen4-35b-a3b-r9700-radiance:v3.0.0` (`:latest`)\n4. **R9700 (`gfx1201`) engine & Rust host rewrite (`qwen4-radiance:v3.0.0`):** Full 14-crate + `rad-tools` Rust host rewrite (`90,925` LOC, `0` dead C++ fallbacks, zero-alloc NFC, bounds-free hash, Muła `VPSHUFB` base64, bounded GBNF trie pool)\n## Verified Dual R9700 (`gfx1201`) Performance (`qwen4-radiance:v3.0.0`)\n### 2. Run with `qwen4-radiance:v3.0.0`\ndocker pull ghcr.io/drwolfen/qwen4-35b-a3b-r9700-radiance:v3.0.0\ndocker run -d --name qwen4-radiance \\\n  --device=/dev/kfd --device=/dev/dri --group-add 44 --group-add 992 \\\n  --ipc=host --ulimit memlock=-1 --security-opt seccomp=unconfined --cpuset-cpus=0-95 \\\n  -e GPU_MAX_HW_QUEUES=1 \\\n  -e RADIANCE_PLE_NUMA_THP=1 \\\n  -e RADIANCE_HOST_WAIT_SPIN_US=150 \\\n  -e RADIANCE_SPEC_RECOVERY_V2=1 \\\n  -e RADIANCE_QSA_SCORE_NT=0 \\\n  -e RADIANCE_KFD_PREFLIGHT=1 \\\n  -p 8000:8000 \\\n  -v /mnt/fast-storage/Qwen4-35B-A3B-Uncensored-rad:/models \\\n  ghcr.io/drwolfen/qwen4-35b-a3b-r9700-radiance:v3.0.0 \\\n  --config /models/radiance.yaml"
+ },
+ {
+  "repo": "NeuralNotwerk/Decider-4B-Radiance-IQ8R",
+  "revision": "77e9cdf6edbcca996db565c584be275e97dac025",
+  "image": "radiance:latest",
+  "local": true,
+  "text": "docker run --device /dev/kfd --device /dev/dri/renderD<N> --group-add video \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 -p 8000:8000 \\\n  -v $PWD/models:/models:ro -v $PWD/radiance.yaml:/config/radiance.yaml:ro \\\n  radiance:latest --config /config/radiance.yaml       # serve/radiance.yaml; models/decider-4b-iq8r.rad"
+ },
+ {
+  "repo": "Noblistic/DeepSeek-V4.1-Flash-1214-Profundus-RAD",
+  "revision": "544361c49477e4ae3736d475ee6e3ebe5223d8b6",
+  "image": "localhost/radiance-prod:v307b-ds41-20261226",
+  "local": true,
+  "text": "- Engine image (build 307b): `localhost/radiance-prod:v307b-ds41-20261226` — image version label `2.13.0-ds41-v307b-20261226`, revision `93a6cc666db85ba4239d6c82dbbbb08430c39ea1` (branch `carry/2.13.0-20261225`, tag\n**The upstream prebuilt image does not work for Profundus.** `docker pull stilldeadcode/radiance` is built from upstream Radiance without our native DeepSeek-V4.1 stored-format plugin/kernels and downstream work (native block-FP8/MXFP4/E4M3 paths, CED skip, DSpark opt3, our fixes). Use an image built from our release tag; we do not publish a prebuilt engine image.\n- **v305** (`54d883b6575c1f1034bd8b3359081945d213ff0b`, image `localhost/radiance-prod:v305-ds41-20261225`, version `2.13.0-ds41-v305-20261225`, ID `5904d00a1731a9453bc822416f4ba5a6aa40f5e401fd07d4cdd36b3735c379c1`): first Radiance 2.13.0 carry; 238/238 host tests,\ngit archive --format=tar \"$SHA\" | podman build --target runtime \\\n  --build-arg GPU_TARGETS=gfx1201 --build-arg JOBS=8 \\\n  --build-arg TEST_JOBS=2 --build-arg TEST_CPU_BUDGET_SCALE=3.0 \\\n  --build-arg VERSION=2.13.0-ds41-v307b-20261226 --build-arg REVISION=\"$SHA\" \\\n  -t localhost/radiance-prod:v307b-ds41-20261226 -\npodman run --rm --entrypoint radiance --pull=never \\\n  -v /path/to/models:/models:z \\\n  -e RADIANCE_API_KEY=check-only \\\n  localhost/radiance-prod:v307b-ds41-20261226 \\\n  --config /models/deepseek41-1214-tp4.yaml --check\npodman run -d --rm --name radiance-profunda \\\n  --device /dev/kfd --device /dev/dri \\\n  --group-add keep-groups --ipc host \\\n  --security-opt seccomp=unconfined --cap-add SYS_PTRACE \\\n  --ulimit memlock=-1:-1 \\\n  --userns=keep-id --user 1001:1001 -e HOME=/tmp \\\n  -e RADIANCE_API_KEY \\\n  -v /path/to/models:/models:z \\\n  -p 8800:8800 --pull=never \\\n  localhost/radiance-prod:v307b-ds41-20261226 \\\n  --config /models/deepseek41-1214-tp4.yaml\ndynamic expert slab/memory-tier fix + engine GPU-busy counter + dashboard stored-format view; commit `93a6cc666`, tag `prod/v307b-20261226`; image `localhost/radiance-prod:v307b-ds41-20261226`; plugin ABI 54. Host tests: 238/238 (v306 engine code) and dashboard tests 4/4 (v307b). GPU selftest: 677 checks (v305 line). Official comparison v307b vs"
+ },
+ {
+  "repo": "Pearcenator/DeepSeek-V4.1-Flash-1214-Compact-IQR-2.48bpw-Radiance",
+  "revision": "a66482b7961cd22bad8df29926a5d19c57cb709c",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false,
+  "text": "`ngram-placement: ram`, `RADIANCE_DS41_PACK_KV=global`, using [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) (`ghcr.io/pearcenator/radiance-tp4-lab:latest`):\nEngine builds and live benchmark dashboard: [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) (`ghcr.io/pearcenator/radiance-tp4-lab:latest`)."
+ },
+ {
+  "repo": "Pearcenator/Deprecated-DeepSeek-V4.1-Flash-1214-V1-Legacy-IQR-V4-2.08bpw-RAD",
+  "revision": "487015eb1967218d56267f762276887585fc04a4",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false,
+  "text": "> **Engine Build:** Run on [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) (`ghcr.io/pearcenator/radiance-tp4-lab:latest`).\nUse the current [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) build or container image (`ghcr.io/pearcenator/radiance-tp4-lab:latest`) — all multi-rate IQR-V4 loader support and TP4 RDNA4 optimizations are built in with no source patching required:\ndocker run -d --name radiance-deepseek41-v1   --device=/dev/kfd --device=/dev/dri   --group-add video --ipc=host --shm-size=32g   --ulimit memlock=-1:-1   -p 11437:11437   -v /opt/models/deepseek-v4.1-flash-1214:/models:ro   ghcr.io/pearcenator/radiance-tp4-lab:latest   radiance --config /models/configs/tp4-4x32gb-400k.yaml"
+ },
+ {
+  "repo": "Pearcenator/Deprecated-DeepSeek-V4.1-Flash-1214-V2-IQR-V4-1.83bpw-RAD",
+  "revision": "ffef293f273d93a164998adfadd8923340a6aaa5",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false,
+  "text": "Note (`Radiance v2.13.0 + TP4-Lab`, `ABI 53`):** Pull [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) `main` or use `ghcr.io/pearcenator/radiance-tp4-lab:latest` and rebuild any out-of-tree plugins against `ABI 53`. Note that `v2.13.0` GLP v3 steering (`hc_fold_pre_engram`) requires `num-speculative-tokens: 0` (cannot run alongside"
+ },
+ {
+  "repo": "Pearcenator/Deprecated-NemoChonk-Flash-422B-Pruned-IQ3R-GPTQ-RAD",
+  "revision": "031be02d5bb640712801d6bd7998f61c168a498e",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false,
+  "text": "- **Recommended engine build:** [Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab) (`Radiance v2.13.0 + TP4-Lab`, `ABI 53`) or container `ghcr.io/pearcenator/radiance-tp4-lab:latest`. Benchmarked with **BetterBench `26.12.2.2`**."
+ },
+ {
+  "repo": "Pearcenator/HY4.1-Flash-IQR-4.66bpw-Radiance",
+  "revision": "c56db2bc359c96a4520b0bbb215a8dc78570110b",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false,
+  "text": "Use the latest `RadianceTP4-Lab` build ([Pearcenator/RadianceTP4-Lab](https://github.com/Pearcenator/RadianceTP4-Lab), `Radiance v2.13.0 + TP4-Lab`, `ABI 53`) or container (`ghcr.io/pearcenator/radiance-tp4-lab:latest`) with [`tp4-hy41-flash.yaml`](tp4-hy41-flash.yaml) and:"
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-1214-exl3-radiance",
+  "revision": "10dd740d93280dc919ad4d026dae92437865744d",
+  "image": "quay.io/wvdschel/radiance:2.10.1-ds41-exl3-ff0d5d65",
+  "local": false,
+  "text": "Use [our Quay image](https://quay.io/repository/wvdschel/radiance?tab=tags) with the patched DeepSeek architecture and bundled EXL3 kernels. No external plugin mounts are needed. Stock Radiance 2.10.1 lacks this expert path.\n- Image: `quay.io/wvdschel/radiance:2.10.1-ds41-exl3-ff0d5d65`\nimage=quay.io/wvdschel/radiance:2.10.1-ds41-exl3-ff0d5d65\npodman run -d --name \"$name\" --privileged --network host --init \\\n  --device /dev/kfd --device /dev/dri --security-opt seccomp=unconfined \\\n  --ulimit memlock=-1 --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --group-add \"$(getent group video | cut -d: -f3)\" --group-add \"$(stat -c %g /dev/kfd)\" \\\n  -v \"$ROOT/models:/models:ro\" -v \"$ROOT/disk-tier:/disk-tier\" \\\n  -v \"$ROOT/radiance.yaml:/config.yaml:ro\" \"$image\" --config /config.yaml"
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-iq1s-radiance",
+  "revision": "2779a1705b2c922188e222f3e170dcd525fd0967",
+  "image": "quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d",
+  "local": false,
+  "text": "- Image: `quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d`\n[Quay image tags](https://quay.io/repository/wvdschel/radiance?tab=tags) · `quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d`\nimage='quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d'\npodman run -d --name \"$name\" --privileged --network host --init \\\n  --device /dev/kfd --device /dev/dri \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --group-add \"$(stat -c %g /dev/kfd)\" \\\n  -v \"$ROOT/models:/models:ro\" \\\n  -v \"$ROOT/disk-tier:/disk-tier\" \\\n  -v \"$ROOT/logs:/logs\" \\\n  -v \"$ROOT/radiance.yaml:/etc/radiance/radiance.yaml:ro\" \\\n  \"$image\" --config /etc/radiance/radiance.yaml"
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-iq2xxs-radiance",
+  "revision": "aba3c4f888824343453f00f63211c06803a204c0",
+  "image": "",
+  "local": false,
+  "note": "the commands run the stock image; the other one is only compared with",
+  "text": "- Image: `docker.io/stilldeadcode/radiance:2.6.0`\nimage='docker.io/stilldeadcode/radiance:2.6.0'\npodman run -d --name \"$name\" --privileged --network host --init \\\n  --device /dev/kfd --device /dev/dri \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --group-add \"$(stat -c %g /dev/kfd)\" \\\n  -v \"$ROOT/models:/models:ro\" \\\n  -v \"$ROOT/disk-tier:/disk-tier\" \\\n  -v \"$ROOT/logs:/logs\" \\\n  -v \"$ROOT/radiance.yaml:/etc/radiance/radiance.yaml:ro\" \\\n  \"$image\" --config /etc/radiance/radiance.yaml\nComparison build: [Quay image tags](https://quay.io/repository/wvdschel/radiance?tab=tags) · `quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d`"
+ },
+ {
+  "repo": "wimmmm/Hy4.1-flash-Radiance",
+  "revision": "86a635f5a735a588af11835b9fc061def2db4e86",
+  "image": "quay.io/wvdschel/radiance:2.13.0-hy41-dfly-e2ec056ef5cc",
+  "local": false,
+  "text": "> **Published image:** `quay.io/wvdschel/radiance:2.13.0-hy41-dfly-e2ec056ef5cc`\n  **`quay.io/wvdschel/radiance:2.13.0-hy41-dfly-e2ec056ef5cc`**.\n- [Quay image repository / tags](https://quay.io/repository/wvdschel/radiance?tab=tags)\n- Immutable image: `quay.io/wvdschel/radiance@sha256:d6271c8935f69d95fac8a3d15a3087d7880fc9c75740492ee23438087c17be4e`.\n  Official base: `docker.io/stilldeadcode/radiance@sha256:0e00ca2f8243da7e35f79df0eb0a57f76e0d1370034456f96bfada9d5ca0c328`\nimage='quay.io/wvdschel/radiance:2.13.0-hy41-dfly-e2ec056ef5cc'\npodman pull \"$image\"\n# quay.io/wvdschel/radiance@sha256:d6271c8935f69d95fac8a3d15a3087d7880fc9c75740492ee23438087c17be4e\npodman run -d --name \"$name\" --privileged --user 0:0 --network host --init \\\n  --device /dev/kfd --device /dev/dri \\\n  --security-opt seccomp=unconfined --ulimit memlock=-1 \\\n  --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --group-add \"$(stat -c %g /dev/kfd)\" \\\n  -v \"$ROOT/models:/models:ro\" \\\n  -v \"$ROOT/logs:/logs\" \\\n  -v \"$ROOT/radiance.yaml:/etc/radiance/radiance.yaml:ro\" \\\n  \"$image\" --config /etc/radiance/radiance.yaml"
+ },
+ {
+  "repo": "ominiverdi/unlimited-svg-radiance-bf16",
+  "revision": "7443275c74ac692ca4a001e3ee1237d7c85288e7",
+  "image": "",
+  "local": false,
+  "note": "a Git branch, written like an image",
+  "text": "- Branch: [ominiverdi/radiance:feature/unlimited-svg-214](https://codeberg.org/ominiverdi/radiance/src/branch/feature/unlimited-svg-214)"
+ },
+ {
+  "repo": "Danielkgr/Nemotron-Labs-Cascade-3-30B-A3B-Abliterated-Radiance",
+  "revision": "d2cabe6315e3d1fd087d86ab4939524e84c62870",
+  "image": "",
+  "local": false,
+  "note": "the stock image in a variable",
+  "text": "IMAGE=stilldeadcode/radiance@sha256:b56da29bb34220667a785a6f0c576ab4ba8d5a371dfea884c1f62b3f79502c51\ndocker run --rm --init --device=/dev/kfd --device=/dev/dri \\\n  --group-add \"$(getent group video | cut -d: -f3)\" \\\n  --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --ipc=host --ulimit memlock=-1:-1 --security-opt seccomp=unconfined \\\n  -e ROCR_VISIBLE_DEVICES=0,1 -p 127.0.0.1:8000:8000 \\\n  -v \"$PWD/Cascade3-30B-A3B-Abliterated-Q8_0.rad:/models/cascade3.rad:ro\" \\\n  -v \"$PWD/build/nemotronh.so:/opt/radiance/share/radiance/architectures/nemotronh.so:ro\" \\\n  -v \"$PWD/radiance.yaml:/etc/radiance.yaml:ro\" \\\n  \"$IMAGE\" --config /etc/radiance.yaml"
+ },
+ {
+  "repo": "F1nderr2/Qwen4-35B-A3B-Fable-5-Coding-Radiance",
+  "revision": "c5673d051f7f52856c438d315593a4c4e10fbfbd",
+  "image": "",
+  "local": false,
+  "note": "the stock image",
+  "text": "docker pull stilldeadcode/radiance\ndocker run --rm --name fable5-radiance \\\n  --network host \\\n  --init \\\n  --ulimit memlock=-1 \\\n  --device /dev/kfd \\\n  --device /dev/dri \\\n  --security-opt seccomp=unconfined \\\n  --group-add \"$(getent group render | cut -d: -f3)\" \\\n  --group-add \"$(getent group video | cut -d: -f3)\" \\\n  -v \"$PWD/models:/models:ro\" \\\n  -v \"$PWD/radiance.yaml:/etc/radiance/radiance.yaml:ro\" \\\n  stilldeadcode/radiance \\\n  --config /etc/radiance/radiance.yaml"
+ }
+]

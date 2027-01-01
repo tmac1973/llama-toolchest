@@ -88,6 +88,7 @@
 {{/* What one repo offers Radiance. Data: radianceRepoView. */}}
 {{define "radiance_repo_files"}}
 {{- if or .Files .Whole}}
+<div hx-get="/api/radiance/models/image?repo={{.Repo | urlquery}}" hx-trigger="load" hx-swap="outerHTML"></div>
 <table class="phone-rows" style="font-size:0.85rem;">
     <tbody>
     {{- range .Files}}
@@ -102,6 +103,18 @@
 <p><small>{{.Repo}} has no .rad files and is not a checkpoint repo (config.json with safetensors files).</small></p>
 {{- end}}
 {{end}}
+
+{{/* The image that a repo's model card runs its model with, nothing for the
+     stock one. Data: radianceImageView. */}}
+{{define "radiance_repo_image"}}
+{{- if .Local}}<p style="margin-bottom:0.5rem;"><small>{{template "radiance_local_image" .}}</small></p>
+{{- else if .Image}}<p style="margin-bottom:0.5rem;"><small>The model card runs this model with the image <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, not with the stock one. You can choose it in the dialog of an instance.</small></p>
+{{- end}}
+{{- end}}
+
+{{/* The text for an image that only the card's author has. Data: Image and
+     Repo. */}}
+{{define "radiance_local_image"}}The model card runs this model with <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, an image that its author built. It cannot be downloaded. <a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener" title="Opens the model card on Hugging Face.">The card</a> may say how to build it.{{end}}
 
 {{/* What a file of a repo needs to load, nothing when Radiance loads it by
      itself or that is not known. Data: radianceNeedView. */}}

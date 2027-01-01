@@ -199,17 +199,20 @@ func radianceImageInfo(image string, tags []containerapi.Tag) (label, update str
 	if mine != nil && len(tags) > 0 && tags[0].Name != tag && tags[0].Updated.After(mine.Updated) {
 		update = tags[0].Name
 	}
+	if digest, ok := strings.CutPrefix(tag, "sha256:"); ok && len(digest) > 12 {
+		tag = "sha256:" + digest[:12]
+	}
 	return tag, update
 }
 
 // radianceSplitImage splits "docker.io/stilldeadcode/radiance:2.4.1" into
-// the repository without the registry and the tag.
+// the repository without the registry and the tag, or the digest.
 func radianceSplitImage(image string) (repo, tag string) {
-	ref := strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "index.docker.io/")
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		return ref[:i], ref[i+1:]
+	repo, tag = containerapi.SplitRef(strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "index.docker.io/"))
+	if tag == "" {
+		tag = "latest"
 	}
-	return ref, "latest"
+	return repo, tag
 }
 
 // radianceTagsWait is how long a dialog or an update waits for the list of
@@ -630,8 +633,12 @@ func (j *saveJobs[J]) get(token string) (J, bool) { return j.jobs.Get(token) }
 // view is the save's progress for the dialog. The caller holds mu, or is
 // the only one that has the job.
 func (j *radianceSaveJob) view(token string) instanceSaveView {
+	size := "" // not known for other images
+	if repo, _ := radianceSplitImage(j.Image); repo == radianceRepo {
+		size = "about 1 GB"
+	}
 	return instanceSaveView{Engine: "radiance", Token: token, Phase: j.Phase, Line: j.Line,
-		Image: j.Image, ImageSize: "about 1 GB", Plugins: j.Plugins, CheckText: "Checking the config…",
+		Image: j.Image, ImageSize: size, Plugins: j.Plugins, CheckText: "Checking the config…",
 		ID: j.ID, Message: j.Message, AskRestart: j.AskRestart}
 }
 
@@ -713,14 +720,12 @@ func (s *Server) startRadianceSave(w http.ResponseWriter, r *http.Request, job *
 	s.renderPartial(w, "radiance_save", view)
 }
 
-// radianceImageWithTag is image with its tag replaced, keeping the
+// radianceImageWithTag is image with its tag or digest replaced, keeping the
 // repository as written ("docker.io/stilldeadcode/radiance:2.4.1" stays
 // on docker.io).
 func radianceImageWithTag(image, tag string) string {
-	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
-		image = image[:i]
-	}
-	return image + ":" + tag
+	name, _ := containerapi.SplitRef(image)
+	return name + ":" + tag
 }
 
 // answerRadianceSave runs a save of a stored instance to its end for the

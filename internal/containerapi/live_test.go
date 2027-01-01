@@ -378,7 +378,7 @@ func liveIsolatedNetwork(t *testing.T, hostAccess bool) {
 		}
 	}
 
-	name, tag := splitRef(image)
+	name, tag := SplitRef(image)
 	images, err := c.ListImages(ctx, name)
 	if err != nil {
 		t.Fatal(err)

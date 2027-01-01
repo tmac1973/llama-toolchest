@@ -1363,6 +1363,7 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/", s.handleRadianceModelDelete)
 			r.Get("/catalog", s.handleRadianceModelCatalog)
 			r.Get("/card", s.handleRadianceModelCard)
+			r.Get("/image", s.handleRadianceModelImage)
 			r.Get("/needs", s.handleRadianceModelNeeds)
 			r.Get("/repo", s.handleRadianceRepoFiles)
 			r.Get("/search", s.handleRadianceModelSearch)

@@ -175,6 +175,8 @@ const (
 	whyOtherModel = "it works only with another model of the card author's config"
 	whyTest       = "a test or debug setting"
 	whyUnknown    = "not a key in Radiance " + helpVersion
+	// whyForkKey is whyUnknown for a card that names an image of its own.
+	whyForkKey = whyUnknown + "; Use these takes it when the instance uses the image from the card"
 )
 
 // placeKey says whether a key of a card's model or command line is used: ""

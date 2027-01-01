@@ -99,6 +99,11 @@ func (s *Server) radianceCardGet(ctx context.Context, url string) ([]byte, error
 	return s.presets.CachedGet(ctx, url, true)
 }
 
+// radianceRepoText reads a text file of a Hugging Face repo.
+func (s *Server) radianceRepoText(ctx context.Context, repo, name string) ([]byte, error) {
+	return s.radianceCardGet(ctx, strings.TrimRight(s.hfSiteBase(), "/")+"/"+repo+"/raw/main/"+name)
+}
+
 // radianceCardSettings reads the serve settings for file from its repo:
 // the model card first, then the repo's Radiance config files. found is
 // false when neither has any.
@@ -123,12 +128,11 @@ func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c
 }
 
 // radianceCardSource reads the serve settings for file as the publisher
-// wrote them, from the model card or a config file of the repo. Plugins
-// comes from the card in every case, also without settings.
+// wrote them, from the model card or a config file of the repo. The image
+// and the plugin set come from the card in every case, also without settings.
 func (s *Server) radianceCardSource(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
-	base := strings.TrimRight(s.hfSiteBase(), "/") + "/" + repo + "/raw/main/"
-	card, cardErr := s.radianceCardGet(ctx, base+"README.md")
-	defer func() { c.Plugins = radiance.CardPlugins(string(card)) }()
+	card, cardErr := s.radianceRepoText(ctx, repo, "README.md")
+	defer func() { c.ReadCard(string(card)) }()
 	if cardErr == nil {
 		if c, ok := radiance.FromCard(string(card), file); ok {
 			return c, true, nil
@@ -150,7 +154,7 @@ func (s *Server) radianceCardSource(ctx context.Context, repo, file string) (c r
 	})
 	var first *radiance.CardSettings
 	for _, name := range names[:min(len(names), radianceCardMaxFiles)] {
-		body, err := s.radianceCardGet(ctx, base+name)
+		body, err := s.radianceRepoText(ctx, repo, name)
 		if err != nil {
 			slog.Debug("radiance config file not read", "repo", repo, "file", name, "error", err)
 			continue
@@ -216,8 +220,7 @@ func (s *Server) localRadianceCardSettings(file string) (radiance.CardSettings, 
 	readmePath := filepath.Join(s.radModelsDir(), first, "README.md")
 	if raw, err := os.ReadFile(readmePath); err == nil {
 		if c, ok := radiance.FromCard(string(raw), file); ok {
-			c.Source = "local conversion"
-			return c, true
+			return localRadianceCard(c, string(raw)), true
 		}
 	}
 	if s.radConvert != nil {
@@ -226,14 +229,54 @@ func (s *Server) localRadianceCardSettings(file string) (radiance.CardSettings, 
 				md := radconvert.GenerateModelCard(job, "")
 				_ = atomicfile.WriteMode(readmePath, []byte(md), 0o644)
 				if c, ok := radiance.FromCard(md, file); ok {
-					c.Source = "local conversion"
-					return c, true
+					return localRadianceCard(c, md), true
 				}
 				break
 			}
 		}
 	}
 	return radiance.CardSettings{}, false
+}
+
+// localRadianceCard is the settings of a model that was converted here. The
+// image that converted it is on this machine, also a local build.
+func localRadianceCard(c radiance.CardSettings, card string) radiance.CardSettings {
+	c.ReadCard(card)
+	c.Source, c.ImageLocal = "local conversion", false
+	return c
+}
+
+// radianceImageView is the image that a repo's model card names, for the
+// radiance_repo_image partial and as JSON.
+type radianceImageView struct {
+	Repo  string `json:"-"`
+	Image string `json:"image"`
+	Local bool   `json:"local"`
+}
+
+// handleRadianceModelImage says which image the model card of a Hugging Face
+// repo runs its model with: ?repo=<Owner/name>. A card that cannot be read
+// is no error: nothing is known then, and the page shows no line.
+func (s *Server) handleRadianceModelImage(w http.ResponseWriter, r *http.Request) {
+	if !s.radianceModelsReady(w) {
+		return
+	}
+	v := radianceImageView{Repo: r.URL.Query().Get("repo")}
+	if !validHubRepo(v.Repo) {
+		answerError(w, r, http.StatusBadRequest, fmt.Errorf("%q is not a Hugging Face repo. Type it as Owner/name.", v.Repo))
+		return
+	}
+	if card, err := s.radianceRepoText(r.Context(), v.Repo, "README.md"); err != nil {
+		slog.Debug("the model card of a Radiance model is not read", "repo", v.Repo, "error", err)
+	} else {
+		v.Image, v.Local = radiance.CardImage(string(card))
+	}
+	if !isHTMX(r) {
+		respondJSON(w, v)
+		return
+	}
+	respondHTML(w)
+	s.renderPartial(w, "radiance_repo_image", v)
 }
 
 // handleRadianceModelCard renders a model row's serve settings line. It
@@ -275,7 +318,7 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 	if v.TP == 0 && v.SizeTP > 0 {
 		v.TP, v.TPEstimated = v.SizeTP, true
 	}
-	if !v.Found && v.TP == 0 && v.Err == "" && v.PluginNote == "" {
+	if !v.Found && v.TP == 0 && v.Err == "" && v.PluginNote == "" && v.Image == "" {
 		return
 	}
 	if v.Name == "" {
@@ -332,7 +375,7 @@ func radianceNameFromFile(file string) string {
 // SkippedLines are the keys not applied, one line each.
 func (v radianceCardView) SkippedLines() []string {
 	var out []string
-	for _, k := range v.Skipped {
+	for _, k := range v.NotUsed() {
 		if k.Value == "" {
 			out = append(out, fmt.Sprintf("%s: %s", k.Key, k.Why))
 			continue
