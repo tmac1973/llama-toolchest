@@ -170,9 +170,6 @@ func TestStopWithAnOpenStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd, _ := command(ctx, t, home, "--config", cfg)
-	// This test is about the stop. With -race, a race that the detector
-	// finds anywhere else would change the exit status.
-	cmd.Env = append(cmd.Env, "GORACE=exitcode=0")
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
