@@ -1,0 +1,632 @@
+[
+ {
+  "repo": "1337Hero/flint-v1.1-abliterated-iq8r-radiance",
+  "revision": "f6ce523949351b8011d618b1bd516c3aa2a264d9",
+  "file": "flint-v1.1-abliterated-iq8r.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "1337Hero/gemma4-26b-a4b-iq8r-radiance",
+  "revision": "a2cc1808b258edf200397cc78d62a84357c07b35",
+  "file": "gemma4-26b-a4b-iq8r-v4-i8e.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "1337Hero/muse-glimmer-1.5-30b-iq8r-radiance",
+  "revision": "0ea4369f3517c95ee438c1565ab17165b58afc74",
+  "file": "muse-glimmer-1.5-30b-iq4r-df2.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "1337Hero/nemochonk-nano-native-radiance",
+  "revision": "a917529abc0e5ae385d600b3dcab8bd0980ad584",
+  "file": "nemochonk-nano-iq8r.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "1337Hero/omnivoice-0.6b-bf16-radiance",
+  "revision": "b767f2b48972086493f9c2a6c38bed2f66b4ee0c",
+  "file": "omnivoice-bf16.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "1337Hero/qwen3.8-27b-uncensored-iq8r-radiance",
+  "revision": "af3687f8b0037134522d95ff0be699572b76e0d6",
+  "file": "qwen3.8-27b-uncensored-iq8r-df2.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "adelnazmy2002/Hemmingway-1.5-IQ8R-RTN-MTP",
+  "revision": "68ba2eb4e62e500cfe7b8b577d6857ad0abe7bf1",
+  "file": "Hemmingway-1.5-IQ8R-RTN-MTP.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "Aijuus/Matilda-Quokka-1-40B-IQ8R",
+  "revision": "bfdbf867809e1334c6080734066f61ef2732d6f1",
+  "image": "juupp/radiance:2.10.1-quokka",
+  "local": false
+ },
+ {
+  "repo": "Aijuus/Relic-Y2K-20B-Chat-rad",
+  "revision": "e879d78782b2c9138e4bfa40c9f1545d8b498d51",
+  "image": "juupp/radiance:2.10.1-relic",
+  "local": false
+ },
+ {
+  "repo": "alexfromau/Laguna-S-2.1-iq4r-v4",
+  "revision": "6291fda54b153f04428894fa36af4e9ff490a916",
+  "file": "laguna-s2.1-iq4r-v4.rad",
+  "gpu_headroom_mib": "256"
+ },
+ {
+  "repo": "animusnull/glm-5.3-flash-iqr-v4",
+  "revision": "077956ec62068869e454354c5d4b1fc0931e8373",
+  "file": "glm53-flash-iqr-v4.rad",
+  "gpu_headroom_mib": "96",
+  "kernels": "glm,libr4d,libavx,libref"
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash",
+  "revision": "d82f10618be081ecb94a3330816a237fca001f7e",
+  "image": "perire2019/radiance:gemma4-31b-df",
+  "local": false
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash2",
+  "revision": "715a7822ca2d13c1e426841b325b09dfa5d19b54",
+  "image": "perire2019/radiance:gemma4-31b-df",
+  "local": false
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-dflash2-b16",
+  "revision": "a502c540615c1a8d9731136c0cd8e6bc9f6a3033",
+  "image": "radiance:tree",
+  "local": true
+ },
+ {
+  "repo": "Ashlyn4202025/gemma4-31b-w4a8-gptq-dflash2-b16",
+  "revision": "a1ac8baa1374840efeba32f95200158b7aa27083",
+  "image": "radiance:tree",
+  "local": true
+ },
+ {
+  "repo": "Ashlyn4202025/qwen3.8-27b-kl-iqr-v2",
+  "revision": "ca00fe0dffdf1669b15d8a362568e54bd85ababe",
+  "image": "perire2019/radiance:1.15.1-q38-v2entry2",
+  "local": false
+ },
+ {
+  "repo": "Ashlyn4202025/qwen3.8-next-flash-iqr-v4-c256k",
+  "revision": "fcde6fc5c6506326bef23280a5a2f62ad430b034",
+  "file": "qwen3.8-next-flash-iqr-v4-c256k.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "AustinM731/deepseek-v4.1-flash-1214-iq2xxs-vision-dspark",
+  "revision": "1db7300cffe4c42bd16411a8d2e978523df049bf",
+  "file": "deepseek-v4.1-flash-1214-iq2xxs-vision-dspark.rad",
+  "gpu_headroom_mib": "128"
+ },
+ {
+  "repo": "AustinM731/glm-5.3-flash-iqr-v4-mtp",
+  "revision": "6cfc81a10e8991817ccfc455bf78083b278ab9b2",
+  "file": "glm53-flash-iqr-v4-mtp.rad",
+  "kernels": "glm,libr4d,libavx,libref",
+  "image": "docker.io/aml731/radiance:2.3.0-glm53-mtp",
+  "local": false
+ },
+ {
+  "repo": "bradymesser/DeepSeek-V4.1-Flash-1017-IQ1_S-rad",
+  "revision": "2080c364db043814c4f29897e6d2846a49c4aee3",
+  "image": "radiance:latest",
+  "local": true
+ },
+ {
+  "repo": "brosnanyuen/Muse-Glimmer-1.5-30B-uncensored-Radiance-IQ4R-V4-DFlash2",
+  "revision": "585c10318184c4fbc27561286eb78f1b9e913bbd",
+  "file": "muse-glimmer-1.5-uncensored-iq4r-v4.rad",
+  "gpu_headroom_mib": "160"
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-a1-ffnalloc13-radiance",
+  "revision": "6c78a468a14ac9c7a50cffe21a8e721286b8a03b",
+  "file": "muse-glimmer-15-30b-unc-gptq3.5bpw-u3draft-a1-ffnalloc13.rad",
+  "gpu_headroom_mib": "96",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-a1-radiance",
+  "revision": "80efa30ef78a118766af69bdee7b773d7de0fb73",
+  "file": "muse-glimmer-15-30b-unc-gptq3.5bpw-u3draft-a1.rad",
+  "gpu_headroom_mib": "96",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true
+ },
+ {
+  "repo": "BZHYW/Muse-Glimmer-1.5-30B-Uncensored-gptq3.5bpw-ora31map-radiance",
+  "revision": "803438cd6c8273f4b3db73a07b9f36aa1c2b60be",
+  "file": "muse-glimmer-15-30b-unc-ora31map.rad",
+  "gpu_headroom_mib": "96",
+  "image": "localhost/radiance-wsl:2.13.0-glimmer",
+  "local": true
+ },
+ {
+  "repo": "Chris0105/Qwen4-35B-A3B-Loop",
+  "revision": "ce31f6b2423c2f4bf8950b77addba226fd48651a",
+  "image": "radiance:qwen4-loop-t2-perf3",
+  "local": true
+ },
+ {
+  "repo": "Crispyginger/NemoChonk-Flash-422B-A24B-Preview-RAD",
+  "revision": "479af0bc0e64f036a4987db8b20c82e508acb1a7",
+  "file": "nemochonk-flash-422b-mxfp4.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "dad-vibes/ChatY2K-IQ8R-V4-Radiance",
+  "revision": "02653f0edc21180bd2fe0e4a40c9beff6b371adc",
+  "file": "relic-y2k-20b-chat-iq8r-v4.rad",
+  "gpu_headroom_mib": "1536"
+ },
+ {
+  "repo": "dad-vibes/DeepSeek-V4.1-Flash-1017-UD-IQ1_S-rad",
+  "revision": "4d02fa4974555d9beb106fa2f749785de110415b",
+  "file": "deepseek-v4.1-flash-1017-ud-iq1_s-dspark-q8_0.sidecar-dlw-q8_0.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "Danielkgr/CYBER-FROST-3.8-iq3t-radiance",
+  "revision": "639874bf58bfcdf1bf0d8a9333e7d1d2e7fb26d2",
+  "file": "cyber-frost-3.8-iq3t.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "Danielkgr/Cyber-Frost-35B-iq8r-radiance",
+  "revision": "4be035759c821175519bb4f20d5d9910b3cb6c94",
+  "file": "cyber-frost-35b-iq8r.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "dannybastos/Muse-Glimmer-1.5-30B-IQ4R-S-V4-DFlash2-Radiance",
+  "revision": "402967b41f862130a564fe31e114d5984a832cf8",
+  "file": "muse15-iq4r-s-v4-i8head.rad",
+  "gpu_headroom_mib": "1024"
+ },
+ {
+  "repo": "davetha/qwen3.8-flash-next-uncensored-iqr-v4",
+  "revision": "1f50ed5f6a5f029c598911f28c1f23147dea161c",
+  "file": "qwen3.8-flash-next-uncensored-iqr-v4.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "davetha/Qwen4-35B-A3B-Radiance-IQ4-RTN-Preview",
+  "revision": "9f1c9b13c635b83221d435225b8d19ff5dfebbf7",
+  "file": "qwen4-35b-a3b-iq4-rtn-preview.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "davetha/Qwen4-35B-A3B-Radiance-IQ8R",
+  "revision": "91019476a04a7ce54314df1f8833948e90730398",
+  "file": "qwen4-35b-a3b-iq8r.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "dbstraffin/Swift-Qwen4-35B-A3B-Radiance",
+  "revision": "ecb3269e8ee71f86e534836330799348ed8018e5",
+  "file": "iq2r-v4/swift-qwen4-iq2r-v4-df2.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "DustinEwan/muse-glimmer-30b-nvfp4-dflash-fp4",
+  "revision": "b437d2bcc7594e1d7ed5b30cbee8c505d176437a",
+  "file": "muse-glimmer-30b-nvfp4-dflash-fp4.rad",
+  "gpu_headroom_mib": "120"
+ },
+ {
+  "repo": "Dyluhn/Agnes-3.1-Pro-KTQ-5.0bpw-radiance",
+  "revision": "491c9470d5d32959fc2baee80db9c024c0de0663",
+  "file": "Agnes-3.1-Pro-KTQ-K5.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "Dyluhn/Ling-3.3-flash-KTQ-2.25bpw-radiance",
+  "revision": "17be27127f3586a77b210d3b7e9d50e2d1981df4",
+  "file": "Ling-3.3-flash-KTQ.rad",
+  "gpu_headroom_mib": "2112"
+ },
+ {
+  "repo": "eniga/GLM-5.3-Flash-radiance-MXFP4",
+  "revision": "c6530a2428fd2bce7a068bc94e996534cbc48c39",
+  "file": "glm-5.3-flash-mxfp4.rad",
+  "gpu_headroom_mib": "32"
+ },
+ {
+  "repo": "eniga/GLM-5.3-Flash-radiance-MXFP4-FP8",
+  "revision": "1048b71b605151a7a66d4b923b142731d43d49bd",
+  "file": "glm-5.3-flash-mxfp4-fp8.rad",
+  "gpu_headroom_mib": "104"
+ },
+ {
+  "repo": "ersanbil/Flux-35B-A3B-CyberAgent-Radiance-IQ4R-V4-DFlash2",
+  "revision": "1d78552c1c3740a59f4e37d953c60e768c70c733",
+  "file": "flux-35b-cyber-iq4r-v4-df2.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "EuLocal-Ai/NemoChonk-Flash-422B-A24B-IQ8R-Radiance",
+  "revision": "0d1510a1dc92e0439eb9b5287654b4bb863d747d",
+  "image": "mwyborski/radiance-mistrallarge5:mistrallarge5-i4r-i6r",
+  "local": false
+ },
+ {
+  "repo": "F1nderr2/Qwen4-35B-A3B-Fable-5-Coding-Radiance",
+  "revision": "c5673d051f7f52856c438d315593a4c4e10fbfbd",
+  "file": "Qwen4-35B-A3B-Fable-5-Coding-Radiance-IQ2R-V1.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "fernlabs/nemochonk-nano-95b-a7b-preview-native",
+  "revision": "97267ab3d44a8e5f43a60371d48bf505bcf87159",
+  "file": "nemochonk-nano-native.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "frank8465/Nemochonk-Flash-422B-A24B-u2u3exps-tp2-Radiance",
+  "revision": "d166070bea2e6a9a1f530b088fa157687eec26cf",
+  "file": "nemochonk-flash-422b-u2u3-keystones.rad",
+  "gpu_headroom_mib": "64",
+  "kernels": "libr4d,libavx,spechub",
+  "image": "localhost/radiance:e7980833",
+  "local": true
+ },
+ {
+  "repo": "frank8465/Qwen3.8-Flash-Next-GPTQ-W5NL64-QSAHC-BF16-Radiance-AMD-R9700",
+  "revision": "9918e9ef7c97bb560cfee56fd42c5ec73401af66",
+  "file": "qwen38-w5nl64-qsa-hc-bf16-cd3.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "gostar77/ernie-5.5-flash-iq8r-dspark-radiance",
+  "revision": "873fa08a6979a620cb99585d5eea414021a4483d",
+  "file": "ernie55-iq3rs-iq8r-h8-dspark-experimental.rad",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "gostar77/ERNIE-5.5-Flash-Preview-radiance",
+  "revision": "c5bef5bcede9b718ec6700e7d754fa4df4dc2868",
+  "file": "ernie55-native-dspark.rad",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "gostar77/hy4.1-flash-iq4r-v4-bf16ple-radiance",
+  "revision": "7757af78d8502b421978aa075bbb127cd7f1852e",
+  "file": "hy4.1-flash-iq4r-v4-bf16ple-df21.rad",
+  "kernels": "libr4d,spechub,libavx,libgeneric,libref"
+ },
+ {
+  "repo": "gostar77/inkling2-mini-i8-dspark-radiance",
+  "revision": "4be7922ec4e5b6913faa42ef0460b662b47456db",
+  "file": "inkling2-mini-i8-vl-dspark.rad",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "gostar77/muse-glimmer-1.5-30b-iq6r-v4-radiance",
+  "revision": "2094215fc191f6e1e7fdcb7484cfcd7b8909c28e",
+  "file": "muse-glimmer-1.5-30b-iq6r-v4-df2.rad",
+  "gpu_headroom_mib": "1024",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "gostar77/muse-glimmer-30b-iq4r-v4-radiance",
+  "revision": "c70f918c852032ca5e71582667f7931369b8490e",
+  "file": "muse-glimmer-30b-iq4r-v4-df2.rad",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "gostar77/NemoChonk-Flash-422B-IQ3R-Pruned-RAD",
+  "revision": "a9a26d7b790a1c94ff9f315a5e392419c22c1d29",
+  "file": "nemochonk-flash-422b-iq3r-s-pruned.rad",
+  "gpu_headroom_mib": "64"
+ },
+ {
+  "repo": "gostar77/qwen3.8-flash-next-radiance-q5-w5dn64-bf16ple",
+  "revision": "c7407ddff3b654a9db90e204d0b390af9c0d8f6c",
+  "file": "qwen4exp-w5dn64-bf16ple-gptq.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "gostar77/spark-x2.6-4b-radiance",
+  "revision": "2ebaf665aede569bee371afd123f65c8db0c42bf",
+  "file": "spark-x2.6-4b-radiance-bf16-dspark.rad",
+  "kernels": "libr4d"
+ },
+ {
+  "repo": "hapyendin/qwen3.8-next-flash-uncensored-iqr-v4",
+  "revision": "4e06f1000685020eed77c8cee841918850181152",
+  "file": "qwen3.8-next-flash-uncensored-iqr-v4.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "jsaigou/Haru-4B-bf16-radiance",
+  "revision": "3b052836e4168681bdcd366ab0c2424abe1cb2e2",
+  "file": "haru-bf16.rad",
+  "kernels": "libhalo"
+ },
+ {
+  "repo": "jsaigou/Muse-Glimmer-1.5-30B-IQ4R-S-V4-DFlash2-Radiance",
+  "revision": "160d63051caf88f108901f0e73660458e6e05bc7",
+  "file": "muse-glimmer-1.5-30b-iq4r-s-v4-i8head-df2.rad",
+  "kernels": "libhalo,libref,spechub"
+ },
+ {
+  "repo": "jsaigou/Qwen3.6-35B-A3B-W4W5-RTN-radiance",
+  "revision": "9d3a29530314c9c810c5a80495bfd5c53e357972",
+  "file": "qwen3.6-35b-a3b-w4w5-rtn.rad",
+  "kernels": "libhalo"
+ },
+ {
+  "repo": "jsaigou/Qwen3.8-Flash-Next-UD-Size-radiance",
+  "revision": "a71eea6e477bb5afb2c78351080dae50ade54035",
+  "file": "flash-size.rad",
+  "kernels": "libhalo"
+ },
+ {
+  "repo": "jsaigou/Qwen4-35B-A3B-W4NL64-experts-radiance",
+  "revision": "cabdda371c9d9b4ac5e32399673c4e98bbe71a67",
+  "file": "qwen4-35b-a3b-w4nl64.rad",
+  "kernels": "libhalo,libref"
+ },
+ {
+  "repo": "kr4ckhe4d/huihui-inkling-2-mini-abliterated-i8-u6e-dflash2-radiance",
+  "revision": "4b5794b9b0799936b98ab6219645c62a771516bc",
+  "file": "huihui-inkling2-mini-u6e-dflash2-vl.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "kr4ckhe4d/huihui-qwen3.8-27b-abliterated-iq8r-dflash2-radiance",
+  "revision": "b72c5110241325cf8814b0638b8cb20d1229235d",
+  "file": "huihui-qwen3.8-27b-iq8r-rtn-dflash2.rad",
+  "gpu_headroom_mib": "256"
+ },
+ {
+  "repo": "kr4ckhe4d/huihui-qwen4-35b-a3b-abliterated-iq8r-dflash2-radiance",
+  "revision": "6443baeb4bc03f07e3e31e63d5177b3e01c31261",
+  "file": "huihui-qwen4-35b-a3b-iq8r-df2.rad",
+  "gpu_headroom_mib": "512"
+ },
+ {
+  "repo": "kr4ckhe4d/inkling-2-mini-i8-u6e-dflash2-radiance",
+  "revision": "82baaa4891bf1b7475c4f99b08048630a1fd673e",
+  "file": "inkling2-mini-i8-u6e-dflash2-vl.rad",
+  "gpu_headroom_mib": "768"
+ },
+ {
+  "repo": "kr4ckhe4d/Nemotron-Labs-Cascade-3-30B-A3B-Radiance-IQ6R",
+  "revision": "7e0ab045480837be892988ef5bc6808ded0737e3",
+  "image": "radiance:cascade3-nemotronh",
+  "local": true
+ },
+ {
+  "repo": "ktquant/nemochonk-nano-95B-a7b-preview-ktq",
+  "revision": "42968b5ee0be8bb193138fa3d3a457354e0c053c",
+  "file": "nemochonk-nano-95b-a7b-preview-ktq-v1-m313.rad",
+  "gpu_headroom_mib": "64"
+ },
+ {
+  "repo": "mainlobelabs/Qwen3.8-Flash-Next-Uncensored-mainlobe-W4I6",
+  "revision": "8f6441e7119c910ec83da652ad6ca4ba989a787b",
+  "file": "qwen3.8-flash-next-uncensored-w4i6gptq.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "mainlobelabs/Qwen4-35B-A3B-Uncensored-mainlobe-W5",
+  "revision": "9bb85f0b780539922631ba1e9065f1cac4dbb004",
+  "file": "qwen4-35b-a3b-uncensored-w5gptq.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "maternion/Muse-Glimmer-1.5-30B-IQ3R-QAD-Radiance",
+  "revision": "6a87af141ed0d2bdecc03bc3febbbd22898e79e5",
+  "file": "Muse-Glimmer-1.5-30B-IQ3R-QAD.rad",
+  "gpu_headroom_mib": "16"
+ },
+ {
+  "repo": "maternion/Muse-Glimmer-1.5-30B-IQ4R-QAD-Radiance",
+  "revision": "f94cb1f104e5cf98b3042648f56d8693ad030509",
+  "file": "Muse-Glimmer-1.5-30B-IQ4R-QAD.rad",
+  "gpu_headroom_mib": "16"
+ },
+ {
+  "repo": "MichaelAnthony/radiance-qwen4-r9700-kvdisk",
+  "revision": "98a2a5d4368d9a7799030e6743e5f96f0f2912ef",
+  "image": "radiance-qwen4-r9700:0.2.0-kvdisk",
+  "local": true
+ },
+ {
+  "repo": "mikoskinen/DeepSeek-V4.1-Flash-1017-exl3-2.25bpw-rad",
+  "revision": "57e019d8535f09f311ccc8f9b68c8c23549766be",
+  "image": "ghcr.io/mikoskinen/r9700-exact-serving:deepseek-5e86593e",
+  "local": false
+ },
+ {
+  "repo": "modeling247/Qwen-Image-2.1-PE-I2I-Heretic-IQ4R-RAD",
+  "revision": "b06b2a3b9484ec3ccb6170a55c9cacc4ed16ec2f",
+  "file": "old/pe-i2i-iq4r.rad",
+  "gpu_headroom_mib": "1024"
+ },
+ {
+  "repo": "modeling247/Qwen-Image-2.1-PE-T2I-Heretic-IQ4R-RAD",
+  "revision": "42e98e3e760e2fa04328833a47d6596ba0e99a68",
+  "file": "old/pe-t2i-iq4r.rad",
+  "gpu_headroom_mib": "1024"
+ },
+ {
+  "repo": "Muoniolalusta/Ling-3.2-Flash-Uncensored-Radiance-UD-IQ6KDA",
+  "revision": "6aa2e1316a747e43e6aedaf89ff28179f69c032a",
+  "image": "ghcr.io/drwolfen/ling-3.2-flash-r9700-radiance:v3.2.0",
+  "local": false
+ },
+ {
+  "repo": "Muoniolalusta/Ling-3.3-Flash-Uncensored-Radiance-UD-IQ6KDA",
+  "revision": "8859ec1ce0c0d3406e7cae3c8f555dd54421952b",
+  "image": "ghcr.io/drwolfen/ling-3.3-flash-r9700-radiance:v2.1.0",
+  "local": false
+ },
+ {
+  "repo": "Muoniolalusta/NemoChonk-Flash-422B-A24B-Derisked-Radiance-IQ8R-MXFP4",
+  "revision": "5ee1a3195cf956a48d824356fa12436bcfb9958d",
+  "image": "ghcr.io/drwolfen/nemochonk-flash-422b-r9700-radiance:v2.4.0",
+  "local": false
+ },
+ {
+  "repo": "Muoniolalusta/Qwen4-35B-A3B-Uncensored-Radiance-IQ8R-HQ",
+  "revision": "b6325237fac8a60c481146b50e50983bdd8255d0",
+  "image": "ghcr.io/drwolfen/qwen4-35b-a3b-r9700-radiance:v3.0.0",
+  "local": false
+ },
+ {
+  "repo": "NeuralNotwerk/Decider-4B-Radiance-IQ8R",
+  "revision": "77e9cdf6edbcca996db565c584be275e97dac025",
+  "image": "radiance:latest",
+  "local": true
+ },
+ {
+  "repo": "nickreese/nanbeige4.3-33b-radiance-fp8",
+  "revision": "351d639f68b17457d5c024405882f68c7859a909",
+  "file": "nanbeige4.3-33b-pad64-fp8block-nobos.rad",
+  "gpu_headroom_mib": "1024"
+ },
+ {
+  "repo": "Noblistic/DeepSeek-V4.1-Flash-1214-Profundus-RAD",
+  "revision": "544361c49477e4ae3736d475ee6e3ebe5223d8b6",
+  "image": "localhost/radiance-prod:v307b-ds41-20261226",
+  "local": true
+ },
+ {
+  "repo": "Pearcenator/DeepSeek-V4.1-Flash-1214-Compact-IQR-2.48bpw-Radiance",
+  "revision": "a66482b7961cd22bad8df29926a5d19c57cb709c",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false
+ },
+ {
+  "repo": "Pearcenator/DeepSeek-V4.1-Flash-1214-IQ3R-4R-3.19bpw-Radiance",
+  "revision": "52e76d6562aabed4cf65bef2d9373280098cf983",
+  "file": "deepseek-v4.1-flash-1214-iq3r-4r-3.19bpw-fp8engram-v3.rad",
+  "kernels": "libr4d,spechub,libavx,libgeneric,libref"
+ },
+ {
+  "repo": "Pearcenator/Deprecated-DeepSeek-V4.1-Flash-1214-V1-Legacy-IQR-V4-2.08bpw-RAD",
+  "revision": "487015eb1967218d56267f762276887585fc04a4",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false
+ },
+ {
+  "repo": "Pearcenator/Deprecated-DeepSeek-V4.1-Flash-1214-V2-IQR-V4-1.83bpw-RAD",
+  "revision": "ffef293f273d93a164998adfadd8923340a6aaa5",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false
+ },
+ {
+  "repo": "Pearcenator/Deprecated-NemoChonk-Flash-422B-Pruned-IQ3R-GPTQ-RAD",
+  "revision": "031be02d5bb640712801d6bd7998f61c168a498e",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false
+ },
+ {
+  "repo": "Pearcenator/HY4.1-Flash-IQR-4.66bpw-Radiance",
+  "revision": "c56db2bc359c96a4520b0bbb215a8dc78570110b",
+  "image": "ghcr.io/pearcenator/radiance-tp4-lab:latest",
+  "local": false
+ },
+ {
+  "repo": "Pearcenator/NemoChonk-Flash-422B-Pruned-IQ3R-4R-3.60bpw-Radiance",
+  "revision": "4f8e4425a41b7a0cada8e2029d21d6ad18a88662",
+  "file": "nemochonk-flash-422b-pruned-iq3r-4r-3.60bpw-v2.rad",
+  "gpu_headroom_mib": "128",
+  "kernels": "libr4d,spechub,libavx,libgeneric,libref"
+ },
+ {
+  "repo": "Pearcenator/NemoChonk-Nano-95B-IQ8R-4.71bpw-Radiance",
+  "revision": "5ca19a2c7d7339e439b53e4b2fd4bdf2443e7bc9",
+  "file": "nemochonk-nano-95b-iq8r-4.71bpw-v1.rad",
+  "gpu_headroom_mib": "96",
+  "kernels": "libr4d,spechub,libavx,libgeneric,libref"
+ },
+ {
+  "repo": "RandyTW/Qwen4-35B-A3B-UD3.5-Abliterated-IQ3R-V4-DF2",
+  "revision": "2c9f917aaf0d1be79ffb00e6e78b822ea791a1e9",
+  "file": "Qwen4-35B-A3B-UD3.5-Abliterated-IQ3R-V4-DF2.rad",
+  "gpu_headroom_mib": "256"
+ },
+ {
+  "repo": "RandyTW/Qwen4-35B-A3B-UD3.5-Abliterated-IQ4R-V4-DF2",
+  "revision": "391cc6e633180cadef7fce09c55d6acfdcec01e8",
+  "file": "Qwen4-35B-A3B-UD3.5-Abliterated-IQ4R-V4-DF2.rad",
+  "gpu_headroom_mib": "256"
+ },
+ {
+  "repo": "StillDeadcode/qwen3.8-next-flash-fp8-iq4r-moe",
+  "revision": "8267a67384583f6be309981baf878b09ff900a9a",
+  "file": "qwen3.8-next-flash-fp8-iq4r-moe.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "StillDeadcode/qwen3.8-next-flash-iqr-v4",
+  "revision": "679c943216e5a33da5f458b5da378586219e874b",
+  "file": "qwen3.8-next-flash-iqr-v4.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "StillDeadcode/qwen3.8-next-flash-uncensored-fp8-iq4r-moe",
+  "revision": "9a245e2952eb0d54313bb0eb373fb5c559be00d6",
+  "file": "qwen3.8-next-flash-uncensored-fp8-iq4r-moe.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "StillDeadcode/qwen3.8-next-flash-uncensored-iqr-v4",
+  "revision": "f2a1cd87884dd2df2787c7d9efb8005b13f6a6da",
+  "file": "qwen3.8-next-flash-uncensored-iqr-v4.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "StillDeadcode/swift1.5-qwen3.8-next-flash-fp8-iq4r-moe",
+  "revision": "e2308757ac161b8f8983789b9e1643703e62447e",
+  "file": "swift1.5-qwen3.8-next-flash-fp8-iq4r-moe.rad",
+  "gpu_headroom_mib": "96"
+ },
+ {
+  "repo": "TwitchBlade/radiance-fishaudio-drama-3-int4",
+  "revision": "d5dcef386c62d6cd88d5971da382fb377ffbd3f5",
+  "file": "fishaudio-drama-3-iq4.rad",
+  "gpu_headroom_mib": "640"
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-1214-exl3-radiance",
+  "revision": "10dd740d93280dc919ad4d026dae92437865744d",
+  "image": "quay.io/wvdschel/radiance:2.10.1-ds41-exl3-ff0d5d65",
+  "local": false
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-iq1s-radiance",
+  "revision": "2779a1705b2c922188e222f3e170dcd525fd0967",
+  "image": "quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d",
+  "local": false
+ },
+ {
+  "repo": "wimmmm/deepseek-v4.1-flash-iq2xxs-radiance",
+  "revision": "aba3c4f888824343453f00f63211c06803a204c0",
+  "image": "quay.io/wvdschel/radiance:bakon-ds41-novl-b8542e34455d",
+  "local": false
+ },
+ {
+  "repo": "wimmmm/Hy4.1-flash-Radiance",
+  "revision": "86a635f5a735a588af11835b9fc061def2db4e86",
+  "file": "hy4.1-flash-iqr4-gu-w4nl-dn.rad",
+  "gpu_headroom_mib": "0",
+  "kernels": "hyv4flash,libr4d,libavx,libref",
+  "image": "quay.io/wvdschel/radiance:2.13.0-hy41-dfly-e2ec056ef5cc",
+  "local": false
+ }
+]
