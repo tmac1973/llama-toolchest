@@ -48,7 +48,7 @@ We have run it on a Radeon AI PRO R9700 with ROCm. CUDA builds are not tested ye
 [skin-tokens.cpp](https://github.com/localai-org/skin-tokens.cpp) rigs a 3D model: it gives a character a skeleton, and skin weights that say how much each point of the surface follows each bone. An animation tool or a game engine needs both to move the character. The engine is a port of [SkinTokens](https://github.com/VAST-AI-Research/SkinTokens) that needs neither Python nor Blender.
 
 !!! note
-    For now toolchest only builds the engine. Model downloads, instances and an API for rigging come in later versions.
+    This feature is being added in parts. You can build the engine, download [its model](generation.md#rigging) and add an instance, but the instance cannot rig a model yet.
 
 The project shows on Builds while generation backends are on. A build makes one program, `skintokens-cli`, which rigs one model and then ends. There is no server. The build takes about 1.5 minutes on a 16-core CPU with ROCm.
 

@@ -467,6 +467,9 @@ func (s *Server) genReady(ctx context.Context, inst generation.Instance) error {
 // inst runs, so a chat waiting for its LLM cannot load it into the room
 // first.
 func (s *Server) startGenFromUI(ctx context.Context, inst generation.Instance) error {
+	if s.genPerJob(inst) {
+		return generation.ErrRigCannotRun // before anything is stopped for it
+	}
 	if !s.genEvictOn() || s.genQueue == nil || s.genFitCheck(inst, inst.ReservedMiB) == nil {
 		return s.startGenInstance(inst.ID)
 	}

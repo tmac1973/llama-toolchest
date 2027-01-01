@@ -223,7 +223,7 @@ func (s *Server) genSetFormFrom(get func(string) string) genSetForm {
 	case generation.KindVUpscale:
 		f.Recipes = generation.VUpscaleScripts
 	case generation.KindAce, generation.KindUpscale:
-	case generation.KindAudioCpp, generation.KindTrellis:
+	case generation.KindAudioCpp, generation.KindTrellis, generation.KindSkinTokens:
 		// These sets come only from the catalog; the form makes an image
 		// set instead.
 		f.Kind, f.Recipes = generation.KindSD, generation.Recipes()
@@ -556,6 +556,11 @@ func (s *Server) setFromForm(r *http.Request, existing *generation.ModelSet) (ge
 		// Its files are fixed: the ones trellis-server looks for, at the
 		// revision they were tested with.
 		return bad(errors.New("TRELLIS.2 sets come only from the catalog (Download Models); they cannot be made or changed in this form"))
+	}
+	if kind == generation.KindSkinTokens {
+		// Its files are fixed: skintokens-cli checks that the three belong
+		// together.
+		return bad(errors.New("SkinTokens sets come only from the catalog (Download Models); they cannot be made or changed in this form"))
 	}
 	if kind == generation.KindAceMusic {
 		// Its files are fixed: the part of the repo the image's service

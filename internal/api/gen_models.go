@@ -120,6 +120,9 @@ func catalogTags(kind generation.BackendKind, caps []string) []genTag {
 	case generation.KindTrellis:
 		add("image", "Makes a 3D model from a picture you send. It takes no prompt.")
 		add("GLB", "Writes a GLB file with textures.")
+	case generation.KindSkinTokens:
+		add("GLB in", "Takes a GLB file without a skeleton.")
+		add("GLB out", "Writes the same model with a skeleton and skin weights.")
 	}
 	if has(generation.CapStartImage) {
 		add("start image", "Can start from an image you give.")

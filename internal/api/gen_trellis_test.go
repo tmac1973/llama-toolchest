@@ -108,7 +108,7 @@ func TestTrellisFormMissingBuild(t *testing.T) {
 		}
 		s.builder = builder.NewBuilder(s.cfg.DataDir)
 		missing := strings.Join(s.genFormChoices(s.gen).Missing, "; ")
-		if strings.Contains(missing, "trellis.cpp build") != want {
+		if strings.Contains(missing, "trellis.cpp or") != want {
 			t.Errorf("builds %s: missing = %q", records, missing)
 		}
 	}

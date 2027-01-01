@@ -57,14 +57,17 @@
 <pre style="white-space:pre-wrap;word-break:break-all;margin-bottom:0.25rem;"><code>{{.}}</code></pre>
 {{- end}}
 
+{{- if .Command}}
+
 <h6 style="margin-bottom:0.25rem;">Command</h6>
 <pre style="white-space:pre-wrap;word-break:break-all;margin-bottom:0.25rem;"><code>{{.Command}}</code></pre>
 <p><button type="button" class="outline secondary" style="padding:0.1rem 0.6rem;font-size:0.8rem;"
         data-copy="{{.Command}}" title="Copies the command. Replace the values in angle brackets before you run it."
         onclick="flashCopy(this, this.dataset.copy, 'the command')">Copy command</button>
-{{- if ne .Kind "acemusic"}}
+{{- if not (or (eq .Kind "acemusic") (eq .Kind "skintokens"))}}
 <small>An instance can add its own extra arguments on the Server page.</small>{{end}}</p>
-{{- if or (eq .Kind "acemusic") (eq .Kind "audiocpp") (eq .Kind "trellis")}}
+{{- end}}
+{{- if or (eq .Kind "acemusic") (eq .Kind "audiocpp") (eq .Kind "trellis") (eq .Kind "skintokens")}}
 <p><small>This set comes only from the catalog. It cannot be copied or changed.</small></p>
 {{- else}}
 

@@ -251,7 +251,7 @@ var notesPeriods = map[string]time.Duration{
 var notesEngines = map[string][]string{
 	tabLlama: {enginenotes.SourceLlamaServer},
 	tabGeneration: {enginenotes.SourceSDServer, enginenotes.SourceAceServer, enginenotes.SourceAceMusic,
-		enginenotes.SourceAudioCpp, enginenotes.SourceTrellis},
+		enginenotes.SourceAudioCpp, enginenotes.SourceTrellis, enginenotes.SourceSkinTokens},
 }
 
 // notesEngineLabel names an engine of notesEngines; "" (all engines) is

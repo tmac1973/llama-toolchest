@@ -199,6 +199,8 @@ func TestCatalogReposAllowed(t *testing.T) {
 		// TRELLIS.2 (MIT, its DINOv3 encoder under the DINOv3 License; not
 		// gated; checked 2026-12-31).
 		"ilintar/trellis2-gguf",
+		// SkinTokens (MIT, not gated; checked 2027-01-01).
+		"LocalAI-io/SkinTokens-GGUF",
 	}
 	for _, e := range Catalog() {
 		for _, c := range e.Components {

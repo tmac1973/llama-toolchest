@@ -261,6 +261,10 @@ type genFormData struct {
 	// shows or hides it.
 	EditTextGPU    bool
 	TextModelShown bool
+	// PerJob hides the fields that only a server has, at first: the port,
+	// the launch arguments and auto-start. The set the form opens with is of
+	// a per-job kind. Picking another set in the form shows or hides them.
+	PerJob bool
 	// PortStart and PortEnd are the generation port range, which a chosen
 	// port must be in.
 	PortStart, PortEnd int
@@ -332,8 +336,8 @@ func (s *Server) genInstanceRows(store *generation.Store) []genInstanceRow {
 			// audiocpp_server runs with --no-ui: its own page would skip
 			// toolchest's fixes. The Try it dialog takes its place. The
 			// page of trellis-server would skip toolchest's queue and the
-			// checks of the picture.
-			if row.Kind != generation.KindAudioCpp && row.Kind != generation.KindTrellis {
+			// checks of the picture. A per-job kind has no server, so no page.
+			if row.Kind != generation.KindAudioCpp && row.Kind != generation.KindTrellis && !row.Kind.PerJob() {
 				row.WebUIURL, row.WebUINote = s.genWebUILink(b, inst, row.Status.State == process.StateRunning)
 			}
 			row.VUpscaleLimited = row.Kind == generation.KindVUpscale && generation.VUpscaleTakesMaxVRAM(*b)
@@ -500,7 +504,7 @@ func (s *Server) handleGenInstanceEditForm(w http.ResponseWriter, r *http.Reques
 	data.EditArgs, data.EditAutoStart = strings.Join(inst.ExtraArgs, " "), inst.AutoStart
 	data.EditPort, data.EditTextGPU = inst.Port, inst.TextModelGPU
 	if set, err := store.ModelSet(inst.ModelSetID); err == nil {
-		data.TextModelShown = set.TextModelOnCPU()
+		data.TextModelShown, data.PerJob = set.TextModelOnCPU(), set.Kind.PerJob()
 		if !set.Kind.UsesBuild() {
 			data.Image = generation.AceMusicInstanceImage(inst.Image, s.monitor.GPUVendor())
 		}
@@ -527,7 +531,7 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 	// Video and upscaler sets run on sd builds, so the sd list covers them
 	// too.
 	haveBuild := false
-	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce, generation.KindAudioCpp, generation.KindTrellis} {
+	for _, kind := range []generation.BackendKind{generation.KindSD, generation.KindAce, generation.KindAudioCpp, generation.KindTrellis, generation.KindSkinTokens} {
 		data.Builds[kind] = s.genBuildsFor(kind)
 		haveBuild = haveBuild || len(data.Builds[kind]) > 0
 	}
@@ -535,12 +539,14 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 		data.GPUs = append(data.GPUs, genGPUChoice{Index: g.Index, Name: g.Name, Link: g.PCIe})
 	}
 	// The create form opens with the first set selected.
-	data.TextModelShown = len(data.Sets) > 0 && data.Sets[0].TextModelOnCPU()
+	if len(data.Sets) > 0 {
+		data.TextModelShown, data.PerJob = data.Sets[0].TextModelOnCPU(), data.Sets[0].Kind.PerJob()
+	}
 	if len(data.Sets) == 0 {
 		data.Missing = append(data.Missing, "a fully downloaded model set (Models page, Generation models)")
 	}
 	if needBuild && !haveBuild {
-		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp, acestep.cpp, audio.cpp or trellis.cpp build (Builds page)")
+		data.Missing = append(data.Missing, "a successful stable-diffusion.cpp, acestep.cpp, audio.cpp, trellis.cpp or skin-tokens.cpp build (Builds page)")
 	}
 	return data
 }
@@ -550,7 +556,7 @@ func (s *Server) genFormChoices(store *generation.Store) genFormData {
 func (s *Server) genFormChoicesFor(data genFormData, set generation.ModelSet) genFormData {
 	data.ForSet = &set
 	data.Sets, data.Missing = []generation.ModelSet{set}, nil
-	data.TextModelShown = set.TextModelOnCPU()
+	data.TextModelShown, data.PerJob = set.TextModelOnCPU(), set.Kind.PerJob()
 	kind := set.Kind
 	if kind == generation.KindVideo || kind == generation.KindUpscale || kind == generation.KindVUpscale {
 		kind = generation.KindSD
@@ -624,6 +630,9 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	if err != nil {
 		return err
 	}
+	if set.Kind.PerJob() && len(args) > 0 {
+		return errors.New("a rigging instance takes no launch arguments")
+	}
 	if err := generation.CheckLoraArgs(set, args); err != nil {
 		return err
 	}
@@ -655,7 +664,7 @@ func (s *Server) genInstanceFromForm(r *http.Request, store *generation.Store, i
 	} else {
 		inst.Image = ""
 	}
-	inst.AutoStart = r.FormValue("auto_start") == "on"
+	inst.AutoStart = r.FormValue("auto_start") == "on" && !set.Kind.PerJob()
 	return nil
 }
 
@@ -763,8 +772,13 @@ func (s *Server) handleGenCreateInstance(w http.ResponseWriter, r *http.Request)
 	s.genInstancesChanged(w, r)
 }
 
-// genPortFromForm is portFromForm for a generation instance.
+// genPortFromForm is portFromForm for a generation instance, whose set
+// genInstanceFromForm has read. An instance of a per-job kind has no port.
 func (s *Server) genPortFromForm(r *http.Request, inst *generation.Instance) (int, error) {
+	if s.genPerJob(*inst) {
+		inst.Port = 0
+		return 0, nil
+	}
 	return s.portFromForm(r, &inst.Port, inst.ID, "")
 }
 
@@ -947,8 +961,8 @@ func (s *Server) handleGenDeleteInstance(w http.ResponseWriter, r *http.Request)
 	// Read first: the set can be deleted as soon as no instance uses it.
 	set, _ := store.ModelSet(inst.ModelSetID)
 	if deleteStoppedInstance(w, s.genMgr.Instances, inst.ID, store.DeleteInstance) {
-		if set.Kind == generation.KindTrellis {
-			// Its temporary folder can hold the last picture and model.
+		if set.Kind == generation.KindTrellis || set.Kind.PerJob() {
+			// Its temporary folder can hold the last picture or model.
 			// The rest is links to model files, which stay.
 			if err := os.RemoveAll(generation.InstanceDir(s.cfgCopy().DataDir, inst.ID)); err != nil {
 				slog.Warn("remove a 3D instance's folder", "instance", inst.ID, "error", err)
@@ -1000,9 +1014,23 @@ func (s *Server) autoStartGenInstances(afterRouter bool) {
 	s.autoStartInstances("generation", afterRouter, ids, s.startGenInstance)
 }
 
-// genServed reports whether clients can call a generation instance: it
-// is enabled and has a measured reservation. A stopped one starts on its
-// first request.
+// genServed reports whether a generation instance can take work: it is
+// enabled and has a VRAM reservation. A stopped one starts on its first
+// request. genListed says whether clients can see it.
 func genServed(inst generation.Instance) bool {
 	return inst.Enabled && inst.ReservedMiB > 0
+}
+
+// genListed reports whether clients see a generation instance, in
+// /v1/models and in Available Models: one that is served, except a rigging
+// instance, which has no API yet.
+func (s *Server) genListed(inst generation.Instance) bool {
+	return genServed(inst) && !s.genPerJob(inst)
+}
+
+// genPerJob reports whether an instance's set is of a kind that runs once
+// per job and is no server (BackendKind.PerJob).
+func (s *Server) genPerJob(inst generation.Instance) bool {
+	set, err := s.gen.ModelSet(inst.ModelSetID)
+	return err == nil && set.Kind.PerJob()
 }

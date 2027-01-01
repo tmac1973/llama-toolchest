@@ -263,7 +263,8 @@ func (s *Server) portHolders(skipKey string) map[int]string {
 	used := map[int]string{}
 	if s.gen != nil {
 		for _, inst := range s.gen.Instances() {
-			if genTarget(inst.ID) != skipKey {
+			// A rigging instance has no port.
+			if inst.Port != 0 && genTarget(inst.ID) != skipKey {
 				used[inst.Port] = inst.ID
 			}
 		}
@@ -303,13 +304,13 @@ func (s *Server) portFromForm(r *http.Request, port *int, skipGen, skipFork stri
 	return s.pickPort(r.FormValue("port"), port, s.instancePorts(skipGen, skipFork, "", ""))
 }
 
-// pickPort is portFromForm with the asked-for port raw ("" for any) and
-// the ports used by the other instances.
+// pickPort is portFromForm with the asked-for port raw ("" or "0" for any)
+// and the ports used by the other instances.
 func (s *Server) pickPort(raw string, port *int, used map[int]string) (int, error) {
 	cfg := s.cfgCopy()
 	start, count := cfg.GenPorts(s.inContainer())
 	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	if raw == "" || raw == "0" {
 		if *port != 0 {
 			return 0, nil
 		}

@@ -39,12 +39,15 @@ const (
 	// SourceTrellis is trellis.cpp's trellis-server, which serves the 3D
 	// instances.
 	SourceTrellis = "trellis-server"
+	// SourceSkinTokens is skin-tokens.cpp's skintokens-cli, which the
+	// rigging instances run once per job.
+	SourceSkinTokens = "skintokens-cli"
 )
 
 // IsGeneration reports whether source is a generation backend.
 func IsGeneration(source string) bool {
 	return source == SourceSDServer || source == SourceAceServer || source == SourceAceMusic || source == SourceAudioCpp ||
-		source == SourceTrellis
+		source == SourceTrellis || source == SourceSkinTokens
 }
 
 // The bounds that keep the file small. Crash records are the ones worth
