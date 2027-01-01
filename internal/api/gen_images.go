@@ -28,6 +28,19 @@ func (s *Server) pickInstance(model string, kind generation.BackendKind) (genera
 	return s.readiestInstance(usable), nil
 }
 
+// genUnusable says why inst can take no job now, or "".
+func (s *Server) genUnusable(inst generation.Instance) string {
+	switch {
+	case !inst.Enabled:
+		return fmt.Sprintf("backend %s is disabled", inst.ID)
+	case s.genMgr.IsMeasuring(inst.ID):
+		return fmt.Sprintf("backend %s is being measured", inst.ID)
+	case inst.ReservedMiB == 0:
+		return fmt.Sprintf("backend %s has no VRAM reservation yet; measure it, or set a reservation, on the toolchest's Server page", inst.ID)
+	}
+	return ""
+}
+
 // usableInstances are the instances of a kind that can serve model: the
 // instance with that ID, or the instances of the model set with that ID, or
 // with model empty the only one. For a per-job kind, an empty model stands for
@@ -65,14 +78,9 @@ func (s *Server) usableInstances(model string, kind generation.BackendKind) ([]g
 	var eligible []generation.Instance
 	var reasons []string
 	for _, inst := range matches {
-		switch {
-		case !inst.Enabled:
-			reasons = append(reasons, fmt.Sprintf("backend %s is disabled", inst.ID))
-		case s.genMgr.IsMeasuring(inst.ID):
-			reasons = append(reasons, fmt.Sprintf("backend %s is being measured", inst.ID))
-		case inst.ReservedMiB == 0:
-			reasons = append(reasons, fmt.Sprintf("backend %s has no VRAM reservation yet; measure it, or set a reservation, on the toolchest's Server page", inst.ID))
-		default:
+		if reason := s.genUnusable(inst); reason != "" {
+			reasons = append(reasons, reason)
+		} else {
 			eligible = append(eligible, inst)
 		}
 	}

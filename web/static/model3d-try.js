@@ -4,9 +4,8 @@
 //
 // Make 3D model posts the form to /api/gen/instances/{id}/3d, which runs
 // the same job as /v1/3d/jobs. The dialog then reads the job every second
-// and shows its phase. A finished model is shown with <model-viewer>
-// (model-viewer.min.js, about 1 MB), which is loaded when the dialog opens
-// for the first time, so other pages do not load it.
+// and shows its phase, and a finished model in a viewer (model3d-view.js has
+// these parts). Rig it opens the rigging dialog (rig-try.js) with the model.
 //
 // Closing the dialog does not cancel the job; Cancel does. A model takes
 // minutes, so the last job of each instance is also kept in the browser
@@ -17,8 +16,8 @@
 // refusal or an unreachable server in the dialog. The job reads are
 // background polling: a failed read is tried again, with no message.
 (function () {
-    var POLL_MS = 1000;
-    var VIEWER = '/static/model-viewer.min.js';
+    var view = window.model3dView;
+    var jobs = view.jobStore('model3d-try:');
     var PHASES = {
         starting: 'Starting trellis-server',
         preparing: 'Preparing the picture',
@@ -29,69 +28,33 @@
     };
     // picture is the name of the picture's file, for the name of the
     // download, and shown the job whose model is in the viewer.
-    var state = {inst: '', job: '', picture: '', shown: '', timer: null, info: {}};
-    var viewer = null, viewerLoaded = false, previewURL = '';
+    var state = {inst: '', job: '', picture: '', shown: '', info: {}};
+    var viewer = null, takesDrops = false, previewURL = '';
 
     function el(id) { return document.getElementById('model3d-try-' + id); }
 
     // modelFileName is the download's name: the picture's name without its
     // ending, and the seed, e.g. "goblin-s42.glb".
     function modelFileName(picture, seed) {
-        var base = String(picture || '').replace(/\.[^.]*$/, '')
-            .replace(/[\s\\/:*?"<>|]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 60) || 'model';
-        return base + '-s' + seed + '.glb';
+        return view.fileBase(picture) + '-s' + seed + '.glb';
     }
 
-    function fileSize(bytes) {
-        return bytes >= 1 << 20 ? (bytes / (1 << 20)).toFixed(1) + ' MiB' : Math.max(1, Math.round(bytes / 1024)) + ' KiB';
-    }
+    function statusText(job) { return view.statusText(job, PHASES); }
 
-    // statusText says in one line where the job is.
-    function statusText(job) {
-        switch (job.status) {
-        case 'queued':
-            return 'Waiting for the GPU' + (job.queue_position > 0 ? ' (position ' + job.queue_position + ')' : '');
-        case 'running':
-            return PHASES[job.phase] || 'Working';
-        case 'succeeded':
-            return 'Done';
-        case 'cancelled':
-            return 'Cancelled';
-        default:
-            return 'Failed: ' + (job.error || 'no reason given');
-        }
-    }
+    var reader = view.jobReader('/api/gen/3d/jobs/', render, function () {
+        clear();
+        jobs.write(state.inst, '', '');
+        showStatus('The last job is no longer on the server.');
+    });
 
-    function finished(job) {
-        return job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled';
+    // showStatus writes a new text only: screen readers read out every change.
+    function showStatus(text) {
+        if (el('status').textContent !== text) el('status').textContent = text;
     }
-
-    // saved reads the last job of an instance, {job, picture}, and save
-    // keeps one. A browser can refuse sessionStorage; the dialog works
-    // without it.
-    function saved(inst) {
-        try { return JSON.parse(sessionStorage.getItem('model3d-try:' + inst)) || {}; } catch (e) { return {}; }
-    }
-    function save(inst, job, picture) {
-        try {
-            sessionStorage.setItem('model3d-try:' + inst, JSON.stringify({job: job, picture: picture}));
-        } catch (e) { /* not kept */ }
-    }
-
-    function loadViewer() {
-        if (viewerLoaded) return;
-        viewerLoaded = true;
-        var s = document.createElement('script');
-        s.type = 'module';
-        s.src = VIEWER;
-        document.head.appendChild(s);
-    }
-
-    function showStatus(text) { el('status').textContent = text; }
 
     // clear takes the job and its model out of the dialog.
     function clear() {
-        stopPolling();
+        reader.stop();
         state.job = state.shown = '';
         el('result').hidden = true;
         if (viewer) viewer.removeAttribute('src');
@@ -105,58 +68,43 @@
         if (state.shown === state.job) return;
         state.shown = state.job;
         if (!viewer) {
-            viewer = document.createElement('model-viewer');
-            viewer.setAttribute('camera-controls', '');
-            viewer.setAttribute('touch-action', 'pan-y');
-            viewer.setAttribute('interaction-prompt', 'none');
-            viewer.setAttribute('alt', 'The 3D model. Drag to turn it.');
+            viewer = view.create(el('viewer'), 'The 3D model. Drag to turn it.');
             viewer.addEventListener('error', function () {
                 showStatus('Done, but this browser could not show the model. You can still download it.');
             });
-            el('viewer').appendChild(viewer);
         }
         viewer.setAttribute('src', job.model_url);
         el('facts').textContent = Number(job.triangles || 0).toLocaleString('en') + ' triangles, ' +
-            fileSize(job.size_bytes || 0) + ', seed ' + job.seed + '.';
+            view.fileSize(job.size_bytes || 0) + ', seed ' + job.seed + '.';
         el('download').setAttribute('href', job.model_url);
         el('download').setAttribute('download', modelFileName(state.picture, job.seed));
+        showRig();
         el('result').hidden = false;
         el('result').scrollIntoView({block: 'nearest'});
     }
 
+    // showRig turns Rig it on when a rigging instance can take a job now. The
+    // reason is on the element around the button: a browser shows no tooltip
+    // for a button that is off.
+    function showRig() {
+        var info = window.rigTry.info(), off = !info.instances.length;
+        el('rig').disabled = off;
+        el('rig-hint').title = !off ? 'Gives this model a skeleton, so that it can be animated. Shows it with a test motion.'
+            : info.others ? 'No rigging instance is ready. Enable or measure one on this page first.'
+            : 'Download SkinTokens and add an instance on this page first.';
+    }
+
+    // rig opens the rigging dialog with the model in the viewer.
+    function rig() {
+        if (!state.shown || el('rig').disabled) return;
+        window.rigTry.openModel(state.shown, state.picture, el('download').getAttribute('download'));
+    }
+
     function render(job) {
         showStatus(statusText(job));
-        el('cancel').hidden = finished(job);
-        el('make').disabled = !finished(job);
+        el('cancel').hidden = view.finished(job);
+        el('make').disabled = !view.finished(job);
         if (job.status === 'succeeded' && job.model_url) showModel(job);
-    }
-
-    function stopPolling() {
-        if (state.timer) clearTimeout(state.timer);
-        state.timer = null;
-    }
-
-    function poll() {
-        stopPolling();
-        var id = state.job;
-        if (!id) return; // a late timer, after another instance was opened
-        fetch('/api/gen/3d/jobs/' + encodeURIComponent(id)).then(function (r) {
-            if (r.status === 404) return null;
-            if (!r.ok) throw new Error('status ' + r.status);
-            return r.json();
-        }).then(function (job) {
-            if (id !== state.job) return;
-            if (!job) {
-                clear();
-                save(state.inst, '', '');
-                showStatus('The last job is no longer on the server.');
-                return;
-            }
-            render(job);
-            if (!finished(job)) state.timer = setTimeout(poll, POLL_MS);
-        }, function () {
-            if (id === state.job) state.timer = setTimeout(poll, POLL_MS * 3);
-        });
     }
 
     function radios() {
@@ -234,11 +182,11 @@
         }).then(function (j) {
             // The dialog can show another instance by now: the job is kept
             // for when it comes back to this one.
-            save(inst, j.id, file.name);
+            jobs.write(inst, j.id, file.name);
             if (inst !== state.inst) return;
             state.job = j.id;
             render(j);
-            poll();
+            reader.start(j.id);
         }, function () {
             // apiCall showed why in the dialog.
             if (inst === state.inst) clear();
@@ -249,44 +197,25 @@
         if (!state.job) return Promise.resolve();
         return apiCall('/api/gen/3d/jobs/' + encodeURIComponent(state.job), {method: 'DELETE'},
             'Not cancelled', el('cancel')).then(function () {
-            poll();
+            if (state.job) reader.start(state.job);
         }, function () { /* apiCall showed why in the dialog; the job goes on */ });
-    }
-
-    // Dropping a file anywhere on the dialog chooses it. Without this the
-    // browser would leave the page and open the picture.
-    function takeDrops(dlg) {
-        function over(on) {
-            return function (ev) {
-                ev.preventDefault();
-                dlg.classList.toggle('model3d-drop', on);
-            };
-        }
-        dlg.addEventListener('dragover', over(true));
-        dlg.addEventListener('dragleave', over(false));
-        dlg.addEventListener('drop', function (ev) {
-            over(false)(ev);
-            var files = ev.dataTransfer && ev.dataTransfer.files;
-            if (!files || !files.length) return;
-            el('file').files = files;
-            pictureChosen();
-        });
     }
 
     // open shows the dialog for the instance of btn (data-id, data-name,
     // data-try3d from model3DTryJSON).
     function open(btn) {
         var dlg = el('dialog');
-        if (!viewerLoaded) takeDrops(dlg);
-        loadViewer();
+        if (!takesDrops) view.takeDrops(dlg, el('file'), pictureChosen);
+        takesDrops = true;
+        view.load();
         el('name').textContent = btn.dataset.name || btn.dataset.id;
         var before = resolution(), other = btn.dataset.id !== state.inst;
         if (other) {
             clear();
-            var last = saved(btn.dataset.id);
+            var last = jobs.read(btn.dataset.id);
             state.inst = btn.dataset.id;
             state.job = last.job || '';
-            state.picture = last.picture || '';
+            state.picture = last.name || '';
         }
         state.info = JSON.parse(btn.dataset.try3d || '{}');
         radios().forEach(function (r) {
@@ -300,12 +229,14 @@
         resolutionChosen();
         if (state.job) {
             el('make').disabled = true;
-            poll();
+            reader.start(state.job);
         }
         dlg.showModal();
     }
 
-    window.model3dTry = {open: open, submit: submit, cancel: cancel, pictureChosen: pictureChosen,
+    view.onInstances(function () { if (state.shown) showRig(); });
+
+    window.model3dTry = {open: open, submit: submit, cancel: cancel, rig: rig, pictureChosen: pictureChosen,
         resolutionChosen: resolutionChosen, statusText: statusText, modelFileName: modelFileName,
         _state: function () { return state; }};
 })();

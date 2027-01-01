@@ -32,6 +32,8 @@ type genInstancesData struct {
 	// instance already keeps its reservation and is never stopped for
 	// another.
 	EvictOn bool `json:"evict_on"`
+	// RigTryJSON is the rigging dialog's data (rigTryJSON).
+	RigTryJSON string `json:"-"`
 }
 
 type genInstanceRow struct {
@@ -468,6 +470,7 @@ func (s *Server) handleGenInstances(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, data)
 		return
 	}
+	data.RigTryJSON = s.rigTryJSON(data.Rows)
 	respondHTML(w)
 	s.renderPartial(w, "gen_instances_table", data)
 }

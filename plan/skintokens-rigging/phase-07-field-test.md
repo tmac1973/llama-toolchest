@@ -27,7 +27,7 @@ Prove the whole flow on AMD and NVIDIA through toolchest itself, and record the 
 1. Build skin-tokens.cpp from the Builds page, in the image as it is. Record the time and the build ID.
 2. Download the set, add an instance, press Measure. Record the time, the peak and the reservation. On baphomet, the memory of one process cannot be read in a container: check that Measure found a peak, and compare it with `nvidia-smi` on the host.
 3. Rig the golem from an upload, and a new TRELLIS.2 character through Rig it. Each takes less than a minute. Record the times and the peaks; no peak is above its reservation.
-4. The same seed twice: identical files. The [seed test](overview.md#what-the-seed-test-found) covered the golem and the knight on ROCm, with the engine alone. Here, rig the knight with the seeds 0, 1 and 3: on ROCm the sword is stiff for 1 and 3. Record if CUDA gives the same skeletons. Then five seeds on a new TRELLIS.2 character: how many give a different skeleton, and is any better or worse?
+4. The same seed twice: identical files. The [seed test](overview.md#what-the-seed-test-found) covered the golem and the knight on ROCm, with the engine alone. Here, rig the knight with the seeds 0, 1 and 3: on ROCm the sword is stiff for 1 and 3. Record if CUDA gives the same skeletons. Then five seeds on a new TRELLIS.2 character: how many give a different skeleton, and is any better or worse? (Phase 06 tried four seeds on the goblin of the docs page. They gave 29 to 34 joints, and the mace broke with each.)
 5. Run the Khronos glTF validator on the input and the result of each job. The result has no error that the input did not have.
 6. Cancel during a run: the GPU is free within 5 seconds, and the next job works.
 7. Queue and eviction: a rig job waits while a 3D job holds the GPU, then runs. With eviction on, an LLM loads into the whole card while the instance is idle, and a rig job then unloads it. With eviction off, the reservation is held.
@@ -35,11 +35,11 @@ Prove the whole flow on AMD and NVIDIA through toolchest itself, and record the 
 9. Ten jobs in a row: the memory in use between the jobs does not grow.
 10. Bad input, each with HTTP 400, its code and a clear message: a text file (`bad_glb`), a rigged file (`already_rigged`), a Draco file (`unsupported_glb`), a file with points only (`unsupported_glb`), a file with an empty scene (`no_triangles`).
 11. Restart toolchest during a job: no `skintokens-cli` is left, and the job shows as failed.
-12. The browser dialog, at desktop and phone size, with no request to another host.
+12. The browser dialog, at desktop and phone size, with no request to another host. Phase 06 checked this on asmodean with the real engine, so here it is for baphomet, and with two rigging instances, which Phase 06 checked only with a script in place of the engine.
 
 **Checks on one machine:**
 
-13. Shapes: a character in a T-pose, a four-legged animal, a bird, a chair. Record what the skeleton looks like, if toolchest called it human-like, and if the test motion looks sensible. An animal that is called human-like is a fault in the rule of Phase 03.
+13. Shapes: a four-legged animal, a bird, a chair. Record what the skeleton looks like, if toolchest called it human-like, and if the test motion looks sensible. (Phase 06 rigged a character in a T-pose and one in an A-pose on asmodean: 34 to 52 joints, human-like, and a clean motion with every seed that was looked at.) An animal that is called human-like is a fault in the rule of Phase 03.
 14. Godot: import the golem with Godot names and with the humanoid bone map. All 22 body bones are found without work by hand. Play a walk animation from another source on it.
 15. Blender: the file with Mixamo names, with a Mixamo walk.
 16. A GLB file that no AI made: several parts, node transforms and a shared mesh, from Blender's exporter. The parts stay in place when the character moves.

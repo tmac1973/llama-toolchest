@@ -4,7 +4,7 @@
 {{- if not .Rows}}
 <p><small>No instances yet. To run a downloaded model set, use its New instance button on the <a href="/models#generation">Models</a> page, on the Generation tab.</small></p>
 {{- else}}
-<table role="grid" class="phone-rows">
+<table role="grid" class="phone-rows" data-rig-try="{{.RigTryJSON}}">
     <thead>
         <tr>
             <th>Instance</th>
@@ -124,6 +124,9 @@
                 {{- end}}
                 {{- if and .TryJSON3D .Enabled .ReservedMiB (not .Measuring)}}
                     <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;white-space:nowrap;" data-id="{{$id}}" data-name="{{.Name}}" data-try3d="{{.TryJSON3D}}" onclick="model3dTry.open(this)" title="Make a 3D model from a picture with this instance, turn it around and download it. Starts the instance if it is stopped.">Try it</button>
+                {{- end}}
+                {{- if and (eq .Kind "skintokens") .Enabled .ReservedMiB (not .Measuring)}}
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;white-space:nowrap;" data-id="{{$id}}" data-name="{{.Name}}" onclick="rigTry.open(this)" title="Give a 3D model in a GLB file a skeleton with this instance, watch it move and download it.">Try it</button>
                 {{- end}}
                 {{- template "instance_menu_open" .Name}}
                 {{- if and $active (not .Kind.PerJob)}}

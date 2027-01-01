@@ -69,7 +69,8 @@
         <p id="model3d-try-status" aria-live="polite"></p>
         <div id="model3d-try-result" hidden>
             <div id="model3d-try-viewer"></div>
-            <p><small id="model3d-try-facts"></small> <a id="model3d-try-download" title="Saves the model as a GLB file, with its textures inside.">Download GLB</a></p>
+            <p><small id="model3d-try-facts"></small> <a id="model3d-try-download" title="Saves the model as a GLB file, with its textures inside.">Download GLB</a>
+                <span id="model3d-try-rig-hint"><button type="button" class="outline" id="model3d-try-rig" onclick="model3dTry.rig()">Rig it</button></span></p>
         </div>
         <footer>
             <button type="button" class="secondary" id="model3d-try-cancel" hidden onclick="model3dTry.cancel()" title="Stops the job. A job that has begun needs a restart of the instance, which takes a few seconds.">Cancel job</button>
@@ -88,6 +89,7 @@
 #model3d-try-resolutions label:has(input:disabled) { opacity:0.5; }
 #model3d-try-status:empty { display:none; }
 #model3d-try-make { width:auto; margin-bottom:0; }
+#model3d-try-rig { width:auto; margin:0 0 0 0.75rem; padding:0.15rem 0.55rem; font-size:0.8rem; }
 #model3d-try-viewer model-viewer { display:block; width:100%; height:min(420px, 60vh); background-color:#8a8a8a; border-radius:var(--pico-border-radius); margin-bottom:0.5rem; }
 </style>
 {{end}}
