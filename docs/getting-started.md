@@ -66,13 +66,15 @@ Podman 3.4, the version in Ubuntu 22.04, cannot use these files at all. Use Dock
 
 `./setup.sh down` stops toolchest and the engines it runs, except [Radiance instances](guides/radiance.md#restarts), which keep running. Most stops are quick, but an engine can be slow to end, so the container gets up to 60 seconds before it is killed.
 
-`podman-compose` does not save this limit in the container. After an install with it, a plain `podman stop` or `podman restart` allows only 10 seconds. Give the limit yourself:
+`docker restart`, `podman restart` and the systemd unit for rootless Podman use the same limit. A container from an older release can still have a limit of 10 seconds. It gets the new one when `setup.sh` creates it again, with `./setup.sh up`, `quick` or `rebuild`. If toolchest starts at login through the systemd unit, write the unit again:
 
 ```bash
-podman restart -t 60 llama-toolchest
+./setup.sh disable
+./setup.sh enable
+./setup.sh up
 ```
 
-The systemd unit that `./setup.sh enable` writes for rootless Podman also allows 10 seconds.
+If you run `podman-compose` yourself, without `setup.sh`, add `--podman-run-args=--stop-timeout=60`. It uses the limit in the compose file only for its own `down`, `stop` and `restart`.
 
 ## First steps { #first-steps }
 

@@ -969,6 +969,7 @@ gen_setup_env() {
     GPU_VENDOR=rocm ROCM_VARIANT=stable AMD_GFX_VERSION="" HOST_VIDEO_GID=39 HOST_RENDER_GID=105
     COMPOSE_CMD="docker compose" CONTAINER_CMD=docker PODMAN_SERVICE_NAME=llama-toolchest
     CADDY_IMAGE=docker.io/library/caddy:2 SECURE_EXTERNAL_URL=https://box:443
+    eval "$(grep '^STOP_SECONDS=' "${REPO_DIR}/setup.sh")"
     unset SECURE_APP_DEBUG_INF_PORT CADDY_HTTP_PORT CADDY_HTTPS_PORT CADDY_CHAT_PORT
     get_volume_name() { echo llama-toolchest-data; }
     fatal() { exit 1; }
@@ -2113,6 +2114,20 @@ apt-get install -y podman-compose" "$(cat "$calls")"
     check_false "compose: a command that fails has no version" podman_compose_version podman-compose
 )
 
+# The container gets the same time to stop in every kind of container install.
+test_stop_limit() (
+    load_setup_fns "${GEN_SETUP_FNS[@]}"
+    gen_setup_env
+    local f
+    for f in cpu cuda rocm rocm-next; do
+        check_eq "stop limit: $f compose file" "    stop_grace_period: ${STOP_SECONDS}s" \
+            "$(grep stop_grace_period "${REPO_DIR}/docker-compose.$f.yml")"
+    done
+    # systemd must wait longer than Podman.
+    check_eq "stop limit: Quadlet unit" "PodmanArgs=--stop-timeout=60
+TimeoutStopSec=90" "$(generate_quadlet_app | grep -E 'stop-timeout|TimeoutStopSec')"
+)
+
 # podman-compose before 1.2 stops on the long form of env_file, so it gets a
 # converted copy of the compose file.
 test_compat_compose_file() (
@@ -2122,13 +2137,13 @@ test_compat_compose_file() (
     GPU_VENDOR=cuda COMPOSE_CMD=podman-compose
     local copy="$SCRIPT_DIR/docker-compose.compat.yml" f
     PODMAN_COMPOSE_VERSION=1.2.0
-    check_eq "compat: podman-compose 1.2 reads the file" "podman-compose -f docker-compose.cuda.yml" "$(compose_cmd)"
+    check_eq "compat: podman-compose 1.2 reads the file" "podman-compose --podman-run-args=--stop-timeout=60 -f docker-compose.cuda.yml" "$(compose_cmd)"
     check_false "compat: no copy then" test -e "$copy"
     PODMAN_COMPOSE_VERSION=""
     check_eq "compat: Docker Compose reads the file" "podman-compose -f docker-compose.cuda.yml" "$(compose_cmd)"
     PODMAN_COMPOSE_VERSION=1.0.6
     write_env_file
-    check_eq "compat: podman-compose 1.0.6 gets the copy" "podman-compose -f docker-compose.compat.yml" "$(compose_cmd)"
+    check_eq "compat: podman-compose 1.0.6 gets the copy" "podman-compose --podman-run-args=--stop-timeout=60 -f docker-compose.compat.yml" "$(compose_cmd)"
     # Only the env_file entry and the empty defaults differ, in every file.
     for f in cuda rocm rocm-next cpu; do
         compat_compose_file "docker-compose.$f.yml" > /dev/null
@@ -2220,6 +2235,7 @@ for t in \
     test_docker_cdi \
     test_podman_cdi \
     test_podman_compose_choice \
+    test_stop_limit \
     test_compat_compose_file \
     test_dockerfiles_old_podman \
     test_label_for_build_mount \

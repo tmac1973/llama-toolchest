@@ -73,6 +73,10 @@ CONTAINER_VERSION=""
 COMPOSE_VERSION=""
 PODMAN_COMPOSE_VERSION=""  # version of podman-compose, empty when Docker Compose does the work
 
+# How long the container gets to stop its engines before it is killed. The
+# compose files have the same number (stop_grace_period).
+STOP_SECONDS=60
+
 # Tracks whether the user explicitly picked a mode this run (via --host /
 # --container / --cuda / etc. or the INSTALL_MODE env var). Stateful
 # commands (up/down/logs) auto-detect from disk only when the user did NOT
@@ -1702,7 +1706,7 @@ migrate_legacy_volume() {
     for cname in llamactl llama-toolchest; do
         if container_exists "$cname"; then
             log "Stopping and removing existing container '$cname'..."
-            $CONTAINER_CMD stop "$cname" >/dev/null 2>&1 || true
+            $CONTAINER_CMD stop -t "$STOP_SECONDS" "$cname" >/dev/null 2>&1 || true
             $CONTAINER_CMD rm "$cname" >/dev/null 2>&1 || true
         fi
     done
@@ -1808,7 +1812,12 @@ compose_cmd() {
     if [[ -n "${PODMAN_COMPOSE_VERSION:-}" ]] && ! host_version_ge "$PODMAN_COMPOSE_VERSION" "1.2"; then
         file="$(compat_compose_file "$file")"
     fi
-    local cmd="$COMPOSE_CMD -f $file"
+    local cmd="$COMPOSE_CMD"
+    # podman-compose uses stop_grace_period for its own commands only. This
+    # saves it in the container, where "podman stop" and "podman restart"
+    # find it.
+    [[ -n "${PODMAN_COMPOSE_VERSION:-}" ]] && cmd+=" --podman-run-args=--stop-timeout=${STOP_SECONDS}"
+    cmd+=" -f $file"
     # Add models volume override if a host directory is configured
     if [[ -n "${LLAMA_TOOLCHEST_MODELS_DIR:-}" ]]; then
         cmd+=" -f docker-compose.models.yml"
@@ -2577,7 +2586,7 @@ stop_existing_containers() {
     for cname in llama-toolchest-caddy llama-toolchest llamactl; do
         if container_exists "$cname"; then
             log "Removing existing container so the new one can bind its ports: $cname"
-            $CONTAINER_CMD stop "$cname" 2>/dev/null || true
+            $CONTAINER_CMD stop -t "$STOP_SECONDS" "$cname" 2>/dev/null || true
             $CONTAINER_CMD rm "$cname" 2>/dev/null || true
         fi
     done
@@ -2904,11 +2913,15 @@ fi)
 ${net_args}
 ${ext_url_arg}
 Volume=${volume_name}:/data:z
+PodmanArgs=--stop-timeout=${STOP_SECONDS}
 ${gpu_args}
 
 [Service]
 Restart=on-failure
 TimeoutStartSec=900
+# Longer than the limit of the container. The default is 10 seconds on some
+# systems.
+TimeoutStopSec=$((STOP_SECONDS + 30))
 
 [Install]
 WantedBy=default.target
@@ -3022,7 +3035,7 @@ autostart_enable() {
             if podman container exists "$cname" 2>/dev/null; then
                 was_running=true
                 log "Stopping existing container $cname so systemd can take over..."
-                podman stop "$cname" 2>/dev/null || true
+                podman stop -t "$STOP_SECONDS" "$cname" 2>/dev/null || true
                 podman rm "$cname" 2>/dev/null || true
             fi
         done
@@ -3167,7 +3180,7 @@ container_uninstall() {
 
     if [[ "$has_container" == true ]]; then
         log "Stopping and removing container..."
-        $CONTAINER_CMD stop llama-toolchest 2>/dev/null || true
+        $CONTAINER_CMD stop -t "$STOP_SECONDS" llama-toolchest 2>/dev/null || true
         $CONTAINER_CMD rm llama-toolchest 2>/dev/null || true
         ok "Container removed"
     fi
