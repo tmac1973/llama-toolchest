@@ -254,7 +254,7 @@ func (m *Manager) PluginProblems(ctx context.Context, inst Instance, p Placement
 			}
 			text += " There are plugins for " + strings.Join(names, ", ") + "."
 		}
-		if slices.Contains(ktqQuants, n.Quant) && !ktqSetName.MatchString(inst.Plugins) {
+		if _, ktq := KTQSetBuild(inst.Plugins); !ktq && slices.Contains(ktqQuants, n.Quant) {
 			text += " The radiance-ktq plugin set has plugins for this format. Choose or download it under Plugins."
 		}
 		out = append(out, text)

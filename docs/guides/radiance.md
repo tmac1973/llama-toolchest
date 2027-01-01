@@ -256,7 +256,7 @@ Radiance loads model architectures, GPU kernels and quantisation formats from pl
 
 Pick the set under **Plugins** in the [instance dialog](#dialog). An instance uses one set at most. If you need plugins from two sources, put them in one folder. When a set and the image both have a plugin for the same thing, the set's comes first, so a set changes only the instances that use it. Choosing another set restarts a running instance.
 
-- **A set fits one Radiance release.** Radiance refuses plugins built for another one, and then loads none at all. Toolchest checks this when you save, when you update the image and when you roll back, and a refused change leaves the instance as it is. So after Radiance updates, you need the build for the new release before you can move the instance to it.
+- **A set fits one Radiance release.** Radiance refuses plugins built for another one, and then loads none at all. Toolchest checks this when you save, when you update the image and when you roll back, and a refused change leaves the instance as it is. So after Radiance updates, you need the build for the new release before you can move the instance to it. For radiance-ktq, [Update](#updates) takes care of this.
 - **A missing set stops the start.** If you delete or rename the folder, the instance doesn't start until you put it back or choose another set. An instance that is running keeps running.
 - **Models with their own kernel order.** GLM-5.3-Flash needs a fixed list of kernel libraries, which would leave out the set's. Toolchest refuses that combination; use a second instance.
 
@@ -269,7 +269,7 @@ The **Models** page lists the sets under the Radiance models, with their size an
 
 [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) is a third-party set, published under the Apache-2.0 licence, for files in the KTQ (also called HEPH) and EXL3 formats. Its builds are for RDNA4 cards (`gfx1200` and `gfx1201`), so on a machine without one the dialog offers nothing.
 
-Under **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
+Under **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. While an instance uses radiance-ktq, the Server page reads it too, about every ten minutes, to show [new builds](#updates). When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
 
 - **Size.** A build is about 156 MB to download and 460 MB on the disk. The download needs four times its size in free space, for the archive and the unpacked files.
 - **Interruptions.** It uses the same downloader as the models: you can pause it on the Models page, and after a restart of toolchest it goes on from where it was.
@@ -298,7 +298,19 @@ An instance can have a plugin set or its own `RADIANCE_HOME`, not both.
 
 ### Updates and roll back { #updates }
 
-When Docker Hub has a newer Radiance image than an instance's, its row says **update available** with an **Update** button. Update pulls the new image and checks the instance's config with it, the same as saving the dialog. If Radiance refuses the config, the dialog opens with its message and nothing changes; fix the config there and save. A running instance then restarts on the new image, and its models unload; a stopped one stays stopped. To pick another tag, edit the instance and choose it under **Image**. Either way the image is pulled before the running container is touched, so a failed pull changes nothing. After a change of the image or the [plugin set](#plugins), **Roll back** restores both as they were before it, since a set fits only one Radiance release. Roll back is refused when that set is no longer on the disk, or when Radiance does not accept it.
+When Docker Hub has a newer Radiance image than an instance's, its row says **update available** with an **Update** button. Toolchest never updates an instance by itself. Update pulls the new image and checks the instance's config with it, the same as saving the dialog. If Radiance refuses the config, the dialog opens with its message and nothing changes; fix the config there and save. A running instance then restarts on the new image, and its models unload; a stopped one stays stopped. To pick another tag, edit the instance and choose it under **Image**.
+
+An instance with [radiance-ktq](#radiance-ktq) needs the build that fits its Radiance release, so its row looks at both:
+
+- **"update available: 2.15.0 with plugins r0.8.0"**: **Update** gets the image and the plugins, checks the config with them, and moves the instance to both with one restart. Toolchest offers the newest Radiance release that radiance-ktq has a build for.
+- **"Radiance 2.16.0 is out. radiance-ktq has no build for it yet."**: there is nothing to do until its publisher has one. Toolchest doesn't offer the image alone, because the instance could not load its models with it.
+- **"plugin update: r0.7.20"**: radiance-ktq has a newer build for the release that the instance runs. Its **Update** changes only the plugins.
+
+A download that fails or that you stop ends the update, and the instance stays as it was. If you change the instance's image, plugins, environment or config while the update runs, it ends too, and your change stays. The builds from before stay on the disk until you delete them on the **Models** page.
+
+For a plugin set of your own, toolchest doesn't know which releases it fits. Update then moves the image alone, and the check refuses an image that the set doesn't fit.
+
+In every case the image is pulled before the running container is touched, so a failed pull changes nothing. After a change of the image or the [plugin set](#plugins), **Roll back** restores both as they were before it, since a set fits only one Radiance release. Roll back is refused when that set is no longer on the disk, or when Radiance does not accept it.
 
 ### The JSON API { #api }
 
@@ -313,7 +325,8 @@ Scripts can manage instances through a small JSON API:
 | `POST /api/radiance/instances/<id>/start`, `/stop`, `/restart` | Starts, stops or restarts it. A start answers at once; the image pull and the model load go on in the background. |
 | `POST /api/radiance/instances/<id>/lock`, `/unlock` | Turns the [lock](#idle-stop) on or off. Locking a stopped instance is refused while something else holds its GPUs. |
 | `POST /api/radiance/instances/<id>/load?model=<name>` | Asks a running instance to load one of its models now. Answers `202` at once; the load goes on in the background, and Radiance parks another model if it needs the room. |
-| `POST /api/radiance/instances/<id>/update` | Moves it to the newest Radiance image on Docker Hub: pulls the image, checks the config, saves, and restarts a running instance. Answers when the check is done (the pull can take minutes), with the instance, or `409` when it already has the newest image. |
+| `POST /api/radiance/instances/<id>/update` | Moves it to the newest Radiance image on Docker Hub: pulls the image, checks the config, saves, and restarts a running instance. An instance with radiance-ktq moves to the newest image that has a build, and to that build. Answers when the check is done (the pull and the download can take minutes), with the instance and a `message`; `409` when there is nothing to update to, and `502` when Docker Hub or the site of radiance-ktq cannot be read. |
+| `POST /api/radiance/instances/<id>/update-plugins` | Moves an instance with radiance-ktq to the newest build for the Radiance release that it runs. The image stays. It answers like `update`. |
 | `POST /api/radiance/instances/<id>/rollback` | Goes back to the image and the plugin set before the last change. Answers `409` when that set is gone or Radiance refuses it. |
 | `GET /api/radiance/plugins` | Lists the [plugin sets](#plugins) on the disk: `name`, `size_bytes`, `used_by` and `rollback_of` (instance names), and `radiance_version` and `build` for a radiance-ktq build. |
 | `DELETE /api/radiance/plugins?name=<name>` | Deletes a plugin set. Answers `409` while an instance uses it or needs it for a roll back. |

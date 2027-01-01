@@ -60,6 +60,9 @@
     <p aria-busy="true">Getting image {{.Image}}…</p>
     {{- with .Line}}<p><small><code>{{.}}</code></small></p>{{end}}
     <p><small>The first pull of an image {{with .ImageSize}}is {{.}} and {{end}}can take several minutes.</small></p>
+    {{- else if eq .Phase "plugins"}}
+    <p aria-busy="true">Getting the plugin set {{.Plugins}}…</p>
+    {{- with .Line}}<p><small>{{.}}</small></p>{{end}}
     {{- else if eq .Phase "check"}}
     <p aria-busy="true">{{.CheckText}}</p>
     {{- else if eq .Phase "prepare"}}
