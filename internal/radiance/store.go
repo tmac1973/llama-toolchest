@@ -31,6 +31,8 @@ var storeKind = instancestore.Kind[Instance]{
 	Clone:      Instance.clone,
 	Validate:   Validate,
 	CheckNewID: CheckNewID,
+	Version:    SchemaVersion,
+	Upgrade:    upgradeInstances,
 }
 
 // StorePath returns where the store lives under a data directory.
@@ -149,9 +151,6 @@ func Validate(inst Instance) error {
 		}
 		if m.TP < 1 || m.TP > len(inst.GPUs) {
 			return fmt.Errorf("model %s: tp must be from 1 to %d, the number of GPUs", m.Name, len(inst.GPUs))
-		}
-		if _, kernels := curatedNeeds(Instance{Models: []ModelEntry{m}}); kernels != "" && inst.Plugins != "" {
-			return fmt.Errorf("%s needs its own list of kernel libraries, which leaves out the plugin set's; put it in another instance", m.Name)
 		}
 		if m.MaxModelLen < 0 {
 			return fmt.Errorf("model %s: max model length may not be negative", m.Name)

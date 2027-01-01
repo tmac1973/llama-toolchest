@@ -639,6 +639,7 @@ func decodeRadianceInstance(r *http.Request) (radiance.Instance, error) {
 	if err := dec.Decode(&inst); err != nil {
 		return inst, fmt.Errorf("read the instance: %w", err)
 	}
+	inst.DropLegacy()
 	return inst, nil
 }
 

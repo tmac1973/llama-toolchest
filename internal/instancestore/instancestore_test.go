@@ -116,3 +116,61 @@ func TestFailedWrite(t *testing.T) {
 		}
 	}
 }
+
+// A kind with its own version upgrades an older file in memory, and writes
+// its version at the first change. Without one the format is version 1.
+func TestUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Load(kind, dir).Add(inst{ID: "a", Models: []string{"one"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := kind.Path(dir)
+	was, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(was), `"schema_version": 1`) {
+		t.Fatalf("%v:\n%s", err, was)
+	}
+
+	newer := kind
+	newer.Version = 2
+	newer.Upgrade = func(from int, instances []inst) error {
+		if from != 1 {
+			return errors.New("unknown version")
+		}
+		for i := range instances {
+			instances[i].Models = append(instances[i].Models, "two")
+		}
+		return nil
+	}
+	for range 2 { // the load does not write
+		s := Load(newer, dir)
+		if got, err := s.Instance("a"); err != nil || s.ReadOnlyReason() != "" || got.APIKey != first.APIKey || !slices.Equal(got.Models, []string{"one", "two"}) {
+			t.Fatalf("upgraded: %+v, %v, %q", got, err, s.ReadOnlyReason())
+		}
+		if now, err := os.ReadFile(path); err != nil || string(now) != string(was) {
+			t.Fatalf("after a load: %v\n%s", err, now)
+		}
+	}
+	if _, err := Load(newer, dir).Add(inst{ID: "b", Models: []string{"three"}}); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := os.ReadFile(path); err != nil || !strings.Contains(string(now), `"schema_version": 2`) {
+		t.Fatalf("after a change: %v\n%s", err, now)
+	}
+	if got, _ := Load(newer, dir).Instance("a"); !slices.Equal(got.Models, []string{"one", "two"}) {
+		t.Errorf("upgraded twice: %q", got.Models)
+	}
+	// The version before can read the new file, but not save it.
+	old := Load(kind, dir)
+	if len(old.Instances()) != 2 || old.ReadOnlyReason() == "" {
+		t.Errorf("version 1: %+v, read-only %q", old.Instances(), old.ReadOnlyReason())
+	}
+
+	newer.Upgrade = func(int, []inst) error { return errors.New("no way") }
+	if err := os.WriteFile(path, was, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := Load(newer, dir); len(s.Instances()) != 0 || !strings.Contains(s.ReadOnlyReason(), "no way") {
+		t.Errorf("failed upgrade: %+v, read-only %q", s.Instances(), s.ReadOnlyReason())
+	}
+}

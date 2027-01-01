@@ -1,9 +1,8 @@
 {{/* Radiance model downloads (#746). Data types are in
      internal/api/radiance_models.go. */}}
 
-{{/* The Download Models page's Radiance card. Data: the curated models with
-     their download state, and the publisher that the search opens with
-     (handleRadianceModelCatalog). */}}
+{{/* The Download Models page's Radiance card. Data: the publisher that the
+     search opens with (handleRadianceModelCatalog). */}}
 {{define "radiance_catalog"}}
 <article class="dl-card">
     <div class="rec-head">
@@ -13,25 +12,15 @@
         </div>
         <div class="rec-actions"><button type="button" class="secondary outline" onclick="toggleDownloadCard('radiance', false)">Hide</button></div>
     </div>
-    <p style="margin-bottom:0.25rem;"><small><strong>Curated models</strong> <span class="rec-muted">· known-good models with the settings upstream uses</span></small></p>
-    {{- range .Curated}}
-    <div class="rec-card">
-        <div class="rec-card-main">
-            <span>{{.Title}}</span>
-            <small class="rec-muted"><a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.Repo}}</a> · about {{.MinVRAMGiB}} GiB VRAM{{if gt .Entry.TP 1}} on each of {{.Entry.TP}} GPUs{{end}}{{with .MinImage}} · needs Radiance {{.}} or newer{{end}}</small>
-        </div>
-        {{template "model_download" .Download.Download}}
-    </div>
-    {{- end}}
-    <p style="margin:1rem 0 0.25rem;"><small><strong>Community models</strong> <span class="rec-muted">· Hugging Face repos tagged radiance. Some state a tp in their tags or file names. You set tp and the context when you add one to an instance.</span></small></p>
+    <p style="margin-bottom:0.25rem;"><small><strong>Models on Hugging Face</strong> <span class="rec-muted">· repos tagged radiance. Some state a tp in their tags or file names. The instance dialog reads the settings from the model card.</span></small></p>
     <form hx-get="/api/radiance/models/search" hx-target="#radiance-search-results" hx-swap="innerHTML" hx-trigger="submit, change from:#radiance-search-author, change from:#radiance-search-kind, change from:#radiance-search-tp, change from:#radiance-search-sort" data-error-label="Hugging Face not searched">
         <fieldset role="group" style="margin-bottom:0.5rem;">
             <input type="search" name="q" placeholder="Name, e.g. qwen4" aria-label="Search Radiance models" autocomplete="off" style="flex:3 1 12rem;min-width:8rem;">
             <button type="submit" style="white-space:nowrap;width:auto;" title="Search Hugging Face for repos tagged radiance.">Search</button>
         </fieldset>
         <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.5rem;">
-            <select name="author" id="radiance-search-author" aria-label="Publisher" style="flex:2 1 14rem;width:auto;margin:0;" title="Show only the models of this publisher. {{.Author}} is the author of Radiance, and their models run on the stock image in most cases.">
-                <option value="{{.Author}}" selected>{{.Author}} (author of Radiance)</option>
+            <select name="author" id="radiance-search-author" aria-label="Publisher" style="flex:2 1 14rem;width:auto;margin:0;" title="Show only the models of this publisher. {{.}} is the author of Radiance, and their models run on the stock image in most cases.">
+                <option value="{{.}}" selected>{{.}} (author of Radiance)</option>
                 <option value="">All publishers</option>
             </select>
             <select name="kind" id="radiance-search-kind" aria-label="Kind" style="flex:1 1 8rem;width:auto;margin:0;" title="Show only this kind of model.">
@@ -56,7 +45,7 @@
             </select>
         </div>
     </form>
-    <div id="radiance-search-results" hx-get="/api/radiance/models/search?sort=lastModified&author={{.Author | urlquery}}" hx-trigger="load" hx-swap="innerHTML"><small class="rec-muted">Searching Hugging Face…</small></div>
+    <div id="radiance-search-results" hx-get="/api/radiance/models/search?sort=lastModified&author={{. | urlquery}}" hx-trigger="load" hx-swap="innerHTML"><small class="rec-muted">Searching Hugging Face…</small></div>
     <p style="margin:1rem 0 0.25rem;"><small><strong>Other repos</strong> <span class="rec-muted">· the .rad files of a Hugging Face repo, or a whole checkpoint repo</span></small></p>
     <form hx-get="/api/radiance/models/repo" hx-target="#radiance-repo-files" hx-swap="innerHTML" data-error-label="Files not listed">
         <fieldset role="group" style="margin-bottom:0.5rem;">
@@ -77,7 +66,7 @@
 {{- range $i, $r := .Rows}}{{with $r}}
 <div class="rec-card">
     <div class="rec-card-main">
-        <span>{{with .Owner}}{{if eq . $.Author}}{{.}}{{else}}<button type="button" class="link-button" title="Show only the models of this publisher." onclick="radiancePublisher({{.}})">{{.}}</button>{{end}}{{end}}<a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.AfterOwner}}</a>{{if .Curated}} <small class="rec-muted" title="A curated model downloads from this repo, with the settings upstream uses.">· curated model</small>{{end}}</span>
+        <span>{{with .Owner}}{{if eq . $.Author}}{{.}}{{else}}<button type="button" class="link-button" title="Show only the models of this publisher." onclick="radiancePublisher({{.}})">{{.}}</button>{{end}}{{end}}<a href="https://huggingface.co/{{.Repo}}" target="_blank" rel="noopener">{{.AfterOwner}}</a></span>
         <small class="rec-muted">{{.Kind}}{{with .TPLabel}} · <span title="The tp that the repo states in its tags or file names.">{{.}}</span>{{end}}{{with .Plugins}} · <span title="By its name, this repo has models in a format that needs the {{.}} plugin set. Files shows it for each file.">needs {{.}}</span>{{end}} · {{template "hub_row_stats" .}}</small>
         {{- template "hub_row_gated" .}}
         {{template "hub_row_files" (.FilesButton $i)}}

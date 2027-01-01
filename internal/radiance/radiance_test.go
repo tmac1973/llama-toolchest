@@ -96,7 +96,7 @@ func TestStoreJSONKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(StorePath(dir))
-	for _, key := range []string{`"schema_version": 1`, `"gpus"`, `"image"`, `"prev_image"`, `"allow_io_uring": true`,
+	for _, key := range []string{`"schema_version": 2`, `"gpus"`, `"image"`, `"prev_image"`, `"allow_io_uring": true`,
 		`"auto_start": true`, `"api_key"`, `"max_model_len": 65536`, `"extra_yaml"`, `"tp": 1`, `"file"`} {
 		if !bytes.Contains(raw, []byte(key)) {
 			t.Errorf("radiance.json lacks %s:\n%s", key, raw)
@@ -341,89 +341,24 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
-// Every curated model is a valid one-model instance on as many GPUs as its tp, notes its
-// source, and keeps its file in the <Owner>--<repo> download folder.
-func TestCuratedModels(t *testing.T) {
-	list := CuratedModels()
-	if len(list) != 8 {
-		t.Fatalf("%d curated models, want 8", len(list))
-	}
-	for _, st := range list {
-		gpus := make([]int, max(st.Entry.TP, 1))
-		for i := range gpus {
-			gpus[i] = i
-		}
-		inst := Instance{ID: "x", GPUs: gpus, Image: "i", APIKey: "k", Models: []ModelEntry{st.Entry}}
-		if err := Validate(inst); err != nil {
-			t.Errorf("%s: %v", st.ID, err)
-		}
-		if st.Source == "" || st.Entry.Curated != st.ID || st.SizeGiB <= 0 {
-			t.Errorf("%s: source %q, curated model %q, size %v", st.ID, st.Source, st.Entry.Curated, st.SizeGiB)
-		}
-		folder := strings.Replace(st.Repo, "/", "--", 1) + "/"
-		if !strings.HasPrefix(st.Entry.File, folder) || !strings.HasSuffix(st.Entry.File, st.Files[0]) {
-			t.Errorf("%s: file %q is not %s%s", st.ID, st.Entry.File, folder, st.Files[0])
-		}
-		if _, err := WriteConfig(inst, "0.0.0.0", 8000, "/data/models"); err != nil {
-			t.Errorf("%s: %v", st.ID, err)
-		}
-	}
-	if _, ok := FindCurated("minicpm5-2b"); !ok {
-		t.Error("FindCurated(minicpm5-2b) not found")
-	}
-	list[0].Files[0] = "changed"
-	if s, _ := FindCurated(list[0].ID); s.Files[0] == "changed" {
-		t.Error("changing a returned curated model changed the list")
-	}
-}
-
-// A curated model's instance settings and kernel order go into the
-// config, under the instance's own YAML, whether the row was added as
-// the curated model or only serves its file; other instances get none.
-func TestWriteConfigCuratedNeeds(t *testing.T) {
-	glm, ok := FindCurated("glm-5.3-flash")
-	if !ok {
-		t.Fatal("no glm-5.3-flash")
-	}
-	inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", Models: []ModelEntry{glm.Entry}}
-	got, err := WriteConfig(inst, "0.0.0.0", 8000, "/m")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"load-timeout: 1800s", "kernels: glm,libr4d,libavx,libref", "checkpoint-slots: 400"} {
-		if !strings.Contains(string(got), want) {
-			t.Errorf("config lacks %q:\n%s", want, got)
-		}
-	}
-	hand := glm.Entry
-	hand.Curated, hand.Name = "", "mine"
-	inst.Models = []ModelEntry{hand}
-	inst.ExtraYAML = "scheduler:\n  load-timeout: 3600s\n"
-	got, _ = WriteConfig(inst, "0.0.0.0", 8000, "/m")
-	if s := string(got); !strings.Contains(s, "load-timeout: 3600s") || !strings.Contains(s, "kernels: glm,") {
-		t.Errorf("a hand-made row with the file, under the instance's YAML:\n%s", s)
-	}
-	if got, _ := WriteConfig(inkling(), "0.0.0.0", 8000, "/m"); strings.Contains(string(got), "kernels") {
-		t.Errorf("an instance without such a model got kernels:\n%s", got)
-	}
-}
-
-// The instance YAML's kernel order goes into the config, over a curated
-// model's, and may be text or a list.
+// The instance YAML's kernel order goes into the config, and may be text or
+// a list. Without one, Radiance picks its own.
 func TestWriteConfigKernels(t *testing.T) {
-	glm, _ := FindCurated("glm-5.3-flash")
 	for yaml, want := range map[string]string{
 		"server: {kernels: 'libr4d:spechub'}":              "libr4d,spechub",
 		"server:\n  kernels: [halo, libr4d]\n":             "halo,libr4d",
-		"scheduler: {warm-up: false}":                      "glm,libr4d,libavx,libref",
+		"scheduler: {warm-up: false}":                      "",
 		"server: {kernels: x}\nmemory: {host-mib: 1024}\n": "x",
 	} {
-		inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", ExtraYAML: yaml, Models: []ModelEntry{glm.Entry}}
+		inst := Instance{ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", ExtraYAML: yaml, Models: inkling().Models}
 		if err := Validate(inst); err != nil {
 			t.Errorf("%s: %v", yaml, err)
 		}
 		got, err := WriteConfig(inst, "127.0.0.1", 8090, "/m")
-		if block := "server:\n  api-key-env: RADIANCE_API_KEY\n  host: 127.0.0.1\n  kernels: " + want + "\n  port: 8090\n"; err != nil || !strings.Contains(string(got), block) {
+		if want != "" {
+			want = "  kernels: " + want + "\n"
+		}
+		if block := "server:\n  api-key-env: RADIANCE_API_KEY\n  host: 127.0.0.1\n" + want + "  port: 8090\n"; err != nil || !strings.Contains(string(got), block) {
 			t.Errorf("%s: %v, config lacks %q:\n%s", yaml, err, block, got)
 		}
 	}

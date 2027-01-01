@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/tmac1973/llama-toolchest/internal/atomicfile"
@@ -67,13 +66,11 @@ func ConfigPath(dataDir, id string) string {
 //     the file;
 //   - cards: 0 to len(GPUs)-1, since Radiance numbers the GPUs it is
 //     given from 0;
-//   - server.kernels, when the instance has a kernel order (see
+//   - server.kernels, when the instance YAML has a kernel order (see
 //     ConfigKernels);
 //   - memory.gpu-headroom-mib and scheduler.load-timeout defaults; no
 //     headroom when the instance YAML sets memory.gpu-memory-mib, since
 //     Radiance refuses the two together;
-//   - the InstanceYAML of each curated model the instance serves (see
-//     curatedNeeds);
 //   - the instance YAML merged in at the top level (it wins over the
 //     defaults; of server and cards it may set only server.kernels, see
 //     Validate);
@@ -88,14 +85,6 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 	cfg := map[string]any{
 		"memory":    map[string]any{"gpu-headroom-mib": GPUHeadroomMiB},
 		"scheduler": map[string]any{"load-timeout": defaultLoadTimeout},
-	}
-	needs, _ := curatedNeeds(inst)
-	for _, text := range needs {
-		need, err := parseYAMLMap(text)
-		if err != nil {
-			return nil, fmt.Errorf("curated model YAML: %w", err)
-		}
-		mergeMaps(cfg, need)
 	}
 	top, err := parseYAMLMap(inst.ExtraYAML)
 	if err != nil {
@@ -150,38 +139,14 @@ func WriteConfig(inst Instance, bind string, port int, modelsDir string) ([]byte
 }
 
 // ConfigKernels is server.kernels in the instance's config, the kernel
-// libraries in the order Radiance picks from: the list of its YAML, else the
-// one of its curated models. "" leaves Radiance's own order.
+// libraries in the order Radiance picks from, as its YAML has them. "" leaves
+// Radiance's own order.
 func (inst Instance) ConfigKernels() string {
-	if top, err := parseYAMLMap(inst.ExtraYAML); err == nil {
-		if names := yamlKernels(top); len(names) > 0 {
-			return strings.Join(names, ",")
-		}
+	top, err := parseYAMLMap(inst.ExtraYAML)
+	if err != nil {
+		return ""
 	}
-	_, kernels := curatedNeeds(inst)
-	return kernels
-}
-
-// curatedNeeds is what the instance's curated models need beyond their
-// entries: each one's InstanceYAML, in model order, and the first
-// Kernels set. A model counts when it was added as the curated model or
-// serves its file.
-func curatedNeeds(inst Instance) (yamls []string, kernels string) {
-	for _, m := range inst.Models {
-		for _, c := range curatedModels {
-			if c.ID != m.Curated && c.Entry.File != m.File {
-				continue
-			}
-			if c.InstanceYAML != "" && !slices.Contains(yamls, c.InstanceYAML) {
-				yamls = append(yamls, c.InstanceYAML)
-			}
-			if kernels == "" {
-				kernels = c.Kernels
-			}
-			break
-		}
-	}
-	return yamls, kernels
+	return strings.Join(yamlKernels(top), ",")
 }
 
 // SaveConfig writes an instance's config file. It holds no secret (the

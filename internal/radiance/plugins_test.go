@@ -244,14 +244,7 @@ func TestKernelNotes(t *testing.T) {
 			t.Errorf("rad-info ran with %q", run.Env)
 		}
 	}
-	// A curated model's order wins over the variable, and is not the user's.
-	glm, _ := FindCurated("glm-5.3-flash")
 	inst := testInstance(0)
-	inst.Models, inst.Env = []ModelEntry{glm.Entry}, []string{"RADIANCE_KERNELS=nosuch"}
-	if got := r.m.KernelNotes(context.Background(), inst, r.p); got != nil {
-		t.Errorf("curated: %q", got)
-	}
-	inst = testInstance(0)
 	inst.Image, inst.ExtraYAML = "gone:1", "server: {kernels: nosuch}"
 	if got := r.m.KernelNotes(context.Background(), inst, r.p); got != nil {
 		t.Errorf("an image that is not there: %q", got)

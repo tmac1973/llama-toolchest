@@ -15,9 +15,8 @@ import (
 )
 
 // The Radiance models card can search Hugging Face for repos tagged
-// "radiance": the community's .rad conversions beside the curated models.
-// Search results have files but no serve settings, so the user sets tp
-// and the context when adding one to an instance.
+// "radiance". The results have files but no serve settings: the instance
+// dialog reads those from the model card (radiance_card.go).
 
 // radianceHubTag is the tag Radiance model repos carry.
 const radianceHubTag = "radiance"
@@ -83,7 +82,7 @@ var radianceTPName = regexp.MustCompile(`(?i)(?:^|[-_.])tp(\d+)(?:[-_.]|$)`)
 // radianceRepoTPs reads the tensor-parallel sizes a repo states in its
 // tags and file names, smallest first. Most repos state none: the Hub
 // has no field for it, and model cards give it in prose.
-func radianceRepoTPs(m huggingface.TaggedModel, curatedTPs []int) []int {
+func radianceRepoTPs(m huggingface.TaggedModel) []int {
 	var tps []int
 	add := func(digits string) {
 		if n, err := strconv.Atoi(digits); err == nil && n >= 1 && n <= 64 && !slices.Contains(tps, n) {
@@ -99,9 +98,6 @@ func radianceRepoTPs(m huggingface.TaggedModel, curatedTPs []int) []int {
 		for _, sub := range radianceTPName.FindAllStringSubmatch(path.Base(f), -1) {
 			add(sub[1])
 		}
-	}
-	for _, n := range curatedTPs {
-		add(strconv.Itoa(n))
 	}
 	slices.Sort(tps)
 	return tps
@@ -129,10 +125,8 @@ type radianceSearchRow struct {
 	Likes        int       `json:"likes"`
 	Gated        bool      `json:"gated"`
 	LastModified time.Time `json:"last_modified"`
-	// Curated is the ID of the curated model that downloads from this repo.
-	Curated string `json:"curated,omitempty"`
-	// TP are the tensor-parallel sizes the repo states (tags, file names,
-	// curated models); empty when it states none.
+	// TP are the tensor-parallel sizes the repo states (tags, file names);
+	// empty when it states none.
 	TP []int `json:"tp"`
 	// Plugins is the plugin set that the repo's name points to.
 	Plugins string `json:"plugins,omitempty"`
@@ -176,31 +170,22 @@ func (r radianceSearchRow) FilesButton(i int) hubRowFiles {
 }
 
 // radianceSearchRows narrows a search to a kind and to a stated
-// tensor-parallel size (tp 0 keeps all), and marks curated model repos. A
-// repo that states no size is left out when tp is set.
+// tensor-parallel size (tp 0 keeps all). A repo that states no size is left
+// out when tp is set.
 func radianceSearchRows(list []huggingface.TaggedModel, kind string, tp int) []radianceSearchRow {
-	curatedIDs := map[string]string{}
-	curatedTPs := map[string][]int{}
-	for _, st := range radiance.CuratedModels() {
-		if _, ok := curatedIDs[st.Repo]; !ok {
-			curatedIDs[st.Repo] = st.ID
-		}
-		curatedTPs[st.Repo] = append(curatedTPs[st.Repo], st.Entry.TP)
-	}
 	tasks, narrow := radianceKinds[kind]
 	rows := []radianceSearchRow{}
 	for _, m := range list {
 		if narrow && !slices.Contains(tasks, m.PipelineTag) {
 			continue
 		}
-		tps := radianceRepoTPs(m, curatedTPs[m.ID])
+		tps := radianceRepoTPs(m)
 		if tp > 0 && !slices.Contains(tps, tp) {
 			continue
 		}
 		rows = append(rows, radianceSearchRow{
 			Repo: m.ID, Kind: radianceKindLabel(m.PipelineTag), Downloads: m.Downloads, Likes: m.Likes,
 			Gated: m.Gated, LastModified: m.LastModified,
-			Curated: curatedIDs[m.ID],
 			TP:      tps,
 			Plugins: radianceRepoPlugins(m.ID),
 		})

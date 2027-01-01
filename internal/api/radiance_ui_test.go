@@ -118,7 +118,7 @@ func radianceForm(tag string, gpus ...string) url.Values {
 		"id": {"main"}, "gpu": gpus, "image_tag": {tag}, "image_other": {""},
 		"model_name": {"inkling", "minicpm"}, "model_file": {"o--r/inkling.rad", "o--r/minicpm.rad"},
 		"model_file_other": {"", ""}, "model_tp": {"1", "1"}, "model_context_k": {"64", ""},
-		"model_yaml": {"", ""}, "model_curated": {"", ""},
+		"model_yaml": {"", ""},
 	}
 }
 
@@ -201,25 +201,23 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 
 	// The Add dialog: both GPUs busy, the Hub tags with the newest
-	// chosen, Other image, the curated models.
+	// chosen, Other image, the model files.
 	form := radianceHTMX(s, "GET", "/api/radiance/instances/form", nil).Body.String()
 	for _, want := range []string{
 		`value="0" class="radiance-gpu" onchange="radianceLimitTP()" disabled`,
 		`title="In use by main (Radiance)."`,
 		`<option value="2.5.0" selected>2.5.0 (2026-11-29)</option>`,
 		`<option value="other">Other image…</option>`,
-		`id="radiance-curated-inkling-2-mini"`,
-		`Inkling 2 Mini (IQ4R-V4, DFlash2 drafter, vision) (not downloaded)`,
 		`o--r/inkling.rad (3 B)`,
-		// The curated picker has its own Add; the empty row is apart.
-		`<label for="radiance-curated"`,
-		`.value)">Add</button>`,
-		`onclick="radianceAddEntry('radiance-entry-new')">Add other model</button>`,
+		`onclick="radianceAddEntry()">Add model</button>`,
 		`One instance can serve several models.`,
 	} {
 		if !strings.Contains(form, want) {
 			t.Errorf("form lacks %q", want)
 		}
+	}
+	if strings.Contains(form, "curated") || strings.Contains(form, "No Radiance models on the disk") {
+		t.Errorf("form:\n%s", form)
 	}
 	// The Edit dialog of the running instance keeps its own GPUs on.
 	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
@@ -621,29 +619,33 @@ func TestRadianceWarnsOfAMissingPlugin(t *testing.T) {
 	}
 }
 
-// A curated model that needs a newer release than the image is noted; latest
-// and local builds are not checked.
-func TestRadianceImageTooOld(t *testing.T) {
-	st, _ := radiance.FindCurated("qwen4-35b-a3b")
-	for _, c := range []struct {
-		image string
-		warn  bool
-	}{
-		{"stilldeadcode/radiance:2.4.1", true},
-		{"docker.io/stilldeadcode/radiance:2.5.0", false},
-		{"stilldeadcode/radiance:2.6.0", false},
-		{"stilldeadcode/radiance:latest", false},
-		{"radiance:2.4.1", false},
-	} {
-		inst := radiance.Instance{Image: c.image, Models: []radiance.ModelEntry{st.Entry}}
-		got := radianceImageTooOld(inst)
-		if (len(got) > 0) != c.warn {
-			t.Errorf("%s: %q", c.image, got)
-		}
+// Without a model on the disk, the dialog says where to get one. Each row
+// asks for the settings of its model card, also one that an older version
+// stored with the ID of a curated model.
+func TestRadianceFormModelRows(t *testing.T) {
+	s, _, _ := radianceUIServer(t)
+	rec := radianceAPI(s, "POST", "/api/radiance/instances",
+		`{"id":"old","gpus":[1],"image":"radiance:1","models":[{"name":"mini","file":"o--r/inkling.rad","tp":1,"starter":"minicpm5-2b"}]}`)
+	if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), "starter") {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
 	}
-	other, _ := radiance.FindCurated("minicpm5-2b")
-	if got := radianceImageTooOld(radiance.Instance{Image: "stilldeadcode/radiance:2.0.0", Models: []radiance.ModelEntry{other.Entry}}); len(got) > 0 {
-		t.Errorf("minicpm5-2b on 2.0.0: %q", got)
+	if raw, err := os.ReadFile(radiance.StorePath(s.cfg.DataDir)); err != nil || strings.Contains(string(raw), "starter") {
+		t.Errorf("stored: %v\n%s", err, raw)
+	}
+	const card = `class="radiance-card" hx-get="/api/radiance/models/card"`
+	const none = `No Radiance models on the disk. <a href="/models/browse#radiance"`
+	form := func() string {
+		return radianceHTMX(s, "GET", "/api/radiance/instances/form?id=old", nil).Body.String()
+	}
+	// The row, and the one that Add model copies.
+	if body := form(); strings.Count(body, card) != 2 || strings.Contains(body, none) {
+		t.Errorf("form:\n%s", body)
+	}
+	if err := os.RemoveAll(s.radModelsDir()); err != nil {
+		t.Fatal(err)
+	}
+	if body := form(); strings.Count(body, card) != 2 || !strings.Contains(body, none) {
+		t.Errorf("form without models on the disk:\n%s", body)
 	}
 }
 
@@ -744,14 +746,6 @@ func TestRadianceNeedsRestart(t *testing.T) {
 		if got := radianceNeedsRestart(base, now); got != want {
 			t.Errorf("%q to %q: %v, want %v", change[0], change[1], got, want)
 		}
-	}
-	// A model that brings a kernel order changes server.kernels too.
-	glm, _ := radiance.FindCurated("glm-5.3-flash")
-	plain := radiance.Instance{GPUs: []int{0}}
-	with := plain
-	with.Models = []radiance.ModelEntry{glm.Entry}
-	if !radianceNeedsRestart(plain, with) {
-		t.Error("a new kernel order of a curated model: no restart")
 	}
 }
 

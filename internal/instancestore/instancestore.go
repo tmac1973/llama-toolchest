@@ -18,7 +18,8 @@ import (
 	"github.com/tmac1973/llama-toolchest/internal/jsonstore"
 )
 
-// SchemaVersion is the file format this build reads and writes.
+// SchemaVersion is the file format this build reads and writes, for an
+// engine whose Kind has no Version.
 const SchemaVersion = 1
 
 // Store errors that callers check for.
@@ -42,6 +43,11 @@ type Kind[I any] struct {
 	// CheckNewID, when set, refuses a name for a new or a renamed
 	// instance that a stored one may still have.
 	CheckNewID func(id string) error
+	// Version is the engine's own file format, 0 for SchemaVersion, and
+	// Upgrade changes the instances of an older file to it. The result is in
+	// memory after the load, and in the file after the first change.
+	Version int
+	Upgrade func(from int, instances []I) error
 }
 
 // Parts are the parts of an instance that a store uses.
@@ -56,6 +62,19 @@ type Parts struct {
 // Path returns where the store lives under a data directory.
 func (k Kind[I]) Path(dataDir string) string {
 	return filepath.Join(dataDir, "config", strings.ToLower(k.Engine)+".json")
+}
+
+func (k Kind[I]) version() int { return cmp.Or(k.Version, SchemaVersion) }
+
+// upgrade is Upgrade for a whole file, nil when the kind has none.
+func (k Kind[I]) upgrade() func(from int, d *file[I]) error {
+	if k.Upgrade == nil {
+		return nil
+	}
+	return func(from int, d *file[I]) error {
+		d.SchemaVersion = k.version()
+		return k.Upgrade(from, d.Instances)
+	}
 }
 
 func (k Kind[I]) id(inst I) string { return k.Of(&inst).ID }
@@ -79,7 +98,7 @@ func Load[I any](kind Kind[I], dataDir string) *Store[I] {
 	return &Store[I]{
 		kind: kind,
 		list: jsonstore.List[I]{Name: kind.Engine + " instance", ID: kind.id, Clone: kind.Clone, NotFound: ErrNotFound, Taken: ErrIDTaken},
-		f:    jsonstore.Open(kind.Path(dataDir), kind.Engine+" settings", SchemaVersion, file[I]{SchemaVersion: SchemaVersion}),
+		f:    jsonstore.OpenUpgrading(kind.Path(dataDir), kind.Engine+" settings", kind.version(), file[I]{SchemaVersion: kind.version()}, kind.upgrade()),
 	}
 }
 

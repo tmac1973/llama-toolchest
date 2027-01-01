@@ -11,10 +11,6 @@ import (
 // would reload or restart each running instance after an update. The files
 // in testdata/config are the output of the version before that.
 func TestWriteConfigGolden(t *testing.T) {
-	glm, ok := FindCurated("glm-5.3-flash")
-	if !ok {
-		t.Fatal("no glm-5.3-flash")
-	}
 	for name, inst := range map[string]Instance{
 		"plain": inkling(),
 		"instance-yaml": {ID: "rad01", GPUs: []int{2, 3}, Image: "x", Env: []string{"RADIANCE_KERNELS=libr4d"},
@@ -24,7 +20,6 @@ func TestWriteConfigGolden(t *testing.T) {
 				{Name: "big", File: "a/big.rad", TP: 2, MaxModelLen: 200000, ExtraYAML: "priority: 10\n"},
 				{Name: "small", File: "b/small.rad", TP: 1},
 			}},
-		"curated-kernels": {ID: "glm", GPUs: []int{0, 1, 2, 3}, Image: "x", Models: []ModelEntry{glm.Entry}},
 	} {
 		got, err := WriteConfig(inst, "0.0.0.0", 8000, "/data/models")
 		if err != nil {
