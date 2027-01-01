@@ -16,7 +16,7 @@ We made the picture with [Ming-Image 0.2](generation.md#ming-image), turned it i
 2. **Build skin-tokens.cpp** on Builds (`/builds`). There is one version to choose, and [Builds](builds.md#skintokens) says what the build needs.
 3. **Download the set** on Download Models (`/models/browse#generation`), on the *Model sets* tab: **SkinTokens F16**, 1.25 GB.
 4. **Add an instance** on Models (`/models`), on the *Generation* tab. Press *New instance*, then choose the build and the GPU.
-5. **Measure it** on the Server page. This rigs a test character, takes about half a minute, and gives the instance its [VRAM reservation](../gpu/reservations.md#measure): 5.5 GiB on a Radeon AI PRO R9700.
+5. **Measure it** on the Server page. This rigs a test character, takes about half a minute, and gives the instance its [VRAM reservation](../gpu/reservations.md#measure): 5.5 GiB on both cards we have tried, a Radeon AI PRO R9700 and a GeForce RTX 5080.
 
 There is no *Start* button, because there is no server to start. The engine runs once for each model and then ends. Between jobs it uses no GPU memory. Whether an LLM may use the reserved part of the card in the meantime depends on [taking turns](../gpu/taking-turns.md#take-turns), as for every generation instance. [Generation](generation.md#rigging) has more about how a rigging instance behaves.
 
@@ -27,7 +27,7 @@ There are two ways in, and both open the same dialog:
 - **Rig it** is next to the download link of a finished model in the [3D dialog](3d-models.md#try-it). It rigs that model, so you can go from a picture to a rigged character without saving a file in between.
 - **Try it** on the row of a rigging instance takes a GLB file from your computer. Choose it, or drop it on the dialog.
 
-Press **Rig model**. A character takes about 20 seconds on a Radeon AI PRO R9700, and up to twice as long when the skeleton gets many joints.
+Press **Rig model**. A character takes about 20 seconds on a Radeon AI PRO R9700 and about 10 on a GeForce RTX 5080, and up to twice as long when the skeleton gets many joints.
 
 The result then moves in the dialog: first the arms, then the left leg, the right leg, and at last the trunk and the neck. That motion is only a test and is not in the file you download. Turn off **Test motion** to see the model as it is saved.
 
@@ -47,8 +47,12 @@ Closing the dialog does not stop the job. Open it again to see where it is, or p
     ![A goblin with a mace, and the same model with the arm lifted and the head of the mace torn into pieces](../assets/rigging/goblin-mace.png)
 
 - **A moderate number of faces.** A limit of 25,000 in the 3D dialog suits most characters, and it keeps the file small.
+- **Animals, too.** A fox, a horse and a bird with open wings each got a skeleton that fits them: four legs and a tail, or wings with a few long bones each. The test motion then lifts the legs or the wings.
+- **Living things only.** A chair got more than a hundred joints in one heap under the seat, which no animation can use, and that took two and a half minutes on the R9700. For a door or a lid, set the one bone it needs in Blender.
 
 Put this into the prompt when you make the picture. "Full body, arms away from the body, empty hands, plain white background" goes a long way.
+
+The model does not have to come from a generator. A figure put together from separate parts in Blender works as well: every part follows its bones and none moves out of place.
 
 ## Judge a rig, and repair a bad one { #bad-rig }
 
@@ -60,7 +64,7 @@ What to try, in this order:
 2. **Another pose or another picture.** Move the arms farther from the body, or take the sword out of the hand and add it in Blender or the game engine, attached to the bone of the hand.
 3. **Repair it by hand.** The file opens in Blender as a mesh with an armature, and there you can paint the weights of the one part that is wrong.
 
-The same seed gives the same rig, so note it down when you like the result.
+The same seed gives the same rig, so note it down when you like the result. That holds for one kind of card. On another one the same seed can give another skeleton: with seed 0, the knight got 28 joints on the R9700 and 34 on the RTX 5080.
 
 ## Bone names { #bone-names }
 
@@ -69,12 +73,23 @@ For a human-like skeleton, toolchest finds the bones of the body, 22 at most, an
 | Choice | Names | For |
 | --- | --- | --- |
 | **Mixamo** | `mixamorig:Hips`, `mixamorig:LeftArm` | Animations from Mixamo, and the many retargeting tools for Blender and Unity that know these names |
-| **Godot** | `Hips`, `LeftUpperArm` | Godot's humanoid profile. In Godot's import settings, give the skeleton a *BoneMap* with the profile *SkeletonProfileHumanoid*; the names are the ones it looks for |
+| **Godot** | `Hips`, `LeftUpperArm` | Godot's humanoid profile, see [Animate it in Godot](#godot) |
 | **None** | `bone_0`, `bone_1` | Your own naming |
 
 Names are only half of what an animation needs. They tell a tool which bone is the left arm, but the bones of your character have their own lengths and point in their own directions. So an animation made for another skeleton has to be *retargeted* to this one. Without that, the character twists.
 
 When the dialog says *other skeleton*, toolchest did not find a human-like body, which is normal for an animal or an object. The skeleton is still there, every bone is called `bone_N`, and the choice of names is off.
+
+### Animate it in Godot { #godot }
+
+Godot retargets while it imports. Both the character and the file with the animation need the same few settings, which we tried with Godot 4.8:
+
+1. Double-click the GLB file in the FileSystem dock and choose the *Skeleton3D* node.
+2. Under *Retarget*, give it a new *BoneMap* with the profile *SkeletonProfileHumanoid*. Godot then fills in the 22 body bones by itself. It knows the Mixamo names as well as its own; with **None** it finds nothing.
+3. When the arms of the character hang down, turn on *Fix Silhouette* under *Rest Fixer*. Most animations start from a T-pose. Our golem rests with its arms at its sides, and without this setting its arms were 60 to 75 degrees away from where the walk wanted them. With it they were within 2 degrees.
+4. Press *Reimport*, and play the animation from the one file on the other.
+
+Take an animation whose own skeleton has shoulder bones. With one that had none, the arms of the golem came out wrong.
 
 ## Files that are refused { #refused }
 
@@ -113,8 +128,9 @@ To rig a file of your own, send `-F file=@knight.glb` instead of `job`. The [API
 - **No animations.** The result is a character that can be animated. The motion has to come from somewhere else.
 - **No weights for a skeleton you already have.** A model with a skeleton is refused.
 - **It needs a GPU.** On the CPU the same work would take many minutes, so toolchest stops the engine when it finds no GPU.
-- **Not every GPU is tested.** We have run it on a Radeon AI PRO R9700 with ROCm. Nobody has tried CUDA, Vulkan or Metal with toolchest yet.
-- **Not every tool is tested.** We have opened rigged files in Blender, but not in Godot, Unity or Unreal Engine.
+- **Not every GPU is tested.** We have run it on a Radeon AI PRO R9700 with ROCm and with Vulkan, and on a GeForce RTX 5080 with CUDA. Nobody has tried Metal with toolchest yet.
+- **Not every tool is tested.** A walk made for another skeleton plays well on a rigged character in Godot and in Blender. We have not tried Unity or Unreal Engine, nor an animation from Mixamo itself.
+- **Not every browser is tested.** The dialog works in Chromium and Firefox. We have not tried it in Safari.
 
 ## Licenses { #license }
 

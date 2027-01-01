@@ -47,9 +47,10 @@ const skinTokensStopTimeout = 3 * time.Second
 
 // SkinTokensNeedMiB is the least GPU memory that a run needs. About a second
 // after its start, the engine holds 5.2 GiB for 15 ms, and then no more than
-// 3.8 to 4.2 GiB (R9700, 2027-01-01). The short peak was the same for four
-// models between 25,000 and 290,000 triangles. Measure reads the memory too
-// seldom to see it.
+// 3.8 to 4.2 GiB (R9700, 2027-01-01). The short peak was the same for nine
+// models between 12,000 and 290,000 triangles with ROCm, and for four of them
+// with Vulkan. Measure reads the memory too seldom to see it. An RTX 5080 with
+// CUDA has no such peak, and no run there held more than 4.0 GiB.
 const SkinTokensNeedMiB = 5632
 
 // SuggestSkinTokensReservation is the reservation that the peak of
@@ -93,7 +94,7 @@ func skinTokensEntries() []CatalogEntry {
 		License:    "MIT",
 		LicenseURL: "https://huggingface.co/" + SkinTokensRepo,
 		Notes: "Adds a skeleton and skin weights to a 3D model, so that it can be animated. It takes a GLB file, or a model that TRELLIS.2 made. " +
-			"A character took 14 to 40 seconds on a Radeon AI PRO R9700; a skeleton with many joints takes longer. It needs 5.5 GiB of VRAM. " +
+			"A character took 12 to 42 seconds on a Radeon AI PRO R9700 and 6 to 21 seconds on a GeForce RTX 5080; a skeleton with many joints takes longer. It needs 5.5 GiB of VRAM. " +
 			"Needs a skin-tokens.cpp build.",
 	}}
 }

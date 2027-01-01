@@ -1903,8 +1903,8 @@ paths:
         named `bone_0`, `bone_1` and so on.
 
         The result depends on the seed. When a skeleton is not good, try
-        another seed. On a Radeon AI PRO R9700, a character takes 14 to 40
-        seconds.
+        another seed. In our tests, a character took 12 to 42 seconds on a
+        Radeon AI PRO R9700, and 6 to 21 seconds on a GeForce RTX 5080.
       requestBody:
         required: true
         description: A multipart form with the GLB file as `file` or the ID of a 3D job as `job`, or JSON with `job`. JSON cannot have a file in it, and may be up to 64 KiB.
