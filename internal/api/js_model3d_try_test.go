@@ -52,6 +52,7 @@ func TestModel3DTryJS(t *testing.T) {
 	ids, _ := json.Marshal(all(`id="model3d-try-([a-z-]+)"`))
 	values, _ := json.Marshal(resolutions)
 	runNodeTest(t, map[string]string{
+		"model3d-view.js":  mustRead(t, filepath.Join("..", "..", "web", "static", "model3d-view.js")),
 		"model3d-try.js":   mustRead(t, filepath.Join("..", "..", "web", "static", "model3d-try.js")),
 		"errors.js":        mustRead(t, filepath.Join("..", "..", "web", "static", "errors.js")),
 		"dom.js":           jsTestFile(t, "dom.js"),

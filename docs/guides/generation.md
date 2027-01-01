@@ -3,7 +3,7 @@
 Image and video generation (`sd-server` of stable-diffusion.cpp), music (`ace-server` of acestep.cpp), sound effects (`audiocpp_server` of audio.cpp) and 3D models (`trellis-server` of trellis.cpp) can run next to llama-server, and so can [ACE Music](acemusic.md), a second music model that runs in a container. All of these are off until you turn them on.
 
 1. **Turn on** *Generation backends* in Settings (`/settings`).
-2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, audio.cpp for sound effects, or trellis.cpp for 3D models. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
+2. **Build** what you need on Builds (`/builds`): stable-diffusion.cpp for images and video, acestep.cpp for music, audio.cpp for sound effects, trellis.cpp for 3D models, or skin-tokens.cpp for [rigging](rigging.md) them. Each builds with ROCm, CUDA, Vulkan in host installs, or Metal on a Mac. ACE Music needs no build.
 3. **Get a model set.** A set is the files one model needs, and the settings it runs with.
     - **Download one** with the *Model sets* tab on Download Models (`/models/browse#generation`). Files go in the `gen-models` folder of the models folder. Video upscaler sets (RelayVSR, SeedVR2) carry the *video* tag.
     - **See how a set runs:** press *Details* on a catalog set or on a set on Models (`/models`). It shows each file, each setting with the reason for it, and the command that toolchest starts. Values in angle brackets, such as `<port>`, are set for each instance.
@@ -141,10 +141,7 @@ A character that should move needs a *rig*: a skeleton, and skin weights that sa
 
 The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds and needed 3.9 to 4.3 GiB of VRAM, after a very short peak of 5.3 GiB at the start. Skeletons with many joints take longer.
 
-A measured instance takes jobs at [`/v1/3d/rig/jobs`](../api.md#rig-jobs): a GLB file, or the ID of a finished [3D job](3d-models.md), goes in, and the same model with a skeleton comes out.
-
-!!! note
-    The browser has no dialog for rigging yet. It comes in a later version.
+A measured instance has a *Try it* button on the Server page for a GLB file, and a finished model in the [3D dialog](3d-models.md#try-it) gets a *Rig it* button. Both show the result with a test motion. Clients use [`/v1/3d/rig/jobs`](../api.md#rig-jobs). [Rigging 3D models](rigging.md) has the setup, the dialog, which models work well, what to do about a bad rig, and the bone names.
 
 The engine is not a server. It runs once for each job and then ends, so a rigging instance has no port, no launch arguments and no auto-start. The form hides those fields, and the Server page shows "–" for the port.
 

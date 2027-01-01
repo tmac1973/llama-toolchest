@@ -3,8 +3,9 @@
 // and posts the form to the instance's route, each phase has its text, a
 // finished model goes to the viewer and the download link once, Cancel
 // deletes the job, a refused or unreachable Make 3D model or Cancel shows
-// why through apiCall's notice (errors.js), and a running job is found
-// again after a page load or another instance. Run by
+// why through apiCall's notice (errors.js), a running job is found again
+// after a page load or another instance, and Rig it is on only while a
+// rigging instance can be used. Run by
 // internal/api/js_model3d_try_test.go, which takes the elements from the
 // dialog's template (ids.json, resolutions.json).
 const assert = require('assert');
@@ -70,8 +71,13 @@ let unhandled = null;
 process.on('unhandledRejection', e => { unhandled = e; });
 
 eval(read('errors.js'));
-// load runs the page script again, as a page load does.
-const load = () => { timers = []; eval(read('model3d-try.js')); };
+// rigs is what the page knows about the rigging instances, and rigged what
+// Rig it gave the rigging dialog.
+let rigs = { instances: [], others: 0 }, rigged = [];
+global.rigTry = { info: () => rigs, openModel: (...args) => { rigged.push(args); } };
+const rowsRead = id => doc.body.dispatch('htmx:afterSwap', { detail: { target: { id } } });
+// load runs the page scripts again, as a page load does.
+const load = () => { timers = []; doc.body.listeners = {}; eval(read('model3d-view.js')); eval(read('model3d-try.js')); };
 load();
 const notice = () => doc.getElementById('error-notice');
 const noticeText = () => notice().querySelector('.error-notice-text').textContent;
@@ -192,6 +198,21 @@ const picture = (name, size) => ({ name, size: size || 1000 });
   assert.strictEqual(E.cancel.hidden, true);
   assert.strictEqual(E.make.disabled, false);
   assert.strictEqual(timers.length, 0, 'a finished job is not read again');
+  // Rig it is off without a rigging instance, and says what to do. The rows
+  // are read again every few seconds, and it follows them.
+  assert.strictEqual(E.rig.disabled, true);
+  assert.strictEqual(E['rig-hint'].title, 'Download SkinTokens and add an instance on this page first.');
+  model3dTry.rig();
+  assert.strictEqual(rigged.length, 0);
+  rigs = { instances: [], others: 1 }; rowsRead('gen-instances');
+  assert.strictEqual(E.rig.disabled, true);
+  assert.match(E['rig-hint'].title, /Enable or measure one/);
+  rigs = { instances: [{ id: 'rig' }], others: 0 }; rowsRead('engine-notes-body');
+  assert.strictEqual(E.rig.disabled, true, 'another part of the page was read');
+  rowsRead('gen-instances');
+  assert.strictEqual(E.rig.disabled, false);
+  model3dTry.rig();
+  assert.deepStrictEqual(rigged, [['job1', 'goblin.png', 'goblin-s42.glb']]);
   // The viewer is not loaded again when the dialog opens again.
   viewer().setAttribute('src', 'kept');
   jobReads.push(done);

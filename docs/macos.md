@@ -13,6 +13,7 @@ Working macOS support starts with release 2.63.0. Older macOS downloads start, b
 | Autoconfigure, load checks, eviction | Yes, against the Mac's GPU memory limit |
 | Sound effects (audio.cpp) | Metal, but not tested on a Mac yet |
 | 3D models (trellis.cpp) | Metal, but not tested on a Mac yet |
+| [Rigging](guides/rigging.md) (skin-tokens.cpp) | Metal, but not tested on a Mac yet |
 | Curated llama.cpp forks | No: they need ROCm or CUDA |
 | Radiance, Basalt, Strata and ACE Music | No: they run in containers, on AMD or NVIDIA GPUs |
 | Container and secure (Caddy) installs | No: Linux only |

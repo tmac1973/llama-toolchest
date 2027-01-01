@@ -1,0 +1,60 @@
+{{define "rig_try_dialog"}}
+<dialog id="rig-try-dialog">
+    <article>
+        <header>
+            <button type="button" aria-label="Close" rel="prev" onclick="this.closest('dialog').close();"></button>
+            <span id="rig-try-title"></span>
+        </header>
+        <form id="rig-try-form" onsubmit="event.preventDefault(); rigTry.submit();">
+            <p id="rig-try-model" hidden>Model: <strong id="rig-try-model-name"></strong></p>
+            <label id="rig-try-file-field" title="A 3D model as a GLB file, without a skeleton and without animations. You can also drop a file on this window.">3D model (GLB file)
+                <input type="file" id="rig-try-file" accept=".glb,model/gltf-binary" onchange="rigTry.fileChosen()">
+            </label>
+            <div class="grid">
+                <label id="rig-try-instance-field" title="Automatic takes the instance whose GPU has the fewest jobs." hidden>Instance
+                    <select id="rig-try-instance"></select>
+                </label>
+                <label title="Empty: a random seed. Another seed gives another rig. Try a few when the model bends in the wrong place. A simple character changes little; one that holds or wears something can change a lot.">Seed
+                    <input type="number" id="rig-try-seed" min="0" max="2147483647" step="1" placeholder="random">
+                </label>
+            </div>
+        </form>
+        <p><small>Takes about 20 seconds on a Radeon AI PRO R9700, and up to twice as long for a skeleton with many joints. Swords, capes and other held things often bend with the body. Make the character without them, or try a few seeds. <a class="help-more" href="{{docsURL "guides/rigging"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+        <p id="rig-try-status" aria-live="polite"></p>
+        <div id="rig-try-result" hidden>
+            <div id="rig-try-viewer"></div>
+            <div class="rig-try-below">
+                <label title="Moves the arms, the legs and the trunk, so that you can see how the surface bends. Off: the model stands still, as in the file. The file has no motion in it.">
+                    <input type="checkbox" role="switch" id="rig-try-motion" checked onchange="rigTry.motionChanged()"> Test motion
+                </label>
+                <small id="rig-try-facts"></small>
+            </div>
+            <div class="rig-try-below">
+                <label id="rig-try-bone-names-field">Bone names
+                    <select id="rig-try-bone-names" onchange="rigTry.namesChosen()">
+                        <option value="mixamo">Mixamo</option>
+                        <option value="godot">Godot</option>
+                        <option value="none">None (bone_N)</option>
+                    </select>
+                </label>
+                <a id="rig-try-download" title="Saves the model as a GLB file, with its skeleton, skin weights and textures inside.">Download GLB</a>
+            </div>
+        </div>
+        <footer>
+            <button type="button" class="secondary" id="rig-try-cancel" hidden onclick="rigTry.cancel()" title="Stops the job.">Cancel job</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close();" title="Closes the dialog. A running job goes on.">Close</button>
+            <button type="submit" form="rig-try-form" id="rig-try-make">Rig model</button>
+        </footer>
+    </article>
+</dialog>
+<style>
+#rig-try-dialog article { width:min(760px, 100%); max-width:760px; }
+#rig-try-dialog.model3d-drop article { outline:2px dashed var(--pico-primary); outline-offset:-6px; }
+#rig-try-status:empty { display:none; }
+#rig-try-make { width:auto; margin-bottom:0; }
+#rig-try-viewer model-viewer { display:block; width:100%; height:min(420px, 60vh); background-color:#8a8a8a; border-radius:var(--pico-border-radius); margin-bottom:0.5rem; }
+#rig-try-dialog .rig-try-below { display:flex; flex-wrap:wrap; align-items:center; gap:0.25rem 1.5rem; margin-bottom:0.5rem; }
+#rig-try-dialog .rig-try-below label { display:flex; align-items:center; gap:0.5rem; margin-bottom:0; }
+#rig-try-dialog .rig-try-below :is(input, select) { width:auto; margin:0; }
+</style>
+{{end}}

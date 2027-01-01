@@ -39,6 +39,7 @@ nav = [
     { "ACE Music" = "guides/acemusic.md" },
     { "Sound effects" = "guides/sound-effects.md" },
     { "3D models" = "guides/3d-models.md" },
+    { "Rigging 3D models" = "guides/rigging.md" },
     { "llama.cpp forks" = "guides/forks.md" },
     { "External endpoints" = "guides/endpoints.md" },
     { "Radiance" = "guides/radiance.md" },

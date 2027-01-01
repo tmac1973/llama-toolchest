@@ -1256,6 +1256,13 @@ func (s *Server) buildRouter() chi.Router {
 			r.Delete("/", s.handle3DDelete)
 			r.Get("/model", s.handleGen3DModel)
 		})
+		r.Post("/gen/3d/rig/jobs", s.handleRigCreate)
+		r.Route("/gen/3d/rig/jobs/{id}", func(r chi.Router) {
+			r.Get("/", s.handleGenRigGet)
+			r.Delete("/", s.handleRigDelete)
+			r.Get("/model", s.handleGenRigModel)
+			r.Get("/preview", s.handleGenRigPreview)
+		})
 		r.Get("/gen/queue/history", s.handleGenQueueHistory)
 		r.Route("/gen/models", func(r chi.Router) {
 			r.Get("/", s.handleGenModels)

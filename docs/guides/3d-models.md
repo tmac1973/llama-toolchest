@@ -66,6 +66,8 @@ A measured 3D instance has a **Try it** button on the Server page. Choose a pict
 
 The finished model appears in the dialog. Drag to turn it, scroll or pinch to zoom, and press **Download GLB** to save it. The file is named after the picture and the seed, such as `goblin-s42.glb`.
 
+Next to the download is **Rig it**, which gives a character a skeleton so that it can be animated. It needs a [rigging instance](rigging.md#setup) on the same toolchest, and is off until there is one.
+
 You can leave everything but the picture as it is. These are the settings you are most likely to change:
 
 - **Resolution** starts at 1024, or at the instance's limit when that is lower. The ones above the limit are off until you [measure](#measure) at them.
@@ -109,7 +111,7 @@ curl -o goblin.glb $BASE/v1/3d/jobs/3f9c…/model
 
 The [API page](../api.md#generation-api) has every field. In `/v1/models`, each 3D instance gives its highest resolution as `meta.max_resolution`.
 
-A character can get a skeleton, so that it can be animated: send the ID of the finished job to [`/v1/3d/rig/jobs`](../api.md#rig-jobs).
+A character can get a skeleton, so that it can be animated: send the ID of the finished job to [`/v1/3d/rig/jobs`](../api.md#rig-jobs). [Rigging 3D models](rigging.md) shows both steps.
 
 ## Limits { #limits }
 
