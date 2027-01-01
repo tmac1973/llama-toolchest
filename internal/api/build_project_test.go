@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/tmac1973/llama-toolchest/internal/builder"
+	"github.com/tmac1973/llama-toolchest/internal/testutil"
 )
 
 // projectBuildsServer returns a test server whose builder holds one
@@ -110,15 +111,17 @@ func TestBuildsPageProjectPickerOnlyWhenEnabled(t *testing.T) {
 		return rec.Body.String()
 	}
 	off := render()
-	if strings.Contains(off, "trellis.cpp") {
-		t.Error("trellis.cpp shown while generation backends are off")
+	for _, p := range []string{"trellis.cpp", "skin-tokens.cpp"} {
+		if strings.Contains(off, p) {
+			t.Errorf("%s shown while generation backends are off", p)
+		}
 	}
 	if strings.Contains(off, `id="build-project"`) {
 		t.Error("project picker shown while generation backends are off")
 	}
 	s.cfg.GenerationEnabled = true
 	on := render()
-	for _, want := range []string{`id="build-project"`, `value="stable-diffusion.cpp"`, `data-backends="rocm,cuda,vulkan,metal"`, `value="acestep.cpp"`, `value="trellis.cpp"`} {
+	for _, want := range []string{`id="build-project"`, `value="stable-diffusion.cpp"`, `data-backends="rocm,cuda,vulkan,metal"`, `value="acestep.cpp"`, `value="trellis.cpp"`, `value="skin-tokens.cpp"`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("project picker lacks %s", want)
 		}
@@ -152,5 +155,62 @@ func TestTriggerBuildOldTrellis(t *testing.T) {
 	}
 	if builds := s.builder.ListAll(); len(builds) != 0 {
 		t.Errorf("a refused build left records: %+v", builds)
+	}
+}
+
+// triggerBuild sends a build request as JSON.
+func triggerBuild(s *Server, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/api/builds", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return serve(s, req)
+}
+
+// skin-tokens.cpp is built at one commit. Any other ref is refused with
+// the reason, and no build record is created for it.
+func TestTriggerBuildSkinTokensOtherRef(t *testing.T) {
+	s := newTestServer(t)
+	for _, ref := range []string{"main", "v0.1.0", "37b2828a1c5f4d3e2b1a0f9e8d7c6b5a49382716"} {
+		rec := triggerBuild(s, `{"project":"skin-tokens.cpp","profile":"cuda","git_ref":"`+ref+`"}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "built at commit 43aac7b only") {
+			t.Errorf("%s: HTTP %d: %s", ref, rec.Code, rec.Body)
+		}
+	}
+	if builds := s.builder.ListAll(); len(builds) != 0 {
+		t.Errorf("a refused build left records: %+v", builds)
+	}
+}
+
+// A second skin-tokens.cpp build while one is being prepared gets HTTP
+// 409. The fake git makes the first one wait at its clone and then fail.
+func TestTriggerBuildSkinTokensBusy(t *testing.T) {
+	s := newTestServer(t)
+	dir := t.TempDir()
+	open, waiting := filepath.Join(dir, "open"), filepath.Join(dir, "waiting")
+	for name, body := range map[string]string{
+		"git":   "touch '" + waiting + "'\nwhile [ ! -e '" + open + "' ]; do sleep 0.01; done\nexit 1\n",
+		"cmake": "exit 1\n",
+		"ninja": "exit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	const body = `{"project":"skin-tokens.cpp","profile":"cuda"}`
+	first := make(chan int, 1)
+	go func() { first <- triggerBuild(s, body).Code }()
+	testutil.Eventually(t, func() bool {
+		_, err := os.Stat(waiting)
+		return err == nil
+	}, "the first build did not start")
+	if rec := triggerBuild(s, body); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "wait for that build to end") {
+		t.Errorf("second build: HTTP %d: %s", rec.Code, rec.Body)
+	}
+	if err := os.WriteFile(open, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-first; code != http.StatusBadRequest {
+		t.Errorf("first build, whose clone fails: HTTP %d", code)
 	}
 }

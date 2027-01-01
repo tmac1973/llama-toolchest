@@ -16,11 +16,12 @@ import (
 // Project IDs. Each curated fork is a project too, with the fork's ID
 // (internal/forks).
 const (
-	ProjectLlamaCpp = "llama.cpp"
-	ProjectSDCpp    = "stable-diffusion.cpp"
-	ProjectAceStep  = "acestep.cpp"
-	ProjectAudioCpp = "audio.cpp"
-	ProjectTrellis  = "trellis.cpp"
+	ProjectLlamaCpp   = "llama.cpp"
+	ProjectSDCpp      = "stable-diffusion.cpp"
+	ProjectAceStep    = "acestep.cpp"
+	ProjectAudioCpp   = "audio.cpp"
+	ProjectTrellis    = "trellis.cpp"
+	ProjectSkinTokens = "skin-tokens.cpp"
 )
 
 // ForkKind is the Kind of a curated fork's project. Its builds run as
@@ -82,6 +83,16 @@ type Project struct {
 	// empty for any. minVersionWhy says what older versions lack, for the
 	// message that refuses one.
 	minVersion, minVersionWhy string
+	// pinnedRef is the only commit the project is built at, because
+	// toolchest's patch belongs to it; empty for any.
+	pinnedRef string
+	// patch is the text of toolchest's own patch to the project, applied
+	// to the checkout before the build (projectpatch.go); empty for none.
+	patch string
+	// libDirs are more folders to copy shared libraries from, relative to
+	// the cmake build directory, for a project that leaves some where the
+	// install does not look.
+	libDirs []string
 	// latestRef picks the ref "latest" builds; listRefs lists the release
 	// tags offered in the ref picker, newest first.
 	latestRef func(ctx context.Context, srcDir string) (string, error)
@@ -220,7 +231,36 @@ func projects() []Project {
 		latestRef:     latestTagFrom(trellisMinVersion),
 		listRefs:      versionTagsFrom(trellisMinVersion),
 	}
-	out := []Project{llama, sd, ace, audiocpp, trellis}
+	// skin-tokens.cpp: a skeleton and skin weights for a 3D model. It has
+	// no server, only a program that rigs one model per run. Built and run
+	// on gfx1201 on 2027-01-01 with these flags. Its CMake file knows only
+	// the CPU and Vulkan, and hands the other GGML_* backend flags on to
+	// its ggml.
+	skintokens := Project{
+		ID:         ProjectSkinTokens,
+		Kind:       "skintokens",
+		Repo:       "https://github.com/localai-org/skin-tokens.cpp",
+		CloneDir:   "skin-tokens.cpp",
+		Submodules: true,
+		IDPrefix:   "skintokens-",
+		BaseCMakeArgs: []string{
+			"-DSKINTOKENS_BUILD_TESTS=OFF", "-DSKINTOKENS_CPU_ALL_VARIANTS=OFF", "-DGGML_HIP_GRAPHS=OFF",
+		},
+		Backends:     gpuOnly,
+		mapFlags:     skinTokensMapFlags,
+		Required:     BinarySpec{"skintokens-cli", []string{filepath.Join("bin", "skintokens-cli")}},
+		programsOnly: true,
+		// libggml and libggml-base; the GPU and CPU backends are in bin/.
+		libDirs:         []string{filepath.Join("ggml", "src")},
+		ReleaseNotesURL: "https://github.com/localai-org/skin-tokens.cpp/commit/{ref}",
+		LatestNotesURL:  "https://github.com/localai-org/skin-tokens.cpp/commits",
+		// Upstream tags nothing, and the patch fits one commit only.
+		pinnedRef: skinTokensCommit,
+		patch:     skinTokensPatch,
+		latestRef: func(context.Context, string) (string, error) { return skinTokensCommit, nil },
+		listRefs:  func(context.Context, string) ([]string, error) { return nil, nil },
+	}
+	out := []Project{llama, sd, ace, audiocpp, trellis, skintokens}
 	for _, f := range forks.Curated() {
 		out = append(out, forkProject(llama, f))
 	}
@@ -319,11 +359,21 @@ func versionTagLess(a, b string) bool {
 	return versionLess(strings.TrimPrefix(a, "v"), strings.TrimPrefix(b, "v"))
 }
 
-// checkRef refuses a version tag older than the project's minVersion. The
-// ref picker does not offer one, but the API takes any ref. A branch or a
-// commit passes: only a tag says which version it is. git also takes a
-// tag's longer names, tags/v0.8.1 and refs/tags/v0.8.1.
+// checkRef refuses a ref the project must not be built at. The ref picker
+// does not offer one, but the API takes any ref.
+//
+// A project with a pinnedRef takes that commit, in full or shortened to 7
+// or more characters, "latest" or no ref. Any other project refuses a
+// version tag older than its minVersion. A branch or a commit passes: only
+// a tag says which version it is. git also takes a tag's longer names,
+// tags/v0.8.1 and refs/tags/v0.8.1.
 func (p Project) checkRef(ref string) error {
+	if p.pinnedRef != "" {
+		if ref == "" || ref == "latest" || len(ref) >= 7 && strings.HasPrefix(p.pinnedRef, ref) {
+			return nil
+		}
+		return fmt.Errorf("%s is built at commit %s only, because toolchest adds its own patch to it", p.ID, p.pinnedRef[:7])
+	}
 	ref = strings.TrimPrefix(strings.TrimPrefix(ref, "refs/"), "tags/")
 	if p.minVersion == "" || !IsVersionTag(ref) || !versionTagLess(ref, p.minVersion) {
 		return nil
@@ -335,10 +385,10 @@ func (p Project) checkRef(ref string) error {
 // A fork builds only the programs the toolchest installs from it: forks
 // add their own tools and benchmarks, and one that does not compile
 // (llamAmpere's bench-aif25v3 builds a CUDA header with the C++
-// compiler) must not fail the build of llama-server. audio.cpp and
-// trellis.cpp build only their programs too, to save time. llama.cpp
-// keeps building everything, because its target names change across
-// versions.
+// compiler) must not fail the build of llama-server. audio.cpp,
+// trellis.cpp and skin-tokens.cpp build only their programs too, to save
+// time. llama.cpp keeps building everything, because its target names
+// change across versions.
 func (p Project) ninjaTargets() []string {
 	if !p.programsOnly {
 		return nil
@@ -460,14 +510,31 @@ func trellisMapFlags(flags map[string]string) {
 	}
 }
 
-// noROCmLTOFlag is the profile option ROCm builds of stable-diffusion.cpp
-// and trellis.cpp leave out. ggml is compiled with the system GCC, and
+// skinTokensMapFlags sets skin-tokens.cpp's own Vulkan switch, which is on
+// by default and overwrites GGML_VULKAN, so a ROCm or CUDA build would get
+// both backends. It also sets the CUDA architectures and drops the options
+// the project cannot use.
+func skinTokensMapFlags(flags map[string]string) {
+	cudaArchsMapFlags(flags)
+	flags["SKINTOKENS_ENABLE_VULKAN"] = "OFF"
+	if flags["GGML_VULKAN"] == "ON" {
+		flags["SKINTOKENS_ENABLE_VULKAN"] = "ON"
+	}
+	// llama.cpp's own option; skin-tokens.cpp has no such switch.
+	delete(flags, "LLAMA_OPENSSL")
+	if flags["GGML_HIP"] == "ON" {
+		delete(flags, noROCmLTOFlag)
+	}
+}
+
+// noROCmLTOFlag is the profile option ROCm builds of stable-diffusion.cpp,
+// trellis.cpp and skin-tokens.cpp leave out. ggml is compiled with the system GCC, and
 // with LTO its objects are GCC LTO objects. Since about master-1122
 // (2026-11-24) sd.cpp links sd-cli and sd-server with ROCm's clang++ and
 // lld, which cannot read them, so every ggml symbol was undefined at the
 // link ("undefined symbol: ggml_abort"). ROCm's clang++ links
-// trellis-server too, so it gets the same treatment; a build with LTO was
-// not tried there. An explicit -DGGML_LTO=ON in the extra cmake flags
+// trellis-server too, so it gets the same treatment, and so does
+// skin-tokens.cpp; a build with LTO was not tried with either. An explicit -DGGML_LTO=ON in the extra cmake flags
 // still applies.
 const noROCmLTOFlag = "GGML_LTO"
 
@@ -623,8 +690,14 @@ func ProjectOptions(project, profile string) []BuildOption {
 	opts = slices.DeleteFunc(opts, func(o BuildOption) bool {
 		return strings.HasPrefix(o.Flag, "LLAMA_") || slices.Contains(llamaOnlyOptions, o.Flag)
 	})
-	if profile == "rocm" && (project == ProjectSDCpp || project == ProjectTrellis) {
+	if profile == "rocm" && (project == ProjectSDCpp || project == ProjectTrellis || project == ProjectSkinTokens) {
 		opts = slices.DeleteFunc(opts, func(o BuildOption) bool { return o.Flag == noROCmLTOFlag })
+	}
+	// skin-tokens.cpp's CMake file always turns GGML_NATIVE off. Only a
+	// CUDA build still uses the option, for its GPU architectures
+	// (cudaArchsMapFlags).
+	if project == ProjectSkinTokens && profile != "cuda" {
+		opts = slices.DeleteFunc(opts, func(o BuildOption) bool { return o.Flag == "GGML_NATIVE" })
 	}
 	// CUDA graphs keep the profile's default (on) for stable-diffusion.cpp
 	// too, although its own build leaves them off (its ggml labels them

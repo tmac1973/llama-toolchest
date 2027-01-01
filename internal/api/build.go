@@ -506,6 +506,11 @@ func (s *Server) handleTriggerBuild(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+		var busy *builder.CheckoutBusyError
+		if errors.As(err, &busy) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		// Answered 400: most of these are a bad request (profile, ref),
 		// which is not a server fault.
 		slog.Warn("build refused", "profile", req.Profile, "git_ref", req.GitRef, "error", err)
