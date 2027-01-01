@@ -63,7 +63,7 @@
                 {{- if and .SuggestedMiB (ne .SuggestedMiB .ReservedMiB)}}
                 <button type="button" class="outline" style="margin:0.2rem 0 0;padding:0.1rem 0.5rem;font-size:0.75rem;"
                         hx-put="/api/gen/instances/{{.ID}}/reservation" hx-vals='{"reserved_gib": "{{printf "%.1f" .SuggestedGiB}}"}' hx-target="#gen-instances"
-                        title="The last measurement suggests its peak {{if eq .Kind "skintokens"}}plus 1 GiB for rigging{{else}}plus 10% (about double for 3D models){{end}}, rounded up to 0.5 GiB. Refused if it does not fit on the GPU."
+                        title="The last measurement suggests its peak {{if eq .Kind "skintokens"}}plus 1 GiB for rigging, rounded up to 0.5 GiB and at least 5.5 GiB{{else}}plus 10% (about double for 3D models), rounded up to 0.5 GiB{{end}}. Refused if it does not fit on the GPU."
                         data-error-label="Reservation not set">Use suggested {{printf "%.1f" .SuggestedGiB}} GiB</button>
                 {{- end}}
                 <details style="margin:0;">
@@ -104,7 +104,7 @@
                 {{- else if .Kind.PerJob}}
                 {{- /* Nothing to start or stop: the engine runs only during a job. */}}
                 {{- if and (not .ReservedMiB) (not .Measuring)}}
-                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/gen/instances/{{$id}}/measure" hx-target="#gen-instances" title="No VRAM reservation yet. Rigs one test model alone on this GPU, and reserves its peak VRAM plus 1 GiB. Takes about a minute." data-error-label="Not measured">Measure</button>
+                    <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" hx-post="/api/gen/instances/{{$id}}/measure" hx-target="#gen-instances" title="No VRAM reservation yet. Rigs one test model alone on this GPU, and reserves its peak VRAM plus 1 GiB, or at least 5.5 GiB. Takes about half a minute." data-error-label="Not measured">Measure</button>
                 {{- end}}
                 {{- else if and (not .ReservedMiB) (not .Measuring) (eq .Kind "vupscale")}}
                     <button type="button" class="outline" style="margin:0;padding:0.15rem 0.55rem;font-size:0.8rem;" data-id="{{$id}}" data-name="{{.Name}}" data-gpu="{{.GPU}}" data-vupscale="{{.VUpscaleJSON}}" data-start="1" onclick="openGenMeasureVUpscale(this)" title="No VRAM reservation yet. Toolchest measures first, at a clip size you choose. It asks before it starts.">Start</button>
@@ -139,7 +139,7 @@
                 {{- else if and (not .Measuring) .EditImagesDefault}}
                         <li><button type="button" class="menu-item" data-id="{{$id}}" data-name="{{.Name}}" data-gpu="{{.GPU}}" data-edit-default="{{.EditImagesDefault}}" data-edit-max="{{.EditImagesMax}}" onclick="openGenMeasureEdit(this)" title="Makes one test image and one test edit alone on this GPU, and reserves the peak VRAM. You choose how many images the edit has. Edits with more are then refused.">Measure</button></li>
                 {{- else if and (not .Measuring) .Kind.PerJob}}
-                        <li><button type="button" class="menu-item" hx-post="/api/gen/instances/{{$id}}/measure" hx-target="#gen-instances" title="Rigs one test model alone on this GPU, and reserves its peak VRAM plus 1 GiB. Takes about a minute." data-error-label="Not measured">Measure</button></li>
+                        <li><button type="button" class="menu-item" hx-post="/api/gen/instances/{{$id}}/measure" hx-target="#gen-instances" title="Rigs one test model alone on this GPU, and reserves its peak VRAM plus 1 GiB, or at least 5.5 GiB. Takes about half a minute." data-error-label="Not measured">Measure</button></li>
                 {{- else if not .Measuring}}
                         <li><button type="button" class="menu-item" hx-post="/api/gen/instances/{{$id}}/measure" hx-target="#gen-instances" title="Runs one test generation alone on this GPU and records the peak VRAM. Takes from under a minute to several minutes." data-error-label="Not measured">Measure</button></li>
                 {{- end}}

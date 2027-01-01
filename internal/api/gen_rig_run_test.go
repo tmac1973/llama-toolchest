@@ -819,7 +819,7 @@ func TestMeasureRig(t *testing.T) {
 			if inst.ReservedMiB != 5632 || inst.MeasuredPeakMiB != 4403 || !inst.MeasureEstimated || inst.MeasuredSuggestedMiB != 0 || inst.MeasuredAt.IsZero() {
 				t.Errorf("instance = %+v", inst)
 			}
-			if want := "Peak 4.3 GiB (estimated from the whole GPU's use). Reservation set to 5.5 GiB, because another model can need more memory than the test model."; outcome.Note != want {
+			if want := "Peak 4.3 GiB (estimated from the whole GPU's use). Reservation set to 5.5 GiB, because the engine needs more for a moment at its start, and other models can need more."; outcome.Note != want {
 				t.Errorf("note = %q, want %q", outcome.Note, want)
 			}
 			row := rigRow(t, s)
@@ -895,7 +895,7 @@ func TestMeasureRigRefused(t *testing.T) {
 	s := rigServer(t, rigHang)
 	s.testHardware.GPUs[0].OtherUsedMiB = 27000
 	_, outcome := measureRigTest(t, s, 0, nil)
-	if !strings.Contains(outcome.Err, "not enough VRAM on GPU 0") || !strings.HasSuffix(outcome.Err, "; rigging needs about 4.5 GiB") {
+	if !strings.Contains(outcome.Err, "not enough VRAM on GPU 0") || !strings.Contains(outcome.Err, "rig needs 5.5 GiB") {
 		t.Errorf("full card: %q", outcome.Err)
 	}
 	if logs := s.genMgr.RecentLogs("rig"); len(logs) != 0 {
@@ -940,7 +940,7 @@ func TestMeasureRigMakesRoom(t *testing.T) {
 	}
 	s.cfg.GenEvict, s.cfg.Eviction = true, config.EvictionToolchest
 	inst, outcome := measureRigTest(t, s, 4000, nil)
-	if outcome.Err != "" || inst.ReservedMiB != 5120 {
+	if outcome.Err != "" || inst.ReservedMiB != 5632 {
 		t.Errorf("eviction on: %q, %d MiB", outcome.Err, inst.ReservedMiB)
 	}
 	if s.genMgr.IsActive("other") {

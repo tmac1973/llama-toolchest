@@ -34,7 +34,7 @@ func (s *Server) measureRig(inst generation.Instance, set generation.ModelSet) e
 	// back. In the baseline, that memory would make the peak too low.
 	waitGPUSettled(s.gpuReading(inst.GPU), time.Now(), -1, 20*time.Second, 500*time.Millisecond)
 	if err := s.genFitCheck(inst, generation.SkinTokensNeedMiB); err != nil {
-		return fmt.Errorf("%w; rigging needs about %s", err, mibText(generation.SkinTokensNeedMiB))
+		return err
 	}
 	mesh, err := glb.ParseMesh(generation.SkinTokensMeasureMesh)
 	if err != nil {
@@ -152,5 +152,5 @@ func rigMeasureNote(inst generation.Instance) string {
 	if inst.MeasureEstimated {
 		note += " (estimated from the whole GPU's use)"
 	}
-	return note + ". Reservation set to " + mibText(inst.ReservedMiB) + ", because another model can need more memory than the test model."
+	return note + ". Reservation set to " + mibText(inst.ReservedMiB) + ", because the engine needs more for a moment at its start, and other models can need more."
 }

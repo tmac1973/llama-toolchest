@@ -36,7 +36,7 @@ func TestSkinTokensCatalog(t *testing.T) {
 	if !slices.Equal(slots, []string{"mesh-encoder", "skin-vae", "tokenrig"}) || !slices.Equal(slots, SkinTokensSlots) {
 		t.Errorf("slots = %v", slots)
 	}
-	for _, text := range []string{"15 to 33 seconds", "3.9 to 4.3 GiB", "Needs a skin-tokens.cpp build"} {
+	for _, text := range []string{"14 to 40 seconds", "needs 5.5 GiB of VRAM", "Needs a skin-tokens.cpp build"} {
 		if !strings.Contains(e.Notes, text) {
 			t.Errorf("notes lack %q: %s", text, e.Notes)
 		}
@@ -183,8 +183,9 @@ func TestSkinTokensNeedsARun(t *testing.T) {
 }
 
 func TestSuggestSkinTokensReservation(t *testing.T) {
-	// The peaks of the hand test: 3.9 and 4.3 GiB.
-	for peak, want := range map[int]int{3994: 5120, 4096: 5120, 4097: 5632, 4403: 5632} {
+	// The peaks that Measure and the hand test saw, 3.7 to 4.3 GiB, are all
+	// below what the engine needs for a moment at its start.
+	for peak, want := range map[int]int{3765: 5632, 4403: 5632, 4608: 5632, 4609: 6144} {
 		if got := SuggestSkinTokensReservation(peak); got != want {
 			t.Errorf("peak %d: %d MiB, want %d", peak, got, want)
 		}

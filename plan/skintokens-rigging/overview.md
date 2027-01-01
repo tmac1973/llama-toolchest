@@ -83,7 +83,7 @@ On the same day, after Phase 01, the engine with our patch rigged the golem and 
 - **Vertex order.** The texture step depends on the engine returning the input's vertices unchanged. Toolchest checks this for every job and fails the job when it is not so.
 - **Engine limits.** At most 4,194,304 vertices and 512 MiB per file. No sparse accessors. Draco and meshopt compression are not supported. On AMD, Intel and NVIDIA it takes dedicated GPUs only, not the graphics part of a processor.
 - **glTF limits.** A skin uses at most 4 bones per vertex here.
-- **VRAM.** With 4 beams and the fixed token limit the need hardly depends on the model: 3.9 to 4.3 GiB for the whole card in the tests.
+- **VRAM.** With 4 beams and the fixed token limit the need hardly depends on the model: 3.9 to 4.3 GiB for the whole card in the tests. About a second after its start the engine also has a peak of 5.3 GiB for 15 ms, the same for every model. The hand test read the card too seldom to see it; phase 04 found it. So a run needs 5.5 GiB.
 - **Licences.** The port is Apache-2.0. The weights are MIT. nlohmann/json is MIT.
 - **Offline use.** The preview must work with no internet access, like the 3D viewer. The viewer downloads its decoders for Draco and for KTX2 textures from another host, so files with either are refused. It would also load images that are not inside the file, so files with such images are refused too.
 - **Test machines.** asmodean (2× R9700, ROCm) and baphomet (RTX 5080, CUDA). Ask before each use, and before stopping any running model.

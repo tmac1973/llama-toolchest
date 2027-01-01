@@ -139,7 +139,7 @@ A measured instance has a *Try it* button on the Server page for making a model,
 
 A character that should move needs a *rig*: a skeleton, and skin weights that say how much each point of the surface follows each bone. [skin-tokens.cpp](builds.md#skintokens) makes both for a 3D model, with the SkinTokens model.
 
-The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 15 to 33 seconds, with a peak of 3.9 to 4.3 GiB of VRAM. Skeletons with many joints take longer.
+The catalog has one set for it, **SkinTokens F16** (1.25 GB, MIT license), with *Rigging* in the Backend column and the tags *GLB in* and *GLB out*. It comes only from the catalog. In our tests on a Radeon AI PRO R9700, a character took 14 to 40 seconds and needed 3.9 to 4.3 GiB of VRAM, after a very short peak of 5.3 GiB at the start. Skeletons with many joints take longer.
 
 !!! note
     This feature is being added in parts. You can download the set, add an instance and press *Measure*, which rigs a test character. Jobs for your own models come in a later version, and until then `/v1/models` does not list the instance.

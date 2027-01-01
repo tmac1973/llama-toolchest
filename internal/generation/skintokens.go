@@ -45,17 +45,19 @@ const SkinTokensBeams = 4
 // killed.
 const skinTokensStopTimeout = 3 * time.Second
 
-// SkinTokensNeedMiB is the free GPU memory that Measure asks for before it
-// rigs its test model. The models of the hand test peaked at 3.9 to 4.3 GiB
-// on an R9700.
-const SkinTokensNeedMiB = 4608
+// SkinTokensNeedMiB is the least GPU memory that a run needs. About a second
+// after its start, the engine holds 5.2 GiB for 15 ms, and then no more than
+// 3.8 to 4.2 GiB (R9700, 2027-01-01). The short peak was the same for four
+// models between 25,000 and 290,000 triangles. Measure reads the memory too
+// seldom to see it.
+const SkinTokensNeedMiB = 5632
 
 // SuggestSkinTokensReservation is the reservation that the peak of
 // Measure's test model suggests: 1 GiB more, rounded up to the next
-// 512 MiB. The usual 10% is too little, because the peaks of the hand test's
-// models differed by 0.4 GiB.
+// 512 MiB, and at least SkinTokensNeedMiB. The usual 10% is too little,
+// because the peaks of the hand test's models differed by 0.4 GiB.
 func SuggestSkinTokensReservation(peakMiB int) int {
-	return (peakMiB + 1024 + 511) / 512 * 512
+	return max((peakMiB+1024+511)/512*512, SkinTokensNeedMiB)
 }
 
 // SkinTokensMeasureMesh is the 3D model that Measure rigs: a golem with
@@ -91,7 +93,7 @@ func skinTokensEntries() []CatalogEntry {
 		License:    "MIT",
 		LicenseURL: "https://huggingface.co/" + SkinTokensRepo,
 		Notes: "Adds a skeleton and skin weights to a 3D model, so that it can be animated. It takes a GLB file, or a model that TRELLIS.2 made. " +
-			"A character took 15 to 33 seconds on a Radeon AI PRO R9700, with a peak of 3.9 to 4.3 GiB of VRAM. A skeleton with many joints takes longer. " +
+			"A character took 14 to 40 seconds on a Radeon AI PRO R9700; a skeleton with many joints takes longer. It needs 5.5 GiB of VRAM. " +
 			"Needs a skin-tokens.cpp build.",
 	}}
 }
