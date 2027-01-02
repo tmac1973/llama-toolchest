@@ -354,7 +354,7 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 			t.Errorf("dialog lacks %q:\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, "Not downloaded yet") {
+	if strings.Contains(page, "not downloaded yet") {
 		t.Errorf("dialog says files are missing:\n%s", page)
 	}
 }
@@ -364,7 +364,7 @@ func TestRadianceDownloadFetchesCompanionFiles(t *testing.T) {
 func TestRadianceUpdateAddsCompanionFiles(t *testing.T) {
 	f := companionFixture(t)
 	f.put(t, "acme--ds/ds.rad", "weights")
-	if page := getRadianceCard(t, f.s, "acme--ds/ds.rad"); !strings.Contains(page, "Not downloaded yet: <code>ds-chat.jinja</code>, <code>ds-head.bin</code>, <code>ds-profile.json</code>") {
+	if page := getRadianceCard(t, f.s, "acme--ds/ds.rad"); !strings.Contains(page, `need: ds-chat.jinja, ds-head.bin, ds-profile.json. Click Update on the model's row on the Models page to download what is missing.">3 files for these settings are not downloaded yet.`) {
 		t.Errorf("dialog does not name the missing files:\n%s", page)
 	}
 	v := f.check(t, "acme--ds/ds.rad")

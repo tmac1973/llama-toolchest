@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -44,6 +45,11 @@ type CardSettings struct {
 	// for the instance's YAML (see MergeInstanceYAML); "" when there are
 	// none.
 	InstanceYAML string
+	// HostMiB is the host RAM that the source lets Radiance pin
+	// (memory.host-mib), and GPUMiB the memory it takes on each GPU
+	// (memory.gpu-memory-mib); 0 when it does not say. They are not applied:
+	// they say for which machine the settings are.
+	HostMiB, GPUMiB int
 	// Skipped are the keys that are not applied, with why. Keys
 	// llama-toolchest sets itself (model, host, port...) are not listed.
 	Skipped []SkippedKey
@@ -81,6 +87,19 @@ type SkippedKey struct {
 // Empty reports whether the settings set nothing.
 func (c CardSettings) Empty() bool {
 	return c.TP == 0 && c.MaxModelLen == 0 && c.ExtraYAML == "" && c.InstanceYAML == "" && len(c.ForkKeys()) == 0
+}
+
+// ForFile reports whether the settings are for file: their model is a path
+// that ends in the file's name.
+func (c CardSettings) ForFile(file string) bool {
+	m, _ := c.keys["model"].(string)
+	return sameFile(m, file)
+}
+
+// SameSettings reports whether two sources set the same.
+func (c CardSettings) SameSettings(o CardSettings) bool {
+	return c.TP == o.TP && c.MaxModelLen == o.MaxModelLen && c.ExtraYAML == o.ExtraYAML &&
+		c.InstanceYAML == o.InstanceYAML && reflect.DeepEqual(c.fork, o.fork)
 }
 
 // ForkKeys names the settings that only the card's image can know: keys that
@@ -500,6 +519,12 @@ func settingsFrom(name string, keys, doc map[string]any) CardSettings {
 	if endpoints.ValidModelName(name) {
 		c.Name = name
 	}
+	memory, ok := doc[levelMemory].(map[string]any)
+	if !ok {
+		memory = keys // the flags of a command
+	}
+	c.HostMiB, _ = memory[hostMiBKey].(int)
+	c.GPUMiB, _ = memory[gpuMemoryKey].(int)
 	extra, instance := map[string]any{}, map[string]any{}
 	for _, k := range sortedKeys(keys) {
 		v := keys[k]

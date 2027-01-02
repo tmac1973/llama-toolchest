@@ -135,18 +135,25 @@ func (s *Server) radianceTargetFiles(ctx context.Context, t radianceTarget) ([]m
 
 // radianceCompanions lists the repo files that the publisher's serve
 // settings for file name, such as a chat template or an expert profile
-// (see radianceCardSettings). A download of the file fetches them too,
-// and an Update of it checks them. None when the settings cannot be
-// read: the model file still downloads.
+// (see radianceCardSettings): those of every config, since the user can pick
+// any of them. A download of the file fetches them too, and an Update of it
+// checks them. None when the settings cannot be read: the model file still
+// downloads.
 func (s *Server) radianceCompanions(ctx context.Context, repo, file string) []string {
-	c, found, err := s.radianceCardSettings(ctx, repo, file)
-	if err != nil || !found {
-		if err != nil {
-			slog.Debug("radiance serve settings not read; no companion files", "repo", repo, "error", err)
-		}
+	_, configs, err := s.radianceCardSettings(ctx, repo, file, s.radianceRig(nil))
+	if err != nil {
+		slog.Debug("radiance serve settings not read; no companion files", "repo", repo, "error", err)
 		return nil
 	}
-	return slices.DeleteFunc(c.Files, func(f string) bool { return f == file })
+	var out []string
+	for _, c := range configs {
+		for _, f := range c.Files {
+			if f != file && !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }
 
 // startRadianceDownload starts the downloads of a target's missing

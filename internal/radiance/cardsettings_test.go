@@ -709,3 +709,46 @@ func TestRepoFileFor(t *testing.T) {
 		}
 	}
 }
+
+// The memory that a source is made for is read from a config file and from a
+// command, and not applied.
+func TestCardSettingsMemory(t *testing.T) {
+	const config = "memory: {host-mib: 105472, gpu-memory-mib: 32256}\nmodels:\n  m: {model: /models/m.rad, tp: 4}\n"
+	file, ok := FromConfigFile("tp4.yaml", config, "o--r/m.rad")
+	if !ok || file.HostMiB != 105472 || file.GPUMiB != 32256 || file.InstanceYAML != "" {
+		t.Errorf("config file: %+v", file)
+	}
+	cmd, ok := FromCard("```sh\nradiance --model /models/m.rad --tp 4 --host-mib 4096 --gpu-memory-mib 15000\n```\n", "o--r/m.rad")
+	if !ok || cmd.HostMiB != 4096 || cmd.GPUMiB != 15000 || cmd.InstanceYAML != "" {
+		t.Errorf("command: %+v", cmd)
+	}
+	if !file.ForFile("o--r/m.rad") || file.ForFile("o--r/big-m.rad") || file.ForFile("") {
+		t.Error("the config is for m.rad only")
+	}
+}
+
+func TestSameSettings(t *testing.T) {
+	read := func(memory, keys string) CardSettings {
+		c, ok := FromConfigFile("x.yaml", "memory: {"+memory+"}\nmodels:\n  m: {model: m.rad, tp: 2"+keys+"}\n", "m.rad")
+		if !ok {
+			t.Fatal("not read")
+		}
+		return c
+	}
+	base := read("", ", temp: 1")
+	for _, tc := range []struct {
+		memory, keys string
+		want         bool
+	}{
+		{"", ", temp: 1", true},
+		{"host-mib: 9000", ", temp: 1", true}, // not applied
+		{"gpu-headroom-mib: 300", ", temp: 1", false},
+		{"", ", temp: 1, max-model-len: 65536", false},
+		{"", ", temp: 0.5", false},
+		{"", ", temp: 1, place-shadow-slots: 4", false}, // a key of a fork
+	} {
+		if got := base.SameSettings(read(tc.memory, tc.keys)); got != tc.want {
+			t.Errorf("%s%s: %v", tc.memory, tc.keys, got)
+		}
+	}
+}

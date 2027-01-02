@@ -204,7 +204,7 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	// chosen, Other image, the model files.
 	form := radianceHTMX(s, "GET", "/api/radiance/instances/form", nil).Body.String()
 	for _, want := range []string{
-		`value="0" class="radiance-gpu" onchange="radianceLimitTP()" disabled`,
+		`value="0" class="radiance-gpu" onchange="radianceGPUsChanged()" disabled`,
 		`title="In use by main (Radiance)."`,
 		`<option value="2.5.0" selected>2.5.0 (2026-11-29)</option>`,
 		`<option value="other">Other image…</option>`,
@@ -221,7 +221,7 @@ func TestRadianceTableWithFleet(t *testing.T) {
 	}
 	// The Edit dialog of the running instance keeps its own GPUs on.
 	form = radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
-	if !strings.Contains(form, `value="0" class="radiance-gpu" onchange="radianceLimitTP()" checked>`) || strings.Contains(form, "remote-key") {
+	if !strings.Contains(form, `value="0" class="radiance-gpu" onchange="radianceGPUsChanged()" checked>`) || strings.Contains(form, "remote-key") {
 		t.Errorf("edit form:\n%s", form)
 	}
 	// The context is in K, with what the cache of the running model holds
@@ -1046,7 +1046,7 @@ func TestRadianceModelCardLocalConverted(t *testing.T) {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Settings from local conversion:", "TP 1", "context 256K", "Extra YAML", "Use these", "kv-cache-dtype: i8"} {
+	for _, want := range []string{"From local conversion.", "Publisher's settings: TP 1, 256K", "Extra YAML", "Use these", "kv-cache-dtype: i8"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("local card settings missing %q in:\n%s", want, body)
 		}

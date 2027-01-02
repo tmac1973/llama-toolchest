@@ -80,7 +80,7 @@ func (v radianceNeedView) Tip() string {
 		}
 		return fmt.Sprintf("The header of this file has format version %d. Radiance 2 reads only version 2. %s", v.FormatVersion, advice)
 	case v.Plugins != "":
-		return "Radiance loads this file only with the " + v.Plugins + " plugin set. Choose or download the set under Plugins, in the dialog of an instance."
+		return "Radiance loads this file only with the " + v.Plugins + " plugin set. Choose or download the set under Advanced, Plugins, in the dialog of an instance."
 	}
 	return "The Radiance image on this machine has no plugin for this model. Its model card may say where to get one."
 }
