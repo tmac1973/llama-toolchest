@@ -931,11 +931,14 @@ func TestRigJobWaitsForItsTurn(t *testing.T) {
 	testutil.WaitFor(t, "the GPU", func() bool { return s.genQueue.Load(0) == 0 })
 	end()
 
+	// The cancelled job may still do its last update.
+	s.genRigJobs.mu.Lock()
 	s.genRigJobs.onUpdate = func(j rigJob) {
 		if j.Phase == rigPhaseFinishing {
 			end = takeGLBTurn(t, s)
 		}
 	}
+	s.genRigJobs.mu.Unlock()
 	after := createdID(t, postRig(s, formRig(nil, figure(t, 4))))
 	testutil.Eventually(t, func() bool { j, _ := s.genRigJobs.view(after); return j.Phase == rigPhaseFinishing }, "waiting for the engine")
 	time.Sleep(50 * time.Millisecond)
