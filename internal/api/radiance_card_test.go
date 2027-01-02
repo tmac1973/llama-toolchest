@@ -52,7 +52,7 @@ func TestRadianceModelCardYAMLBlock(t *testing.T) {
 	s := radianceCardServer(t, map[string]string{"o/r/README.md": card}, nil)
 	page := getRadianceCard(t, s, "o--r/m.rad")
 	for _, want := range []string{
-		"Settings from the model card&#39;s YAML block", "TP 2", "context 128K",
+		`title="From the model card&#39;s YAML block.">Publisher's settings: TP 2, 128K</span>`,
 		`data-name="m-chat"`, `data-tp="2"`, `data-context="128"`, `data-yaml="kv-cache-dtype: i8`,
 		"override-chat-template: /home/me/t.jinja — a path on the card author&#39;s machine",
 	} {
@@ -60,7 +60,7 @@ func TestRadianceModelCardYAMLBlock(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, "estimate") || strings.Contains(page, "this machine has") {
+	if strings.Contains(page, "stimate") || strings.Contains(page, "this machine has") {
 		t.Errorf("tp 2 fits the 2 GPUs and is not an estimate:\n%s", page)
 	}
 }
@@ -79,7 +79,7 @@ func TestRadianceModelCardRepoFile(t *testing.T) {
 	}
 	s := radianceCardServer(t, pages, files)
 	page := getRadianceCard(t, s, "o--r/b.rad")
-	if !strings.Contains(page, "Settings from the repo file b-tp2.radiance.yaml") || !strings.Contains(page, `data-tp="2"`) {
+	if !strings.Contains(page, "From the repo file b-tp2.radiance.yaml.") || !strings.Contains(page, `data-tp="2"`) {
 		t.Errorf("b's file not used:\n%s", page)
 	}
 }
@@ -100,7 +100,7 @@ func TestRadianceModelCardEstimate(t *testing.T) {
 	}
 	f.Close()
 	page := getRadianceCard(t, s, "o--r/big.rad")
-	for _, want := range []string{"The model card has no serve settings.", "TP 2 (an estimate from the file size)", `data-name="big"`} {
+	for _, want := range []string{"The TP is an estimate from the file size.", "No settings from the publisher. Estimate: TP 2<", `data-name="big"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("missing %q in:\n%s", want, page)
 		}
@@ -136,7 +136,7 @@ func TestRadianceModelCardInstanceSettings(t *testing.T) {
 	s := radianceCardServer(t, map[string]string{"o/r/README.md": card, "o/plain/README.md": "```yaml\n" + models + "```\n"}, nil)
 	page := getRadianceCard(t, s, "o--r/m.rad")
 	for _, want := range []string{
-		"TP 1, instance settings (memory.gpu-headroom-mib, server.kernels).",
+		"Adds to the Instance YAML what you do not have there: memory.gpu-headroom-mib, server.kernels.",
 		"data-instance-yaml=\"memory:\n  gpu-headroom-mib: 512\nserver:\n  kernels: libr4d,spechub\n\"",
 		`<small class="radiance-card-result" role="status"`,
 		"memory.host-mib: 65536 — it depends on the card author&#39;s machine",
@@ -146,7 +146,7 @@ func TestRadianceModelCardInstanceSettings(t *testing.T) {
 		}
 	}
 	page = getRadianceCard(t, s, "o--plain/m.rad")
-	if !strings.Contains(page, `data-instance-yaml=""`) || strings.Contains(page, "radiance-card-result") || strings.Contains(page, "instance settings (") {
+	if !strings.Contains(page, `data-instance-yaml=""`) || strings.Contains(page, "radiance-card-result") || strings.Contains(page, "Adds to the Instance YAML") {
 		t.Errorf("a card without instance settings:\n%s", page)
 	}
 }
@@ -159,10 +159,10 @@ func TestRadianceModelCardTooManyGPUs(t *testing.T) {
 		gib  int64
 		want string
 	}{
-		"fits":           {20, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model fits on 1. You may have to lower the context."},
-		"fits on both":   {40, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model fits on 2. You may have to lower the context."},
-		"does not fit":   {70, "The card uses TP 4, but this machine has 2 GPUs. By its file size the model needs about 3."},
-		"size not known": {0, "The card uses TP 4, but this machine has 2 GPUs. The model may not fit on fewer GPUs."},
+		"fits":           {20, "These settings use TP 4, but this machine has 2 GPUs. By its file size the model fits on 1. You may have to lower the context."},
+		"fits on both":   {40, "These settings use TP 4, but this machine has 2 GPUs. By its file size the model fits on 2. You may have to lower the context."},
+		"does not fit":   {70, "These settings use TP 4, but this machine has 2 GPUs. By its file size the model needs about 3."},
+		"size not known": {0, "These settings use TP 4, but this machine has 2 GPUs. The model may not fit on fewer GPUs."},
 	} {
 		s := radianceCardServer(t, map[string]string{"o/r/README.md": card}, nil)
 		if tc.gib > 0 {
@@ -175,7 +175,7 @@ func TestRadianceModelCardTooManyGPUs(t *testing.T) {
 			}
 		}
 		page := strings.Join(strings.Fields(getRadianceCard(t, s, "o--r/m.rad")), " ")
-		if !strings.Contains(page, tc.want) || strings.Contains(page, "(an estimate") {
+		if !strings.Contains(page, tc.want) || strings.Contains(page, "Estimate") {
 			t.Errorf("%s: missing %q in:\n%s", name, tc.want, page)
 		}
 	}
@@ -185,7 +185,7 @@ func TestRadianceModelCardTooManyGPUs(t *testing.T) {
 // for a file on the disk whose header does not name a format of the set.
 func TestRadianceModelCardPluginNote(t *testing.T) {
 	const (
-		note    = "The model card mentions the radiance-ktq plugin set. If the model does not start, choose that set under <em>Plugins</em>."
+		note    = `title="The model card mentions this plugin set. If the model does not start, choose it under Advanced, Plugins.">May need the radiance-ktq plugin set.`
 		mention = "# M\n\nNeeds the official [Radiance-KTQ](https://example.com) plugins.\n"
 		block   = "```yaml\nmodels:\n  m:\n    model: /models/m.rad\n    tp: 1\n```\n"
 		config  = "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n"
@@ -197,12 +197,12 @@ func TestRadianceModelCardPluginNote(t *testing.T) {
 		want         bool
 		settings     string // in the page
 	}{
-		"settings in the card":  {mention + block, "", "qwen4", "iq8r", true, "Settings from the model card"},
-		"settings in a config":  {mention, config, "qwen4", "iq8r", true, "Settings from the repo file m.radiance.yaml"},
-		"no settings":           {mention, "", "qwen4", "iq8r", true, "The model card has no serve settings."},
-		"a file in the format":  {mention + block, "", "qwen4", "ktq", false, "Settings from the model card"},
-		"not on the disk":       {mention + block, "", "", "", false, "Settings from the model card"},
-		"no mention":            {"# M\n" + block, "", "qwen4", "iq8r", false, "Settings from the model card"},
+		"settings in the card":  {mention + block, "", "qwen4", "iq8r", true, "From the model card"},
+		"settings in a config":  {mention, config, "qwen4", "iq8r", true, "From the repo file m.radiance.yaml."},
+		"no settings":           {mention, "", "qwen4", "iq8r", true, "No settings from the publisher."},
+		"a file in the format":  {mention + block, "", "qwen4", "ktq", false, "From the model card"},
+		"not on the disk":       {mention + block, "", "", "", false, "From the model card"},
+		"no mention":            {"# M\n" + block, "", "qwen4", "iq8r", false, "From the model card"},
 		"no mention, no answer": {"# M\n", "", "", "", false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -232,13 +232,13 @@ func TestRadianceModelCardPluginNoteAlone(t *testing.T) {
 	s.testGPUReadings = func() []monitor.GPUInfo { return nil }
 	radiancetest.WriteRadFile(t, s.cfg.ModelsPath(), "o--r/m.rad", "qwen4", "iq8r")
 	page := getRadianceCard(t, s, "o--r/m.rad")
-	if !strings.Contains(page, "mentions the radiance-ktq plugin set") || strings.Contains(page, "TP 0") || strings.Contains(page, "no serve settings") {
+	if !strings.Contains(page, "May need the radiance-ktq plugin set.") || strings.Contains(page, "TP 0") || strings.Contains(page, "No settings") {
 		t.Errorf("page:\n%s", page)
 	}
 }
 
 const (
-	publicImageText = "The card runs the model with the image <code style=\"display:inline;overflow-wrap:anywhere;\">ghcr.io/x/radiance-lab:1</code>, not with the stock one."
+	publicImageText = "Publisher's image: <code>ghcr.io/x/radiance-lab:1</code>"
 	localImageText  = "The model card runs this model with <code style=\"display:inline;overflow-wrap:anywhere;\">localhost/radiance-lab:1</code>, an image that its author built. It cannot be downloaded. " +
 		`<a href="https://huggingface.co/o/r" target="_blank" rel="noopener" title="Opens the model card on Hugging Face.">The card</a> may say how to build it.`
 )
@@ -251,7 +251,7 @@ func TestRadianceModelCardImage(t *testing.T) {
 		local  = "# M\n\nRuns with `localhost/radiance-lab:1`.\n"
 		config = "models:\n  m:\n    model: /models/m.rad\n    tp: 1\n    place-shadow-slots: 4\n"
 		block  = "```yaml\n" + config + "```\n"
-		own    = "This image's own settings: place-shadow-slots."
+		own    = "Only with the publisher's image: place-shadow-slots<"
 		button = `onclick="radianceUseImage(this)">Use this image</button>`
 		result = `class="radiance-card-result"`
 	)
@@ -262,13 +262,13 @@ func TestRadianceModelCardImage(t *testing.T) {
 		want, not    []string
 	}{
 		"settings in the card":   {public + block, "", []string{publicImageText, button, own, forkData, result, `data-yaml=""`, "Use these takes it when the instance uses the image from the card"}, nil},
-		"settings in a config":   {public, config, []string{publicImageText, button, own, forkData, "Settings from the repo file m.radiance.yaml"}, nil},
-		"no settings":            {public, "", []string{publicImageText, button, result}, []string{"Use these", "own settings", "no serve settings"}},
+		"settings in a config":   {public, config, []string{publicImageText, button, own, forkData, "From the repo file m.radiance.yaml."}, nil},
+		"no settings":            {public, "", []string{publicImageText, button, result}, []string{"Use these", "Only with", "No settings"}},
 		"local, with settings":   {local + block, "", []string{localImageText, own, `data-image="localhost/radiance-lab:1"`}, []string{button, "third party"}},
 		"local, no settings":     {local, "", []string{localImageText}, []string{button, "Use these"}},
-		"no image":               {"# M\n" + block, "", []string{"place-shadow-slots: 4 — not a key in Radiance"}, []string{button, "own settings", "data-image", "data-fork", "Use these takes"}},
+		"no image":               {"# M\n" + block, "", []string{"place-shadow-slots: 4 — not a key in Radiance"}, []string{button, "Only with", "data-image", "data-fork", "Use these takes"}},
 		"only the stock image":   {block + "```sh\ndocker run stilldeadcode/radiance:2.14.0\n```\n", "", []string{"TP 1"}, []string{button, "stock one", "data-image"}},
-		"no own settings at all": {public + "```yaml\nmodels:\n  m: {model: m.rad, tp: 1}\n```\n", "", []string{publicImageText, `data-fork-keys=""`}, []string{"own settings"}},
+		"no own settings at all": {public + "```yaml\nmodels:\n  m: {model: m.rad, tp: 1}\n```\n", "", []string{publicImageText, `data-fork-keys=""`}, []string{"Only with"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pages := map[string]string{"o/r/README.md": tc.card}

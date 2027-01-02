@@ -661,6 +661,39 @@ function radianceLimitTP() {
         sel.value = radianceTPValue(sel.value, max);
     });
 }
+// The best fit of a repo's configs depends on the number of GPUs, so the rows
+// with a list of configs read it again.
+function radianceGPUsChanged() {
+    radianceLimitTP();
+    document.querySelectorAll('#radiance-edit-form select[name="model_config"]').forEach(radianceReadCard);
+}
+// radianceHints says next to the title of a closed part of the dialog what is
+// set in it: the names of its fields, or the keys of its YAML, at most four.
+function radianceHints() {
+    document.querySelectorAll('#radiance-edit-form details[data-hint]').forEach(function(part) {
+        var set = [];
+        if (part.dataset.hint === 'keys') {
+            set = radianceYAMLKeys(part.querySelector('textarea').value);
+        } else {
+            part.querySelectorAll('[data-hint]').forEach(function(el) {
+                if (el.type === 'checkbox' ? el.checked : el.value.trim()) set.push(el.dataset.hint);
+            });
+        }
+        var more = set.length - 4;
+        part.querySelector('small').textContent = set.slice(0, 4).join(', ') + (more > 0 ? ' and ' + more + ' more' : '');
+    });
+}
+// radianceYAMLKeys are the top-level keys of a YAML text.
+function radianceYAMLKeys(text) {
+    return (text.match(/^[A-Za-z][\w-]*(?=[ \t]*:)/gm) || []);
+}
+// radianceShowPlugins opens the part of the dialog with the Plugins field.
+function radianceShowPlugins() {
+    var part = document.getElementById('radiance-advanced');
+    part.open = true;
+    part.querySelector('select[name="plugins"]').focus();
+    return false;
+}
 function radianceAddEntry() {
     var tpl = document.getElementById('radiance-entry-new');
     if (!tpl) return;
@@ -696,9 +729,13 @@ function radianceFileChanged(sel) {
     if (other) other.hidden = sel.value !== 'other';
     radianceReadCard(sel);
 }
-// radianceReadCard reads the serve settings of the row's file again.
+// radianceReadCard reads the serve settings of the row's file again. A config
+// that the user picked is for the file that the row had: another file starts
+// with its best fit.
 function radianceReadCard(el) {
     var card = el.closest('.radiance-entry').querySelector('.radiance-card');
+    var pick = card && card.querySelector('select[name="model_config"]');
+    if (pick && pick !== el) pick.value = '';
     if (card && window.htmx) htmx.trigger(card, 'radianceFile');
 }
 // radianceUseCard puts a model card's serve settings in its row: the name
@@ -835,8 +872,11 @@ function radianceImageChanged() {
     document.getElementById('radiance-image-other').hidden = sel.value !== 'other';
 }
 document.getElementById('radiance-form').addEventListener('htmx:afterSwap', function(e) {
-    if (e.target.id === 'radiance-form') radianceLimitTP();
+    if (e.target.id !== 'radiance-form') return;
+    radianceLimitTP();
+    radianceHints();
 });
+document.getElementById('radiance-form').addEventListener('change', radianceHints);
 document.body.addEventListener('radianceFormDone', function() {
     document.getElementById('radiance-form-dialog').close();
 });

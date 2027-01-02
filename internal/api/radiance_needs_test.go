@@ -291,7 +291,7 @@ func TestRadianceModelNeedsImage(t *testing.T) {
 // The note of a file that needs radiance-ktq does not wait for the image.
 func TestRadianceModelNeedsKTQWithoutImage(t *testing.T) {
 	s, eng, _ := needsServer(t, map[string][]byte{"m.rad": radiancetest.RadFile("qwen4", "ktq")})
-	wantTexts(t, needNote(t, s, "m.rad"), []string{"needs radiance-ktq", "Choose or download the set under Plugins"}, nil)
+	wantTexts(t, needNote(t, s, "m.rad"), []string{"needs radiance-ktq", "Choose or download the set under Advanced, Plugins"}, nil)
 	if len(eng.PluginsRuns) != 0 {
 		t.Errorf("rad-info ran: %+v", eng.PluginsRuns)
 	}

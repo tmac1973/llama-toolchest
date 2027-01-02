@@ -195,7 +195,7 @@ func TestRadiancePluginSetMissing(t *testing.T) {
 
 	// The dialog keeps it selected.
 	body := radianceHTMX(s, "GET", "/api/radiance/instances/form?id=main", nil).Body.String()
-	if !strings.Contains(body, `<option value="mine" selected>mine (missing)</option>`) || !strings.Contains(body, "No plugin sets on the disk.") {
+	if !strings.Contains(body, `<option value="mine" selected>mine (missing)</option>`) || !strings.Contains(body, `id="radiance-no-plugins"`) {
 		t.Errorf("dialog:\n%s", body)
 	}
 }

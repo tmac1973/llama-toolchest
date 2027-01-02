@@ -63,20 +63,23 @@ If toolchest cannot reach the container engine, the section says why and how to 
 
 ### The instance dialog { #dialog }
 
-**Add instance** opens the dialog:
+**Add instance** opens the dialog. Point at a field to see what it does.
 
 - **Name**, used for the instance and its container (`llama-toolchest-radiance-<name>`). You can rename an instance later in **Edit**; changing the name of a running instance restarts its container under the new name without affecting API clients, which address model names rather than the instance name. A name may have lowercase letters, digits, `.`, `_` and `-`. The names `.` and `..` are refused, because the name is also the name of the instance's folder under `<data>/radiance/`, and so are `convert` and `seccomp-radiance.json`, which toolchest uses there itself.
-- **Port** (host installs only): the port of `127.0.0.1` the instance listens on, in the generation port range. Empty gives the lowest free one.
 - **Image**: a Radiance tag from Docker Hub, newest first, or **Other image** for a local build such as `radiance:2.4.1`, or for the [image a model card names](#card-image). A name can end in a tag or in a digest (`@sha256:…`).
-- **Plugins**: a [plugin set](#plugins) for models that the image cannot load by itself, or **None**.
 - **GPUs**: Radiance uses each chosen GPU whole. GPUs that something else uses are greyed out, and their tooltip says what. A GPU that only idle router models use stays free to pick; it says "idle models unload", and its tooltip names them. Integrated GPUs are left out when the machine has a discrete one.
+- **Start with llama-toolchest**, and [**Idle stop**](#idle-stop) in minutes.
+- **Models**: one card per model, with the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), the name clients send, `tp` (how many of the instance's GPUs the model is split over), the [context](#context) in K tokens, and **Extra YAML** for the model's entry. An instance can have several; see [Several models in one instance](#several-models). **Add model** adds one. Pick a file you downloaded, and toolchest shows the settings that its publisher wrote in the [model card](#card-settings) below it. **Use these** fills them in, and puts the ones for the whole instance in the Instance YAML. With no model on the disk yet, a link takes you to where you can [get one](#models). You cannot save an instance while one of its files is still downloading.
+
+**Advanced** holds the settings most instances never need. While it is closed, its line names the ones you have set:
+
+- **Plugins**: a [plugin set](#plugins) for models that the image cannot load by itself, or **None**.
+- **Port** (host installs only): the port of `127.0.0.1` the instance listens on, in the generation port range. Empty gives the lowest free one.
 - **Allow io_uring** turns SELinux labels off for this container, so Radiance can use io_uring, which is faster for some models. Leave it off unless you need it.
-- **Start with llama-toolchest**.
-- **Models**: one row per model, with the name clients send, the model file (every `.rad` file and checkpoint folder found under `<models>/rad/`, or **Other** to type a path), `tp` (how many of the instance's GPUs the model is split over), the [context](#context) in K tokens, and extra YAML for the model's entry. An instance can have several rows; see [Several models in one instance](#several-models). **Add model** adds a row. Pick a file you downloaded, and toolchest shows the settings that its publisher wrote in the [model card](#card-settings) below it. **Use these** puts them in the row, and the ones for the whole instance in the Instance YAML. With no model on the disk yet, a link takes you to where you can [get one](#models). You cannot save an instance while one of its files is still downloading.
 - **Instance YAML**, merged into Radiance's config file: `memory`, `scheduler`, `plugin-options`, `defaults` and so on. toolchest writes `cards` and `server` itself. The one key of `server` you can set is `kernels`, the kernel libraries Radiance loads, in order: `server: {kernels: "libr4d,spechub"}`. It wins over `RADIANCE_KERNELS` in the Environment. toolchest leaves 160 MiB free on each GPU (`memory.gpu-headroom-mib`) unless you set another number, or set `memory.gpu-memory-mib`, which Radiance doesn't accept together with a headroom. [Settings from the model card](#card-settings) can fill in some of this for you.
 - **Environment**: extra environment variables for the container, one `NAME=value` per line. Some model cards ask for one, such as `RADIANCE_DS41_CHAIN=1` for DeepSeek-V4.1 models. Blank lines and lines starting with `#` are skipped. You cannot set the variables toolchest sets itself (`RADIANCE_API_KEY`) or ones that pick the GPUs (`ROCR_VISIBLE_DEVICES`, `HIP_VISIBLE_DEVICES`, `GPU_DEVICE_ORDINAL`, `CUDA_VISIBLE_DEVICES`): choose the GPUs above instead. The `radiance --check` run on save gets the same variables. A value whose name contains `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `CREDENTIAL` or `AUTH` shows as `********`, here and in the API. Leave that line as it is to keep the stored value.
 
-The dialog says when a model has no plugin that can load it, which a save refuses (see below). It also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), when an instance has several GPUs but every model has `tp: 1`, and when a model's context is more than [what fits](#context).
+Above the save button, the dialog says when a model has no plugin that can load it, which a save refuses (see below). It also warns, without stopping you, when Radiance has no tuned kernels for your GPUs, when the host may be short of RAM (8 GiB that Radiance keeps free, plus each model's `host-pool-mib`), when an instance has several GPUs but every model has `tp: 1`, and when a model's context is more than [what fits](#context).
 
 It checks a kernel order too, once the image is on the disk. Radiance loads only the libraries on the list, and a name it can't find is just a line in its log. So the dialog names each library that neither the image nor the plugin set has, and tells you when the list leaves out all kernel libraries of the plugin set you chose.
 
@@ -117,11 +120,13 @@ toolchest sets no limit on how many models an instance has. Each model must fit 
 
 ### Settings from the model card { #card-settings }
 
-A model you download comes with files, but without settings. When you pick its file in a model row, toolchest reads the serve settings its publisher wrote, and shows them under the file:
+A model you download comes with files, but without settings. When you pick its file in a model row, toolchest reads the serve settings its publisher wrote, and shows them under the file. It looks in these places:
 
 1. A YAML block in the model card with a `models:` entry, as in a Radiance config file. When the block has several entries, toolchest takes the one whose `model` is your file.
 2. Otherwise, a `radiance --model … --tp …` command line in the card. Its flags have the same names as the config keys, so `--max-model-len 65536` becomes `max-model-len: 65536`.
-3. Otherwise, a Radiance config file in the repo, such as `model-tp1.radiance.yaml`.
+3. The Radiance config files in the repo, such as `model-tp1.radiance.yaml`.
+
+When there is more than one, toolchest [picks the best fit](#card-configs) and lets you choose another.
 
 This is plain parsing. Nothing is guessed, and no language model reads the card. In a sample of the 300 repos tagged `radiance` in December 2026, about three in four had settings toolchest could read this way.
 
@@ -138,7 +143,7 @@ They're only added. If you already have a different value for one of them, yours
 
 When the card mentions the [radiance-ktq](#radiance-ktq) plugin set and the file does not say itself that it needs it, a note under the file tells you. It is only a hint: cards also name the set for other files of the repo. Try it when the model does not start.
 
-Some keys are left out, and **What the publisher wrote** lists them with the reason:
+Some keys are left out. **Details** lists them under **Not used**, with the reason, and shows what the publisher wrote:
 
 - keys toolchest sets itself, such as `model`, `host` and `port` (these are not listed);
 - the other `memory` keys, such as `host-mib`, because they depend on the publisher's machine. Add them to the Instance YAML yourself if they suit yours;
@@ -150,13 +155,29 @@ Some keys are left out, and **What the publisher wrote** lists them with the rea
 
 toolchest knows the keys of Radiance 2.14.0, whatever image the instance runs, so **Use these** can put a key in the Extra YAML that an older image does not have. `prefill-staging`, for example, is in 2.14.0 but not in 2.13.0. Radiance then refuses the config when you save, and the dialog names the key and the image; nothing changes until you remove the key or pick a newer image. It works the other way too: `long-prefill-token-threshold`, `mixed-step-target-ms` and `prefill-room-gate` were in 2.4.1 and are gone from 2.14.0, so toolchest leaves them out. `kv-resident`, the old name of `kv-streaming`, still works and is applied as it stands.
 
+#### Several configs for one model { #card-configs }
+
+Some repos have a config for each kind of machine: one for two GPUs and one for four, or one for 128 GiB of RAM and one for 192. **Publisher's settings** is then a list. Its first entry, **Best fit**, is the config that suits your machine, and the others follow with their `tp` and context. Pick one to see its settings, then press **Use these**.
+
+toolchest compares each config with the GPUs you ticked and with the RAM of the machine:
+
+- **GPUs.** A config that needs more GPUs than you ticked is never the best fit while another one fits. Of those that fit, the one that uses the most GPUs wins. With no GPU ticked, all GPUs of the machine count.
+- **GPU memory and RAM.** The same goes for memory. What a config needs comes from its `memory` keys or from its file name, where publishers write `32gb` for the memory of one GPU and `192gib` for the RAM. A config that says neither counts as one that fits.
+- **The model card.** Settings in the card itself win over the files, as long as they fit your machine.
+
+An entry that doesn't fit says what is missing, such as "needs more RAM". You can still pick it. If nothing in the repo fits, the best fit is the config that comes closest, with the same remark.
+
+The best fit changes when you tick other GPUs. A config you picked yourself stays until you choose another model file. Either way, the fields of the row change only when you press **Use these**.
+
+The list has only configs for the file you chose. If the repo has none for it, toolchest shows the best one it has for another file, as a starting point.
+
 #### An image of its own { #card-image }
 
-Some publishers run their model on an image other than `stilldeadcode/radiance`: a fork with faster kernels for their cards, or a build with a plugin the stock image doesn't have. When the card names such an image, the dialog shows it under the file, whether or not the card has settings as well.
+Some publishers run their model on an image other than `stilldeadcode/radiance`: a fork with faster kernels for their cards, or a build with a plugin the stock image doesn't have. When the card names such an image, the dialog shows it under the file as **Publisher's image**, whether or not the card has settings as well.
 
 **Use this image** puts the name in the **Image** field, under **Other image…**. Nothing is downloaded or saved at that point. Saving the instance pulls the image and then makes [the same checks](#dialog) as for any other. Think before you press it: the image is code from a third party, and every model of the instance will run on it. See [Security](#security).
 
-A fork often has settings that stock Radiance refuses, such as `place-shadow-slots`. The dialog lists them as "This image's own settings". **Use these** leaves them out while the instance has another image, and takes them along once the **Image** field has the one from the card, in any version. So choose the image first. If you pressed **Use these** before that, a line reminds you to press it again. Paths on the publisher's machine stay out in both cases, unless they name a [file of the repo](#companion-files).
+A fork often has settings that stock Radiance refuses, such as `place-shadow-slots`. **Details** lists them as "Only with the publisher's image". **Use these** leaves them out while the instance has another image, and takes them along once the **Image** field has the one from the card, in any version. So choose the image first. If you pressed **Use these** before that, a line reminds you to press it again. Paths on the publisher's machine stay out in both cases, unless they name a [file of the repo](#companion-files).
 
 Sometimes the name belongs to an image that only exists on the publisher's machine, such as `localhost/radiance:dev` or `radiance:latest`. It can't be downloaded, so there is no button, only a note with a link to the card, which may say how to build it. If you do build it, type its name under **Other image…**.
 
@@ -168,17 +189,17 @@ Some publishers ship files that their settings point to, next to the `.rad` file
 
 - downloading the `.rad` file downloads those files too, into the same folder;
 - the settings point to that copy, so **Use these** puts a path in the Extra YAML that the instance can read;
-- the line under the file lists them, and names any that are not on the disk yet, for example for a model downloaded before toolchest did this. **Update** on the model's row downloads them, and later checks them for changes like the model itself.
+- **Details** lists them, and a red line says when some are not on the disk yet, for example for a model downloaded before toolchest did this. Its tooltip has their names. **Update** on the model's row of the Models page downloads them, and later checks them for changes like the model itself.
 
 Three cases need more than a matching path:
 
-- **A setting toolchest does not know.** Forks add settings of their own, such as `draft-confidence` for a DeepSeek V4.1 build. The file downloads with the model, but **Use these** leaves the setting out, because the stock image refuses a setting it does not have. **What the publisher wrote** lists it with the path of the copy: add that line to the Extra YAML when your instance runs the fork's image.
+- **A setting toolchest does not know.** Forks add settings of their own, such as `draft-confidence` for a DeepSeek V4.1 build. The file downloads with the model, but **Use these** leaves the setting out, because the stock image refuses a setting it does not have. **Details** lists it with the path of the copy: add that line to the Extra YAML when your instance runs the fork's image.
 - **An expert profile with an old name.** Some cards name an `expert-profile` that the repo does not have, because the publisher renamed it for the upload. toolchest then takes the profile with the model's name: `model.profile.json` for `model.rad`.
 - **LoRA adapters.** `lora` holds a name and a path, `turbo=/models/turbo.safetensors`, or a list of them. toolchest changes the path and keeps the name. It takes a list only when the repo has the file of every adapter in it, and otherwise leaves the whole setting out. A value without a name is left out too, because Radiance refuses it. `edit-lora`, the adapter for image edits, comes along when it names one of these adapters. `max-lora-rank` and `lora-target-modules` come along with `lora`, or without it when the publisher sets `max-loras`.
 
-The files come from the settings the line shows. A file that only another preset of the repo names is not downloaded.
+When the repo has [several configs](#card-configs) for the model, the files of all of them download, so you can switch to another config later.
 
-When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The line says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the card's `tp` is more than the GPUs this machine has. **Use these** then sets `tp` to the number of GPUs there are, and the warning says whether the model fits on them by its file size. It may need a shorter context there than on the publisher's machine. Another warning shows when the card runs the model with an image other than `stilldeadcode/radiance`, such as a fork or a plugin build.
+When neither the card nor the repo gives `tp`, toolchest estimates it from the file size: the fewest GPUs on which the model takes at most 80 % of the smallest card. The dialog says when `tp` is an estimate, and warns when the model needs more GPUs than this machine has. It also warns when the publisher's `tp` is more than the GPUs this machine has. **Use these** then sets `tp` to the number of GPUs there are, and the warning says whether the model fits on them by its file size. It may need a shorter context there than on the publisher's machine.
 
 Model cards and repo files are cached for a day. An [Update check](#model-update) of the model reads them again, so the dialog then shows what the publisher has changed since.
 
@@ -317,7 +338,7 @@ The JSON API for models:
 
 Radiance loads model architectures, GPU kernels and quantisation formats from plugins, which are `.so` files. The image brings its own. A plugin set is a folder with more of them, for models the image cannot load. The best known one is radiance-ktq, which toolchest can [download](#radiance-ktq). Any other set works when you [unpack it yourself](#plugins-by-hand).
 
-Pick the set under **Plugins** in the [instance dialog](#dialog). An instance uses one set at most. If you need plugins from two sources, put them in one folder. When a set and the image both have a plugin for the same thing, the set's comes first, so a set changes only the instances that use it. Choosing another set restarts a running instance.
+Pick the set in the [instance dialog](#dialog), under **Advanced**, **Plugins**. An instance uses one set at most. If you need plugins from two sources, put them in one folder. When a set and the image both have a plugin for the same thing, the set's comes first, so a set changes only the instances that use it. Choosing another set restarts a running instance.
 
 - **A set fits one Radiance release.** Radiance refuses plugins built for another one, and then loads none at all. Toolchest checks this when you save, when you update the image and when you roll back, and a refused change leaves the instance as it is. So after Radiance updates, you need the build for the new release before you can move the instance to it. For radiance-ktq, [Update](#updates) takes care of this.
 - **A missing set stops the start.** If you delete or rename the folder, the instance doesn't start until you put it back or choose another set. An instance that is running keeps running.
@@ -332,7 +353,7 @@ The **Models** page lists the sets under the Radiance models, with their size an
 
 [radiance-ktq](https://git.stilldeadco.de/ktquant/radiance-ktq) is a third-party set, published under the Apache-2.0 licence, for files in the KTQ (also called HEPH) and EXL3 formats. Its builds are for RDNA4 cards (`gfx1200` and `gfx1201`), so on a machine without one the dialog offers nothing.
 
-Under **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. While an instance uses radiance-ktq, the Server page reads it too, about every ten minutes, to show [new builds](#updates). When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
+Under **Advanced**, **Plugins**, the instance dialog shows the newest build for the Radiance release of the chosen image, with a **Download** button. Nothing is downloaded until you press it. Older builds for the same release are in the list **Other builds**. The dialog reads the list of builds from `git.stilldeadco.de` when it opens. While an instance uses radiance-ktq, the Server page reads it too, about every ten minutes, to show [new builds](#updates). When the download ends, toolchest unpacks it, adds it to the **Plugins** list and picks it, so you only have to save.
 
 - **Size.** A build is about 160 MB to download and 480 MB on the disk. The download needs four times its size in free space, for the archive and the unpacked files.
 - **Interruptions.** It uses the same downloader as the models: you can pause it on the Models page, and after a restart of toolchest it goes on from where it was.

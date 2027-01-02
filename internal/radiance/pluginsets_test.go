@@ -155,7 +155,7 @@ func TestPluginProblemsWithASet(t *testing.T) {
 		t.Errorf("%d runs for a missing set", n)
 	}
 	for set, want := range map[string]string{
-		"mine": "No plugin of radiance:1 or of mine can load m: it needs one for mistrallarge5 at ktq. The radiance-ktq plugin set has plugins for this format. Choose or download it under Plugins.",
+		"mine": "No plugin of radiance:1 or of mine can load m: it needs one for mistrallarge5 at ktq. The radiance-ktq plugin set has plugins for this format. Choose or download it under Advanced, Plugins.",
 		// No hint to the set it has.
 		ktqSet: "No plugin of radiance:1 or of radiance-ktq r0.7.19 (Radiance 2.14.0) can load m: it needs one for mistrallarge5 at ktq.",
 	} {

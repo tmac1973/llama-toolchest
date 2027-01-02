@@ -215,6 +215,7 @@ const (
 	kernelsKey     = "kernels"
 	gpuHeadroomKey = "gpu-headroom-mib"
 	gpuMemoryKey   = "gpu-memory-mib"
+	hostMiBKey     = "host-mib"
 )
 
 // instanceLevel is the block of a config that a command line's flag belongs

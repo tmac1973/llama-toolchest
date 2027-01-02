@@ -26,12 +26,10 @@ import (
 // A Radiance model downloaded from a search result comes with files but
 // no serve settings (#894). The instance dialog reads them, in code,
 // from what the publisher wrote: a YAML block or a radiance command line
-// in the model card, else a Radiance config file in the repo. When none
-// gives tp, it is estimated from the file size. The user applies them
-// with a button, so nothing changes without being seen.
-
-// radianceCardMaxFiles bounds how many config files of a repo are read.
-const radianceCardMaxFiles = 3
+// in the model card, or a Radiance config file in the repo
+// (radiance_configs.go). When none gives tp, it is estimated from the file
+// size. The user applies them with a button, so nothing changes without
+// being seen.
 
 // radianceWeightsShare is the share of a GPU the weights may take in the
 // tp estimate; the rest is for the KV cache and Radiance's own buffers.
@@ -44,6 +42,11 @@ type radianceCardView struct {
 	// Found: the card or a repo file has serve settings.
 	Found bool
 	Repo  string
+	// ModelFile is the row's model file.
+	ModelFile string
+	// Configs are the repo's serve configs for the file, when there is more
+	// than one to choose from. The settings are those of the selected one.
+	Configs []radianceConfigChoice
 	// TPEstimated: tp comes from the file size, not from the publisher.
 	TPEstimated bool
 	// SizeTP is the tp by the file's size, 0 when that is not known. It can
@@ -67,8 +70,8 @@ type radianceCardView struct {
 // ContextK is the context for the row's field, in K tokens.
 func (v radianceCardView) ContextK() string { return contextK(int64(v.MaxModelLen)) }
 
-// ContextShort is the context for reading: "128K".
-func (v radianceCardView) ContextShort() string { return contextKShort(int64(v.MaxModelLen)) }
+// Summary is the settings in short: "TP 4, 256K".
+func (v radianceCardView) Summary() string { return tpAndContext(v.TP, v.MaxModelLen) }
 
 // TooManyGPUs reports a tp this host cannot give.
 func (v radianceCardView) TooManyGPUs() bool { return v.TP > v.MaxTP }
@@ -106,96 +109,6 @@ func (s *Server) radianceCardGet(ctx context.Context, url string) ([]byte, error
 // radianceRepoText reads a text file of a Hugging Face repo.
 func (s *Server) radianceRepoText(ctx context.Context, repo, name string) ([]byte, error) {
 	return s.radianceCardGet(ctx, strings.TrimRight(s.hfSiteBase(), "/")+"/"+repo+"/raw/main/"+name)
-}
-
-// radianceCardSettings reads the serve settings for file from its repo:
-// the model card first, then the repo's Radiance config files. found is
-// false when neither has any.
-//
-// Path keys that name a file of the repo (a chat template, an expert
-// profile) are set to that file's copy beside the model, and listed in
-// Files: a download of the model fetches them too (radianceCompanions).
-// Files also lists repo files named by keys that toolchest does not know.
-func (s *Server) radianceCardSettings(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
-	c, found, err = s.radianceCardSource(ctx, repo, file)
-	if !found {
-		return c, found, err
-	}
-	if files, err := s.repoFiles(ctx, repo, "main"); err == nil {
-		files, _ = radiance.JoinParts(files)
-		paths := make([]string, 0, len(files))
-		for _, f := range files {
-			paths = append(paths, f.Path)
-		}
-		c.UseRepoFiles(file, paths, filepath.Join(s.radModelsDir(), models.SafeModelID(repo)))
-	}
-	return c, true, nil
-}
-
-// radianceCardSource reads the serve settings for file as the publisher
-// wrote them, from the model card or a config file of the repo. The image
-// and the plugin set come from the card in every case, also without settings.
-func (s *Server) radianceCardSource(ctx context.Context, repo, file string) (c radiance.CardSettings, found bool, err error) {
-	card, cardErr := s.radianceRepoText(ctx, repo, "README.md")
-	defer func() { c.ReadCard(string(card)) }()
-	if cardErr == nil {
-		if c, ok := radiance.FromCard(string(card), file); ok {
-			return c, true, nil
-		}
-	}
-	files, err := s.repoFiles(ctx, repo, "main")
-	if err != nil {
-		return c, false, err
-	}
-	var names []string
-	for _, f := range files {
-		if radianceConfigFileName(f.Path) {
-			names = append(names, f.Path)
-		}
-	}
-	// Files named *.radiance.yaml first: they are serve configs by name.
-	slices.SortStableFunc(names, func(a, b string) int {
-		return boolRank(strings.Contains(b, "radiance")) - boolRank(strings.Contains(a, "radiance"))
-	})
-	var first *radiance.CardSettings
-	for _, name := range names[:min(len(names), radianceCardMaxFiles)] {
-		body, err := s.radianceRepoText(ctx, repo, name)
-		if err != nil {
-			slog.Debug("radiance config file not read", "repo", repo, "file", name, "error", err)
-			continue
-		}
-		c, ok := radiance.FromConfigFile(name, string(body), file)
-		if !ok {
-			continue
-		}
-		if strings.Contains(c.Quote, path.Base(file)) {
-			return c, true, nil
-		}
-		if first == nil {
-			first = &c
-		}
-	}
-	if first != nil {
-		return *first, true, nil
-	}
-	if cardErr != nil {
-		return c, false, cardErr
-	}
-	return c, false, nil
-}
-
-func boolRank(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-// radianceConfigFileName reports whether a repo file may be a Radiance
-// config: YAML, and not in the folders of recipes and tools.
-func radianceConfigFileName(p string) bool {
-	ext := strings.ToLower(path.Ext(p))
-	return (ext == ".yaml" || ext == ".yml") && radianceRepoFileWanted(p) && !strings.HasPrefix(path.Base(p), ".")
 }
 
 // radianceEstimateTP is the smallest tp whose share of the model's file
@@ -319,7 +232,8 @@ func (s *Server) handleRadianceModelImage(w http.ResponseWriter, r *http.Request
 
 // handleRadianceModelCard renders a model row's serve settings line. It
 // takes the row's fields: model_file, or model_file_other when that is
-// "other".
+// "other", and model_config, the config that the user picked; and gpu, the
+// GPUs chosen in the dialog.
 func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
@@ -333,18 +247,20 @@ func (s *Server) handleRadianceModelCard(w http.ResponseWriter, r *http.Request)
 	var v radianceCardView
 	if strings.HasPrefix(file, "local--") {
 		c, found := s.localRadianceCardSettings(file)
-		v = radianceCardView{Repo: file, MaxTP: len(gpus), CardSettings: c, Found: found}
+		v = radianceCardView{Repo: file, ModelFile: file, MaxTP: len(gpus), CardSettings: c, Found: found}
 	} else {
 		repo := radianceRepoOf(file)
 		if repo == "" {
 			return // not a download: nothing to read
 		}
-		v = radianceCardView{Repo: repo, MaxTP: len(gpus)}
-		c, found, err := s.radianceCardSettings(r.Context(), repo, file)
-		if err != nil && !found {
+		v = radianceCardView{Repo: repo, ModelFile: file, MaxTP: len(gpus)}
+		rig := s.radianceRig(r.Form["gpu"])
+		c, configs, err := s.radianceCardSettings(r.Context(), repo, file, rig)
+		if err != nil {
 			v.Err = err.Error()
 		}
-		v.CardSettings, v.Found = c, found
+		c, v.Configs = pickRadianceConfig(c, configs, r.Form.Get("model_config"), rig)
+		v.CardSettings, v.Found = c, len(configs) > 0
 		v.PluginNote = s.radiancePluginNote(c.Plugins, file)
 		for _, f := range c.Files {
 			if _, err := os.Stat(huggingface.FilePath(s.radModelsDir(), repo, f)); err != nil {

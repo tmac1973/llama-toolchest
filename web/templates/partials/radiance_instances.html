@@ -102,7 +102,7 @@
 {{- /* Adds or edits an instance. The save checks the config with
      Radiance first, which may pull the image; the progress replaces
      the form (radiance_save) until it is done. */}}
-<form id="radiance-edit-form" {{if .Editing}}hx-put="/api/radiance/instances/{{.OriginalID}}"{{else}}hx-post="/api/radiance/instances"{{end}} hx-target="#radiance-form" hx-swap="innerHTML"
+<form id="radiance-edit-form" class="compact-form" {{if .Editing}}hx-put="/api/radiance/instances/{{.OriginalID}}"{{else}}hx-post="/api/radiance/instances"{{end}} hx-target="#radiance-form" hx-swap="innerHTML"
       data-error-label="{{if .Editing}}Instance not changed{{else}}Instance not added{{end}}">
     {{- with .Error}}
     <article style="padding:0.5rem 0.75rem;margin:0 0 0.75rem;border-left:3px solid var(--pico-del-color);"><small style="white-space:pre-wrap;">{{.}}</small></article>
@@ -111,94 +111,102 @@
         <label title="The instance's name, also part of its container's name. Lowercase letters, digits, '.', '_' and '-'.{{if .Editing}} Changing it restarts a running instance.{{end}}">Name
             <input type="text" name="id" required pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, '.', '_' and '-'." placeholder="e.g. main" value="{{.Inst.ID}}">
         </label>
-        <label title="The Radiance image. Pick a Docker Hub tag, or Other image for a local build such as radiance:2.4.1.">Image
+        <label title="The Radiance image. Pick a Docker Hub tag, or Other image for a fork or a local build such as radiance:2.4.1.">Image
             <select name="image_tag" id="radiance-image-tag" onchange="radianceImageChanged()">
                 {{- range .Tags}}<option value="{{.Name}}"{{if eq .Name $.ImageTag}} selected{{end}}>{{.Name}}{{if not .Updated.IsZero}} ({{.Updated.Format "2006-01-02"}}){{end}}</option>{{end}}
                 <option value="other"{{if eq .ImageTag "other"}} selected{{end}}>Other image…</option>
             </select>
-            <input type="text" name="image_other" id="radiance-image-other" placeholder="e.g. radiance:2.4.1" value="{{.OtherImage}}"{{if ne .ImageTag "other"}} hidden{{end}}>
             {{- with .TagsErr}}<small>{{.}}</small>{{end}}
         </label>
-        {{- if .HostInstall}}
-        <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: the lowest free port.">Port
-            <input type="number" name="port" placeholder="automatic"{{if .Inst.Port}} value="{{.Inst.Port}}"{{end}}>
-        </label>
-        {{- end}}
     </div>
-    <label title="Extra plugins for models that the Radiance image cannot load. A set fits only one Radiance version. Plugins are native code: use only a set that you trust.">Plugins
-        <select name="plugins">
-            <option value="">None</option>
-            {{- range .PluginSets}}<option value="{{.Name}}"{{if eq .Name $.Inst.Plugins}} selected{{end}}>{{.Label}}</option>{{end}}
-            {{- with .PluginsMissing}}<option value="{{$.Inst.Plugins}}" selected>{{.}} (missing)</option>{{end}}
-        </select>
-        {{- if not .PluginSets}}<small id="radiance-no-plugins">No plugin sets on the disk. <a href="{{docsURL "guides/radiance#plugins"}}" target="_blank" rel="noopener">How to add one</a></small>{{end}}
-    </label>
-    <div hx-get="/api/radiance/plugins/builds" hx-trigger="load, change from:#radiance-image-tag, change from:#radiance-image-other" hx-include="#radiance-image-tag, #radiance-image-other" hx-disinherit="hx-include" hx-target="this" hx-swap="innerHTML"></div>
+    <input type="text" name="image_other" id="radiance-image-other" aria-label="Other image" title="The name of the other image, with its tag." value="{{.OtherImage}}" placeholder="radiance:2.4.1"{{if ne .ImageTag "other"}} hidden{{end}}>
     <fieldset>
         <legend title="Radiance uses each chosen GPU whole. A GPU in use by something else cannot be chosen.">GPUs</legend>
+        <div class="form-columns">
         {{- range .GPUs}}
         <label{{with .Busy}} title="{{.}}"{{else}}{{with .Note}} title="{{.}}"{{end}}{{end}}>
-            <input type="checkbox" name="gpu" value="{{.Index}}" class="radiance-gpu" onchange="radianceLimitTP()"{{if .Checked}} checked{{end}}{{if and .Busy (not .Checked)}} disabled{{end}}>
+            <input type="checkbox" name="gpu" value="{{.Index}}" class="radiance-gpu" onchange="radianceGPUsChanged()"{{if .Checked}} checked{{end}}{{if and .Busy (not .Checked)}} disabled{{end}}>
             <span>{{.Index}}: {{.Name}}{{with .Busy}} <small>(in use)</small>{{else}}{{with .Note}} <small>(idle models unload)</small>{{end}}{{end}}</span>
         </label>
         {{- end}}
+        </div>
     </fieldset>
-    <label title="Turns off SELinux labels for this container, so Radiance can use io_uring. Faster for some models (Flash-Next). Leave off unless you need it.">
-        <input type="checkbox" role="switch" name="allow_io_uring"{{if .Inst.AllowIOURing}} checked{{end}}>
-        Allow io_uring
-    </label>
-    <label>
-        <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
-        Start with llama-toolchest
-    </label>
-    <label title="Stops the instance after this many minutes with no requests, so other models can use its GPUs. A request starts it again, which takes as long as a normal start. An LLM load or a generation job that needs its GPUs can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
-        <input type="number" name="idle_stop_min" min="0" step="1" placeholder="off" value="{{if .Inst.IdleStopMin}}{{.Inst.IdleStopMin}}{{end}}" style="max-width:10rem;">
-    </label>
+    <div class="form-line">
+        <label title="Starts this instance each time llama-toolchest starts.">
+            <input type="checkbox" role="switch" name="auto_start"{{if .Inst.AutoStart}} checked{{end}}>
+            Start with llama-toolchest
+        </label>
+        <label title="Stops the instance after this many minutes with no requests, so other models can use its GPUs. A request starts it again, which takes as long as a normal start. An LLM load or a generation job that needs its GPUs can stop it sooner, after 2 idle minutes. Empty or 0: never stops. A locked instance never stops.">Idle stop (minutes)
+            <input type="number" name="idle_stop_min" min="0" step="1" placeholder="off" value="{{if .Inst.IdleStopMin}}{{.Inst.IdleStopMin}}{{end}}">
+        </label>
+    </div>
 
-    <h6 style="margin:1rem 0 0.25rem;">Models</h6>
-    <p style="margin:0 0 0.5rem;"><small>One instance can serve several models. Each name shows in the model list. Radiance loads a model when a request names it, and parks the others when it needs room. <a href="{{docsURL "guides/radiance#several-models"}}" target="_blank" rel="noopener">More in the docs</a></small></p>
+    <div class="form-head">
+        <h6 title="One instance can serve several models. Each name shows in the model list. Radiance loads a model when a request names it, and parks the others when it needs room.">Models</h6>
+        <a href="{{docsURL "guides/radiance#several-models"}}" target="_blank" rel="noopener"><small>Docs</small></a>
+        <button type="button" class="outline secondary" title="Adds a row. Pick a .rad file or a checkpoint folder that you downloaded. The settings of its publisher show below it." onclick="radianceAddEntry()">Add model</button>
+    </div>
     <div id="radiance-entries">
         {{- range .Entries}}{{template "radiance_entry_row" ($.Row .)}}{{end}}
     </div>
     {{- if not .Files}}
     <p style="margin:0 0 0.5rem;"><small>No Radiance models on the disk. <a href="/models/browse#radiance" target="_blank" rel="noopener">Get Radiance models</a>.</small></p>
     {{- end}}
-    <div style="margin-bottom:0.75rem;">
-        <button type="button" class="outline secondary" style="margin:0;padding:0.15rem 0.6rem;font-size:0.8rem;" title="Adds a row. Pick a .rad file or a checkpoint folder that you downloaded. The settings of its model card show below it." onclick="radianceAddEntry()">Add model</button>
-    </div>
     <template id="radiance-entry-new">{{template "radiance_entry_row" .BlankRow}}</template>
 
-    <details>
-        <summary title="YAML merged into Radiance's config file: memory, scheduler, plugin-options, defaults, and server with only kernels in it. llama-toolchest sets the rest of server, and cards.">Instance YAML</summary>
-        <textarea name="extra_yaml" rows="4" placeholder="memory:&#10;  gpu-headroom-mib: 160">{{.Inst.ExtraYAML}}</textarea>
-    </details>
-    <details{{if .Inst.Env}} open{{end}}>
-        <summary title="Extra environment variables for the container, one NAME=value per line. Some model cards ask for one. A change restarts the instance.">Environment</summary>
-        <textarea name="env" rows="2" placeholder="RADIANCE_DS41_CHAIN=1">{{range .Inst.Env}}{{.}}
+    <details id="radiance-advanced" data-hint="fields">
+        <summary title="Plugins, io_uring{{if .HostInstall}}, the port{{end}}, the Instance YAML and the environment variables. Most instances need none of them.">Advanced <small></small></summary>
+        <div class="grid">
+            <label title="Extra plugins for models that the Radiance image cannot load. A set fits only one Radiance version. Plugins are native code: use only a set that you trust.">Plugins
+                <select name="plugins" data-hint="Plugins">
+                    <option value="">None</option>
+                    {{- range .PluginSets}}<option value="{{.Name}}"{{if eq .Name $.Inst.Plugins}} selected{{end}}>{{.Label}}</option>{{end}}
+                    {{- with .PluginsMissing}}<option value="{{$.Inst.Plugins}}" selected>{{.}} (missing)</option>{{end}}
+                </select>
+                {{- if not .PluginSets}}<small id="radiance-no-plugins"><a href="{{docsURL "guides/radiance#plugins"}}" target="_blank" rel="noopener">How to add a set</a></small>{{end}}
+            </label>
+            {{- if .HostInstall}}
+            <label title="On a host install each instance listens on its own port of 127.0.0.1. It must be in the generation port range ({{.PortStart}}–{{.PortEnd}}). Empty: the lowest free port.">Port
+                <input type="number" name="port" data-hint="Port" placeholder="automatic"{{if .Inst.Port}} value="{{.Inst.Port}}"{{end}}>
+            </label>
+            {{- end}}
+        </div>
+        <div hx-get="/api/radiance/plugins/builds" hx-trigger="load, change from:#radiance-image-tag, change from:#radiance-image-other" hx-include="#radiance-image-tag, #radiance-image-other" hx-disinherit="hx-include" hx-target="this" hx-swap="innerHTML"></div>
+        <label title="Turns off SELinux labels for this container, so Radiance can use io_uring. Faster for some models (Flash-Next). Leave off unless you need it.">
+            <input type="checkbox" role="switch" name="allow_io_uring" data-hint="io_uring"{{if .Inst.AllowIOURing}} checked{{end}}>
+            Allow io_uring
+        </label>
+        <label title="YAML merged into Radiance's config file: memory, scheduler, plugin-options, defaults, and server with only kernels in it. llama-toolchest sets the rest of server, and cards.">Instance YAML
+            <textarea name="extra_yaml" data-hint="Instance YAML" rows="4" placeholder="memory:&#10;  gpu-headroom-mib: 160">{{.Inst.ExtraYAML}}</textarea>
+        </label>
+        <label title="Extra environment variables for the container, one NAME=value per line. Some model cards ask for one. A change restarts the instance.">Environment
+            <textarea name="env" data-hint="Environment" rows="4" placeholder="RADIANCE_DS41_CHAIN=1">{{range .Inst.Env}}{{.}}
 {{end}}</textarea>
+        </label>
     </details>
-    <div hx-post="/api/radiance/instances/warnings" hx-trigger="load, change from:#radiance-edit-form" hx-include="#radiance-edit-form" hx-target="this" hx-swap="innerHTML" id="radiance-warnings"></div>
-    <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
+    <footer class="form-save">
+        <div hx-post="/api/radiance/instances/warnings" hx-trigger="load, change from:#radiance-edit-form" hx-include="#radiance-edit-form" hx-target="this" hx-swap="innerHTML" id="radiance-warnings"></div>
+        <button type="submit">{{if .Editing}}Save changes{{else}}Add instance{{end}}</button>
+    </footer>
 </form>
 {{end}}
 
 {{/* The builds of the radiance-ktq plugin set for the dialog's image, each
      with its download. Data: ktqOffer. */}}
+{{define "radiance_plugin_trust"}}Only for model files in the KTQ and EXL3 formats. Plugins are native code from a third party. They can use your GPUs, this instance's API key and your models (read-only). The checksum finds a damaged download, not a dishonest publisher.{{end}}
+
 {{define "radiance_ktq_offer"}}
 {{- if not .Hidden}}
 {{- with .Newest}}
-<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small>{{.Label}}</small>{{template "model_download" .Download}}</div>
+<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small title="{{template "radiance_plugin_trust"}}">{{.Label}}</small>{{template "model_download" .Download}}</div>
 {{- end}}
 {{- with .Others}}
 <details style="margin:0 0 0.25rem;"{{if $.OthersOpen}} open{{end}}>
     <summary title="Older builds of radiance-ktq for the same Radiance version."><small>Other builds</small></summary>
     {{- range .}}
-    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small>{{.Label}}</small>{{template "model_download" .Download}}</div>
+    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.25rem;"><small title="{{template "radiance_plugin_trust"}}">{{.Label}}</small>{{template "model_download" .Download}}</div>
     {{- end}}
 </details>
-{{- end}}
-{{- if or .Newest .Others}}
-<small style="display:block;margin-bottom:1rem;color:var(--pico-muted-color);">Plugins are native code from a third party. They can use your GPUs, this instance's API key and your models (read-only). The checksum finds a damaged download, not a dishonest publisher.</small>
 {{- end}}
 {{- with .Note}}
 <small style="display:block;margin-bottom:1rem;color:var(--pico-muted-color);overflow-wrap:anywhere;">{{.}}</small>
@@ -208,112 +216,133 @@
 
 {{define "radiance_entry_row"}}
 {{- $v := .View}}{{$e := .Entry}}
-<article class="radiance-entry" style="padding:0.5rem 0.75rem;margin:0 0 0.5rem;">
+<article class="radiance-entry form-card">
+    <div class="form-line form-file">
+    <label class="form-grow" title="A .rad file or a checkpoint folder under the rad folder of the models folder. Other: type a path relative to that folder.">Model file
+        <select name="model_file" onchange="radianceFileChanged(this)">
+            {{- range $v.Files}}<option value="{{.Path}}"{{if eq .Path $e.File}} selected{{end}}>{{.Path}} ({{fmtBytes .SizeBytes}})</option>{{end}}
+            <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
+        </select>
+        <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad" onchange="radianceReadCard(this)"{{if $e.FileKnown}} hidden{{end}}>
+    </label>
+    <button type="button" class="outline secondary" aria-label="Remove this model" title="Remove this model from the instance. Its files stay on the disk." onclick="radianceRemoveEntry(this)">&times;</button>
+    </div>
+    {{- /* The GPUs are sent too: the best of a repo's configs depends on them. */}}
+    <div class="radiance-card" hx-get="/api/radiance/models/card" hx-trigger="load, radianceFile" hx-include="closest .radiance-entry, #radiance-edit-form input.radiance-gpu" hx-target="this" hx-swap="innerHTML"></div>
     <div class="grid">
         <label title="The model name clients send. It must not be used by any other model, instance or endpoint.">Name
             <input type="text" name="model_name" value="{{$e.Name}}" placeholder="e.g. inkling-2-mini">
         </label>
-        <label title="A .rad file or a checkpoint folder under the rad folder of the models folder. Other: type a path relative to that folder.">Model file
-            <select name="model_file" onchange="radianceFileChanged(this)">
-                {{- range $v.Files}}<option value="{{.Path}}"{{if eq .Path $e.File}} selected{{end}}>{{.Path}} ({{fmtBytes .SizeBytes}})</option>{{end}}
-                <option value="other"{{if not $e.FileKnown}} selected{{end}}>Other…</option>
-            </select>
-            <input type="text" name="model_file_other" value="{{if not $e.FileKnown}}{{$e.File}}{{end}}" placeholder="Owner--repo/model.rad" onchange="radianceReadCard(this)"{{if $e.FileKnown}} hidden{{end}}>
-        </label>
-    </div>
-    <div class="radiance-card" hx-get="/api/radiance/models/card" hx-trigger="load, radianceFile" hx-include="closest .radiance-entry" hx-target="this" hx-swap="innerHTML"></div>
-    <div class="grid">
         <label title="How many of the instance's GPUs the model is split over (tensor parallel).">TP
             <select name="model_tp" class="radiance-tp">
                 {{- range $v.TPChoices}}<option value="{{.}}"{{if eq . $e.TP}} selected{{end}}>{{.}}</option>{{end}}
             </select>
         </label>
-        <label title="The longest prompt and reply together, in K tokens: 256 is 256K (262,144 tokens). Empty: the model's trained context.">Context (K tokens)
+        <label title="The longest prompt and reply together, in K tokens: 256 is 256K (262,144 tokens). Empty: the model's trained context. {{or $e.Fit.Text "Start the instance to see the most that fits."}}">Context (K tokens)
             <input type="text" inputmode="decimal" name="model_context_k" value="{{$e.ContextK}}" placeholder="e.g. 64" class="radiance-context">
-            <small>{{if $e.Fit.Text}}{{$e.Fit.Text}}{{else}}Start the instance to see the most that fits.{{end}}
+            {{- if $e.Fit.Short}}
+            <small title="{{$e.Fit.Text}}"{{if $e.Fit.Bad}} style="color:var(--pico-del-color);"{{end}}>{{$e.Fit.Short}}
                 {{- if $e.Fit.UseK}}
-                <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;" data-k="{{$e.Fit.UseK}}"
+                <button type="button" class="form-use outline secondary" data-k="{{$e.Fit.UseK}}"
                         title="Set the context to the most that fits, as Radiance last reported it."
                         onclick="const i = this.closest('label').querySelector('.radiance-context'); i.value = this.dataset.k; i.dispatchEvent(new Event('change', {bubbles: true}));">Use {{$e.Fit.UseK}}K</button>
                 {{- else if $e.Fit.UseSeqs}}
-                <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;" data-seqs="{{$e.Fit.UseSeqs}}"
+                <button type="button" class="form-use outline secondary" data-seqs="{{$e.Fit.UseSeqs}}"
                         title="Put max-num-seqs in the model's Extra YAML. Save and start the instance after it."
                         onclick="radianceUseSeqs(this)">Use max-num-seqs {{$e.Fit.UseSeqs}}</button>
                 {{- end}}</small>
+            {{- end}}
         </label>
     </div>
-    <details>
-        <summary style="font-size:0.85rem;" title="YAML merged into this model's entry: kv-cache-dtype, max-num-seqs, host-pool-mib...">Extra YAML</summary>
-        <textarea name="model_yaml" rows="3" placeholder="kv-cache-dtype: i8">{{$e.ExtraYAML}}</textarea>
+    <details data-hint="keys">
+        <summary title="YAML merged into this model's entry: kv-cache-dtype, max-num-seqs, host-pool-mib...">Extra YAML <small></small></summary>
+        <textarea name="model_yaml" aria-label="Extra YAML" rows="6" placeholder="kv-cache-dtype: i8">{{$e.ExtraYAML}}</textarea>
     </details>
-    <button type="button" class="outline secondary" style="margin:0;padding:0.1rem 0.5rem;font-size:0.75rem;" onclick="radianceRemoveEntry(this)">Remove</button>
 </article>
 {{end}}
 
 {{define "radiance_card_settings"}}
-{{- /* A model row's serve settings from its model card or repo (#894). */}}
+{{- /* What a model row's publisher wrote, from its model card or repo
+     (#894): one line with the settings and a button to take them, a line for
+     an image of its own, and what the user has to act on. The rest is in
+     tooltips and under Details. */}}
+<div class="form-box">
 {{- if or .Found .TP}}
-<p style="margin:0 0 0.5rem;"><small>
-    {{- if .Found}}Settings from {{.Source}}:{{else}}The model card has no serve settings.{{end}}
-    TP {{.TP}}{{if .TPEstimated}} (an estimate from the file size){{end}}{{with .ContextShort}}, context {{.}}{{end}}{{if .ExtraYAML}}, Extra YAML{{end}}{{with .InstanceKeys}}, instance settings ({{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}){{end}}.
+<div class="form-line">
+    {{- if .Configs}}
+    <label class="form-grow" title="This repo has several configs for this model. The best fit uses as much of the chosen GPUs and of the RAM as there is. Pick another one to see its settings.">Publisher's settings
+        <select name="model_config" id="radiance-config-{{.ModelFile}}" onchange="radianceReadCard(this)">
+            {{- range .Configs}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+    </label>
+    {{- else if .Found}}
+    <span class="form-grow" title="From {{.Source}}.">Publisher's settings: {{.Summary}}</span>
+    {{- else}}
+    <span class="form-grow" title="The model card has no serve settings. The TP is an estimate from the file size.">No settings from the publisher. Estimate: {{.Summary}}</span>
+    {{- end}}
     {{- if .Usable}}
-    <button type="button" class="radiance-use-card outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
+    <button type="button" class="radiance-use-card form-use outline"
             data-name="{{.Name}}" data-tp="{{.TP}}" data-context="{{.ContextK}}" data-yaml="{{.ExtraYAML}}" data-instance-yaml="{{.InstanceYAML}}"
             {{- if .Image}}
             data-image="{{.Image}}" data-fork-yaml="{{.ForkYAML}}" data-fork-instance-yaml="{{.ForkInstanceYAML}}" data-fork-keys="{{range $i, $k := .ForkKeys}}{{if $i}}, {{end}}{{$k}}{{end}}"
             {{- end}}
-            title="Put these settings in this row, and the instance settings in the Instance YAML. The name is set only when the row has none. Extra YAML is replaced. Instance settings that you have stay."
+            title="Puts these settings in this row: {{.Summary}}{{if .ExtraYAML}}, and the Extra YAML, which it replaces{{end}}. The name is set only when the row has none.{{with .InstanceKeys}} Adds to the Instance YAML what you do not have there: {{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}.{{end}}"
             onclick="radianceUseCard(this)">Use these</button>
     {{- end}}
-</small></p>
+</div>
 {{- end}}
 {{- if .ImageLocal}}
-<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">{{template "radiance_local_image" .}}</small></p>
+<p><small style="color:var(--pico-del-color);">{{template "radiance_local_image" .}}</small></p>
 {{- else if .Image}}
-<p style="margin:0 0 0.5rem;"><small>The card runs the model with the image <code style="display:inline;overflow-wrap:anywhere;">{{.Image}}</code>, not with the stock one. The model or its settings may need it.
-    <button type="button" class="outline secondary" style="margin:0 0 0 0.25rem;padding:0 0.4rem;font-size:0.75rem;width:auto;display:inline;"
-            data-image="{{.Image}}" title="Put this image in the Image field. Nothing downloads until you save the instance."
+<div class="form-line">
+    <span class="form-grow" title="The model card runs the model with this image, not with the stock one. The model or its settings may need it.">Publisher's image: <code>{{.Image}}</code></span>
+    <button type="button" class="form-use outline"
+            data-image="{{.Image}}" title="Puts this image in the Image field. Nothing downloads until you save the instance. The image is code from a third party. It can use the GPUs, this instance's API key and your models (read-only). It runs all models of this instance."
             onclick="radianceUseImage(this)">Use this image</button>
-    {{- with .ImageProblem}}
-    <br><span style="color:var(--pico-del-color);">{{.}}</span>{{end}}
-    <br><span style="color:var(--pico-muted-color);">The image is code from a third party. It can use the GPUs, this instance's API key and your models (read-only). It runs all models of this instance.</span></small></p>
+</div>
+{{- with .ImageProblem}}
+<p><small style="color:var(--pico-del-color);">{{.}}</small></p>
 {{- end}}
-{{- with .ForkKeys}}
-<p style="margin:0 0 0.5rem;overflow-wrap:anywhere;"><small title="Settings that stock Radiance does not know. Use these takes them when the instance uses the image from the card.">This image's own settings: {{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}.</small></p>
 {{- end}}
 {{- if or .InstanceYAML .Image}}
-<small class="radiance-card-result" role="status" style="display:block;margin:0 0 0.5rem;overflow-wrap:anywhere;"></small>
+<small class="radiance-card-result" role="status"></small>
 {{- end}}
 {{- with .PluginNote}}
-<p style="margin:0 0 0.5rem;"><small>The model card mentions the {{.}} plugin set. If the model does not start, choose that set under <em>Plugins</em>.</small></p>
-{{- end}}
-{{- if .Files}}
-<p style="margin:0 0 0.5rem;"><small title="The settings name these files of the repo. They download with the model, into its folder. The settings point to that copy, but for a setting listed as not used.">Files from the repo: {{range $i, $f := .Files}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}.</small></p>
+<p><small title="The model card mentions this plugin set. If the model does not start, choose it under Advanced, Plugins.">May need the {{.}} plugin set. <a href="#radiance-advanced" onclick="return radianceShowPlugins()">Plugins</a></small></p>
 {{- end}}
 {{- if .FilesMissing}}
-<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">Not downloaded yet: {{range $i, $f := .FilesMissing}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. The publisher's settings need {{if eq (len .FilesMissing) 1}}it{{else}}them{{end}}. Click <em>Update</em> on the model's row on the <a href="/models#radiance" target="_blank" rel="noopener">Models</a> page to download {{if eq (len .FilesMissing) 1}}it{{else}}them{{end}}.</small></p>
+<p><small style="color:var(--pico-del-color);" title="The publisher's settings need: {{range $i, $f := .FilesMissing}}{{if $i}}, {{end}}{{$f}}{{end}}. Click Update on the model's row on the Models page to download what is missing.">{{if eq (len .FilesMissing) 1}}1 file for these settings is{{else}}{{len .FilesMissing}} files for these settings are{{end}} not downloaded yet. <a href="/models#radiance" target="_blank" rel="noopener">Update the model</a></small></p>
 {{- end}}
 {{- if .TooManyGPUs}}
-<p style="margin:0 0 0.5rem;"><small style="color:var(--pico-del-color);">
+<p><small style="color:var(--pico-del-color);">
     {{- if .TPEstimated}}By its file size the model needs about {{.TP}} GPUs, but this machine has {{.MaxTP}}.
-    {{- else}}The card uses TP {{.TP}}, but this machine has {{.MaxTP}} GPU{{if ne .MaxTP 1}}s{{end}}.
+    {{- else}}These settings use TP {{.TP}}, but this machine has {{.MaxTP}} GPU{{if ne .MaxTP 1}}s{{end}}.
     {{- if eq .SizeTP 0}} The model may not fit on fewer GPUs.
     {{- else if le .SizeTP .MaxTP}} By its file size the model fits on {{.SizeTP}}. You may have to lower the context.
     {{- else}} By its file size the model needs about {{.SizeTP}}.{{end}}{{end}}</small></p>
 {{- end}}
-{{- if or .Quote .SkippedLines}}
-<details style="margin:0 0 0.5rem;">
-    <summary style="font-size:0.85rem;">What the publisher wrote</summary>
-    {{- with .Quote}}<pre style="font-size:0.75rem;white-space:pre-wrap;">{{.}}</pre>{{end}}
-    {{- with .SkippedLines}}
-    <small>Not used:</small>
-    <ul style="margin:0;">{{range .}}<li><small>{{.}}</small></li>{{end}}</ul>
+{{- with .Err}}
+<p><small>The model card of {{$.Repo}} could not be read: {{.}}</small></p>
+{{- end}}
+{{- if or .Quote .SkippedLines .Files .ForkKeys}}
+<details>
+    <summary title="What the publisher wrote, the files that the settings name, and the settings that are not used."><small>Details</small></summary>
+    {{- if .Files}}
+    <p title="The settings name these files of the repo. They download with the model, into its folder."><small>Files from the repo: {{range $i, $f := .Files}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}</small></p>
     {{- end}}
+    {{- with .ForkKeys}}
+    <p title="Settings that stock Radiance does not know. Use these takes them when the instance uses the publisher's image."><small>Only with the publisher's image: {{range $i, $k := .}}{{if $i}}, {{end}}{{$k}}{{end}}</small></p>
+    {{- end}}
+    {{- with .SkippedLines}}
+    <p style="margin:0;"><small>Not used:</small></p>
+    <ul>{{range .}}<li><small>{{.}}</small></li>{{end}}</ul>
+    {{- end}}
+    {{- with .Quote}}
+    <p style="margin:0;"><small>What the publisher wrote:</small></p>
+    <pre>{{.}}</pre>{{end}}
 </details>
 {{- end}}
-{{- with .Err}}
-<p style="margin:0 0 0.5rem;"><small>The model card of {{$.Repo}} could not be read: {{.}}</small></p>
-{{- end}}
+</div>
 {{end}}
 
 {{define "radiance_save"}}

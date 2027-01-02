@@ -12,7 +12,8 @@ import (
 func TestRadianceFormJS(t *testing.T) {
 	extracted, missing := extractFunctions(templateScripts(t, "server.html"), []string{"radianceTPMax", "radianceTPValue", "radianceYAMLWithSeqs", "radianceChoosePlugins",
 		"radianceUseCard", "radianceSameImage", "radianceDialogImage", "radianceUseImage", "radianceImageChanged",
-		"radianceMergeSettings", "radianceMergeText"})
+		"radianceMergeSettings", "radianceMergeText", "radianceLimitTP", "radianceGPUsChanged", "radianceReadCard",
+		"radianceHints", "radianceYAMLKeys", "radianceShowPlugins"})
 	if len(missing) > 0 {
 		t.Fatalf("functions not found in server.html (renamed or removed?): %v", missing)
 	}

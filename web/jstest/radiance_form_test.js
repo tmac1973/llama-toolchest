@@ -56,10 +56,73 @@ radianceChoosePlugins(sel, 'mine', 'mine');
 assert.strictEqual(sel.options.length, 3, 'a set that was missing is not added again');
 assert.strictEqual(sel.options[1].textContent, 'mine', 'and is not missing any more');
 
-// Use these.
 const { El, makeDocument } = require('./dom.js');
 makeDocument();
 global.window = global;
+
+// The hint next to a closed part: what is set in it, at most four.
+assert.deepStrictEqual(radianceYAMLKeys('a-b: 1\n# c: 2\n  d: 3\n- e: 4\nf :\n  g: 5\n"h": 6\n'), ['a-b', 'f'], 'the top-level keys');
+assert.deepStrictEqual(radianceYAMLKeys(''), []);
+{
+    const edit = new El('form'); edit.id = 'radiance-edit-form';
+    document.body.appendChild(edit);
+    const part = (hint) => {
+        const el = new El('details'), small = new El('small');
+        el.dataset.hint = hint; el.setAttribute('data-hint', hint); el.open = false;
+        el.appendChild(small); edit.appendChild(el);
+        return el;
+    };
+    const field = (parent, tag, hint, value, type) => {
+        const el = new El(tag); el.dataset.hint = hint; el.setAttribute('data-hint', hint);
+        el.value = value; el.type = type || ''; parent.appendChild(el);
+        return el;
+    };
+    const advanced = part('fields'), yaml = part('keys');
+    advanced.id = 'radiance-advanced';
+    const plugins = field(advanced, 'select', 'Plugins', ''), uring = field(advanced, 'input', 'io_uring', 'on', 'checkbox');
+    field(advanced, 'textarea', 'Environment', 'A=1\n');
+    const text = new El('textarea'); text.value = 'a: 1\nb: 2\nc: 3\nd: 4'; yaml.appendChild(text);
+    const hints = () => { radianceHints(); return [advanced, yaml].map(d => d.querySelector('small').textContent); };
+    assert.deepStrictEqual(hints(), ['Environment', 'a, b, c, d'], 'a box that is off and an empty field are not set');
+    uring.checked = true; plugins.value = 'mine'; text.value += '\ne: 5\nf: 6';
+    assert.deepStrictEqual(hints(), ['Plugins, io_uring, Environment', 'a, b, c, d and 2 more']);
+    text.value = '';
+    assert.deepStrictEqual(hints()[1], '');
+
+    // The link of a plugin note opens the part with the Plugins field.
+    plugins.setAttribute('name', 'plugins');
+    let focused = false;
+    plugins.focus = () => { focused = true; };
+    assert.strictEqual(radianceShowPlugins(), false, 'the link goes nowhere');
+    assert.deepStrictEqual([advanced.open, focused], [true, true]);
+
+    // The config that the user picked in a row's list: it stays when the
+    // GPUs change, and goes when the model file does.
+    const rows = ['', 'tp2.yaml'].map((value) => {
+        const row = new El('article'), card = new El('div'), file = new El('select');
+        row.className = 'radiance-entry'; card.className = 'radiance-card';
+        row.append(file, card); edit.appendChild(row);
+        const pick = new El('select'); pick.setAttribute('name', 'model_config'); pick.value = value;
+        card.appendChild(pick);
+        return {card, file, pick};
+    });
+    const bare = new El('article'), bareCard = new El('div'), bareFile = new El('select');
+    bare.className = 'radiance-entry'; bareCard.className = 'radiance-card';
+    bare.append(bareFile, bareCard); edit.appendChild(bare);
+    let read = [];
+    global.htmx = {trigger: (el, name) => read.push([el, name])};
+    radianceGPUsChanged();
+    assert.deepStrictEqual(read, rows.map(r => [r.card, 'radianceFile']), 'only the rows with a list are read again');
+    assert.strictEqual(rows[1].pick.value, 'tp2.yaml');
+    read = [];
+    radianceReadCard(rows[1].file);
+    assert.strictEqual(rows[1].pick.value, '', 'another file starts with its best fit');
+    radianceReadCard(bareFile);
+    assert.deepStrictEqual(read, [[rows[1].card, 'radianceFile'], [bareCard, 'radianceFile']]);
+    edit.remove();
+}
+
+// Use these.
 eval(fs.readFileSync(__dirname + '/errors.js', 'utf8'));
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 
