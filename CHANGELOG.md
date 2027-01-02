@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.84.0](https://github.com/tmac1973/llama-toolchest/compare/v2.83.0...v2.84.0) (2027-01-02)
+
+
+### Features
+
+* **radiance:** pick the repo config that fits the GPUs, and simplify the dialog ([#1130](https://github.com/tmac1973/llama-toolchest/issues/1130)) ([1c681f7](https://github.com/tmac1973/llama-toolchest/commit/1c681f751e70184024eb66832867e088fda52e94))
+
 ## [2.83.0](https://github.com/tmac1973/llama-toolchest/compare/v2.82.0...v2.83.0) (2027-01-01)
 
 
